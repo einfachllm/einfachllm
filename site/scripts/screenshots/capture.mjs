@@ -9,9 +9,9 @@ const [out, origin, key, password, only] = process.argv.slice(2);
 const BASE = `${origin}/admin/app`;
 const L = {
   de: { locale: "de-DE", signIn: "Anmelden", keyLabel: "API-Schlüssel (ein_…)", load: "Laden", add: "Weiteres Modell vergleichen",
-        budget: "Budget-Verbrauch", byModel: "Nach Modell", prompt: "Erklär mir Rate-Limiting in zwei Sätzen." },
+        budget: "Budget-Verbrauch", byModel: "Nach Modell", trend: "Nutzungstrend", localCloud: "Lokale vs. Cloud-Tokens", prompt: "Erklär mir Rate-Limiting in zwei Sätzen." },
   en: { locale: "en-US", signIn: "Sign in", keyLabel: "API key (ein_…)", load: "Load", add: "Compare another model",
-        budget: "Budget burn-down", byModel: "By model", prompt: "Explain rate limiting in two sentences." },
+        budget: "Budget burn-down", byModel: "By model", trend: "Usage trend", localCloud: "Local vs. cloud tokens", prompt: "Explain rate limiting in two sentences." },
 };
 const settle = async (pg) => { await pg.waitForLoadState("networkidle"); await pg.evaluate(() => document.fonts.ready); await pg.waitForTimeout(400); };
 
@@ -25,6 +25,25 @@ for (const lang of only ? [only] : ["de", "en"]) {
   await pg.goto(BASE + "/"); await pg.getByRole("button", { name: t.signIn }).waitFor(); await settle(pg);
   await pg.screenshot({ path: `${out}/ui-login-${lang}.png`, animations: "disabled" });
   await anon.close();
+  // Dashboard, signed in as the org admin: every team, the last 24 hours
+  // against the 24 before. Wide enough (xl) for the six KPI tiles in one row.
+  const adm = await b.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 2, locale: t.locale, reducedMotion: "reduce" });
+  pg = await adm.newPage(); pg.on("pageerror", (e) => errors.push(e.message));
+  await pg.goto(BASE + "/");
+  await pg.fill("#login-username", "mara"); await pg.fill("#login-password", password);
+  await pg.getByRole("button", { name: t.signIn }).click(); await settle(pg);
+  // Tokens split by model: every model shows, local ones included (they cost
+  // nothing, so a cost split would hide them).
+  await pg.goto(BASE + "/?window=24h&metric=tokens&split=model");
+  await pg.getByRole("heading", { name: t.trend, exact: true }).waitFor(); await settle(pg);
+  await pg.waitForTimeout(1500); await settle(pg);
+  // Down to the end of the row under the trend chart, plus a margin.
+  const row = pg.getByRole("heading", { name: t.localCloud, exact: true }).locator("xpath=../..");
+  const end = Math.ceil((await row.boundingBox()).y + (await row.boundingBox()).height) + 14;
+  await pg.setViewportSize({ width: 1440, height: Math.max(end, 1000) }); await settle(pg);
+  await pg.screenshot({ path: `${out}/ui-dashboard-${lang}.png`, animations: "disabled", clip: { x: 0, y: 0, width: 1440, height: end } });
+  console.log(lang, "dashboard height", end);
+  await adm.close();
   // Signed in as the demo member.
   const ctx = await b.newContext({ viewport: { width: 1180, height: 520 }, deviceScaleFactor: 2, locale: t.locale, reducedMotion: "reduce" });
   pg = await ctx.newPage(); pg.on("pageerror", (e) => errors.push(e.message));

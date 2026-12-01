@@ -20,7 +20,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 http.createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
-  if (req.url.startsWith("/api/tags")) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ models: [{ name: "gemma3" }] })); }
+  if (req.url.startsWith("/api/tags")) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ models: [{ name: "gemma3" }, { name: "llama3.3:70b" }] })); }
   if (req.url.endsWith("/models")) { res.setHeader("content-type", "application/json"); return res.end(JSON.stringify({ object: "list", data: [{ id: "mistral-large-latest", object: "model" }] })); }
   if (!req.url.endsWith("/chat/completions")) { res.statusCode = 404; return res.end("{}"); }
   const j = JSON.parse(body || "{}");
@@ -30,11 +30,13 @@ http.createServer(async (req, res) => {
   // Demo traffic stands in for real work (documents in context, long answers):
   // report realistic sizes unless the prompt is a short playground question.
   const bulk = /\[bulk\]/.test(prompt);
-  const prompt_tokens = bulk ? 2500 + Math.round(Math.random() * 5500) : Math.max(8, Math.round(JSON.stringify(j.messages || []).length / 4));
-  const completion_tokens = bulk ? 250 + Math.round(Math.random() * 650) : Math.round(text.length / 4);
+  const prompt_tokens = bulk ? 6000 + Math.round(Math.random() * 16000) : Math.max(8, Math.round(JSON.stringify(j.messages || []).length / 4));
+  const completion_tokens = bulk ? 400 + Math.round(Math.random() * 1000) : Math.round(text.length / 4);
   const usage = { prompt_tokens, completion_tokens, total_tokens: prompt_tokens + completion_tokens };
   const id = "chatcmpl-demo" + Date.now(), created = Math.floor(Date.now() / 1000), model = j.model;
-  await sleep(180 + Math.random() * 120);
+  // Each model answers at its own pace, as a real fleet does.
+  const pace = { "mistral-large-latest": 520, "mistral-small-latest": 260, gemma3: 160, "llama3.3:70b": 640 }[model] ?? 200;
+  await sleep(pace * (0.75 + Math.random() * 0.5));
   if (j.stream) {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
     const words = text.split(/(?<= )/);
