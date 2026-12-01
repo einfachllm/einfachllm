@@ -28536,7 +28536,7 @@
       "to": "invitee@golden.example",
       "subject": "einfachllm: Einladung / invitation",
       "content_type": "text/plain; charset=utf-8",
-      "text": "Hallo,\n\nfür Sie wurde ein Zugang zu einfachllm eingerichtet. Ihr Benutzername: invitee\n\nLegen Sie Ihr Passwort über diesen Link fest (gültig bis <instant> UTC):\nhttps://gateway.example/admin/app/invite#<token>\n\n---\n\nHello,\n\nan einfachllm account has been set up for you. Your username: invitee\n\nSet your password with this link (valid until <instant> UTC):\nhttps://gateway.example/admin/app/invite#<token>\n\nWenn Sie diese E-Mail nicht erwartet haben, ignorieren Sie sie. / If you did not expect this email, ignore it.\n\n"
+      "text": "Hallo,\n\nfür Sie wurde ein Zugang zu einfachllm eingerichtet. Ihr Benutzername: invitee\n\nLegen Sie Ihr Passwort über diesen Link fest (gültig bis <instant> UTC):\nhttps://gateway.example/admin/app/invite#<token>\n\n---\n\nHello,\n\nan einfachllm account has been set up for you. Your username: invitee\n\nSet your password with this link (valid until <instant> UTC):\nhttps://gateway.example/admin/app/invite#<token>\n\nWenn Sie diese E-Mail nicht erwartet haben, ignorieren Sie sie. / If you did not expect this email, ignore it.\n"
     }
   },
   "invite-no-auth": {

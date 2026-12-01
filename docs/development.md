@@ -154,6 +154,12 @@ Pushing a tag `v<version>` (matching the Cargo workspace version) runs
 `.github/workflows/build-release.yml`, building Linux (`x86_64`, `aarch64`)
 archives and `ghcr.io/einfachllm/einfachllm:<version>` / `:latest`.
 
+The workflow signs what it publishes with its GitHub OIDC identity (no key to
+manage): build-provenance attestations for the archives and `SHA256SUMS`, a
+cosign bundle `SHA256SUMS.sigstore.json`, and a cosign signature, provenance
+attestation and SBOM on the image digest. `SECURITY.md` ("Verifying a
+release") has the commands users run to check them.
+
 To package an archive manually:
 
 ```bash

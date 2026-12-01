@@ -57,6 +57,37 @@ days before public disclosure, or less if a fix ships sooner.
 - Denial of service through sheer request volume against an unprotected
   deployment.
 
+## Verifying a release
+
+Releases are built by `.github/workflows/build-release.yml` from the tagged
+commit and signed keylessly with the workflow's own GitHub OIDC identity (no
+long-lived key exists). Replace `X.Y.Z` with the version.
+
+Container image (multi-arch; signature, SBOM and provenance are on the digest):
+
+```bash
+cosign verify ghcr.io/einfachllm/einfachllm:X.Y.Z \
+  --certificate-identity "https://github.com/einfachllm/einfachllm/.github/workflows/build-release.yml@refs/tags/vX.Y.Z" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify oci://ghcr.io/einfachllm/einfachllm:X.Y.Z --repo einfachllm/einfachllm
+```
+
+Deploy by the digest you verified (`ghcr.io/einfachllm/einfachllm@sha256:…`),
+not by a tag: a tag can be moved after you checked it.
+
+Release archives — `install.sh` checks each download against `SHA256SUMS`;
+these commands check that `SHA256SUMS` itself came from the release workflow:
+
+```bash
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity "https://github.com/einfachllm/einfachllm/.github/workflows/build-release.yml@refs/tags/vX.Y.Z" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify einfachllm-X.Y.Z-linux-x86_64.tar.gz --repo einfachllm/einfachllm
+```
+
+Releases up to and including 0.3.0 carry no signatures or attestations.
+
 ## Deployment hardening
 
 The gateway is self-hosted, so several controls are the operator's. See

@@ -37,6 +37,7 @@ description: einfachllm Community Edition (AGPL-3.0, free), enterprise modules u
         <li>SSO (OIDC) and SCIM</li>
         <li>Secret management (Vault, AWS, GCP, Infisical)</li>
         <li>Guardrails, routing, fallback, web UI</li>
+        <li>Signed releases and images with SBOM<small>verifiable with cosign and GitHub attestations</small></li>
         <li>Community support on GitHub</li>
       </ul>
       <a class="landing-btn" href="reference/quickstart">Get started</a>
@@ -61,7 +62,7 @@ description: einfachllm Community Edition (AGPL-3.0, free), enterprise modules u
         <li>SLA with guaranteed response times</li>
         <li>Prioritized bug fixing</li>
         <li>Long-term-support releases with security backports</li>
-        <li>Hardened, signed images<small>with SBOM and vulnerability-scan reports</small></li>
+        <li>Hardened, minimal images<small>on LTS lines, with VEX-triaged vulnerability reports</small></li>
         <li>Early security advisories</li>
         <li>Help with integration and operations</li>
       </ul>

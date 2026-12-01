@@ -7,6 +7,19 @@
 # the GitHub release for the tag, and pushes the image
 # ghcr.io/<owner>/<repo>:<version> and :latest (amd64 + arm64). The Cargo
 # workspace version must equal <version> (package-release.sh refuses otherwise).
+#
+# Supply chain (verification commands: SECURITY.md, "Verifying a release"):
+# - Every job gets only the token scopes it needs. The jobs that run the
+#   build (npm ci, cargo build.rs) hold a read-only token; write access is
+#   given only to the jobs that upload what was built.
+# - No build cache is read or written: a release is built from the tagged
+#   source and the lockfiles alone, never from a cache another run wrote.
+# - The archives and SHA256SUMS carry a GitHub build-provenance attestation,
+#   and SHA256SUMS a keyless cosign signature (SHA256SUMS.sigstore.json).
+# - The image carries BuildKit's SBOM and provenance, a keyless cosign
+#   signature on the multi-arch digest, and a GitHub build-provenance
+#   attestation.
+# - Actions are pinned to full commit SHAs (Dependabot keeps them current).
 
 name: Release
 
@@ -15,8 +28,7 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write # create the release and upload its assets
-  packages: write # push the image to GHCR
+  contents: read
 
 env:
   VERSION: ${{ github.ref_name }}
@@ -34,15 +46,15 @@ jobs:
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # v4 caches only when `cache:` is set, and it is not: no cache here.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 # zizmor: ignore[cache-poisoning]
         with:
           node-version: 24
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust/dataplane
       - run: sh scripts/package-release.sh --version "${VERSION#v}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: archive-${{ matrix.arch }}
           path: dist/einfachllm-*.tar.gz
@@ -52,27 +64,56 @@ jobs:
     name: GitHub release
     needs: archive
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the release and upload its assets
+      id-token: write # keyless signing: the workflow's OIDC identity
+      attestations: write # store the build-provenance attestation
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: archive-*
           merge-multiple: true
           path: dist
-      - run: |
+      - name: SHA256SUMS
+        run: |
           set -eu
           cd dist
           cp ../docker-compose.quickstart.yml.example docker-compose.quickstart.yml
           sha256sum einfachllm-*.tar.gz docker-compose.quickstart.yml >SHA256SUMS
           cat SHA256SUMS
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+        with:
+          subject-path: |
+            dist/einfachllm-*.tar.gz
+            dist/docker-compose.quickstart.yml
+            dist/SHA256SUMS
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign SHA256SUMS
+        run: |
+          set -eu
+          cd dist
+          cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+          # Prove the signature verifies the way SECURITY.md tells users to.
+          cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+            --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            SHA256SUMS
+      - name: Publish the release
+        run: |
+          set -eu
+          cd dist
+          set -- einfachllm-*.tar.gz docker-compose.quickstart.yml SHA256SUMS SHA256SUMS.sigstore.json
           if gh release view "$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$VERSION" -R "$GITHUB_REPOSITORY" --clobber einfachllm-*.tar.gz docker-compose.quickstart.yml SHA256SUMS
+            gh release upload "$VERSION" -R "$GITHUB_REPOSITORY" --clobber "$@"
           else
-            gh release create "$VERSION" -R "$GITHUB_REPOSITORY" --title "$VERSION" --generate-notes \
-              einfachllm-*.tar.gz docker-compose.quickstart.yml SHA256SUMS
+            gh release create "$VERSION" -R "$GITHUB_REPOSITORY" --title "$VERSION" --generate-notes "$@"
           fi
 
   image:
@@ -86,39 +127,74 @@ jobs:
             runs-on: ubuntu-24.04-arm
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write # push the per-arch image to GHCR
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: docker/Dockerfile
           platforms: linux/${{ matrix.platform }}
           push: true
           tags: ghcr.io/${{ github.repository }}:${{ github.ref_name }}-${{ matrix.platform }}
-          cache-from: type=gha,scope=${{ matrix.platform }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
+          sbom: true
+          provenance: mode=max
+          no-cache: true
+          pull: true
 
   manifest:
     name: image manifest
     needs: image
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write # push the multi-arch index, its signature and attestation
+      id-token: write # keyless signing: the workflow's OIDC identity
+      attestations: write # store the build-provenance attestation
     steps:
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - run: |
+      - name: Multi-arch index
+        id: index
+        run: |
           set -eu
           image="ghcr.io/$GITHUB_REPOSITORY"
           docker buildx imagetools create \
             -t "$image:${VERSION#v}" -t "$image:latest" \
             "$image:$VERSION-amd64" "$image:$VERSION-arm64"
+          digest="$(docker buildx imagetools inspect "$image:${VERSION#v}" --format '{{json .Manifest}}' | jq -r .digest)"
+          case "$digest" in sha256:*) ;; *) echo "no digest for $image:${VERSION#v}" >&2; exit 1 ;; esac
+          echo "image=$image" >>"$GITHUB_OUTPUT"
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign the image
+        env:
+          REF: ${{ steps.index.outputs.image }}@${{ steps.index.outputs.digest }}
+        run: |
+          set -eu
+          # Sign the digest, never a tag: a tag can be moved after signing.
+          cosign sign --yes "$REF"
+          cosign verify "$REF" \
+            --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+        with:
+          subject-name: ${{ steps.index.outputs.image }}
+          subject-digest: ${{ steps.index.outputs.digest }}
+          push-to-registry: true
