@@ -4,6 +4,7 @@
 </picture>
 
 [![Release](https://img.shields.io/github/v/release/einfachllm/einfachllm?style=flat-square)](https://github.com/einfachllm/einfachllm/releases)
+[![CI](https://github.com/einfachllm/einfachllm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/einfachllm/einfachllm/actions/workflows/ci.yml)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue?style=flat-square)](LICENSE)
 ![Language](https://img.shields.io/badge/Rust-stable-orange?style=flat-square)
 
