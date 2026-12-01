@@ -32,6 +32,11 @@ routing:
       upstream_model: gemma3
       reference_input_price: 0.15
       reference_output_price: 0.60
+    - name: lokal-llama-70b
+      provider: lokal
+      upstream_model: llama3.3:70b
+      reference_input_price: 0.60
+      reference_output_price: 1.80
 governance:
   budget_policies:
     budget-500-lifetime:
@@ -40,6 +45,12 @@ governance:
     budget-200-month:
       windows:
         - { amount: 200.0, period: calendar_month }
+    budget-80-month:
+      windows:
+        - { amount: 80.0, period: calendar_month }
+    budget-350-month:
+      windows:
+        - { amount: 350.0, period: calendar_month }
 access:
   login:
     session_cookie_secure: false
@@ -53,6 +64,18 @@ tenancy:
     - id: produkt
       org: muster
       name: Produktteam
+      budget_policy: budget-200-month
+    - id: service
+      org: muster
+      name: Kundenservice
+      budget_policy: budget-350-month
+    - id: recht
+      org: muster
+      name: Recht & Compliance
+      budget_policy: budget-80-month
+    - id: data
+      org: muster
+      name: Data & Analytics
       budget_policy: budget-200-month
   users:
     - id: alice
