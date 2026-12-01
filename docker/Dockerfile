@@ -4,7 +4,7 @@
 # docker-compose.yml.example).
 
 # Build the admin SPA (Vite) — it ships in the image so /admin/app works.
-FROM node:26-slim AS frontend
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS frontend
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
@@ -14,7 +14,7 @@ RUN npm run build   # outputs to /frontend/dist via vite.config.ts
 
 # Build the documentation site (VitePress) — it ships in the image so /docs
 # works. The base path must match the mount, or every asset link 404s.
-FROM node:26-slim AS site
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS site
 WORKDIR /site
 COPY site/package.json site/package-lock.json ./
 RUN npm ci
@@ -29,7 +29,7 @@ RUN SITE_BASE=/docs/ npm run build
 # Build the gateway (rust/dataplane, a cargo workspace: the einfachllm-core
 # library plus the einfachllm binary). Same Debian release as the runtime
 # stage, so the glibc it links against is the one it runs on.
-FROM rust:1-slim-bookworm AS gateway
+FROM rust:1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS gateway
 WORKDIR /gateway
 COPY rust/dataplane/Cargo.toml rust/dataplane/Cargo.lock ./
 COPY rust/dataplane/core ./core
@@ -37,7 +37,7 @@ COPY rust/dataplane/dataplane ./dataplane
 RUN cargo build --release --locked
 
 
-FROM debian:bookworm-slim AS runtime
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS runtime
 # TLS roots for the upstreams, the IdP and the S3 archives; tzdata for the
 # calendar-period budgets. The base image lags Debian security updates, so
 # upgrade in place: the Trivy gate fails the build on a fixable HIGH.
