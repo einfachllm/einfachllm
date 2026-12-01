@@ -12,3 +12,4 @@ site/en/reference
 postman
 *.md
 !README.md
+!CHANGELOG.md
