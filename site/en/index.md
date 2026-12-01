@@ -237,12 +237,12 @@ claude
       usage view down to the team budget.
     </p>
     <figure class="landing-frame landing-shot-wide">
-      <img :src="withBase('/img/ui-playground-en.png')"
-           alt="einfachllm web UI: the playground compares two models with their answers and measurements"
-           width="2360" height="1628" loading="lazy">
+      <img :src="withBase('/img/ui-dashboard-en.png')"
+           alt="einfachllm dashboard: provider health, requests, cost, latency and tokens with the change against the previous day, token trend by model, budgets and the local vs. cloud share"
+           width="2880" height="1826" loading="lazy">
       <figcaption>
-        The playground compares an EU cloud model and a local model on
-        latency, tokens and cost. Example data, figures are illustrative.
+        The dashboard: traffic, cost and health of every team at a glance,
+        compared with the previous day. Example data, figures are illustrative.
       </figcaption>
     </figure>
     <div class="landing-grid landing-grid-shots">

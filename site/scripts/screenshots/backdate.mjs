@@ -1,8 +1,10 @@
-// Spread the demo traffic over the last 24 hours (run.sh, gateway stopped).
+// Spread the demo traffic over the last 48 hours (run.sh, gateway stopped).
 //
 // run.sh sends every demo request within a minute, so the usage trend would be
 // a single point. This moves each usage row to a random time in one of the
-// previous 23 hours, weighted towards a working day (CET), and moves the
+// previous 47 hours, weighted towards a working day (CET) and with the older
+// day at 80 % of the newer one (so the dashboard's "vs previous" deltas show
+// modest growth instead of "new"), and moves the
 // hourly rollup's watermark before the oldest row so the aggregator rolls the
 // moved hours up on the next start instead of reading an empty rollup.
 // Costs, tokens and budget spend are untouched: they are the gateway's own.
@@ -19,11 +21,13 @@ const fmt = (d) => d.toISOString().replace("T", " ").replace("Z", "").padEnd(26,
 const hourOf = (d) => new Date(Math.floor(d.getTime() / 3_600_000) * 3_600_000);
 
 const newest = rows.map((r) => parse(r.ts)).reduce((a, b) => (a > b ? a : b));
-const hours = Array.from({ length: 23 }, (_, i) => hourOf(new Date(newest.getTime() - (i + 1) * 3_600_000)));
+const hours = Array.from({ length: 47 }, (_, i) => hourOf(new Date(newest.getTime() - (i + 1) * 3_600_000)));
+const older = (h) => newest.getTime() - h.getTime() > 24 * 3_600_000;
 const weight = (h) => {
   const cet = (h.getUTCHours() + 1) % 24;
-  if (cet < 7 || cet >= 20) return 0.15;
-  return (cet >= 9 && cet < 12) || (cet >= 13 && cet < 17) ? 1 : 0.55;
+  const day = older(h) ? 0.8 : 1;
+  if (cet < 7 || cet >= 20) return 0.15 * day;
+  return ((cet >= 9 && cet < 12) || (cet >= 13 && cet < 17) ? 1 : 0.55) * day;
 };
 const total = hours.reduce((sum, h) => sum + weight(h), 0);
 const pick = () => {
@@ -39,4 +43,4 @@ const oldest = hours[hours.length - 1];
 const watermark = fmt(new Date(oldest.getTime() - 3_600_000)).slice(0, 13) + ":00";
 db.prepare("UPDATE rollup_watermarks SET watermark = ? WHERE name = 'usage_hourly'").run(watermark);
 db.exec("COMMIT");
-console.log(`spread ${rows.length} rows over 23 hours; rollup watermark ${watermark}`);
+console.log(`spread ${rows.length} rows over 47 hours; rollup watermark ${watermark}`);

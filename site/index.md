@@ -237,12 +237,12 @@ claude
       eigenen Ausgabenübersicht bis zum Team-Budget.
     </p>
     <figure class="landing-frame landing-shot-wide">
-      <img :src="withBase('/img/ui-playground-de.png')"
-           alt="einfachllm-Weboberfläche: Playground vergleicht zwei Modelle mit Antworten und Messwerten"
-           width="2360" height="1724" loading="lazy">
+      <img :src="withBase('/img/ui-dashboard-de.png')"
+           alt="einfachllm-Dashboard: Provider-Status, Anfragen, Kosten, Latenz und Tokens mit Veränderung zum Vortag, Token-Trend nach Modell, Budgets und Anteil lokal vs. Cloud"
+           width="2880" height="1866" loading="lazy">
       <figcaption>
-        Der Playground vergleicht ein EU-Cloud- und ein lokales Modell mit
-        Antwortzeit, Tokens und Kosten. Beispieldaten, Zahlen sind illustrativ.
+        Das Dashboard: Verkehr, Kosten und Zustand aller Teams auf einen Blick,
+        im Vergleich zum Vortag. Beispieldaten, Zahlen sind illustrativ.
       </figcaption>
     </figure>
     <div class="landing-grid landing-grid-shots">

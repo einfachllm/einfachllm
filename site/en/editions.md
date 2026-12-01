@@ -43,22 +43,14 @@ description: einfachllm Community Edition (AGPL-3.0, free), enterprise modules u
       <a class="landing-btn" href="reference/quickstart">Get started</a>
     </div>
     <div class="landing-edition landing-edition-featured">
-      <h2>Enterprise</h2>
-      <p class="landing-edition-price">Commercial license · on request</p>
-      <p>Everything in Community, plus add-on modules and license terms for companies.</p>
+      <h2>Support &amp; SLA</h2>
+      <p class="landing-edition-price">With a commercial license · on request</p>
+      <p>Everything in Community, plus license terms, add-on modules and committed operations for companies.</p>
       <ul>
         <li>Commercial license instead of AGPL obligations<small>keep your changes private, white-label</small></li>
         <li>EU AI Act module<small>AI inventory, risk classes, evidence from the audit log — in development</small></li>
         <li>Advanced security module for agents<small>in development</small></li>
         <li>Further integration modules on demand</li>
-      </ul>
-      <a class="landing-btn landing-btn-brand" href="mailto:info@levchenko-it.com?subject=einfachllm%20Enterprise">Get in touch</a>
-    </div>
-    <div class="landing-edition">
-      <h2>Support &amp; SLA</h2>
-      <p class="landing-edition-price">With a commercial license · on request</p>
-      <p>Committed operations for customers with a commercial license.</p>
-      <ul>
         <li>SLA with guaranteed response times</li>
         <li>Prioritized bug fixing</li>
         <li>Long-term-support releases with security backports</li>
@@ -66,7 +58,7 @@ description: einfachllm Community Edition (AGPL-3.0, free), enterprise modules u
         <li>Early security advisories</li>
         <li>Help with integration and operations</li>
       </ul>
-      <a class="landing-btn" href="mailto:info@levchenko-it.com?subject=einfachllm%20Support">Request a quote</a>
+      <a class="landing-btn landing-btn-brand" href="mailto:info@levchenko-it.com?subject=einfachllm%20Support%20%26%20SLA">Request a quote</a>
     </div>
   </div>
 

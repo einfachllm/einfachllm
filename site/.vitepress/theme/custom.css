@@ -250,7 +250,7 @@
 
 /* Screenshot showcase: wide usage shot beside the portrait sign-in shot. */
 .landing-grid-shots {
-  grid-template-columns: 1.55fr 1fr;
+  grid-template-columns: 1fr 1fr;
   align-items: start;
 }
 
