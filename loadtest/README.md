@@ -213,6 +213,79 @@ those numbers describe the database, not the admission logic. At 50 req/s
 with realistic answers the path is healthy: the gateway's own share is 3.7 ms
 p50 / 7.1 ms p99, time to first token p99 309 ms, no errors.
 
+### Guardrails, budgets and rate limits across targets
+
+Only some of the measured gateways enforce all three controls in their OSS
+build, and the scoping differs. Nothing here is inferred from marketing pages;
+each row states what the target's own API accepted or refused.
+
+| target | input guardrail | rpm / rate limit | money budget | enforced where |
+|---|---|---|---|---|
+| `einfachllm` | in-process regex, presidio or lakera step | Redis, exact across pods | team / member / model, spend read live from Postgres | team policy (seed) |
+| `litellm` | presidio over HTTP (analyzer + anonymizer); **global only** | per key (Postgres) | per key, `budget_duration` (Postgres) | key; key-level guardrails answer 403 without a license |
+| `bifrost` | not in the OSS build | per virtual key | per virtual key (`budgets`) | virtual key |
+| `new-api` | sensitive-words filter, off by default | per token / channel | wallet quota | channel + token |
+| `kong` | no (`ai-prompt-guard` is Enterprise) | `rate-limiting` plugin (OSS) | no (`ai-rate-limiting-advanced` is Enterprise) | plugin |
+| `portkey` | built-in guardrails | no server-side counters | no (announced for 2.0, not in 1.15.2) | client headers |
+
+`LOADTEST_HOT=1` turns the per-target controls on for `litellm`; `LOADTEST_TEAM`
+selects the policy-bearing team for `einfachllm`. The other targets have no hot
+path wired yet - their rows are the reason to say so instead of pretending the
+comparison covers them.
+
+### LiteLLM hot path (scenario 10)
+
+```bash
+LOADTEST_HOT=1 ./run.sh run 10 -p small -t litellm -e RATE=5 -e ANSWER_SECONDS=2.5
+```
+
+`target_pre_up` generates the mounted `config.yaml` from
+`targets/litellm/config.yaml`: with the presidio block for a hot run, without
+it otherwise, because LiteLLM OSS cannot scope a guardrail per key (`POST
+/key/generate` with `guardrails: [...]` answers 403) and `default_on` applies
+it to every key. A hot key also carries `max_budget: 10000`,
+`budget_duration: "1d"` and `rpm_limit: 100000`. The two presidio containers
+share `MON_CPUSET` and add ~1.25 GiB to the profile's memory total.
+
+Measured on `small` (one repetition per cell, scenario 10, streaming, ~2.3 s
+answers, prompt with an email and an IBAN):
+
+At 20 req/s - a rate simplyllm holds comfortably and LiteLLM does not:
+
+| run | achieved | p50 | p99 | TTFT p99 | gateway CPU | memory | dropped |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| einfachllm, plain key | 20.0 req/s | 2,420 ms | 2,452 ms | 304 ms | 12.0% | 15 MiB | 0 |
+| einfachllm, hot team | 20.0 req/s | 2,423 ms | 2,436 ms | 309 ms | 13.2% | 15 MiB | 0 |
+| LiteLLM, plain key | 13.8 req/s | 44,995 ms | 78,595 ms | 41,919 ms | 99.3% | 1,379 MiB | 778 |
+| LiteLLM, hot key | 10.3 req/s | 38,914 ms | 64,197 ms | 64,197 ms | 95.1% | 1,175 MiB | 713 |
+
+At 5 req/s - the rate both hold, so the controls' own cost shows:
+
+| run | achieved | p50 | p99 | TTFT p99 | gateway CPU | memory | dropped |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| einfachllm, plain key | 5.01 req/s | 2,424 ms | 2,438 ms | 303 ms | 3.9% | 8.8 MiB | 0 |
+| einfachllm, hot team | 5.01 req/s | 2,423 ms | 2,437 ms | 306 ms | 4.5% | 7.9 MiB | 0 |
+| LiteLLM, plain key | 5.01 req/s | 2,455 ms | 2,525 ms | 386 ms | 46.9% | 1,056 MiB | 0 |
+| LiteLLM, hot key | 5.01 req/s | 2,526 ms | 2,622 ms | 2,622 ms | 49.8% | 1,015 MiB | 0 |
+
+- **The controls are cheap where they belong**, on simplyllm: the full path
+  (guardrail, rpm, team and member budget) costs +0.6 points of CPU and
+  1.7-3.6 ms of the gateway's own share; the 2.3 s upstream dominates both
+  ends of the table, and nothing is dropped.
+- **LiteLLM's limit at this profile is its streaming path, not the
+  guardrail**: 100-chunk answers cost ~47% of one core at 5 req/s without any
+  policy, and at 20 req/s the proxy saturates and queues (13.8 of 20 req/s,
+  p50 45 s). Adding the controls raises p50 by 71 ms and cuts the saturated
+  rate from 13.8 to 10.3 req/s.
+- **The guardrail class differs and the numbers must be read that way**:
+  simplyllm scans in-process (regex), LiteLLM calls presidio's analyzer and
+  anonymizer over HTTP - ~47 ms of analyzer CPU per request, 785 MiB next to
+  the proxy. That is LiteLLM's OSS-default PII path, not a rig artefact.
+- **Memory** follows the same split: 8-15 MiB against ~1 GiB (proxy alone),
+  before presidio's 785 MiB.
+- The tail (TTFT p99 2,622 ms for LiteLLM hot) is a stalled first byte from
+  the external detector, not the median: p50 moved by 71 ms.
+
 ### Reading the maximum (scenario 03)
 
 Each plateau is measured separately. A step meets the SLO when:

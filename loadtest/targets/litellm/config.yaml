@@ -34,3 +34,18 @@ model_list:
 
 litellm_settings:
   drop_params: true
+
+# Hot path (LOADTEST_HOT=1). Only keys that name this guardrail run it, so
+# scenario 01 on a plain key stays comparable. Presidio is LiteLLM's PII
+# masking guardrail: pre_call, analyzer then anonymizer, both over HTTP.
+guardrails:
+  - guardrail_name: "loadtest-pii"
+    litellm_params:
+      guardrail: presidio
+      mode: "pre_call"
+      default_on: true
+      presidio_language: "en"
+      pii_entities_config:
+        EMAIL_ADDRESS: "MASK"
+        IBAN_CODE: "MASK"
+        CREDIT_CARD: "MASK"
