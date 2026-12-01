@@ -115,6 +115,7 @@ file lists its knobs and defaults.
 | `07-limits` | per-model rate limit correctness under load | fake-limited | constant rate |
 | `08-failover` | fallback with a 20%-failing first target | fake-failover | constant rate |
 | `09-budgets` | per-model money budget correctness under load | fake-budget | constant rate |
+| `10-hot-path` | the full admission path per request: auth, rpm, budget, guardrail, usage | fake-realistic | constant rate |
 
 `./run.sh suite -p PROFILE` runs 00-04 and 06-09 one after another, each with
 its defaults. Add `--with-soak` to include 05.
@@ -159,6 +160,58 @@ not a broken ceiling. The price is a test precondition so the ceiling is
 reachable inside a run - like New API's raised wallet - not a statement about
 real prices. `report.md` shows the expected count next to the measured 2xx and
 429 counts.
+
+### The full request path (scenario 10)
+
+Throughput scenarios keep the admission path short on purpose. `10-hot-path`
+keeps it long: the key belongs to the `loadtest-hot` team, which the seed
+config gives an rpm policy, a team and per-member money budget and an input
+guardrail policy (regex for email/IBAN/credit card, redacting; plus a
+denylist in `log` mode). Every request therefore walks
+
+```
+key lookup in Postgres -> model allowlist -> region ceiling -> Redis rpm
+bucket -> Postgres budget spend read -> guardrail scan + redaction ->
+upstream -> usage write
+```
+
+The prompt carries an email and an IBAN, so the regex step matches and
+redacts on every request rather than only scanning; the hits land as
+`guardrail.redact` audit rows. Answers come from `fake-realistic` over a
+stream, so the run also holds open streams and reports time to first token.
+
+```bash
+LOADTEST_TEAM=loadtest-hot LOADTEST_USER=loadtest-hot-svc \
+  ./run.sh run 10 -p medium --replicas 2
+# compare with the same rate on the plain team:
+./run.sh run 10 -p medium --replicas 2 -e RATE=50 -e ANSWER_SECONDS=2.5
+```
+
+Run it against the plain team when you want the price of the controls: same
+scenario, same model, no guardrail, no budget, no team rpm. The plain
+`loadtest` team stays free of policies so the throughput scenarios remain
+comparable with earlier runs. `LOADTEST_TEAM` / `LOADTEST_USER` only change
+whose key the rig mints; everything else is the seed config.
+
+#### What the path costs (`small`, one repetition each)
+
+| run | rate | p50 | p99 | gateway CPU | Postgres CPU | dropped |
+|---|---|---:|---:|---:|---:|---:|
+| `01`, plain team | 200 req/s | 0.61 ms | 1.71 ms | 6.4% | ~3% | 0 |
+| `01`, `loadtest-guard`: guardrail + rpm only | 200 req/s | 0.89 ms | 1.86 ms | 8.4% | 3.5% | 0 |
+| `01`, `loadtest-hot`: guardrail + rpm + budget | 200 req/s | 7,140 ms | 14,197 ms | 12.1% | 89% | 3,140 |
+| `10`, `loadtest-hot`, streaming, realistic answers | 50 req/s | 2,421 ms | 2,434 ms | 24.2% | – | 0 |
+
+The input guardrail and the Redis rpm bucket are cheap: +0.15 ms p99 and two
+points of CPU at 200 req/s. The money budget is the control that costs
+database capacity. Each budgeted scope reads its spend window live from
+Postgres (no cache — by design), so a team budget plus a member budget is two
+`sum(cost)` queries per request, each scanning the rows the window has
+accumulated. At 200 req/s on the `small` profile one Postgres core saturates
+and the gateway waits for it (12% gateway CPU, three seconds of queueing), so
+those numbers describe the database, not the admission logic. At 50 req/s
+with realistic answers the path is healthy: the gateway's own share is 3.7 ms
+p50 / 7.1 ms p99, time to first token p99 309 ms, no errors.
 
 ### Reading the maximum (scenario 03)
 

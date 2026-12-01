@@ -65,10 +65,14 @@ export const status5xx = new Counter('status_5xx');
 export const statusNet = new Counter('status_network_error');
 
 // Built once per VU in the init context: the prompt is the same bytes for
-// every request, so the request size is a controlled variable.
+// every request, so the request size is a controlled variable. `PROMPT_EXTRA`
+// appends fixed text without changing PROMPT_BYTES, e.g. a guardrail hit.
 const PROMPT_BYTES = envInt('PROMPT_BYTES', 512);
 const MAX_TOKENS = envInt('MAX_TOKENS', 256);
-const PROMPT = 'lorem ipsum dolor sit amet '.repeat(Math.ceil(PROMPT_BYTES / 27)).slice(0, PROMPT_BYTES);
+const PROMPT_EXTRA = envStr('PROMPT_EXTRA', '');
+const PROMPT =
+  'lorem ipsum dolor sit amet '.repeat(Math.ceil(PROMPT_BYTES / 27)).slice(0, PROMPT_BYTES) +
+  PROMPT_EXTRA;
 
 export function chatBody(model, stream) {
   const body = {

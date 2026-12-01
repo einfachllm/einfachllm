@@ -108,6 +108,35 @@ governance:
       windows:
         - amount: 10
           period: day
+    # Scenario 10 (`loadtest-hot` team only): a ceiling high enough never to
+    # refuse, but present, so every request pays the Postgres spend read the
+    # budget check performs.
+    loadtest-hot-budget:
+      windows:
+        - amount: 10000
+          period: day
+    loadtest-hot-member-budget:
+      windows:
+        - amount: 5000
+          period: day
+  # Scenario 10: an rpm policy on the hot-path team. 100k/min never refuses at
+  # load-test rates; it keeps the Redis bucket on the request path.
+  limit_policies:
+    loadtest-hot-rpm:
+      rpm: 100000
+  # Scenario 10: input guardrails. The regex step scans every request body and
+  # redacts PII; the denylist step exercises the audit-log path without
+  # blocking. Both run on-prem, on the request path, before dispatch.
+  guardrails:
+    policies:
+      loadtest-hot:
+        steps:
+          - type: regex
+            mode: redact
+            entities: [email, iban, credit_card]
+          - type: denylist
+            mode: log
+            terms: ["Project Nimbus"]
 
 observability:
   # Every successful /v1 answer carries `Server-Timing: gateway;dur=…,
@@ -129,6 +158,24 @@ tenancy:
     - id: loadtest
       org: loadtest
       name: Load Test Team
+    # Scenario 10: the same org, but every request walks the full path - the
+    # team carries an rpm policy, a team and per-member money budget and the
+    # input guardrail policy above. The plain team above stays free of them so
+    # throughput scenarios stay comparable with earlier runs.
+    - id: loadtest-hot
+      org: loadtest
+      name: Load Test Hot Path
+      limit_policy: loadtest-hot-rpm
+      budget_policy: loadtest-hot-budget
+      member_budget_policy: loadtest-hot-member-budget
+      guardrail_policy: loadtest-hot
+    # Isolation case for scenario 10: guardrail and rpm, but no money budget,
+    # so a run separates "guardrail + rate limit" from "budget spend read".
+    - id: loadtest-guard
+      org: loadtest
+      name: Load Test Guardrails
+      limit_policy: loadtest-hot-rpm
+      guardrail_policy: loadtest-hot
   users:
     - id: loadtest-svc
       org: loadtest
@@ -136,3 +183,15 @@ tenancy:
       role: member
       teams:
         - loadtest
+    - id: loadtest-hot-svc
+      org: loadtest
+      type: service
+      role: member
+      teams:
+        - loadtest-hot
+    - id: loadtest-guard-svc
+      org: loadtest
+      type: service
+      role: member
+      teams:
+        - loadtest-guard
