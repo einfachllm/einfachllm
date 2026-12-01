@@ -1,0 +1,67 @@
+{
+  "$schema": "https://www.getbifrost.ai/schema",
+  "client": {
+    "enforce_auth_on_inference": true,
+    "enable_logging": false,
+    "disable_content_logging": true,
+    "drop_excess_requests": false
+  },
+  "framework": {
+    "pricing": {
+      "live_models_sync_interval": 0,
+      "mcp_library_sync_interval": 0
+    }
+  },
+  "providers": {
+    "openai": {
+      "keys": [
+        {
+          "name": "fake-primary",
+          "value": "env.FAKE_UPSTREAM_KEY",
+          "models": [
+            "fake-fast",
+            "fake-realistic",
+            "fake-slow",
+            "fake-flaky",
+            "fake-limited",
+            "fake-failover"
+          ],
+          "weight": 1
+        }
+      ],
+      "network_config": {
+        "base_url": "http://fake-llm:9000",
+        "allow_private_network": true,
+        "max_retries": 0
+      }
+    }
+  },
+  "config_store": {
+    "enabled": true,
+    "type": "sqlite",
+    "config": {
+      "path": "/tmp/config.db"
+    }
+  },
+  "logs_store": {
+    "enabled": false
+  },
+  "governance": {
+    "virtual_keys": [
+      {
+        "id": "vk-loadtest",
+        "name": "loadtest",
+        "value": "sk-bf-loadtest-0123456789",
+        "is_active": true,
+        "provider_configs": [
+          {
+            "provider": "openai",
+            "weight": 1,
+            "allowed_models": ["*"],
+            "key_ids": ["*"]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -282,6 +282,7 @@ stack at ~14k req/s).
 | `einfachllm` | built from this checkout | `/health` | `POST /admin/keys` | seed config in `targets/einfachllm/config/` |
 | `litellm` | `litellm/litellm@sha256:ce00096d…` (v1.111.0) | `/health/liveliness` | `POST /key/generate` | Prisma migrations before start; `LITELLM_MEM` defaults to 5g; overhead header differs — see `targets/litellm/target.sh` |
 | `kong` | `kong@sha256:e9b87ddd0e60…` (3.9.5 OSS, EOL) | `/health` | static HS256 JWT from `target.sh` | DB-less; `ai-proxy` in `preserve` mode (not AI Gateway 2.x); `KONG_MEM` defaults to 1g; no overhead header |
+| `bifrost` | `maximhq/bifrost@sha256:5d36913f…` (v2.7.0) | `/health` | static virtual key from `targets/bifrost/config.json` | one Go process; SQLite config store in the container (governance needs it), virtual-key auth, request logging off, bare model names pinned to `openai`; no overhead header |
 | `new-api` | `calciumion/new-api@sha256:3015ce45…` (v1.0.0-rc.52) | `/api/status` | `POST /api/token/:id/key` | SQLite/Postgres store seeded via Admin API; `NEWAPI_MEM` defaults to 1g; global rate limits and wallet quota removed for the run; no overhead header |
 | `portkey` | `portkeyai/gateway@sha256:97f094d9…` (v1.15.2) | `/` | none in OSS | Node/Hono; provider + upstream from client headers injected by `target.sh`; no inbound auth; `PORTKEY_MEM` defaults to 512m; no overhead header |
 

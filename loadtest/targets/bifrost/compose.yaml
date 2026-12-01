@@ -1,0 +1,44 @@
+# Target "bifrost": Bifrost OSS v2.7.0 (maximhq/bifrost), pinned by the
+# multi-arch index digest. One Go process; no Bifrost cloud, no plugins.
+#
+# Not file-only mode: inbound auth lives in the governance plugin, and the
+# plugin needs a config store. So config.json seeds a SQLite config store at
+# /tmp/config.db inside the container, which is dropped together with the
+# container on every fresh run. /app/data itself is mounted read-only.
+#
+# Auth is real: the load traffic carries the virtual key from config.json.
+# That key is pinned to the `openai` provider, which is also what resolves the
+# bare model names the scenarios send - Bifrost wants `provider/model`
+# otherwise. Without a key the gateway answers 401.
+#
+# Request logging is off (client.enable_logging: false, logs_store disabled),
+# so the request path writes no database row. Bifrost fetches its pricing
+# datasheet from getbifrost.ai at startup; nothing on the request path leaves
+# the host, and the background model/MCP refreshes are disabled in config.json.
+services:
+  gateway:
+    image: maximhq/bifrost@sha256:5d36913face05d0c55119846fd4bba12f1f7f973b8db40a9df8ff606aad01bfc
+    environment:
+      APP_HOST: 0.0.0.0
+      APP_PORT: "8000"
+      # Access logging is per request on info; keep the same quiet level as
+      # the other targets.
+      LOG_LEVEL: warn
+      LOG_STYLE: json
+      # fake-llm ignores the bearer; Bifrost needs a non-empty provider key.
+      FAKE_UPSTREAM_KEY: sk-fake-upstream-not-secret
+    cpuset: "${GATEWAY_CPUSET:?}"
+    cpus: ${GATEWAY_CPUS:?}
+    mem_limit: ${BIFROST_MEM:-512m}
+    memswap_limit: ${BIFROST_MEM:-512m}
+    ulimits:
+      nofile:
+        soft: ${CONTAINER_NOFILE:-65536}
+        hard: ${CONTAINER_NOFILE:-65536}
+    depends_on:
+      fake-llm:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8000}:8000"
+    volumes:
+      - ./targets/bifrost/config.json:/app/data/config.json:ro
