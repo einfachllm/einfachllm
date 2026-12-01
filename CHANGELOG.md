@@ -21,6 +21,15 @@ under **Changed** with a migration note.
   as perpetual, worldwide, irrevocable and sublicensable, and passes to a
   successor the project's rights are transferred to.
 
+### Security
+- Updated dependencies with RustSec advisories: `lettre` 0.11.24 (SMTP
+  command and STARTTLS response injection, address rewriting, denial of
+  service), `url` 2.5.9, `rustls-webpki` 0.103.17 and `webpki-roots` /
+  `webpki-root-certs` 1.0.12 (distrusted emSign intermediates),
+  `crypto-bigint` 0.7.11 and `ctutils` 0.4.8 (timing side channels); yanked
+  `wnaf` 0.14.0 replaced. With `lettre` 0.11.24 a mailed invitation no longer
+  ends in a spurious empty line (the old SMTP client always added one).
+
 ## [0.3.0] - 2026-11-29
 
 First public release.
