@@ -1,0 +1,47 @@
+# OpenSSF Scorecard: grades the repository's supply-chain practices (pinned
+# dependencies, token permissions, branch protection, signed releases, ...).
+# Results go to the Security tab and are published to the public Scorecard API
+# that backs the README badge.
+#
+# Scorecard's publish step requires the workflow to contain only this job, the
+# top-level permissions to be read-only, and every step to be an action pinned
+# by commit SHA (no `run:` steps).
+
+name: Scorecard
+
+on:
+  # Re-grade when the branch protection rules change.
+  branch_protection_rule:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 5 * * 2"
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  analysis:
+    name: Scorecard analysis
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      security-events: write # upload results to the Security tab
+      id-token: write # publish results to the Scorecard API
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scorecard-sarif
+          path: results.sarif
+          retention-days: 5
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: results.sarif

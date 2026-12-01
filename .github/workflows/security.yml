@@ -1,0 +1,105 @@
+# Dependency and image scanning.
+#
+# - cargo-deny (every PR and push, plus daily): RustSec advisories, the
+#   license allowlist, banned crates and allowed sources, per
+#   rust/dataplane/deny.toml. On a pull request the advisories check reports
+#   but does not block, so a new advisory against an untouched crate does not
+#   fail an unrelated PR; on main and on the daily run it fails.
+# - Trivy (push to main, daily, by hand): builds the image from the
+#   Dockerfile and scans it. Every finding goes to the Security tab (SARIF);
+#   the job fails on a fixable CRITICAL or HIGH finding. Not on pull
+#   requests: the image build takes as long as a release build.
+#
+# Nothing here publishes anything. Actions are pinned to full commit SHAs, and
+# the Trivy binary to an exact version: the trivy-action tags were hijacked in
+# March 2026 (GHSA-69fq-xp46-6x23), so a moving tag is not trusted here.
+
+name: Security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # New advisories appear without a commit; check main every day.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  cargo-deny:
+    name: cargo-deny (${{ matrix.checks }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        checks:
+          - advisories
+          - bans licenses sources
+    continue-on-error: ${{ github.event_name == 'pull_request' && matrix.checks == 'advisories' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: rust/dataplane/Cargo.toml
+          command: check ${{ matrix.checks }}
+
+  image:
+    name: Trivy image scan
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      security-events: write # upload the SARIF report to the Security tab
+    env:
+      TRIVY_VERSION: v0.77.0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Build the image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: docker/Dockerfile
+          load: true
+          pull: true
+          tags: einfachllm:scan
+          cache-from: type=gha,scope=security-scan
+          cache-to: type=gha,mode=max,scope=security-scan
+      - name: Scan (report)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          image-ref: einfachllm:scan
+          format: sarif
+          output: trivy.sarif
+          ignore-unfixed: true
+          exit-code: "0"
+      - name: Upload to the Security tab
+        if: always()
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-image
+      - name: Scan (gate on fixable CRITICAL/HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: ${{ env.TRIVY_VERSION }}
+          image-ref: einfachllm:scan
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          skip-setup-trivy: true

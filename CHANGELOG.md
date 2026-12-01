@@ -11,15 +11,33 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- Signed releases: the release workflow attests build provenance for the
+  archives and `SHA256SUMS`, signs `SHA256SUMS` with cosign
+  (`SHA256SUMS.sigstore.json`), and signs the image digest with cosign plus a
+  provenance attestation and an SBOM. `SECURITY.md` shows how to verify them.
+- Security scanning in CI: `cargo deny` (RustSec advisories, license
+  allowlist, crates.io-only sources; `rust/dataplane/deny.toml`), a Trivy
+  scan of the image and OpenSSF Scorecard.
 - The admin SPA sidebar shows the attribution and source offer the NOTICE's
   AGPL section 7(b) term requires: "einfachllm · AGPL-3.0 · Source code".
 
 ### Changed
+- Release workflow: least-privilege token scopes per job, no build caches,
+  every action pinned to a commit SHA (all workflows).
 - Oleksandr Levchenko is named as licensor and copyright holder in `NOTICE`,
   `docs/licensing.md`, the README and the package metadata.
 - Contributor License Agreement 2.1: the license to the Maintainer is stated
   as perpetual, worldwide, irrevocable and sublicensable, and passes to a
   successor the project's rights are transferred to.
+
+### Security
+- Updated dependencies with RustSec advisories: `lettre` 0.11.24 (SMTP
+  command and STARTTLS response injection, address rewriting, denial of
+  service), `url` 2.5.9, `rustls-webpki` 0.103.17 and `webpki-roots` /
+  `webpki-root-certs` 1.0.12 (distrusted emSign intermediates),
+  `crypto-bigint` 0.7.11 and `ctutils` 0.4.8 (timing side channels); yanked
+  `wnaf` 0.14.0 replaced. With `lettre` 0.11.24 a mailed invitation no longer
+  ends in a spurious empty line (the old SMTP client always added one).
 
 ## [0.3.0] - 2026-11-29
 

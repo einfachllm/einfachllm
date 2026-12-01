@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
 description = "einfachllm: the EU-sovereign, OpenAI-compatible LLM gateway — one binary serving /v1, the MCP and A2A gateways, the admin API and SPA."
 
 [dependencies]
