@@ -39,8 +39,10 @@ RUN cargo build --release --locked
 
 FROM debian:bookworm-slim AS runtime
 # TLS roots for the upstreams, the IdP and the S3 archives; tzdata for the
-# calendar-period budgets.
+# calendar-period budgets. The base image lags Debian security updates, so
+# upgrade in place: the Trivy gate fails the build on a fixable HIGH.
 RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends ca-certificates tzdata \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 app

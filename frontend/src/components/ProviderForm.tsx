@@ -496,7 +496,7 @@ export function ProviderForm({
                 value={draft.google_service_account_json}
                 onChange={(e) => set({ google_service_account_json: e.target.value })}
                 placeholder={
-                  '{\n  "type": "service_account",\n  "client_email": "…@…iam.gserviceaccount.com",\n  "private_key": "-----BEGIN PRIVATE KEY-----\\n…-----END PRIVATE KEY-----\\n"\n}'
+                  '{\n  "type": "service_account",\n  "client_email": "…",\n  "private_key": "…"\n}'
                 }
                 className="w-full resize-y rounded-md border border-line bg-white px-3 py-2 font-mono text-xs caret-accent outline-none placeholder:text-ink-65 hover:border-line-strong focus:border-accent"
               />
