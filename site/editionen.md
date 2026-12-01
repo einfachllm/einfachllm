@@ -43,22 +43,14 @@ description: einfachllm Community Edition (AGPL-3.0, kostenlos), Enterprise-Modu
       <a class="landing-btn" href="en/reference/quickstart">Jetzt starten</a>
     </div>
     <div class="landing-edition landing-edition-featured">
-      <h2>Enterprise</h2>
-      <p class="landing-edition-price">Kommerzielle Lizenz · auf Anfrage</p>
-      <p>Alles aus Community, dazu Zusatzmodule und Lizenzbedingungen für Unternehmen.</p>
+      <h2>Support &amp; SLA</h2>
+      <p class="landing-edition-price">Mit kommerzieller Lizenz · auf Anfrage</p>
+      <p>Alles aus Community, dazu Lizenzbedingungen, Zusatzmodule und verbindlicher Betrieb für Unternehmen.</p>
       <ul>
         <li>Kommerzielle Lizenz statt AGPL-Pflichten<small>eigene Änderungen ohne Quelltext-Veröffentlichung, White-Label</small></li>
         <li>EU-AI-Act-Modul<small>KI-Inventar, Risikoklassen, Nachweise aus dem Audit-Log — in Entwicklung</small></li>
         <li>Erweitertes Sicherheitsmodul für Agenten<small>in Entwicklung</small></li>
         <li>Weitere Integrationsbausteine nach Bedarf</li>
-      </ul>
-      <a class="landing-btn landing-btn-brand" href="mailto:info@levchenko-it.com?subject=einfachllm%20Enterprise">Kontakt aufnehmen</a>
-    </div>
-    <div class="landing-edition">
-      <h2>Support &amp; SLA</h2>
-      <p class="landing-edition-price">Mit kommerzieller Lizenz · auf Anfrage</p>
-      <p>Verbindlicher Betrieb für Kunden mit kommerzieller Lizenz.</p>
-      <ul>
         <li>SLA mit zugesicherten Reaktionszeiten</li>
         <li>Priorisierte Fehlerbehebung</li>
         <li>Long-Term-Support-Versionen mit Security-Backports</li>
@@ -66,7 +58,7 @@ description: einfachllm Community Edition (AGPL-3.0, kostenlos), Enterprise-Modu
         <li>Frühzeitige Sicherheitshinweise</li>
         <li>Unterstützung bei Integration und Betrieb</li>
       </ul>
-      <a class="landing-btn" href="mailto:info@levchenko-it.com?subject=einfachllm%20Support">Angebot anfragen</a>
+      <a class="landing-btn landing-btn-brand" href="mailto:info@levchenko-it.com?subject=einfachllm%20Support%20%26%20SLA">Angebot anfragen</a>
     </div>
   </div>
 
