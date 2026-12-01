@@ -17,7 +17,7 @@ under **Changed** with a migration note.
   provenance attestation and an SBOM. `SECURITY.md` shows how to verify them.
 - Security scanning in CI: `cargo deny` (RustSec advisories, license
   allowlist, crates.io-only sources; `rust/dataplane/deny.toml`), a Trivy
-  scan of the image, CodeQL and OpenSSF Scorecard.
+  scan of the image and OpenSSF Scorecard.
 - The admin SPA sidebar shows the attribution and source offer the NOTICE's
   AGPL section 7(b) term requires: "einfachllm · AGPL-3.0 · Source code".
 
