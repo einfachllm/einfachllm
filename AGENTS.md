@@ -97,6 +97,7 @@ Full `cargo test` + clippy + fmt is the final gate; run them with `--locked` bef
 - Setup workspace creation requires global `tenancy:write` and `keys:write`; do not create a team the caller cannot issue its application key for.
 - A rate/token limit **value** is part of its bucket's identity: `BucketStore::refill`, `admit.lua` and `spend.lua` all reset a bucket to full when the limit differs from the stored one. So read the limit from the live config at every bucket interaction, admission and settlement alike, and never carry a config snapshot forward into one — a stale capacity refills the live bucket and hands the whole ceiling back to every caller. The config reads around a request are deliberately not unified.
 - Branch names are always `feature/<kebab>` or `bugfix/<kebab>` off latest `origin/main`, even when the harness assigns a `claude/…` branch; never push to an agent-named branch.
+- A pushed branch gets its PR with a short human-written description (what changed, how it was verified) in the same step; never leave a branch without one, and never put a session link or agent footer in it.
 - Patch scripts that edit source by literal replacement assert `count == 1` on every anchor and save nothing until every anchor matched; a partial run leaves files half-written and the next run's anchors gone.
 - Playground comparisons keep generation settings per model, allow adding or individually removing any model during a conversation, and must not trap mouse-wheel scrolling inside model panels.
 
