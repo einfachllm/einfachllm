@@ -495,9 +495,10 @@ export function ProviderForm({
                 rows={6}
                 value={draft.google_service_account_json}
                 onChange={(e) => set({ google_service_account_json: e.target.value })}
-                placeholder={
-                  '{\n  "type": "service_account",\n  "client_email": "…",\n  "private_key": "…"\n}'
-                }
+                // The field label names the key type; spelling out
+                // "type": "service_account" here makes image secret scanners
+                // (Trivy's gcp-service-account rule) flag the bundled SPA.
+                placeholder={'{\n  "type": "…",\n  "client_email": "…",\n  "private_key": "…"\n}'}
                 className="w-full resize-y rounded-md border border-line bg-white px-3 py-2 font-mono text-xs caret-accent outline-none placeholder:text-ink-65 hover:border-line-strong focus:border-accent"
               />
             </Field>
