@@ -261,7 +261,17 @@ def overhead_source(meta):
         return "no overhead header exposed by Kong OSS (columns stay empty)"
     if target == "new-api":
         return "no overhead header exposed by New API (columns stay empty)"
+    if target == "portkey":
+        return "no overhead header exposed by Portkey OSS (columns stay empty)"
+    if target == "bifrost":
+        return "no overhead header exposed by Bifrost (columns stay empty)"
     return "Server-Timing: arrival until the upstream request is sent"
+
+
+def ttfb_source(meta):
+    if meta.get("target") == "einfachllm":
+        return "Server-Timing"
+    return "no Server-Timing header, stays empty"
 
 
 def render_rep(res):
@@ -312,7 +322,7 @@ def render_rep(res):
     L.append(f"| latency p50 / p95 / p99 / max | {fmt(m['p50_ms'])} / {fmt(m['p95_ms'])} / {fmt(m['p99_ms'])} / {fmt(m['max_ms'])} ms |")
     L.append(f"| time to first byte p50 / p99 | {fmt(m['ttfb_p50_ms'])} / {fmt(m['ttfb_p99_ms'])} ms |")
     L.append(f"| gateway overhead p50 / p99 ({overhead_source(meta)}) | {fmt(m['gw_overhead_p50_ms'], 2)} / {fmt(m['gw_overhead_p99_ms'], 2)} ms |")
-    L.append(f"| upstream TTFB p50 (Server-Timing) | {fmt(m['upstream_ttfb_p50_ms'], 2)} ms |")
+    L.append(f"| upstream TTFB p50 ({ttfb_source(meta)}) | {fmt(m['upstream_ttfb_p50_ms'], 2)} ms |")
     L.append(f"| status 2xx / 429 / other 4xx / 5xx / network | {fmt(m['status_2xx'])} / {fmt(m['status_429'])} / "
              f"{fmt(m['status_4xx_other'])} / {fmt(m['status_5xx'])} / {fmt(m['status_network_error'])} |")
     L.append(f"| max VUs | {fmt(res['vus_max'])} |")
