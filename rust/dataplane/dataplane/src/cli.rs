@@ -1,0 +1,122 @@
+//! The binary's command line.
+//!
+//! Two shapes share one parser. The bare form — `einfachllm --listen ADDR`
+//! — serves a database someone else prepared (the golden test starts it
+//! that way). The subcommands are the operator's: `serve`, `gateway`,
+//! `migrate`, `admin`, `rollup`, `snapshot`, `health`.
+
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(
+    name = "einfachllm",
+    version,
+    about = "EU-sovereign, OpenAI-compatible LLM gateway.",
+    disable_help_subcommand = true
+)]
+pub struct Cli {
+    #[command(subcommand)]
+    pub command: Option<Command>,
+    #[command(flatten)]
+    pub front: FrontArgs,
+}
+
+/// The bare form's arguments: where to listen, and which peers to trust.
+#[derive(Args)]
+pub struct FrontArgs {
+    #[arg(long, env = "DP_LISTEN", default_value = "127.0.0.1:18100")]
+    pub listen: String,
+    /// Peers whose X-Forwarded-* headers are kept (addresses or CIDR networks; `*` = every peer).
+    #[arg(long, value_delimiter = ',')]
+    pub trusted_proxies: Vec<String>,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// bring DATABASE_URL to this binary's schema (no gateway needed)
+    Migrate,
+    /// run the gateway locally (creates config, database and master key on first run)
+    Serve(ServeArgs),
+    /// run the gateway from an existing environment (containers): migrates, seeds, serves
+    Gateway(GatewayArgs),
+    /// manage a running gateway: keys, config, tenancy, audit
+    #[command(long_about = "Admin CLI for a running einfachllm gateway.")]
+    Admin(crate::admin_cli::AdminArgs),
+    /// print the routing snapshot built from the config (sorted JSON; secrets resolved)
+    Snapshot(SnapshotArgs),
+    /// exit 0 when a running gateway answers /health (the container healthcheck)
+    Health(HealthArgs),
+    /// fold the closed hours of usage into the rollup table once (what the server does every interval)
+    Rollup(RollupArgs),
+    /// check the repository's Markdown documentation
+    Docs(DocsArgs),
+    /// print every route, its methods and the access class it enforces (JSON)
+    Routes,
+}
+
+#[derive(Args)]
+pub struct DocsArgs {
+    #[command(subcommand)]
+    pub command: DocsCommand,
+}
+
+#[derive(Subcommand)]
+pub enum DocsCommand {
+    /// report relative links that point at nothing and `#anchors` with no heading
+    Check(DocsCheckArgs),
+}
+
+#[derive(Args)]
+pub struct DocsCheckArgs {
+    /// Markdown files or directories to check (default: docs)
+    pub paths: Vec<PathBuf>,
+}
+
+#[derive(Args)]
+pub struct HealthArgs {
+    /// the health URL to probe
+    #[arg(long, default_value = "http://127.0.0.1:8000/health")]
+    pub url: String,
+}
+
+#[derive(Args)]
+pub struct RollupArgs {
+    /// margin behind now that stays raw (default: the config's `rollup.lag_seconds`)
+    #[arg(long)]
+    pub lag_seconds: Option<f64>,
+}
+
+#[derive(Args)]
+pub struct SnapshotArgs {
+    /// config directory (default: $EINFACHLLM_CONFIG_DIR or ./config)
+    #[arg(long)]
+    pub config_dir: Option<String>,
+}
+
+#[derive(Args)]
+pub struct ServeArgs {
+    /// bind address (default 127.0.0.1)
+    #[arg(long, default_value = "127.0.0.1")]
+    pub host: String,
+    /// bind port (default 8000)
+    #[arg(long, default_value_t = 8000)]
+    pub port: u16,
+    /// config, database and master key location (default: per-user OS path)
+    #[arg(long)]
+    pub data_dir: Option<PathBuf>,
+    /// do not open the admin UI
+    #[arg(long)]
+    pub no_browser: bool,
+}
+
+#[derive(Args)]
+pub struct GatewayArgs {
+    /// bind address (default 0.0.0.0)
+    #[arg(long, default_value = "0.0.0.0")]
+    pub host: String,
+    /// bind port (default 8000)
+    #[arg(long, default_value_t = 8000)]
+    pub port: u16,
+}

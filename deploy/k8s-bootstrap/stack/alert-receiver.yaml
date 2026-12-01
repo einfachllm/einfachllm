@@ -1,0 +1,108 @@
+# Minimal webhook receiver for budget alerts (docs/alerts.md).
+#
+# Logs every POST as one JSON line on stdout and answers 200, which is all the
+# gateway's webhook channel needs. Read the payloads with:
+#   kubectl -n einfachllm logs deploy/einfachllm-alert-receiver -f
+#
+# To use a real Slack/Teams/ntfy webhook instead, set
+# secrets.providerKeys.ALERT_WEBHOOK_URL in your Helm values and upgrade.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: einfachllm-alert-receiver
+  namespace: einfachllm
+data:
+  server.js: |
+    const http = require("http");
+    const MAX_BYTES = 1024 * 1024;
+    const server = http.createServer((req, res) => {
+      if (req.method === "GET") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      let body = "";
+      let truncated = false;
+      req.on("data", (chunk) => {
+        if (body.length < MAX_BYTES) {
+          body += chunk.toString("utf8", 0, MAX_BYTES - body.length);
+        } else {
+          truncated = true;
+        }
+      });
+      req.on("end", () => {
+        console.log(
+          JSON.stringify({
+            ts: new Date().toISOString(),
+            method: req.method,
+            url: req.url,
+            headers: req.headers,
+            body,
+            truncated,
+          })
+        );
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+      });
+    });
+    server.listen(8080, "0.0.0.0", () => console.log("alert receiver on :8080"));
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: einfachllm-alert-receiver
+  namespace: einfachllm
+  labels:
+    app.kubernetes.io/name: einfachllm-alert-receiver
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: einfachllm-alert-receiver
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: einfachllm-alert-receiver
+    spec:
+      containers:
+        - name: receiver
+          image: node:24-slim
+          imagePullPolicy: IfNotPresent
+          command: ["node", "/app/server.js"]
+          ports:
+            - name: http
+              containerPort: 8080
+          volumeMounts:
+            - name: app
+              mountPath: /app
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: app
+          configMap:
+            name: einfachllm-alert-receiver
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: einfachllm-alert-receiver
+  namespace: einfachllm
+  labels:
+    app.kubernetes.io/name: einfachllm-alert-receiver
+spec:
+  selector:
+    app.kubernetes.io/name: einfachllm-alert-receiver
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

@@ -1,0 +1,54 @@
+# Template — the repository ships only *.yml.example files. Copy this one to
+# `docker-compose.redis.yml` (gitignored) and run the commands below against that copy.
+#
+# Redis overlay: exact cross-pod rate limits via a shared counter store
+# (routing.resilience.redis.url; see docs/budgets-and-rate-limits.md).
+#
+#   docker compose -f docker-compose.yml -f docker-compose.redis.yml up --build
+#
+# Then enable the store: on a first start, uncomment
+# routing.resilience.redis.url in config/einfachllm.yaml (the hostname matches
+# the service below). On a stack whose database is already seeded the YAML is
+# ignored (docs/database-metadata.md) — set `routing.resilience.redis.url` on
+# the admin Settings page (or in the Config editor) and publish instead.
+# Either way the store is bound at startup: `docker compose restart gateway`.
+#
+#   routing:
+#     resilience:
+#       redis:
+#         url: redis://redis:6379/0
+#
+# With a single gateway container this changes nothing observable — the point
+# of the shared store is multiple replicas agreeing on one counter. The base
+# compose file puts the gateway behind `gateway-lb`, so scaling needs no extra
+# file (the counters stay exact across instances):
+#
+#   docker compose -f docker-compose.yml -f docker-compose.redis.yml up --build --scale gateway=3
+#
+# Each response then carries `X-Gateway-Upstream: <replica-ip:8000>`, which shows
+# the proxy spreading the requests over the replicas.
+#
+# No persistence, no password: buckets are ephemeral per-minute counters that
+# expire on their own, so a Redis restart just starts counting fresh — the same
+# effect as a gateway pod restart under per-pod limits. The gateway fails open
+# (per-pod counting) whenever Redis is unreachable, so this container is never
+# a hard dependency. A production deployment should still put a password on
+# Redis (redis://:password@host:6379/0, supplied as a ${...} secret ref) and
+# keep it network-gated.
+
+services:
+  redis:
+    image: redis:7-alpine
+    # Counters are disposable (see above): disable snapshotting so Redis never
+    # writes to disk and needs no volume.
+    command: redis-server --save "" --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  gateway:
+    depends_on:
+      redis:
+        condition: service_healthy

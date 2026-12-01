@@ -1,0 +1,9 @@
+{
+  "default": "fake-fast",
+  "profiles": {
+    "fake-fast":      {"ttft_ms": 0,   "inter_token_ms": 0,  "tokens": 16},
+    "fake-realistic": {"ttft_ms": 300, "inter_token_ms": 20, "tokens": 100},
+    "fake-slow":      {"ttft_ms": 500, "inter_token_ms": 50, "tokens": 200},
+    "fake-flaky":     {"ttft_ms": 20,  "inter_token_ms": 0,  "tokens": 16, "error_rate": 0.2, "error_status": 500}
+  }
+}

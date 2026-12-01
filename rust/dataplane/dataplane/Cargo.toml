@@ -1,0 +1,71 @@
+[package]
+name = "einfachllm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "einfachllm: the EU-sovereign, OpenAI-compatible LLM gateway — one binary serving /v1, the MCP and A2A gateways, the admin API and SPA."
+
+[dependencies]
+einfachllm-core = { path = "../core" }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync", "net", "time", "process"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "rustls-tls-native-roots", "blocking"] }
+serde_json = "1"
+sha2 = "0.10"
+hex = "0.4"
+# `protocol: bedrock`: SigV4 request signing (HMAC-SHA256), the base64
+# event payloads and CRC32 framing of Bedrock's event stream, and the
+# percent-encoded model id in the invoke URL. Pinned to 0.12: 0.13 needs
+# digest 0.11 and this crate's sha2 is 0.10.
+hmac = "0.12"
+base64 = "0.23"
+crc32fast = "1"
+percent-encoding = "2"
+futures-util = "0.3"
+# Distinguishes the body-cap rejection (413) from other read errors when the
+# handler buffers a request body against the snapshot's max_request_body_bytes.
+http-body-util = "0.1"
+# access(2): the config editor reports whether a file is writable.
+libc = "0.2"
+# Session affinity hashes the session id with BLAKE2b (digest 8) like the
+# router, so a session lands on the same target from either plane.
+blake2 = "0.11"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "sqlite", "postgres"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+uuid = { version = "1.26.0", features = ["v4"] }
+serde = { version = "1.0.229", features = ["derive"] }
+flate2 = "1.1.10"
+# `default-https-client` is the current HTTPS client (rustls 0.23). The `rustls`
+# feature name pulls the legacy client (hyper 0.14, rustls 0.21 and
+# rustls-webpki 0.101), which Dependabot flags; do not use it.
+aws-sdk-s3 = { version = "1.145.0", default-features = false, features = ["rt-tokio", "default-https-client"] }
+aws-config = { version = "1.12.0", default-features = false, features = ["rt-tokio", "rustls"] }
+opentelemetry = { version = "0.33.0", default-features = false, features = ["metrics", "trace"] }
+opentelemetry_sdk = { version = "0.33.0", default-features = false, features = ["metrics", "trace", "rt-tokio"] }
+opentelemetry-otlp = { version = "0.33.0", default-features = false, features = ["metrics", "trace", "http-proto", "reqwest-blocking-client", "reqwest-rustls"] }
+url = "2.5.8"
+async-stream = "0.3.6"
+clap = { version = "4.6.6", features = ["derive", "env"] }
+
+[dev-dependencies]
+einfachllm-core = { path = "../core", features = ["test-util"] }
+# The golden fake verifies a Vertex JWT-bearer assertion against its pinned
+# public half; `jsonwebtoken` is a normal dependency of the product (core),
+# so this adds no new crate to the tree.
+jsonwebtoken = "11"
+
+# Clippy 1.98's `result_large_err` flags every handler-style signature
+# returning `Result<_, Response>` (axum's Response is >= 128 bytes) — 18 of
+# them across the admin/identity surfaces. Boxing the response is a
+# cross-crate refactor, deferred; the pattern is idiomatic
+# axum and deliberate here.
+[lints.clippy]
+result_large_err = "allow"
+
+# A tiny MCP server over stdio, the golden test's `transport: stdio`
+# upstream: the gateway runs it as a child process and speaks JSON-RPC over
+# its pipes. Test-only; nothing in the product depends on it.
+[[bin]]
+name = "mcp-stdio-fake"
+path = "tests/support/mcp_stdio_fake.rs"

@@ -1,0 +1,116 @@
+# einfachllm config for the load-test stack (loadtest/compose.yaml).
+#
+# Seeds a fresh database once at boot: every provider is the fake LLM
+# (loadtest/fake-llm), whose profile is chosen by `upstream_model`. Nothing
+# here is a secret; the stack is meant for an isolated test machine.
+#
+# Limits are deliberately absent except on `fake-limited`: a throughput run
+# must measure the gateway, not a rate ceiling. Scenario 07 measures the
+# ceiling on purpose.
+
+runtime:
+  currency: EUR
+  caches:
+    key_ttl_seconds: 30
+  http:
+    # Upstream connections per pod; a concurrency run holds one per open
+    # stream, so this is sized above the largest scenario.
+    max_connections: 4000
+    max_keepalive_connections: 1000
+    keepalive_expiry_seconds: 30
+
+routing:
+  providers:
+    - id: fake
+      type: cloud
+      region: eu
+      base_url: http://fake-llm:9000
+    # The flaky profile on its own provider id: its injected errors open this
+    # provider's circuit breaker, never the one in front of `fake`.
+    - id: fake-flaky
+      type: cloud
+      region: eu
+      base_url: http://fake-llm:9000
+
+  models:
+    - name: fake-fast
+      provider: fake
+      upstream_model: fake-fast
+      input_price: 0.10
+      output_price: 0.20
+    - name: fake-realistic
+      provider: fake
+      upstream_model: fake-realistic
+      input_price: 0.10
+      output_price: 0.20
+    - name: fake-slow
+      provider: fake
+      upstream_model: fake-slow
+      input_price: 0.10
+      output_price: 0.20
+    - name: fake-flaky
+      provider: fake-flaky
+      upstream_model: fake-flaky
+      input_price: 0.10
+      output_price: 0.20
+    # The fast profile behind a per-model rate ceiling (governance below).
+    - name: fake-limited
+      provider: fake
+      upstream_model: fake-fast
+      input_price: 0.10
+      output_price: 0.20
+
+  aliases:
+    # Every fifth request on the first target fails; the gateway must fall
+    # back to the second so the client sees no error.
+    - name: fake-failover
+      # Always the flaky target first, the fast one only as fallback.
+      routing: priority
+      targets:
+        - fake-flaky
+        - fake-fast
+      policy:
+        allow_non_eu: false
+        fallback: true
+
+  resilience:
+    first_byte_timeout_seconds: 60
+    request_deadline_seconds: 300
+    # Exact cross-pod counters for the per-model limits; the Redis service
+    # lives in the target's compose file.
+    redis:
+      url: redis://redis:6379/0
+
+governance:
+  # Scenario 07: 600 requests per 60 s on this model, nothing else limited.
+  model_rate_limits:
+    fake-limited:
+      total: 600
+
+observability:
+  # Every successful /v1 answer carries `Server-Timing: gateway;dur=…,
+  # upstream;dur=…`; the k6 scenarios read the gateway's own share from it.
+  server_timing: true
+  exporters:
+    prometheus:
+      enabled: true
+      # The stack's private network only; the published port binds to
+      # 127.0.0.1 (compose.yaml).
+      require_auth: false
+
+tenancy:
+  organizations:
+    - id: loadtest
+      name: Load Test
+      allow_non_eu: false
+  teams:
+    - id: loadtest
+      org: loadtest
+      name: Load Test Team
+  users:
+    - id: loadtest-svc
+      org: loadtest
+      type: service
+      role: member
+      teams:
+        - loadtest

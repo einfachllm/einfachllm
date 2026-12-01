@@ -1,0 +1,245 @@
+end_user_header: X-EinfachLLM-End-User
+key_cache_ttl_seconds: 30
+# The circuit breaker, sized for the breaker cases: two failures open a
+# provider; the cooldown is long enough that the open-state cases, run
+# back to back, cannot straddle its end on a slow runner, and short enough
+# for the test to wait it out.
+circuit_breaker_failures: 2
+circuit_breaker_cooldown_seconds: 8.0
+# The background health check, for the probe cases: `fake-down` never
+# answers, `fake-flaky` fails its probes for a while after serving a chat.
+# Every other provider lists its models on the fake and stays healthy;
+# the fake does not count probes as upstream calls.
+health_check_interval_seconds: 1.0
+# The address an A2A agent card advertises for the gateway; unset, it would
+# be this run's random port.
+a2a_public_base_url: https://gateway.example
+# Invite links point at the same public address; a mailed invite goes
+# through the fake's plaintext relay, whose port is this run's.
+invite_base_url: https://gateway.example
+smtp:
+  host: 127.0.0.1
+  port: ${GOLDEN_SMTP_PORT}
+  starttls: false
+  from_addr: gateway@golden.example
+# The scrape endpoint, token-guarded.
+observability:
+  # Every successful /v1 answer names the gateway's and the upstream's share.
+  server_timing: true
+  exporters:
+    prometheus:
+      enabled: true
+      token: ${GOLDEN_SCRAPE_TOKEN}
+    # Spans for every request, exported to the fake (which drops them), and
+    # a `traceparent` on every upstream attempt: the trace-echo cases.
+    otel:
+      enabled: true
+      endpoint: ${FAKE_UPSTREAM_URL}
+      metrics: false
+      traces: true
+      propagate: true
+    # The content mirror: the deployment switch on, the per-team grants in
+    # tenancy.yaml. Only the mirror-team has both capture and the grant, so
+    # the cases can pin content present and content-free side by side.
+    langfuse:
+      enabled: true
+      host: ${FAKE_UPSTREAM_URL}
+      public_key: ${GOLDEN_LANGFUSE_PUBLIC_KEY}
+      secret_key: ${GOLDEN_LANGFUSE_SECRET_KEY}
+      include_content: true
+# A per-model rate ceiling, high enough that the one-request cases never
+# trip it.
+model_rate_limits:
+  gateway-only-model:
+    total: 100
+    successful: 90
+  # A stream that ends on an upstream error is not a success: the second
+  # request must not be refused on this ceiling.
+  stream-error-capped-anthropic-model:
+    successful: 1
+  # Trippable inside a burst.
+  capped-model:
+    total: 2
+  # The soft ceiling: the crossing request is served, the follow-up refused.
+  soft-capped-model:
+    successful: 1
+# A config-defined role, compiled through the same matrix rules as the
+# built-in ones.
+custom_roles:
+  selector_identity:
+    "catalog:read": all
+    "playground:use": all
+  selector_reader:
+    "tenancy:read": team
+  selector_writer:
+    "keys:read": team
+    "keys:write": team
+    "users:write": team
+    "costs:read": team
+  # Global tenancy writes without policies:write: may edit an org, but must
+  # not loosen its rate policy (phase 1, `clear_limit_policy`).
+  org_writer:
+    "tenancy:write": all
+  model_manager:
+    "config:write": all
+    "reload:write": all
+    "catalog:read": all
+    "providers:read": all
+# Named policies the admin write surface validates references against: a
+# team's `limit_policy` / `guardrail_policy` must resolve here, and a typo'd
+# name is rejected. Keys carry no limits (D4): the tight allowances below are
+# attached to team members in tenancy.yaml.
+limit_policies:
+  # Attached to an MCP server (`bench-mcp-plain`): a deliberate, generous
+  # per-upstream ceiling. At an MCP server `rpm` means "calls to this
+  # upstream, across all callers" — the one counter the rate unify left.
+  bench-policy:
+    rpm: 1000
+  # Trippable inside a burst: one per scope, so a case can prove which
+  # scope refused when several are attached at once.
+  policy-team-rpm:
+    rpm: 2
+  policy-member-rpm:
+    rpm: 2
+  policy-model-rpm:
+    rpm: 2
+  # Gateway policies: one attached to a key, one to an MCP server, one to
+  # an A2A agent, each one call per minute. One counter counts `/v1`, MCP
+  # and A2A alike, so all three are plain `rpm`.
+  policy-gateway-rpm:
+    rpm: 1
+  policy-server-mcp:
+    rpm: 1
+  policy-agent-a2a:
+    rpm: 1
+  # Provider policies are checked per fallback candidate inside dispatch.
+  policy-provider-rpm-denied:
+    rpm: 0
+  # The per-minute ceilings keys and teams used to carry inline: a team RPM
+  # that trips inside a burst, a team-wide tool-call ceiling, and the tight
+  # key allowances the rate-limit cases mint keys with.
+  team-rpm-3:
+    rpm: 3
+  team-mcp-1:
+    rpm: 1
+  key-rpm-1:
+    rpm: 1
+  key-tpm-1:
+    tpm: 1
+  key-tpm-100:
+    tpm: 100
+  key-gateway-1:
+    rpm: 1
+
+# The money windows the tenancy fixture attaches: a member's allowance for the
+# budget-exhaustion cases. `lifetime` is the period-less `member_budget` the
+# inline column used to carry; every window lives in this one kind now.
+budget_policies:
+  # The provider scope's money window: an exhausted (zero) daily budget, so
+  # the provider-denied cases prove the provider budget refuses.
+  budget-provider-denied:
+    windows:
+      - amount: 0
+        period: day
+  budget-tight:
+    windows:
+      - amount: 0.0000001
+        period: lifetime
+  budget-broke:
+    windows:
+      - amount: 0.001
+        period: lifetime
+  # A daily window one priced gateway call exhausts.
+  budget-gateway-cost:
+    windows:
+      - amount: 0.001
+        period: day
+
+guardrail_policies:
+  # The explicit opt-out (empty steps) — leave it empty.
+  bench-guardrail:
+    steps: []
+  # One guardrail policy per mode; tenancy.yaml attaches the first to the
+  # guarded team. `default_guardrail_policy` is deliberately NOT set: a
+  # deployment default would attach a pipeline to every team.
+  guardrail-block-email:
+    steps:
+      - type: regex
+        mode: block
+        entities: [email]
+  guardrail-block-denylist:
+    steps:
+      - type: denylist
+        mode: block
+        terms: [kryptonite]
+  guardrail-redact-pii:
+    steps:
+      - type: regex
+        mode: redact
+        entities: [iban, credit_card, email]
+        patterns:
+          ticket: "TICKET-[0-9]+"
+  # Two patterns that match overlapping spans of the same text: the redaction
+  # must collapse them into one placeholder, never leak the tail of the outer
+  # match.
+  guardrail-redact-overlap:
+    steps:
+      - type: regex
+        mode: redact
+        entities: [email]
+        patterns:
+          domain: "example\\.de"
+  guardrail-log-denylist:
+    steps:
+      - type: denylist
+        mode: log
+        terms: [kryptonite]
+  # A lookaround pattern runs on the backtracking engine; a body crafted to
+  # exhaust its budget is a 502, never a clean pass.
+  guardrail-backtrack:
+    steps:
+      - type: regex
+        mode: block
+        patterns:
+          boom: "((?!z)a+)+b"
+  # The Presidio analyzer is the fake upstream's /analyze: it finds every
+  # "Max" as a PERSON, and the step redacts the span before dispatch.
+  guardrail-presidio-redact:
+    steps:
+      - type: presidio
+        mode: redact
+        endpoint: ${FAKE_UPSTREAM_URL}
+        entities: [PERSON]
+        score_threshold: 0.6
+# The offboarding backstop: every mint is bounded by it, and an
+# expires_at beyond it is rejected with 400.
+max_key_lifetime_days: 365
+# Passkey (WebAuthn) relying-party identity.
+webauthn_rp_id: conformance.example
+webauthn_origin: https://conformance.example
+# Content capture is exposed in the admin surface: the *visible* branch of
+# the request-log detail's content gate. The second half of that gate —
+# org-wide audit:read — stays per principal.
+audit:
+  expose_content_in_admin: true
+# A trusted workload issuer: the fake's Kubernetes ServiceAccount issuer,
+# discovered at boot. Its tokens authenticate as the key bound to their
+# subject (the workload cases).
+workload_issuers:
+  - id: golden-cluster
+    issuer: ${FAKE_UPSTREAM_URL}/k8s
+    audience: einfachllm
+    discovery: true
+    max_token_lifetime_seconds: 3600
+# Stage B: a trusted issuer of humans' tokens. Its key set is the fake's
+# Kubernetes issuer's (the same throwaway key signs both in the test); the
+# human is named by `preferred_username`, like a Keycloak access token.
+delegation_issuers:
+  - id: golden-idp
+    issuer: ${FAKE_UPSTREAM_URL}/idp
+    # A reference only the protected `access` section names: the P0 cases
+    # prove a restricted editor cannot copy it into an unprotected section.
+    audience: ${GOLDEN_DELEGATION_AUDIENCE}
+    jwks_uri: ${FAKE_UPSTREAM_URL}/k8s/openid/v1/jwks
+    user_claim: preferred_username
+    max_token_lifetime_seconds: 3600

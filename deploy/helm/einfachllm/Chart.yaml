@@ -1,0 +1,16 @@
+apiVersion: v2
+name: einfachllm
+description: Sovereign EU-first OpenAI-compatible LLM gateway
+type: application
+# Chart version (SemVer), independent of the app version below.
+version: 0.2.3
+appVersion: "0.3.0"
+license: AGPL-3.0-only
+dependencies:
+  - name: postgresql
+    # Pinned for reproducible installs. Bump deliberately; re-run `helm dependency build`.
+    version: 16.7.27
+    repository: https://charts.bitnami.com/bitnami
+    # Subchart renders only when postgresql.enabled=true. Production uses an
+    # external/managed Postgres via externalDatabase.url and disables this.
+    condition: postgresql.enabled

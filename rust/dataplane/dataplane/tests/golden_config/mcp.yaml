@@ -1,0 +1,132 @@
+# MCP upstreams for the admin read: `/admin/api/mcp-servers` renders one
+# record per server (with its reachability probe), and a comparison over an
+# empty list would pass while testing nothing. None of these is meant to
+# answer, so the URLs are unroutable on purpose.
+servers:
+  # The fake upstream's MCP server, the one reachable entry: the end-to-end
+  # cases list and call its tools. `fetch` exists upstream but is not
+  # allowed here; `progress` answers as an event stream.
+  # Every reachable server carries the fake's secret: it refuses any other
+  # bearer, so a caller's key forwarded upstream would fail the call.
+  - id: golden-mcp
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}/mcp
+    api_key: ${GOLDEN_MCP_KEY}
+    allowed_tools: [search, progress]
+    tool_call_price: 0.001
+    tool_prices:
+      search: 0.002
+  # A second server under a one-call-per-minute policy of its own, on its
+  # own route with a credential of its own: the gateway must send this
+  # server's key, not another's.
+  - id: golden-mcp-capped
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}/mcp-capped
+    api_key: ${GOLDEN_MCP_CAPPED_KEY}
+    allowed_tools: [search]
+    limit_policy: policy-server-mcp
+  # A reachable server behind the client-credentials grant: the gateway
+  # mints a bearer at the fake's token endpoint and the server accepts that
+  # bearer alone. A second call reuses the cached token.
+  - id: golden-mcp-oauth
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}/mcp-oauth
+    auth:
+      token_url: ${FAKE_UPSTREAM_URL}/token
+      client_id: golden-mcp-oauth
+      client_secret: ${GOLDEN_MCP_CLIENT_SECRET}
+      flow: client_credentials
+    allowed_tools: [search]
+  # The argument policy: `search` calls whose `q` names the forbidden term
+  # are refused in-band before dispatch (-32002, no billing), `fetch` calls
+  # whose `doc` matches are audited and pass. Same fake, same bearer as
+  # `golden-mcp` — the rules live in the gateway, not the upstream.
+  - id: golden-mcp-argpol
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}/mcp-args
+    api_key: ${GOLDEN_MCP_KEY}
+    arg_rules:
+      - tool: search
+        argument: q
+        pattern: "(?i)forbidden"
+        action: block
+      - tool: fetch
+        argument: doc
+        pattern: "audit-"
+        action: log
+  # The tool catalog: new tools default to pending (hidden and uncallable
+  # until approved) and a changed fingerprint sends an approved tool back to
+  # review. Its own route on the fake, whose search schema a control endpoint
+  # can change mid-run.
+  - id: golden-mcp-pending
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}/mcp-pending
+    api_key: ${GOLDEN_MCP_KEY}
+    new_tools: pending
+    on_tool_change: pending
+  # A delegated upstream whose authorization_url and token endpoint are both
+  # real: the per-user connect flow runs end to end against the fake (the
+  # harness follows the authorize redirect into the gateway's callback), and
+  # a key of the connecting user resolves its calls through the per-user
+  # token row.
+  - id: golden-mcp-useroauth
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}/mcp-oauth
+    auth:
+      token_url: ${FAKE_UPSTREAM_URL}/token
+      client_id: golden-mcp-oauth
+      client_secret: ${GOLDEN_MCP_CLIENT_SECRET}
+      flow: authorization_code
+      authorization_url: ${FAKE_UPSTREAM_URL}/authorize
+      redirect_url: http://127.0.0.1/admin/mcp/golden-mcp-useroauth/oauth/callback
+    allowed_tools: [search]
+  # A stdio upstream: the gateway runs the helper binary as a child process
+  # and speaks JSON-RPC over its pipes. The transport is gated by
+  # EINFACHLLM_ENABLE_MCP_STDIO=1 in the gateway's environment (set for this
+  # run like the other credentials), and the argument policy composes across
+  # transports: a `stdio_search` call naming the forbidden term is refused
+  # pre-dispatch, like the HTTP one.
+  - id: golden-mcp-stdio
+    region: local
+    transport: stdio
+    command: ${FAKE_STDIO_BIN}
+    # The child starts from an empty environment: it sees PATH & co. and
+    # what is configured here, never the gateway's secrets.
+    env:
+      STDIO_FAKE_CONFIGURED: "1"
+    allowed_tools: [stdio_search]
+    arg_rules:
+      - tool: stdio_search
+        argument: q
+        pattern: "(?i)forbidden"
+        action: block
+  # The same fake tagged as a non-EU region, reachable: the EU-locked org's
+  # keys must neither list nor call its tools.
+  - id: golden-mcp-other
+    region: other
+    base_url: ${FAKE_UPSTREAM_URL}/mcp
+    api_key: ${GOLDEN_MCP_KEY}
+    allowed_tools: [search]
+  - id: bench-mcp-plain
+    region: eu
+    base_url: http://127.0.0.1:1/mcp
+    allowed_tools: [search, fetch]
+    tool_call_price: 0.001
+    tool_prices:
+      search: 0.002
+    limit_policy: bench-policy
+  # `api_key` mode: the third of the four auth modes the view renders. The
+  # value never leaves the process — only the mode does.
+  - id: bench-mcp-static
+    region: eu
+    base_url: http://127.0.0.1:1/mcp
+    api_key: ${GOLDEN_STATIC_KEY}
+  - id: bench-mcp-oauth
+    region: other
+    base_url: http://127.0.0.1:1/sse
+    auth:
+      token_url: http://127.0.0.1:1/token
+      client_id: bench
+      client_secret: ${GOLDEN_CLIENT_SECRET}
+      flow: authorization_code
+      authorization_url: http://127.0.0.1:1/authorize

@@ -1,0 +1,60 @@
+# Deployment-only Helm values for the in-cluster k8s-bootstrap stack.
+#
+# Copy this file to a gitignored path, replace the <...> placeholders with
+# the values stored in the einfachllm-{postgres,redis,minio} Secrets, and
+# install together with stack/config.yaml:
+#
+#   helm upgrade --install einfachllm deploy/helm/einfachllm -n einfachllm \
+#     -f /path/to/values-incluster.yaml \
+#     --set-file 'config.einfachllm\.yaml=deploy/k8s-bootstrap/stack/config.yaml' \
+#     --wait --timeout 10m
+
+postgresql:
+  enabled: false
+
+externalDatabase:
+  url: postgresql://einfachllm:<PG_PASSWORD>@einfachllm-postgres:5432/einfachllm
+
+image:
+  repository: einfachllm
+  tag: dev
+  pullPolicy: IfNotPresent
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+  hosts:
+    - host: einfachllm.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - hosts:
+        - einfachllm.local
+      secretName: einfachllm-tls
+
+migrations:
+  mode: initContainer
+
+networkPolicy:
+  enabled: false
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+
+secrets:
+  masterKey: <MASTER_KEY>
+  providerKeys:
+    MISTRAL_API_KEY: unused
+    OPENAI_API_KEY: unused
+    SSO_CLIENT_SECRET: bootstrap-local-dev
+    REDIS_PASSWORD: <REDIS_PASSWORD>
+    S3_ACCESS_KEY: <S3_ACCESS_KEY>
+    S3_SECRET_KEY: <S3_SECRET_KEY>
+    ALERT_WEBHOOK_URL: http://einfachllm-alert-receiver.einfachllm.svc.cluster.local:8080/hook

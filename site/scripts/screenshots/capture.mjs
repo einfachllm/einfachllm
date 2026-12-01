@@ -1,0 +1,65 @@
+// Takes site/public/img/ui-*.png from the running demo gateway (run.sh).
+//
+// usage: node capture.mjs <out dir> <base url> <ein_ key> <password> [de|en]
+// Playwright comes from frontend/node_modules (npm ci there first).
+import { createRequire } from "node:module";
+const require = createRequire(new URL("../../../frontend/package.json", import.meta.url));
+const { chromium } = require("playwright");
+const [out, origin, key, password, only] = process.argv.slice(2);
+const BASE = `${origin}/admin/app`;
+const L = {
+  de: { locale: "de-DE", signIn: "Anmelden", keyLabel: "API-Schlüssel (ein_…)", load: "Laden", add: "Weiteres Modell vergleichen",
+        budget: "Budget-Verbrauch", byModel: "Nach Modell", prompt: "Erklär mir Rate-Limiting in zwei Sätzen." },
+  en: { locale: "en-US", signIn: "Sign in", keyLabel: "API key (ein_…)", load: "Load", add: "Compare another model",
+        budget: "Budget burn-down", byModel: "By model", prompt: "Explain rate limiting in two sentences." },
+};
+const settle = async (pg) => { await pg.waitForLoadState("networkidle"); await pg.evaluate(() => document.fonts.ready); await pg.waitForTimeout(400); };
+
+const b = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {});
+const errors = [];
+for (const lang of only ? [only] : ["de", "en"]) {
+  const t = L[lang];
+  // Sign-in page, signed out.
+  const anon = await b.newContext({ viewport: { width: 1180, height: 800 }, deviceScaleFactor: 2, locale: t.locale, reducedMotion: "reduce" });
+  let pg = await anon.newPage(); pg.on("pageerror", (e) => errors.push(e.message));
+  await pg.goto(BASE + "/"); await pg.getByRole("button", { name: t.signIn }).waitFor(); await settle(pg);
+  await pg.screenshot({ path: `${out}/ui-login-${lang}.png`, animations: "disabled" });
+  await anon.close();
+  // Signed in as the demo member.
+  const ctx = await b.newContext({ viewport: { width: 1180, height: 520 }, deviceScaleFactor: 2, locale: t.locale, reducedMotion: "reduce" });
+  pg = await ctx.newPage(); pg.on("pageerror", (e) => errors.push(e.message));
+  await pg.goto(BASE + "/");
+  await pg.fill("#login-username", "anna"); await pg.fill("#login-password", password);
+  await pg.getByRole("button", { name: t.signIn }).click(); await settle(pg);
+  await pg.goto(BASE + "/usage?window=24h");
+  await pg.getByRole("heading", { name: t.budget, exact: true }).waitFor(); await settle(pg);
+  await pg.screenshot({ path: `${out}/ui-usage-${lang}.png`, animations: "disabled" });
+  await pg.setViewportSize({ width: 1180, height: 1500 });
+  const card = pg.getByRole("heading", { name: t.byModel, exact: true }).locator("xpath=..");
+  await card.waitFor(); await settle(pg);
+  await card.screenshot({ path: `${out}/ui-usage-models-${lang}.png`, animations: "disabled" });
+  // Playground: two models answer the same prompt.
+  await pg.setViewportSize({ width: 1180, height: 900 });
+  await pg.goto(BASE + "/playground"); await settle(pg);
+  await pg.getByLabel(t.keyLabel).fill(key);
+  await pg.getByRole("button", { name: t.load, exact: true }).click();
+  await pg.getByRole("button", { name: t.add }).click();
+  const selects = pg.locator("main select").filter({ has: pg.locator("option", { hasText: "lokal-gemma" }) });
+  await selects.nth(1).selectOption("lokal-gemma");
+  await pg.getByPlaceholder(lang === "de" ? "Nachricht…" : "Message…", { exact: true }).fill(t.prompt);
+  await pg.getByPlaceholder(lang === "de" ? "Nachricht…" : "Message…", { exact: true }).press("Enter");
+  await pg.waitForTimeout(3000); await settle(pg);
+  await pg.setViewportSize({ width: 1180, height: 1100 });
+  await pg.evaluate(() => window.scrollTo(0, 0)); await pg.waitForTimeout(300);
+  // Down to the end of the longer answer with its metrics, plus a margin.
+  const ids = pg.getByText(/^(Anfrage|req) [0-9a-f-]{36}$/);
+  await ids.nth(1).waitFor();
+  const boxes = await ids.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().bottom));
+  if (boxes.length !== 2) throw new Error("expected two answers, got " + boxes.length);
+  const bottom = Math.ceil(Math.max(...boxes)) + 28;
+  await pg.screenshot({ path: `${out}/ui-playground-${lang}.png`, animations: "disabled", clip: { x: 0, y: 0, width: 1180, height: bottom } });
+  console.log(lang, "playground height", bottom);
+  await ctx.close();
+}
+await b.close();
+if (errors.length) throw new Error("page errors: " + errors.join("; "));

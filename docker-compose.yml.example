@@ -1,0 +1,165 @@
+# Template — the repository ships only *.yml.example files. Copy this one to
+# `docker-compose.yml` (gitignored) and run the commands below against that copy.
+#
+# Local deployment: the gateway (behind an nginx load balancer) + a Postgres
+# database.
+#
+#   EINFACHLLM_MASTER_KEY="$(head -c 32 /dev/urandom | base64)" OPENAI_API_KEY=... docker compose up --build
+#   docker compose up --build --scale gateway=3
+#
+# The gateway publishes no host port itself; `gateway-lb` owns :8000 and
+# round-robins over every replica, so scaling needs no extra file and no
+# second port.
+#
+# Then: http://localhost:8000/health, /admin/app, /llms.txt.
+# Mint a key:  curl -XPOST localhost:8000/admin/keys -H "Authorization: Bearer $EINFACHLLM_MASTER_KEY" \
+#                -H 'content-type: application/json' -d '{"team_id":"platform","user_id":"alice","name":"k"}'
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: einfachllm
+      POSTGRES_PASSWORD: einfachllm
+      POSTGRES_DB: einfachllm
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U einfachllm -d einfachllm"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  gateway:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    # Run as the HOST user, not the image's uid-10001 `app` user, so the
+    # bind-mounted ./config below (which belongs to you) is readable. NOTE:
+    # bash's $UID is a shell variable but NOT exported, so compose won't pick
+    # it up on its own — if your uid isn't 1000, pass it explicitly:
+    #   UID=$(id -u) GID=$(id -g) docker compose up
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      DATABASE_URL: postgresql://einfachllm:einfachllm@postgres:5432/einfachllm
+      # An arbitrary uid has no /home entry in the image; anything that
+      # consults $HOME gets a writable location.
+      HOME: /tmp
+      # Override these on the host; defaults keep the container bootable for a smoke test.
+      EINFACHLLM_MASTER_KEY: ${EINFACHLLM_MASTER_KEY:?set EINFACHLLM_MASTER_KEY to 32+ random characters, e.g. head -c 32 /dev/urandom | base64}
+      # Every ${…} reference in config/einfachllm.yaml must resolve or startup
+      # aborts (fail-fast, by design) — so each one is passed through here with a
+      # placeholder default. Use the same name inside and outside the container
+      # (and in a compose `.env` file): a differently-named host variable
+      # silently falls back to the `unused` placeholder and upstream auth fails
+      # with "User not found".
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-unused}
+      SSO_CLIENT_SECRET: ${SSO_CLIENT_SECRET:-unused}
+      # Langfuse exporter keys (see docker-compose.langfuse.yml.example):
+      # config/einfachllm.yaml references them as ${…}, which must resolve.
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-unused}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-unused}
+    # Deliberately no host port: two containers cannot bind the same one, and
+    # `--scale gateway=N` would fail with "port is already allocated".
+    # gateway-lb below owns :8000; other compose services reach this one at
+    # http://gateway:8000.
+    expose:
+      - "8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # The repo config seeds an empty database once (providers, models,
+    # settings, tenancy). After that everything is edited in the admin UI and
+    # published with "Apply (reload)"; editing these files has no effect
+    # (docs/database-metadata.md).
+    volumes:
+      - ./config:/app/config
+
+  # Reverse proxy in front of the gateway. It owns the published port and
+  # spreads requests over all `gateway` replica IPs, so
+  # `--scale gateway=3` works without a second compose file.
+  #
+  # `X-Gateway-Upstream` on each response names the replica that served it
+  # (`docker compose ps` maps the IP back to a container). Drop that header if
+  # :8000 is reachable from anything but localhost.
+  #
+  # nginx resolves the replica set once at startup (one upstream server per IP),
+  # and compose converges the service back to one replica when `--scale` is
+  # omitted, so repeat the flag on every `up` and let the proxy re-resolve:
+  #   docker compose up -d --scale gateway=5 && docker compose restart gateway-lb
+  # Editing the inline config below needs a forced recreate (compose does not
+  # diff `configs.content`): docker compose up -d --force-recreate gateway-lb
+  gateway-lb:
+    image: nginx:1.27-alpine
+    # The LB is the only thing on :8000; if it exits, the gateway is
+    # unreachable even though `gateway` itself is healthy. Bring it back
+    # unless an operator stopped it on purpose (`docker compose stop gateway-lb`).
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    configs:
+      - source: nginx_lb
+        target: /etc/nginx/nginx.conf
+        mode: 0444
+    depends_on:
+      gateway:
+        condition: service_healthy
+        # Compose restarts this container when `gateway` is recreated, so a
+        # `--build`/recreate no longer leaves nginx on the old container IP
+        # (which answered 502 until the LB was restarted by hand).
+        restart: true
+    # Probe through the proxy, not just the listener: a stale upstream shows
+    # up as 502 here and turns the container unhealthy, so `docker compose ps`
+    # reports the breakage instead of a green :8000.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+configs:
+  # Inline so the template stays one file (needs Compose v2.23.4+ for
+  # `configs.<name>.content`). `$$` escapes compose interpolation: nginx must
+  # receive the literal `$host`, `$remote_addr`, `$upstream_addr`.
+  nginx_lb:
+    content: |
+      worker_processes 1;
+      error_log /dev/stderr warn;
+      pid /tmp/nginx.pid;
+
+      events { worker_connections 1024; }
+
+      http {
+        access_log /dev/stdout;
+        # The gateway bounds request bodies itself (settings.max_request_body_bytes).
+        client_max_body_size 0;
+        # Generations and SSE must stream: never collect the response here.
+        proxy_buffering off;
+
+        upstream gateway {
+          # No active health checks in nginx OSS: a replica that fails three
+          # times is ejected for fail_timeout, then tried again.
+          server gateway:8000 max_fails=3 fail_timeout=10s;
+          keepalive 16;
+        }
+
+        server {
+          listen 8000;
+          location / {
+            proxy_pass http://gateway;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+            proxy_set_header Host $$host;
+            proxy_set_header X-Real-IP $$remote_addr;
+            # Match routing.resilience.request_deadline_seconds (600 by default);
+            # a shorter read timeout would cut long generations off at the proxy.
+            proxy_read_timeout 600s;
+            proxy_send_timeout 600s;
+            add_header X-Gateway-Upstream $$upstream_addr always;
+          }
+        }
+      }
+
+volumes:
+  pgdata:
