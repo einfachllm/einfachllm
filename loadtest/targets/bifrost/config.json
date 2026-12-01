@@ -61,6 +61,30 @@
             "key_ids": ["*"]
           }
         ]
+      },
+      {
+        "id": "vk-loadtest-hot",
+        "name": "loadtest-hot",
+        "value": "sk-bf-loadtest-hot-0123456789",
+        "is_active": true,
+        "provider_configs": [
+          {
+            "provider": "openai",
+            "weight": 1,
+            "allowed_models": ["*"],
+            "key_ids": ["*"]
+          }
+        ],
+        "budgets": [
+          {
+            "max_limit": 10000,
+            "reset_duration": "1d"
+          }
+        ],
+        "rate_limit": {
+          "request_max_limit": 100000,
+          "request_reset_duration": "1m"
+        }
       }
     ]
   }

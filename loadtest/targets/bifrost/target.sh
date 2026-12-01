@@ -27,6 +27,13 @@ target_build() {
 }
 
 target_mint_key() {
+  # LOADTEST_HOT=1 selects the second virtual key, which carries a 10,000 EUR
+  # / 1 d budget and a 100k/min request limit. Bifrost's OSS build has no
+  # input guardrail, so the hot path here is auth + rate + budget + relay.
+  if [[ "${LOADTEST_HOT:-0}" == 1 ]]; then
+    echo "sk-bf-loadtest-hot-0123456789"
+    return
+  fi
   python3 - "$HERE/targets/bifrost/config.json" <<'PY'
 import json, sys
 config = json.load(open(sys.argv[1]))
@@ -35,5 +42,9 @@ PY
 }
 
 target_version() {
-  echo "bifrost v2.7.0 OSS (maximhq/bifrost@sha256:5d36913f…), single process, SQLite config store, virtual-key auth, request logging off"
+  if [[ "${LOADTEST_HOT:-0}" == 1 ]]; then
+    echo "bifrost v2.7.0 OSS (maximhq/bifrost@sha256:5d36913f…), virtual key with budget + rate limit, no OSS guardrail"
+  else
+    echo "bifrost v2.7.0 OSS (maximhq/bifrost@sha256:5d36913f…), single process, SQLite config store, virtual-key auth, request logging off"
+  fi
 }

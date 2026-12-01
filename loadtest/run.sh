@@ -393,6 +393,10 @@ meta = {
     },
     "containers": [json.loads(l) for l in open("$dir/limits.jsonl") if l.strip()],
     "monitoring": $MONITORING == 1,
+    "target_env": {
+        "hot": os.environ.get("LOADTEST_HOT") == "1",
+        "team": os.environ.get("LOADTEST_TEAM", "loadtest"),
+    },
 }
 json.dump(meta, open(sys.argv[1], "w"), indent=2, sort_keys=True)
 PY

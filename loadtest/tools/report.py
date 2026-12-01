@@ -283,6 +283,9 @@ def render_rep(res):
     L.append(f"# {meta.get('scenario', '?')} – {meta.get('target', 'einfachllm')} – repetition {meta.get('repetition', '?')}")
     L.append("")
     L.append(f"- target **{meta.get('target', 'einfachllm')}**: {meta.get('target_version', '?')}")
+    tenv = meta.get("target_env") or {}
+    if tenv.get("hot"):
+        L.append(f"- **hot path**: guardrail, rpm and budget enabled (team `{tenv.get('team', '?')}`)")
     replicas = meta.get("replicas", 1)
     if replicas and replicas > 1:
         L.append(f"- **{replicas} gateway replicas**; container CPU below is summed across them")
