@@ -11,10 +11,19 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- Signed releases: the release workflow attests build provenance for the
+  archives and `SHA256SUMS`, signs `SHA256SUMS` with cosign
+  (`SHA256SUMS.sigstore.json`), and signs the image digest with cosign plus a
+  provenance attestation and an SBOM. `SECURITY.md` shows how to verify them.
+- Security scanning in CI: `cargo deny` (RustSec advisories, license
+  allowlist, crates.io-only sources; `rust/dataplane/deny.toml`), a Trivy
+  scan of the image, CodeQL and OpenSSF Scorecard.
 - The admin SPA sidebar shows the attribution and source offer the NOTICE's
   AGPL section 7(b) term requires: "einfachllm · AGPL-3.0 · Source code".
 
 ### Changed
+- Release workflow: least-privilege token scopes per job, no build caches,
+  every action pinned to a commit SHA (all workflows).
 - Oleksandr Levchenko is named as licensor and copyright holder in `NOTICE`,
   `docs/licensing.md`, the README and the package metadata.
 - Contributor License Agreement 2.1: the license to the Maintainer is stated
