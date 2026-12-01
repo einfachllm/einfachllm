@@ -1,0 +1,139 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/einfachllm-lockup-dark.svg">
+  <img src="brand/einfachllm-lockup-light.png" alt="einfachllm" width="380">
+</picture>
+
+[![Release](https://img.shields.io/github/v/release/einfachllm/einfachllm?style=flat-square)](https://github.com/einfachllm/einfachllm/releases)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue?style=flat-square)](LICENSE)
+![Language](https://img.shields.io/badge/Rust-stable-orange?style=flat-square)
+
+Self-hostable, OpenAI-compatible LLM and agent gateway built in Germany. SSO,
+budgets, rate limits, guardrails, audit logging, and secret management in a
+single binary — with **no external dependencies and no telemetry**.
+
+For teams that need to keep LLM traffic on their own infrastructure: every
+provider call, credential, budget and audit record stays on your servers, and
+a sovereignty ceiling keeps traffic inside the EU where your policy demands it.
+
+**[Quickstart](docs/quickstart.md)** · **[Operator docs](docs/README.md)** ·
+**[API reference](docs/api.md)** · **[Changelog](CHANGELOG.md)** ·
+**[Security policy](SECURITY.md)**
+
+## Why einfachllm
+
+- **One binary, nothing to bolt on.** The `/v1` API, the admin API and SPA, the
+  MCP and A2A gateways and the schema migrator ship in one Rust binary. SQLite
+  for a single machine, Postgres for replicas. No telemetry, no phone-home.
+- **OpenAI-compatible, plus the native shapes.** `/v1/chat/completions`,
+  `/v1/responses`, Anthropic-native `/v1/messages`, embeddings and rerank —
+  behind per-key fallback and retries across providers (OpenAI, Anthropic,
+  AWS Bedrock, Azure OpenAI, Google Vertex AI, local Ollama).
+- **Agents as first-class citizens.** Serve MCP servers (stdio and HTTP,
+  OAuth, tool-access policies, argument rules) and A2A agents (agent identity,
+  delegation chains, chain attribution) with the same governance as keys.
+- **Budgets and rate limits that bite.** Versioned limit policies per key,
+  team and organization; calendar-period budgets with alerts before they blow.
+- **Enterprise access, self-hosted.** OIDC single sign-on, SCIM provisioning,
+  orgs and teams, RBAC with custom roles, invite flows — all database-owned,
+  all in your instance.
+- **Guardrails in the gateway.** Prompts, responses, tool calls, MCP
+  arguments and results are inspected before they reach the model or the
+  caller.
+- **A tamper-evident audit log.** Every security-relevant change is recorded
+  in a hash-chained, exportable trail.
+- **EU-sovereign by design.** `allow_non_eu` ceilings per key and team,
+  egress protection against cloud metadata and link-local addresses,
+  on-prem models welcome.
+
+## Quick start
+
+### Local app (single machine, SQLite)
+
+Installs the latest release archive (checksum verified, no root, into `~/.local`)
+and launches the gateway with a local admin UI:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/einfachllm/einfachllm/main/install.sh | sh
+einfachllm serve
+```
+
+### Docker Compose (gateway + Postgres + load balancer)
+
+```bash
+cp config/einfachllm.yaml.example config/einfachllm.yaml
+cp docker-compose.yml.example docker-compose.yml
+# 32+ random characters; shorter keys are refused at startup
+export EINFACHLLM_MASTER_KEY="$(head -c 32 /dev/urandom | base64)"
+docker compose up --build
+```
+
+Open `http://localhost:8000/admin/app`, sign in with the master key, and follow
+the setup wizard to connect a provider, pick a model, mint an `ein_…` API key,
+and send a test request.
+
+See the **[Quickstart guide](docs/quickstart.md)** for standalone Docker,
+troubleshooting, your first API call, and production prerequisites.
+
+## Stack overview
+
+![einfachllm Docker Compose stack](docs/compose-stack.svg)
+
+The base Docker Compose stack runs `gateway-lb` (nginx on `:8000`), `gateway`
+(horizontally scalable), and `postgres`. Optional overlays add Redis, a dev
+Keycloak SSO stand-in (in production, connect your existing corporate OIDC IdP),
+Prometheus + Grafana, HashiCorp Vault, and Langfuse v3 — see
+[Docker Compose overlays](docs/operations.md#docker-compose-overlays) or run
+them all together with `start-compose-stack.sh.example`. For multi-replica
+production HA & high-load deployments, see the
+**[Kubernetes HA architecture](docs/deploy-kubernetes.md#production-hardening)**.
+
+## Where to find what
+
+| You want to… | Start here |
+| --- | --- |
+| **Use the gateway** (you received an `ein_…` key) | [Handbuch (DE)](site/handbuch/index.md) · [User handbook (EN)](site/en/handbook/index.md) |
+| **Deploy locally or with Docker** | [Quickstart](docs/quickstart.md) |
+| **Deploy on Kubernetes** | [Kubernetes (Helm)](docs/deploy-kubernetes.md) |
+| **Configure providers, models & policies** | [Configuration](docs/configuration.md) · [Budgets & rate limits](docs/budgets-and-rate-limits.md) · [Secrets](docs/secrets.md) |
+| **Set up SSO, SCIM or admin login** | [Admin login](docs/admin-auth.md) · [SSO](docs/sso.md) · [SCIM](docs/scim.md) |
+| **Run in production** (CLI, Compose overlays, backups, upgrades) | [Operations](docs/operations.md) · [Observability](docs/observability.md) · [Compliance](docs/compliance.md) |
+| **Browse the full operator reference** | [docs/README.md](docs/README.md) (also served at `/docs` and `/llms.txt`) |
+| **Build from source or contribute** | [Developer guide](docs/development.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
+
+## Key API surfaces
+
+- **LLM APIs:** `POST /v1/chat/completions`, `/v1/responses`, `/v1/messages` (Anthropic native / Claude Code), `/v1/embeddings`, `/v1/rerank`, `GET /v1/models`
+- **Agent gateways:** `/mcp` (MCP servers) and `/a2a/{agent}` (A2A agents)
+- **Admin & ops:** `/admin/app` (SPA), `/admin/*` (API), `/health`, `/health/ready`, `/metrics`, `/docs`, `/llms.txt`
+
+Full endpoint reference: [docs/api.md](docs/api.md).
+
+## Community & support
+
+- **Bugs and feature requests:** open a [GitHub issue](https://github.com/einfachllm/einfachllm/issues/new/choose).
+- **Vulnerabilities:** never in a public issue — follow [SECURITY.md](SECURITY.md) (private reporting, 72-hour acknowledgement).
+- **Questions, commercial license and support:** info@levchenko-it.com.
+
+## Contributing
+
+Bug reports with a reproduction, security reports, feature requests, 
+and deployment/testing reports are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Pull requests that add features are not accepted; they will be closed. Bug-fix
+pull requests are, but start with an issue so the problem is confirmed first.
+That keeps your time from being wasted on work that would be declined, and it is
+how this project has to operate: the review bar here spans the golden suite,
+route-access and tenant-scope tests and two SQL dialects, so a patch that has not
+been discussed cannot be reviewed honestly by one person.
+
+Need something that does not exist, on a deadline? Ask about sponsored
+development: info@levchenko-it.com. The project follows the
+[Code of Conduct](CODE_OF_CONDUCT.md); [docs/development.md](docs/development.md)
+covers building from source and the test gates.
+
+## License
+
+einfachllm is [AGPL-3.0-only](LICENSE) — see [NOTICE](NOTICE) and
+[docs/licensing.md](docs/licensing.md) for what that permits and requires. A
+commercial license (including white-labeling) and support are available from
+the licensor, Oleksandr Levchenko: info@levchenko-it.com.

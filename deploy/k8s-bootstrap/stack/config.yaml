@@ -1,0 +1,183 @@
+# Gateway start configuration (seed for an empty database).
+#
+# Mounted as the single ConfigMap key /app/config/einfachllm.yaml:
+#   --set-file 'config.einfachllm\.yaml=deploy/k8s-bootstrap/stack/config.yaml'
+#
+# Secrets appear only as ${...} references; their values come from the chart
+# Secret (values: secrets.providerKeys). After the first boot the live
+# configuration lives in the database; later edits go through the admin API
+# or SPA (docs/database-metadata.md).
+
+runtime:
+  currency: EUR
+  headers:
+    end_user: X-EinfachLLM-End-User
+  caches:
+    key_ttl_seconds: 30
+    admin_principal_ttl_seconds: 30
+
+routing:
+  providers:
+    - id: ollama
+      type: local
+      region: local
+      base_url: http://localhost:11434
+    - id: mistral
+      type: cloud
+      region: eu
+      base_url: https://api.mistral.ai
+      api_key: ${MISTRAL_API_KEY}
+    - id: openai
+      type: cloud
+      region: other
+      base_url: https://api.openai.com
+      api_key: ${OPENAI_API_KEY}
+
+  # Illustrative placeholders matching config/einfachllm.yaml.example.
+  models:
+    - name: local-small
+      provider: ollama
+      upstream_model: llama3.2
+      reference_input_price: 0.15
+      reference_output_price: 0.60
+    - name: eu-small
+      provider: mistral
+      upstream_model: mistral-small-latest
+      input_price: 0.18
+      output_price: 0.54
+      context_length: 128000
+      capabilities: [tools]
+    - name: eu-large
+      provider: mistral
+      upstream_model: mistral-large-latest
+      input_price: 1.80
+      output_price: 5.40
+      context_length: 128000
+      capabilities: [tools]
+    - name: cloud-large
+      provider: openai
+      upstream_model: gpt-4o-mini
+      input_price: 0.14
+      output_price: 0.56
+      context_length: 128000
+      capabilities: [tools, vision]
+
+  aliases:
+    - name: chat
+      targets:
+        - local-small
+        - eu-small
+      policy:
+        allow_non_eu: false
+        fallback: true
+    - name: eu-only
+      targets:
+        - eu-small
+        - eu-large
+      policy:
+        allow_non_eu: false
+        fallback: true
+
+  resilience:
+    first_byte_timeout_seconds: 120
+    request_deadline_seconds: 600
+    redis:
+      url: redis://:${REDIS_PASSWORD}@einfachllm-redis:6379/0
+
+governance:
+  model_rate_limits:
+    local-small:
+      total: 600
+      successful: 500
+    eu-small:
+      total: 600
+      successful: 500
+  budget_policies:
+    budget-1000-lifetime:
+      windows:
+        - amount: 1000.0
+          period: lifetime
+    budget-500-lifetime:
+      windows:
+        - amount: 500.0
+          period: lifetime
+
+access:
+  login:
+    # Keep session cookies Secure (and HSTS enabled) behind the TLS Ingress.
+    # Override to false only for plain-HTTP non-localhost dev endpoints.
+    session_cookie_secure: true
+  # Placeholder OIDC block matching the chart default so the gateway boots
+  # cleanly; replace with your real IdP before enabling SSO login.
+  sso:
+    issuer: http://localhost:8080/realms/einfachllm
+    client_id: einfachllm-gateway
+    client_secret: ${SSO_CLIENT_SECRET}
+    redirect_url: https://einfachllm.local/admin/sso/callback
+    username_claim: preferred_username
+    group_mappings:
+      - group: LLM-Platform-Admins
+        team: platform
+        role: team_admin
+      - group: LLM-Platform-Users
+        team: platform
+      - group: LLM-Research
+        team: research
+
+observability:
+  exporters:
+    prometheus:
+      enabled: true
+      # Local test cluster convenience; in production set token + require_auth: true.
+      require_auth: false
+  audit:
+    archive:
+      enabled: true
+      endpoint_url: http://einfachllm-minio:9000
+      bucket: einfachllm-audit
+      region: us-east-1
+      access_key_id: ${S3_ACCESS_KEY}
+      secret_access_key: ${S3_SECRET_KEY}
+      prefix: audit/
+      format: jsonl
+      compress: true
+      # Short test-cluster cadence; raise in production.
+      interval_seconds: 60
+      lag_seconds: 0
+  alerts:
+    thresholds:
+      - 0.8
+      - 1.0
+    webhook:
+      url: ${ALERT_WEBHOOK_URL}
+      timeout_seconds: 10.0
+    sweep_interval_seconds: 300
+
+upstreams:
+  mcp:
+    servers: []
+  a2a:
+    agents: []
+
+tenancy:
+  organizations:
+    - id: acme
+      name: Acme GmbH
+      allow_non_eu: true
+      budget_policy: budget-1000-lifetime
+  teams:
+    - id: platform
+      org: acme
+      name: Platform Team
+      budget_policy: budget-500-lifetime
+    - id: research
+      org: acme
+      name: Research Team
+      budget_policy: budget-500-lifetime
+  users:
+    - id: alice
+      org: acme
+      type: service
+      role: member
+      teams:
+        - platform

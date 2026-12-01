@@ -1,0 +1,11 @@
+# Grafana dashboard provisioning for the compose observability overlay.
+# The overlay's entrypoint writes the datasource-pinned dashboard copy into
+# /var/lib/grafana/dashboards before Grafana starts.
+apiVersion: 1
+
+providers:
+  - name: einfachllm
+    type: file
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards

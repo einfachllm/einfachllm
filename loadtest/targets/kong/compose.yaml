@@ -1,0 +1,39 @@
+# Target "kong": Kong Gateway OSS 3.9.5, pinned by digest.
+#
+# Kong OSS 3.9.5 is the last open-source release (EOL 2025-12-12). Its
+# `ai-proxy` plugin runs in "preserve" mode here: the request body is passed
+# to the deterministic fake LLM unchanged, so every smoke model works and the
+# measurement is Kong's proxy overhead, not format translation. AI Proxy
+# Advanced is Enterprise-only and cannot be used in OSS. `model.name` is
+# intentionally absent: with an explicit upstream_url the plugin would
+# otherwise reject the other four smoke-model names with 400.
+#
+# DB-less declarative config; no Kong database. The rig's Postgres still
+# starts for the other targets but is unused by this one.
+
+services:
+  gateway:
+    image: kong@sha256:e9b87ddd0e6087792586e2cbba5ce91eadcbdd3d3673249aa4606f7207408c0d
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /kong/kong.yaml
+      KONG_PROXY_LISTEN: 0.0.0.0:8000
+      KONG_ADMIN_LISTEN: "off"
+      KONG_STATUS_LISTEN: 0.0.0.0:8100
+      KONG_NGINX_WORKER_PROCESSES: "1"
+      KONG_LOG_LEVEL: warn
+    cpuset: "${GATEWAY_CPUSET:?}"
+    cpus: ${GATEWAY_CPUS:?}
+    mem_limit: ${KONG_MEM:-1g}
+    memswap_limit: ${KONG_MEM:-1g}
+    ulimits:
+      nofile:
+        soft: ${CONTAINER_NOFILE:-65536}
+        hard: ${CONTAINER_NOFILE:-65536}
+    depends_on:
+      fake-llm:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8000}:8000"
+    volumes:
+      - ./targets/kong/kong.yaml:/kong/kong.yaml:ro

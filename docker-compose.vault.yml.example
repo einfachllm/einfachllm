@@ -1,0 +1,92 @@
+# Template — the repository ships only *.yml.example files. Copy this one to
+# `docker-compose.vault.yml` (gitignored) and run the commands below against that copy.
+#
+# Vault dev overlay: a HashiCorp Vault container that holds the gateway's
+# credentials, so they live in Vault instead of the gateway's environment / .env.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.vault.yml up --build
+#
+# What it does:
+#   - `vault`      — Vault in dev mode (in-memory, auto-unsealed, KV v2 at
+#                    secret/, root token `dev-root-token`). UI + API on :8200.
+#   - `vault-seed` — writes the demo secrets into Vault once, then exits. The
+#                    values come from the same host env you'd otherwise pass on
+#                    the gateway (EINFACHLLM_MASTER_KEY, MISTRAL_API_KEY); here
+#                    they land in Vault, not on the gateway's process env.
+#   - `gateway`    — reads VAULT_ADDR/VAULT_TOKEN and resolves its master key from
+#                    Vault via a ${vault:…} reference (see below).
+#
+# The gateway's master key is now sourced from Vault: EINFACHLLM_MASTER_KEY is a
+# ${vault:secret/data/einfachllm/gateway#master_key} reference, resolved once at
+# startup by resolve_bootstrap_secrets() (docs/secrets.md). Nothing sensitive
+# sits in the gateway's environment.
+#
+# To also source a PROVIDER key from Vault, point its placeholder at Vault in
+# config/einfachllm.yaml under routing.providers (the key is already seeded):
+#
+#   - id: mistral
+#     api_key: ${vault:secret/data/einfachllm/gateway#mistral_api_key}
+#
+# Inspect what's stored:  http://localhost:8200  (token: dev-root-token), or
+#   docker compose exec vault vault kv get secret/einfachllm/gateway
+#
+# WARNING: dev mode is for local use only — data is in-memory (lost on restart)
+# and the root token is fixed. A real deployment runs a sealed, persistent Vault
+# and injects a short-lived token (e.g. the Vault Agent injector on Kubernetes);
+# the gateway wiring (VAULT_ADDR/VAULT_TOKEN + ${vault:…} references) is identical.
+
+services:
+  vault:
+    image: hashicorp/vault:1.17
+    # Vault mlock()s memory to keep secrets out of swap; grant the capability so
+    # it need not run with mlock disabled.
+    cap_add:
+      - IPC_LOCK
+    command: server -dev
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_DEV_ROOT_TOKEN:-dev-root-token}
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+      # For the CLI used by the healthcheck / `compose exec` inside this container.
+      VAULT_ADDR: http://127.0.0.1:8200
+    ports:
+      - "8200:8200"
+    healthcheck:
+      test: ["CMD", "vault", "status"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  vault-seed:
+    image: hashicorp/vault:1.17
+    depends_on:
+      vault:
+        condition: service_healthy
+    environment:
+      VAULT_ADDR: http://vault:8200
+      VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN:-dev-root-token}
+    # Write the secrets into the KV v2 mount (read back at path secret/data/…),
+    # then exit 0. Re-runs on every `up`; dev-mode storage is ephemeral.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        vault kv put secret/einfachllm/gateway \
+          master_key="${EINFACHLLM_MASTER_KEY:?set EINFACHLLM_MASTER_KEY to 32+ random characters}" \
+          mistral_api_key="${MISTRAL_API_KEY:-unused}" \
+          openai_api_key="${OPENAI_API_KEY:-unused}" \
+          einfachllm_sso_client_secret="${SSO_CLIENT_SECRET:-unused}" \
+          einfachllm_seal_key="${EINFACHLLM_SEAL_KEY:-unused}" \
+          test_gateway_key="${TEST_GATEWAY_KEY:-unused}" \
+          grafana_admin_password="${GRAFANA_ADMIN_PASSWORD:-unused}" \
+    restart: "no"
+
+  gateway:
+    environment:
+      VAULT_ADDR: http://vault:8200
+      VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN:-dev-root-token}
+      # $$ escapes compose interpolation so the container receives the literal
+      # ${vault:…} reference; resolve_bootstrap_secrets() resolves it at startup.
+      EINFACHLLM_MASTER_KEY: $${vault:secret/data/einfachllm/gateway#master_key}
+    depends_on:
+      vault-seed:
+        condition: service_completed_successfully

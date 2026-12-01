@@ -1,0 +1,323 @@
+# Admin login: passwords, TOTP, passkeys
+
+Admin-UI auth without the shared master key: every human signs in as
+themselves — password, optionally a TOTP second factor, optionally passkeys —
+and every admin action in the audit trail names the person, not `master`.
+
+No new dependencies to install: passwords are scrypt, TOTP is RFC 6238 and
+passkey verification is built into the binary.
+
+## Retiring the master key as the daily login
+
+1. **Create the admin user** (master session): Users page or
+   `POST /admin/api/users` — a local human user with role `admin`.
+2. **Set their initial password**:
+   `POST /admin/users/{id}/password {"new_password": "..."}` (requires
+   `tenancy:write`; also the reset path when someone forgets theirs) — or
+   send them an [invite link](#invite-links) and let them choose it.
+3. **The admin signs in as themselves** (Login → Password tab), changes the
+   password under **Security**, and enrols TOTP and/or a passkey there.
+4. **Flip the switch** in the configuration (`access.login.master_key: false`
+   — the Config page on an initialized database, or the YAML seed on a fresh
+   install):
+
+   ```yaml
+   access:
+     login:
+       master_key: false
+   ```
+
+   From then on `POST /admin/login` rejects the master key (403, audited
+   `auth.login_method_disabled`) and the SPA hides the tab.
+
+The master key remains the signing secret for session cookies and the
+break-glass credential that mints scoped operator tokens. CI and automation
+should use those tokens rather than carrying the master key; see below. The
+flag is part of the live metadata and applies on publication (**Apply**
+reload). An accidental UI lockout is recovered with the master key as a Bearer
+credential (`einfachllm admin config-edit`, or `config-set` with the corrected
+document, then `einfachllm admin reload` or `POST /admin/reload`). Editing
+`einfachllm.yaml` after the first start has no effect.
+
+## SSO-only
+
+To have every person sign in through the IdP, switch local credentials off in
+the same `access.login` section:
+
+```yaml
+access:
+  login:
+    password: false   # no username/password, passkey or invite links
+    master_key: false # optional: no master-key login (still the API Bearer)
+```
+
+`password: false` requires the `access.sso` block. Password and passkey
+login answer 403 (`password login is disabled — sign in via SSO`, audited
+`auth.login_method_disabled`). Creating an invite answers 409, and checking
+or redeeming one answers 403, including links minted while the switch was
+on. Stored passwords and passkeys stay in the database and work again if
+the switch is turned back on; admins can still set a password in the
+meantime. The switch applies on reload, and the login page and the Users
+page follow it.
+
+## Scoped operator tokens
+
+Operator tokens authenticate only the admin API. They are returned once,
+stored as a SHA-256 hash, expire after at most 365 days, and carry an explicit
+list of RBAC permissions at `all` scope. They cannot sign into the SPA or manage
+other operator tokens.
+
+```bash
+curl -X POST "$GATEWAY/admin/operator-tokens" \
+  -H "Authorization: Bearer $EINFACHLLM_MASTER_KEY" \
+  -H 'content-type: application/json' \
+  -d '{"name":"deployment CI","permissions":["config:write","reload:write"],"expires_in_days":90}'
+```
+
+Use the returned `ein_op_…` value as the Bearer credential. List metadata with
+`GET /admin/operator-tokens`; revoke with
+`DELETE /admin/operator-tokens/{id}`. Mint, list and revoke remain master-only.
+
+### What an operator token may not hold
+
+"Cannot widen its authority" only holds if the token cannot issue a credential
+a human can log in with — otherwise a scoped token trades its one permission
+for an interactive admin session. Two permissions are therefore refused at
+mint (422), and a third is narrowed:
+
+| Permission | Why | Escalation it would allow |
+| --- | --- | --- |
+| `keys:write` | refused | mint an API key for an admin user and use their whole reach on `/v1` (budgets, models, teams); the same escalation is closed for every principal by the key ceiling below |
+| `tenancy:write` | refused | create a user with role `admin` (or reset one) via `POST /admin/users/{id}/password`, then log in |
+| `config:write` | the `access` and `governance` sections are read-only for operator tokens, no `${...}` reference may be copied out of them, and `transport: stdio` MCP servers cannot be added, changed or removed | `access.custom_roles` / `access.login.master_key` are the authorization model — editing them is granting yourself a role; a protected reference (the SCIM token, the SSO client secret) copied into a provider's `api_key` is sent to whatever that provider's `base_url` names; a stdio server runs a command on the gateway host |
+
+Automation that genuinely must rotate API keys or author tenancy keeps using
+the master key; that surface is unchanged. `config:write` still writes every
+non-protected section — `routing`, `upstreams`, `runtime` and `observability` —
+which is what a deploy token needs.
+
+The same escalation exists for humans: a key acts on `/v1` as its user with
+everything that user reaches, so `POST /admin/keys` and `POST /admin/keys/{id}/rotate`
+also refuse (403) a key for a user who reaches anything the caller does not,
+team by team — a `team_admin` cannot mint a key for an `admin` who happens to
+be in their team, nor for a member who leads another team — and for a
+disabled user, whose key would work again the day they are enabled. API
+keys do not open an admin session: `POST /admin/login {"api_key": …}` is
+answered 400.
+
+`GET /admin/session` and successful login responses report both `permissions`
+(the widest scope, suitable for navigation) and `permission_reach` (the exact
+`everything`, `teams`, `own` and `own_in` reach for each granted permission;
+`own` covers the caller's own rows in every team, `own_in` only inside the
+listed teams, from an `own` grant on a per-team role). Team
+membership alone does not confer write access: a per-team role replaces the
+base role inside its team, so one person may manage keys or memberships in one
+team and be an ordinary member in another. The UI uses this exact reach for
+those controls; the backend independently enforces it on every operation.
+
+Selection data for writes does not depend on `tenancy:read`:
+
+- `GET /admin/api/key-options` requires `keys:write` and returns only selectable
+  team IDs/names. With `?team_id=…`, it also returns eligible owner IDs for that
+  team, excluding disabled users and users above the caller's credential-grant
+  ceiling. Own-scoped callers see only themselves as an owner.
+- `GET /admin/api/users/{id}/membership-options` requires `users:write` and
+  returns writable teams in the selected user's organization. Existing
+  memberships remain removable within reach; new memberships are offered when
+  the caller may grant either the base role there or at least one explicit
+  per-team role. Each team carries `default_allowed`: whether adding the user
+  with `role: null` (the base role applies) is within the caller's ceiling. IdP-managed users remain managed by the identity provider.
+
+These endpoints do not widen the general team/user inventory or expose user
+emails, roles, or budgets. Discovering users through the Users page still
+requires `tenancy:read`; the membership selector operates on an already
+visible or known user. Every submitted mutation rechecks authorization.
+
+Note what this does *not* bound: `config:write` authors routing, so such a
+token can point a model at a different provider endpoint. That is the
+permission working as intended, not an escape — scope it to tokens you would
+trust with the routing table.
+
+## Optional 2FA for the master key itself
+
+You do not have to retire the master key to harden it: a master session can
+enrol TOTP under **Security**, and from then on `POST /admin/login` with the
+master key additionally requires a code (same `totp_required` marker and
+replay protection as the per-user path). Notes:
+
+- Enrolment state lives in its own single-row table (`master_credential`) —
+  the key is deployment config, not a tenancy user.
+- Disabling the second factor re-authenticates with the master key itself.
+- The **Bearer** path is not TOTP-gated because that would break non-interactive
+  callers. Automation uses a short-lived scoped operator token instead.
+- Passkeys stay per-user: a WebAuthn credential needs a user handle, and a
+  shared-secret "user" defeats the point of attributing logins to people.
+
+## Passwords
+
+- scrypt (N=2¹⁴, r=8, p=1), per-password salt, self-describing stored form —
+  parameters can be raised later without invalidating existing hashes.
+- Minimum 12 characters; changing your own requires the current one.
+- Only **local human** users get passwords. Service users (agents among
+  them, see [api.md](api.md#agents)) authenticate with API keys; IdP-sourced users (sso/scim) are refused (409) — their lifecycle
+  *and offboarding* belong to the IdP, and a local password would outlive an
+  IdP deprovisioning.
+- The username is the user id. It is matched exactly as typed first (ids may
+  hold capitals: `Carol` signs in as `Carol`), then lowercased (`DAVE` signs
+  in as `dave`). Password and passkey login resolve it the same way, and the
+  login throttle counts `Carol` and `carol` as one account.
+- Login failures are a uniform 401 (no username oracle) and audited
+  (`auth.login_invalid`); an unknown username costs the same scrypt
+  verification as a wrong password, so the response time is no oracle either.
+
+## Invite links
+
+Instead of choosing a password for someone, an admin can send them a link
+with which they set it themselves — for a new user, or as the reset path.
+
+- **Mint**: Users page → *invite*, or
+  `POST /admin/api/users/{id}/invite` with an optional
+  `{"send_email": true}` (requires `tenancy:write`). The answer is
+  `{user_id, url, expires_at, email_sent}` (201). The link is shown this
+  once; with `send_email` it also goes to the user's address through the
+  [`runtime.smtp`](configuration.md) relay, in German and English. A relay
+  that refuses the message is a 502, and no invite remains.
+- **Redeem**: the link opens `/admin/app/invite`, which names the username
+  and asks for the new password. It needs no session.
+  `POST /admin/invite/check {"token"}` says whose invite a token is,
+  `POST /admin/invite/accept {"token", "new_password"}` sets the password
+  (the usual 12-character minimum) and spends the invite.
+
+Requires `access.invites.base_url`, the public address of the gateway the
+link points at (409 without it; a mailed invite additionally needs
+`runtime.smtp`). The origin is operator config, never the request's Host
+header, so a forged Host cannot point the link elsewhere.
+
+- The token is 32 random bytes. Only its SHA-256 is stored, like an API key,
+  so a database dump holds no usable link. It travels in the URL fragment
+  (`…/admin/app/invite#token`), which browsers never send to a server, so it
+  stays out of access logs and `Referer` headers. The page drops it from the
+  address bar once read.
+- One open invite per user: minting a new one replaces the old. A link is
+  valid for `access.invites.ttl_hours` (default 24) and redeems exactly once.
+- Only local, enabled human users can be invited (404 for an unknown user, 409
+  for a service user, an IdP-managed user or a disabled one). A link
+  dies with its user: disabling the user stops it from redeeming, and
+  deleting the user deletes it, so someone created later under the same id
+  cannot use an old link. Every unusable link — unknown, spent, replaced,
+  expired, or its user no longer eligible — gets the same 404.
+- Redeeming sets the password and nothing else. It does not sign the user
+  in, so an enrolled TOTP is still asked at the next login.
+- Audited as `user.invite` (the admin; status `error` when the mail failed)
+  and `auth.invite_accepted` (the user).
+
+## TOTP second factor
+
+- RFC 6238: SHA-1, 6 digits, 30-second steps, ±1 step drift — compatible with
+  every authenticator app; enrolment shows the secret and the `otpauth://`
+  URI for manual entry.
+- Two-step enrolment: the secret is inert until a first valid code confirms
+  the app holds it. From then on `POST /admin/login` answers `totp_required`
+  (401) until the code is supplied.
+- **Enrolment re-authenticates the primary factor.** `POST
+  /admin/security/totp/setup` and `POST /admin/security/totp/confirm` both
+  take `{"password", "totp_code"}` (the code only when TOTP is already
+  enrolled, and it is consumed like a login code); a human session without a
+  correct password is refused with 403 before the secret is minted or
+  activated, so a hijacked session alone cannot enrol its own second factor.
+  The check runs behind the login throttle (IP and account) and a refusal is
+  audited as `auth.reauth_invalid`. The master key is exempt — it
+  authenticated *as the master key* on that request, and a deployment secret
+  has no second factor to ask for.
+- **Replay-proof**: the verified counter is persisted as a high-water mark
+  before the session is issued — a used code (or any earlier one) never logs
+  in again.
+- Disabling TOTP requires the password (a hijacked session alone cannot
+  weaken login). An admin reset for a locked-out user: set a new password via
+  `POST /admin/users/{id}/password` — TOTP stays; if the authenticator itself
+  is gone, remove the row from `admin_credentials` (deliberately not an API).
+
+## Passkeys (WebAuthn)
+
+Explicit opt-in via the configuration (`access.webauthn`; the YAML below is the
+seed shape) — the relying-party identity is operator config, never derived from
+request headers (a client-controlled Host must not decide what the right origin
+is):
+
+```yaml
+access:
+  webauthn:
+    rp_id: llm.example.com          # the registrable domain
+    origin: https://llm.example.com # exactly what the browser sends
+```
+
+- Registration from an authenticated session (Security page), assertion at
+  login (username → passkey button). Registration re-authenticates first:
+  `POST /admin/security/webauthn/register/options` takes
+  `{"password", "totp_code"}` (the code only when TOTP is enrolled, and it is
+  consumed like a login code) and answers 403 before any challenge is minted,
+  so a hijacked session alone cannot plant a passkey, and a mistyped password
+  never leaves a credential on the authenticator. The check runs behind the
+  login throttle (IP and account) and a refusal is audited as
+  `auth.reauth_invalid`. ES256 and RS256 credentials;
+  `attestation: "none"` — we trust the authenticated session that registered
+  the key, not a vendor certificate chain.
+- Challenges travel across pods in a signed, short-lived httpOnly cookie
+  (master key, same construction as the SSO state) and are single-use: a
+  completed ceremony records the challenge's hash in
+  `webauthn_consumed_challenges`, so a replay inside the cookie's lifetime
+  fails, even for an authenticator that reports no sign counter.
+- Clone detection: a sign-count regression fails the assertion, and a
+  stored non-zero counter never falls back to 0 (an authenticator that
+  reports no counter at all cannot be clone-detected);
+  login-options responses are shaped identically for unknown usernames and
+  for accounts without a passkey (no account oracle): `allowCredentials` then
+  carries one deterministic synthetic credential id (an HMAC of the username
+  under the master key), so the list is never empty and repeats across tries.
+- The attestation and authenticator data are decoded by a bounded CBOR
+  reader (32 levels); a deeper document is rejected as malformed.
+- A passkey login is complete on its own, so TOTP is not stacked on top: the
+  ceremony asks for `userVerification: "required"` and the server rejects a
+  registration or assertion without the user-verified flag. A security key
+  without a PIN or biometric cannot register or sign in; re-register such a
+  key after setting a PIN on it.
+- Removing a passkey re-authenticates too: `DELETE
+  /admin/security/webauthn/{credential_id}` takes the same
+  `{"password", "totp_code"}` body, so a hijacked session cannot quietly
+  delete the factors that would otherwise catch it. A removal that names a
+  credential the session does not own is a 404 either way — the check never
+  distinguishes "another user's passkey" from "no such passkey".
+
+## Authentication order and body size
+
+The session and login routes authenticate from the request head **before**
+buffering the body, and cap that body at 64 KiB (an over-limit request is a
+413). Only `/admin/login`, `/admin/login/webauthn/options` and
+`/admin/invite/accept` are unauthenticated by nature; the login throttle runs
+on those as before, and the 64 KiB cap bounds the buffer either way. A request
+that arrives without a valid credential therefore cannot make a pod buffer an
+upload on a session route, and no route buffers past 64 KiB before a
+credential or a throttle decision.
+
+## Audit trail
+
+`auth.login` (per-user subject as actor), `auth.login_invalid` (password /
+totp / webauthn as target), `auth.reauth_invalid` (password / totp as target:
+a failed re-authentication of a signed-in user), `auth.login_method_disabled`,
+`auth.password_set`, `auth.invite_accepted`, `auth.totp_enrolled`,
+`auth.totp_disabled`, `auth.passkey_registered`, `auth.passkey_removed`,
+`auth.operator_token_invalid` (distinct from `auth.master_invalid`, so an
+expired CI token does not read as an attempt on the master key),
+`operator_token.mint`, `operator_token.revoke` — all content-free, all
+riding the tamper-evident chain.
+
+## Known follow-ups
+
+- The login throttle is per pod (it also guards the signed-in re-checks:
+  the current password on `POST /admin/security/password`, the password or
+  master key on `DELETE /admin/security/totp`, and passkey registration):
+  five failures inside 15 minutes block an IP or account for 60 seconds, each further failure while blocked doubles the
+  block (capped at one hour), and a fleet of N pods therefore allows N times
+  that before an IP or account is blocked.
+- QR-code rendering for the TOTP enrolment (the secret + otpauth URI cover
+  manual entry today).

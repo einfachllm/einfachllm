@@ -1,0 +1,368 @@
+# einfachllm gateway configuration.
+#
+# One document, seven sections, each answering one question:
+#
+#   runtime        how the process runs        (restart-only knobs)
+#   routing        where a request goes        (providers, models, aliases, resilience)
+#   governance     who may spend how much      (limit + guardrail policies)
+#   access         who gets in                 (roles, login, SSO, SCIM)
+#   observability  what is visible afterwards  (exporters, audit, alerts)
+#   upstreams      the non-LLM upstreams       (MCP, A2A)
+#   tenancy        who exists                  (seed for an empty DB only)
+#
+# Every key is optional unless noted; unknown keys fail the load, so a typo is
+# caught at startup rather than silently ignored. Secrets are never written
+# here: reference them as ${ENV_VAR} or ${vault:path#key} (docs/secrets.md).
+# Full reference: docs/configuration.md.
+
+runtime:
+  # Display/accounting currency for model prices, stored costs, and budgets. A
+  # label only — no conversion happens, so the prices under routing.models must
+  # be authored in this currency.
+  currency: EUR
+
+  headers:
+    # HTTP header carrying the end-user identifier for per-end-user attribution
+    # in usage logs. Read out-of-band (not from the request body), so it is
+    # independent of body size and field order. Log tag only — never used for
+    # auth, routing, or budget decisions.
+    end_user: X-EinfachLLM-End-User
+
+  # The SMTP relay for everything that mails: budget-alert emails and user
+  # invites (off unless configured). STARTTLS on 587 by default; the password
+  # is a credential, so supply it as a ${...} secret ref.
+  # smtp:
+  #   host: mail.internal.example
+  #   port: 587
+  #   starttls: true               # disable only for a trusted internal relay
+  #   username: einfachllm
+  #   password: ${SMTP_PASSWORD}
+  #   from_addr: llm-gateway@example.com
+  #   timeout_seconds: 10.0
+
+  caches:
+    # TTL (seconds) for the in-process API-key cache. Keeps Postgres off the hot
+    # path; revokes invalidate immediately in-process. 0 disables caching.
+    key_ttl_seconds: 30
+
+    # TTL (seconds) for resolved admin principals (user roles/teams, master
+    # revocation instant) cached per pod. Bounds how stale a role/team change
+    # or revocation can be on a pod that did not serve it. 0 re-resolves
+    # every admin request.
+    admin_principal_ttl_seconds: 30
+
+    # Cache the budget spend read (key/team/org) in-process for this many
+    # seconds (default 5) instead of querying Postgres on every budgeted
+    # request. Budgets are soft anyway, and back-to-back / concurrent requests
+    # are still gated immediately by the in-memory delta and holds — the TTL
+    # only bounds how stale the *persisted* spend a check reads may be. Set 0
+    # for a fresh read per request (the pre-1.x behavior).
+    # budget_spend_ttl_seconds: 5
+
+  # Connection pool of the shared upstream HTTP client (providers, guardrails,
+  # MCP/A2A upstreams). Defaults are sized for a gateway: streaming completions
+  # hold their connection for the whole generation, so max_connections caps the
+  # concurrent upstream requests per pod, and keepalive avoids a fresh TCP+TLS
+  # handshake per burst. Restart-only. Shown values are the defaults.
+  # http:
+  #   max_connections: 1000
+  #   max_keepalive_connections: 100
+  #   keepalive_expiry_seconds: 30
+
+routing:
+  # Upstream LLM providers. Each provider is a concrete endpoint. `region`
+  # drives sovereignty enforcement: requests are never routed to an
+  # `other`-region provider when the caller's policy has allow_non_eu = false.
+  #
+  # One provider per region below, which is the whole sovereignty story in
+  # three entries. Replace the endpoints and ids with your own — nothing else
+  # in this file depends on these particular names.
+  #
+  # Secrets are `${ENV_VAR}` references so this file boots with nothing but a
+  # shell environment behind it — docker-compose.yml.example passes each variable
+  # through with a placeholder default, so a smoke test needs none of them set.
+  # `${vault:path#key}` (and awssm/gcpsm) resolve the same references out of a
+  # secret store instead; docker-compose.vault.yml.example runs that variant, and
+  # docs/secrets.md has the full mechanism.
+  providers:
+    - id: openai
+      type: cloud
+      # `other` = outside the EU. Reachable only for a key, team and org that
+      # all set allow_non_eu: true — otherwise the request is refused with
+      # 403 region_blocked before anything leaves the gateway.
+      region: other
+      base_url: https://api.openai.com
+      api_key: ${OPENAI_API_KEY}
+
+  # Level 1 routing: a public name maps to one provider + upstream model. The
+  # two are deliberately separate — callers ask for `cloud-large` and keep asking
+  # for it when you repoint it at a different upstream model.
+  #
+  # An entry may set `parameter_override: {temperature: 0.2, ...}` to force
+  # request params for every request it serves (override wins over client
+  # values).
+  #
+  # Prices are per entry, per 1M tokens, in `runtime.currency`. `input_price` /
+  # `output_price` bill real spend; `reference_*_price` are cloud-equivalent
+  # prices used only for the local-savings estimate (a local model costs you
+  # nothing, so it is priced only by what it saved). Omitting a side means
+  # unpriced on that side (contributes 0.0). Vendored — never fetched at
+  # runtime.
+  #
+  # !! The prices below are ILLUSTRATIVE PLACEHOLDERS, not a price list. Copy
+  #    your provider's current per-1M rates in before you rely on budgets, cost
+  #    reports or the `cost` routing strategy — every one of them reads these
+  #    numbers and nothing validates them against reality.
+  models:
+    - name: cloud-large
+      provider: openai
+      upstream_model: gpt-4o-mini
+      input_price: 0.14
+      output_price: 0.56
+      context_length: 128000
+      capabilities: [tools, vision]
+
+  # Level 2 routing: an intent name maps to ordered targets with a policy.
+  # With `fallback: true` the gateway tries targets in order, advancing to the
+  # next on a transient upstream failure (connection/timeout/5xx). The request
+  # body is buffered to enable replay (bounded by
+  # routing.resilience.max_request_body_bytes).
+  aliases:
+    - name: chat
+      # The name an application should ask for.
+      targets:
+        - cloud-large
+      policy:
+        allow_non_eu: true
+        fallback: false
+
+  resilience:
+    # Fail fast when a provider does not start responding, so the request falls
+    # back to the next candidate instead of waiting out the read timeout. Keep
+    # generous: local cold-starts (model load) can legitimately take a while.
+    first_byte_timeout_seconds: 120
+    # Stop starting new attempts once a request has burned this much wall clock.
+    request_deadline_seconds: 600
+
+    # Active provider health (optional): probe every provider's /v1/models with
+    # its credential on this interval and skip one that fails until a probe
+    # passes again. Unset = health is learned from real traffic only (circuit
+    # breaker). docs/configuration.md, "Provider health".
+    # health_check:
+    #   interval_seconds: 30
+
+    # Exact cross-pod rate limits via a shared Redis counter (optional; built
+    # into the binary). Unset = per-pod
+    # counters, whose effective ceiling scales with the replica count.
+    # Fail-open: an unreachable Redis falls back to per-pod counting, never an
+    # outage. docs/budgets-and-rate-limits.md.
+    # redis:
+    #   url: redis://redis:6379/0
+
+governance:
+  # Global per-model rate limits (req/60s), keyed by public model/alias name.
+  # total = every request (counted on entry); successful = only 2xx responses.
+  model_rate_limits:
+    cloud-large:
+      total: 600
+      successful: 500
+  # Money windows (first start only; afterwards authored on the Policies
+  # page). A budget policy is a template: every team or org naming it gets
+  # its own windows over its own spend. Periods: lifetime, day, week, month
+  # (rolling 30 days), calendar_month. docs/budgets-and-rate-limits.md.
+  budget_policies:
+    budget-1000-lifetime:
+      windows:
+        - { amount: 1000.0, period: lifetime }
+    budget-500-lifetime:
+      windows:
+        - { amount: 500.0, period: lifetime }
+
+access:
+  login:
+    # Local dev only (login over plain http://localhost). Remove this line in
+    # production so the default (true) applies and session cookies stay Secure.
+    session_cookie_secure: false
+    # SSO-only for people: no username/password, passkey or invite links.
+    # Needs the sso block below. docs/admin-auth.md#sso-only
+    # password: false
+
+  # Invite links (docs/admin-auth.md): an admin mints one for a local user,
+  # who opens it and sets their own password. base_url is the public address
+  # of this gateway; links point there, never at the request's Host header.
+  # Unset, no invite links can be made. Mailing a link needs runtime.smtp.
+  # invites:
+  #   base_url: https://llm.example.com
+  #   ttl_hours: 24                # how long a link stays valid (1-720)
+
+  # OIDC single sign-on (docs/sso.md; off unless configured). The client secret is a credential: supply it as a
+  # ${...} secret ref, never as a literal in this file. Example for the local
+  # Keycloak dev realm:
+  sso:
+    issuer: http://localhost:8080/realms/einfachllm
+    client_id: einfachllm-gateway
+    client_secret: ${SSO_CLIENT_SECRET}
+    redirect_url: http://localhost:8000/admin/sso/callback
+    username_claim: preferred_username
+    group_mappings:
+      - group: LLM-Platform-Admins
+        team: platform
+        role: team_admin # every member of that IdP group is an admin
+      - group: LLM-Platform-Users
+        team: platform
+      - group: LLM-Research
+        team: research
+
+observability:
+  # server_timing: false   # Server-Timing (gateway/upstream ms) on /v1 successes
+  # Telemetry exporters (off by default; content-free). docs/observability.md.
+  exporters:
+    #   otel:
+    #     enabled: true
+    #     # endpoint: http://otel-collector:4318   # else OTEL_EXPORTER_OTLP_* env
+    #     traces: false              # one span per request, a child per phase
+    #     propagate: false           # with traces: send traceparent upstream
+    #   langfuse:                    # no extra needed (httpx core dep)
+    #     enabled: true
+    #     host: https://langfuse.internal
+    #     public_key: ${LANGFUSE_PUBLIC_KEY}
+    #     secret_key: ${LANGFUSE_SECRET_KEY}
+    prometheus: # GET /metrics — network-gate it, do not expose publicly
+      enabled: true
+      # The scrape gate defaults to on: with a `token` set, /metrics needs
+      # `Authorization: Bearer <token>` and answers 503 without one. This
+      # file ships no token so the bundled compose stack
+      # (docker-compose.observability.yml.example) scrapes over its own network, so
+      # it opts out explicitly. Set the token and drop `require_auth` for
+      # anything an operator did not build the network around.
+      # token: ${METRICS_SCRAPE_TOKEN}
+      require_auth: false
+
+  # Budget threshold alerts (off by default; active once a channel is set).
+  # Fires when a team, org or team member crosses a fraction of a budget
+  # window; deduped across pods/restarts and re-armed when the amount changes.
+  # docs/alerts.md.
+  # Webhook URLs are bearer credentials — supply them as ${...} secret refs,
+  # never as literals in this file.
+  # alerts:
+  #   thresholds: [0.8, 1.0]
+  #   webhook:
+  #     url: ${ALERT_WEBHOOK_URL}
+  #     # headers:
+  #     #   Authorization: Bearer ${ALERT_WEBHOOK_TOKEN}
+  #   email:                       # sent through runtime.smtp
+  #     to: [platform-ops@example.com]
+
+upstreams:
+  # Upstream MCP servers fronted by the POST /mcp gateway. An empty
+  # server list keeps the gateway off (404). See docs/configuration.md.
+  #
+  # Example — GitHub's remote MCP server with delegated OAuth and granular tool
+  # access (uncomment, register a GitHub OAuth app whose callback URL is
+  # https://<gateway>/admin/mcp/github/oauth/callback, and export the two env
+  # vars; then an admin authorizes once via
+  # GET /admin/mcp/github/oauth/authorize):
+  #
+  #   servers:
+  #     - id: github
+  #       region: other                  # GitHub-hosted (US) — reachable only
+  #                                      # for keys/orgs with allow_non_eu
+  #       base_url: https://api.githubcopilot.com/mcp
+  #       allowed_tools: [get_me, search_repositories]  # granular; empty = all
+  #       tool_call_price: 0.001         # per-call price; unset = free
+  #       tool_prices:                   # per-tool overrides (bare names)
+  #         search_repositories: 0.005
+  #       limit_policy: mcp-guard        # governance.limit_policies entry
+  #                                      # capping this upstream's tools/call
+  #                                      # rate (its rpm dimension), across
+  #                                      # all callers
+  #       auth:
+  #         flow: authorization_code     # GitHub has no M2M grant — an admin
+  #                                      # authorizes once, tokens live in Postgres
+  #         authorization_url: https://github.com/login/oauth/authorize
+  #         token_url: https://github.com/login/oauth/access_token
+  #         client_id: ${GITHUB_OAUTH_CLIENT_ID}
+  #         client_secret: ${GITHUB_OAUTH_CLIENT_SECRET}
+  #         scope: public_repo user:email
+  mcp:
+    servers: []
+
+  # Upstream A2A agents fronted by the /a2a/{id} gateway. An empty agent list
+  # keeps the gateway off (404).
+  #
+  # Each agent keeps its own endpoint and Agent Card — A2A's message/send
+  # carries no agent or skill selector, so agents cannot be aggregated the way
+  # /mcp aggregates tools:
+  #
+  #   GET  /a2a/agents                            catalog of reachable agents
+  #   GET  /a2a/{id}/.well-known/agent-card.json  the upstream card, rewritten
+  #                                               to point back at this gateway
+  #   POST /a2a/{id}                              JSON-RPC 2.0 (+ SSE streaming)
+  #
+  # Example:
+  #
+  #   agents:
+  #     - id: research
+  #       region: eu                       # local | eu | other — an "other"
+  #                                        # agent is reachable only for
+  #                                        # keys/orgs with allow_non_eu
+  #       base_url: https://research-agent.example/a2a
+  #       api_key: ${RESEARCH_AGENT_TOKEN} # optional static bearer; ${ENV}
+  #                                        # only, never a literal
+  #       message_price: 0.02              # per successful send; unset = free.
+  #                                        # Task reads are always free.
+  #       limit_policy: a2a-guard          # governance.limit_policies entry
+  #                                        # capping this agent's sends (its
+  #                                        # rpm dimension), across all callers
+  a2a:
+    agents: []
+
+# Tenancy: organizations, teams, and users.
+#
+# Hierarchy: Organization -> Team -> User. Users can belong to multiple teams.
+# An agent/app is a `service` user (email optional); a human user needs an
+# email. API keys are NOT defined here — they are minted at runtime and stored,
+# hashed, in Postgres.
+#
+# The database owns tenancy: this section is a desired-state document
+# that `einfachllm admin tenancy-sync --dir config` reconciles into Postgres,
+# and that seeds an empty DB on first boot. Nothing here is read on the request
+# path, and the config editor refuses to change it.
+tenancy:
+  organizations:
+    - id: acme
+      name: Acme GmbH
+      # No EU ceiling: keys/teams in this org MAY opt into non-EU providers
+      # (they still have to ask — a key defaults to allow_non_eu: false).
+      # Set false to enforce the sovereignty ceiling: the org never leaves the
+      # EU, whatever a key or team asks for, and `cloud-large` above becomes
+      # unreachable for everyone in it.
+      allow_non_eu: true
+      budget_policy: budget-1000-lifetime   # governance.budget_policies above
+
+  teams:
+    - id: platform
+      org: acme
+      name: Platform Team
+      budget_policy: budget-500-lifetime
+
+    - id: research
+      org: acme
+      name: Research Team
+      budget_policy: budget-500-lifetime
+
+    # The `usecase` team is authored in teams/usecase.yaml — one governance file
+    # per team. Both forms are read and merged; a team id may appear in only one
+    # of them.
+
+  users:
+    # A service user is an application or agent: no email, and the API keys it
+    # calls with are minted at runtime, never written here. Add `type: human`
+    # users with an email for people, or let the `sso:` block above provision
+    # them from your IdP.
+    - id: alice
+      org: acme
+      type: service
+      role: member
+      teams:
+        - platform

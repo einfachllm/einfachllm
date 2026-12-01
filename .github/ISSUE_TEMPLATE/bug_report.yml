@@ -1,0 +1,67 @@
+name: Bug report
+description: Something the gateway does that it should not
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security vulnerabilities do not belong here — see
+        [SECURITY.md](https://github.com/einfachllm/einfachllm/blob/main/SECURITY.md)
+        for private reporting.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you observed, and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: >
+        The smallest set of steps that shows the problem. A curl command against
+        a local `docker compose up` is ideal. Redact keys and prompt content.
+      render: shell
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release tag, image tag, or commit SHA. `GET /health` reports it.
+      placeholder: "0.3.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: How is it running
+      options:
+        - Docker Compose
+        - Kubernetes (Helm chart)
+        - Local (`einfachllm serve`)
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: Relevant configuration
+      description: >
+        The parts of providers/models/tenancy/settings YAML that matter here.
+        Redact secrets — the gateway resolves `${ENV_VAR}` placeholders, so the
+        literal values should never be in your YAML anyway.
+      render: yaml
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Gateway output around the failure, including the request id if you have it.
+      render: shell

@@ -1,0 +1,24 @@
+# Template — the repository ships only *.yml.example files. Copy this one to
+# `docker-compose.quickstart.yml` (gitignored) and run the commands below against that copy.
+#
+# Start without a checkout, sample configuration or pre-created secrets:
+#   docker compose -f docker-compose.quickstart.yml up -d
+# Open http://localhost:8000/admin/app and follow the first-run setup.
+# The named volume retains configuration, credentials and SQLite on restart.
+services:
+  gateway:
+    image: ghcr.io/einfachllm/einfachllm:latest
+    command: ["einfachllm", "serve", "--host", "0.0.0.0", "--port", "8000", "--data-dir", "/home/app/data", "--no-browser"]
+    environment:
+      # Clear the image's sample-config default so serve creates its own.
+      EINFACHLLM_CONFIG_DIR: ""
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      # /home/app already belongs to the image's unprivileged app user;
+      # Docker preserves that ownership when initializing the named volume.
+      - einfachllm-data:/home/app
+    restart: unless-stopped
+
+volumes:
+  einfachllm-data:

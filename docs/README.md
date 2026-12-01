@@ -1,0 +1,61 @@
+# einfachllm documentation
+
+einfachllm is an EU-sovereign, self-hostable, OpenAI-compatible LLM gateway.
+
+- **Using the gateway** (you were given an `ein_…` key)? Read the end-user handbook: [Deutsch](../site/handbuch/index.md) · [English](../site/en/handbook/index.md).
+- **Deploying and operating the gateway?** Start with the grouped guides below.
+
+## Start & deploy
+
+| Doc | What it covers |
+| --- | --- |
+| [quickstart.md](quickstart.md) | Install (local binary, Docker Compose, or standalone image), complete browser setup, mint a key, and make your first request |
+| [deploy-kubernetes.md](deploy-kubernetes.md) | Production deployment with the Helm chart, external Postgres, HPA, Redis, and tenancy sync |
+
+## Configure & govern
+
+| Doc | What it covers |
+| --- | --- |
+| [configuration.md](configuration.md) | Configuration reference (`runtime`, `routing`, `governance`, `access`, `observability`, `upstreams`, `tenancy`) and sovereignty rules |
+| [database-metadata.md](database-metadata.md) | How live metadata lives in the DB (draft/publish/reload) and why YAML is cold-start seed only |
+| [secrets.md](secrets.md) | Supplying secrets via `${ENV_VAR}`, encrypted DB credentials, local store, or external secret managers |
+| [budgets-and-rate-limits.md](budgets-and-rate-limits.md) | Budget policies, RPM/TPM limit policies, enforcement semantics, and optional Redis sharing |
+| [guardrails.md](guardrails.md) | On-prem PII redaction/DLP, MCP tool-call guardrails, and gated SaaS moderation |
+
+## Access & identity
+
+| Doc | What it covers |
+| --- | --- |
+| [admin-auth.md](admin-auth.md) | Passwords, invite links, TOTP 2FA, passkeys, and retiring the master key from UI login |
+| [sso.md](sso.md) | OIDC single sign-on (ADFS, Keycloak, Entra, Okta), team group mappings, and JIT provisioning |
+| [scim.md](scim.md) | SCIM 2.0 user provisioning and automatic key revocation on offboarding |
+
+## Agents
+
+| Doc | What it covers |
+| --- | --- |
+| [delegation.md](delegation.md) | Agent acting on behalf of a human (Entra OBO / Keycloak token exchange) |
+| [agent-chains.md](agent-chains.md) | Agent-to-agent calls via `/a2a`, chain attribution, and chain-only attenuation |
+| [workload-identity.md](workload-identity.md) | Authenticating Kubernetes agent pods with projected ServiceAccount tokens instead of static keys |
+
+## Operate & observe
+
+| Doc | What it covers |
+| --- | --- |
+| [operations.md](operations.md) | CLI commands, Docker Compose overlays/resets, backups, upgrades/rollbacks, key lifecycle, and health checks |
+| [migrations.md](migrations.md) | Schema ledger (`einfachllm migrate`), Kubernetes init/job modes, and adding migrations |
+| [observability.md](observability.md) | OTLP, Langfuse, Prometheus `/metrics`, latency split, rollups, and S3 usage export |
+| [alerts.md](alerts.md) | Budget threshold notifications via Slack-compatible webhooks or SMTP email |
+| [compliance.md](compliance.md) | Hash-chained audit log, retention, tamper-evident export, SIEM feed, and opt-in content audit |
+
+## Reference & development
+
+| Doc | What it covers |
+| --- | --- |
+| [api.md](api.md) | OpenAI-compatible `/v1`, `/mcp`, `/a2a`, admin, and stats APIs plus error envelopes |
+| [architecture.md](architecture.md) | Request lifecycle, startup sequence, off-hot-path metering, and cross-pod consistency |
+| [development.md](development.md) | Building from source, tests (golden, route-access, tenant-scope), load testing, and release packaging |
+| [licensing.md](licensing.md) | AGPL-3.0 permissions and obligations, commercial license, trademark, and contributions (CLA) |
+| [CHANGELOG.md](../CHANGELOG.md) | Release notes, newest first (Keep a Changelog) |
+
+Contributor and coding-agent operating rules live in [`AGENTS.md`](../AGENTS.md).

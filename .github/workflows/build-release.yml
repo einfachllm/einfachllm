@@ -1,0 +1,124 @@
+# Linux release: native archives for install.sh plus the container image.
+#
+#   git tag v0.2.1 && git push origin v0.2.1
+#
+# A pushed tag v<version> builds that commit on native runners (x86_64 and
+# aarch64), attaches einfachllm-<version>-linux-<arch>.tar.gz and SHA256SUMS to
+# the GitHub release for the tag, and pushes the image
+# ghcr.io/<owner>/<repo>:<version> and :latest (amd64 + arm64). The Cargo
+# workspace version must equal <version> (package-release.sh refuses otherwise).
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # create the release and upload its assets
+  packages: write # push the image to GHCR
+
+env:
+  VERSION: ${{ github.ref_name }}
+
+jobs:
+  archive:
+    name: archive linux-${{ matrix.arch }}
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runs-on: ubuntu-24.04
+          - arch: aarch64
+            runs-on: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/dataplane
+      - run: sh scripts/package-release.sh --version "${VERSION#v}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-${{ matrix.arch }}
+          path: dist/einfachllm-*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    needs: archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: archive-*
+          merge-multiple: true
+          path: dist
+      - run: |
+          set -eu
+          cd dist
+          cp ../docker-compose.quickstart.yml.example docker-compose.quickstart.yml
+          sha256sum einfachllm-*.tar.gz docker-compose.quickstart.yml >SHA256SUMS
+          cat SHA256SUMS
+          if gh release view "$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$VERSION" -R "$GITHUB_REPOSITORY" --clobber einfachllm-*.tar.gz docker-compose.quickstart.yml SHA256SUMS
+          else
+            gh release create "$VERSION" -R "$GITHUB_REPOSITORY" --title "$VERSION" --generate-notes \
+              einfachllm-*.tar.gz docker-compose.quickstart.yml SHA256SUMS
+          fi
+
+  image:
+    name: image linux/${{ matrix.platform }}
+    strategy:
+      matrix:
+        include:
+          - platform: amd64
+            runs-on: ubuntu-24.04
+          - platform: arm64
+            runs-on: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/${{ matrix.platform }}
+          push: true
+          tags: ghcr.io/${{ github.repository }}:${{ github.ref_name }}-${{ matrix.platform }}
+          cache-from: type=gha,scope=${{ matrix.platform }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.platform }}
+
+  manifest:
+    name: image manifest
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - run: |
+          set -eu
+          image="ghcr.io/$GITHUB_REPOSITORY"
+          docker buildx imagetools create \
+            -t "$image:${VERSION#v}" -t "$image:latest" \
+            "$image:$VERSION-amd64" "$image:$VERSION-arm64"

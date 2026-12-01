@@ -1,0 +1,74 @@
+# Template — the repository ships only *.yml.example files. Copy this one to
+# `docker-compose.observability.yml` (gitignored) and run the commands below against that copy.
+#
+# Observability overlay: Prometheus + Grafana next to the gateway, wired to the
+# native /metrics exporter (docs/observability.md).
+#
+#   docker compose -f docker-compose.yml -f docker-compose.observability.yml up --build
+#
+# Enable the exporter in the gateway by adding this to config/einfachllm.yaml
+# (the exporter is built into the binary). That file only seeds a fresh
+# database: on a stack that already started once, set the same keys on the
+# Settings page / in the Config editor, publish, and restart the gateway
+# replicas.
+#
+#   observability:
+#     exporters:
+#       prometheus:
+#         enabled: true
+#         require_auth: false               # this stack scrapes with no auth
+#         # token: ${METRICS_SCRAPE_TOKEN}   # the bearer guard; drop the line
+#         #                                  # above and mirror the token in
+#         #                                  # deploy/prometheus/prometheus.yml
+#
+# Then:
+#   - Prometheus UI:  http://localhost:9090  (scrapes gateway:8000/metrics)
+#   - Grafana:        http://localhost:3000  (admin / admin unless
+#                     GRAFANA_ADMIN_PASSWORD is set) — the einfachllm dashboard
+#                     and the Prometheus datasource are provisioned automatically.
+#
+# /metrics stays internal: it is reachable for Prometheus on the compose
+# network and via the gateway's published port on localhost — do not expose
+# that port publicly (see the security note in docs/observability.md).
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.4.0
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus/rules:/etc/prometheus/rules:ro
+      - promdata:/prometheus
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.6.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+    # The shipped dashboard is an import-style export that references its
+    # datasource as ${DS_PROMETHEUS} (resolved interactively on manual import).
+    # File provisioning does no such substitution, so pin it to the provisioned
+    # datasource uid before handing off to Grafana's normal entrypoint.
+    # ($$ keeps compose from interpolating the literal.)
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /var/lib/grafana/dashboards &&
+        sed 's/$${DS_PROMETHEUS}/prometheus/g' /etc/einfachllm/einfachllm-dashboard.json \
+          > /var/lib/grafana/dashboards/einfachllm-dashboard.json &&
+        exec /run.sh
+    volumes:
+      - ./deploy/grafana/einfachllm-dashboard.json:/etc/einfachllm/einfachllm-dashboard.json:ro
+      - ./deploy/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./deploy/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
+volumes:
+  promdata:
+  grafanadata:

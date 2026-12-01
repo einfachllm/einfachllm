@@ -1,0 +1,63 @@
+# Target "litellm": LiteLLM's proxy, pinned by digest to v1.111.0.
+#
+# The image is the standalone proxy from Docker Hub, not the older
+# ghcr.io/berriai/litellm-database (whose newest tag is v1.110.4). Virtual
+# keys need Postgres, so LiteLLM shares the rig's postgres service. Its
+# LiteLLM_* tables live next to the target's own tables; every repetition
+# starts from a dropped volume.
+#
+# Memory: the Python proxy needs more than the profile's 512 MiB gateway
+# cap. LITELLM_MEM defaults to 5g here and is recorded by meta.json from
+# `docker inspect`, not from the profile file.
+
+services:
+  gateway:
+    image: litellm/litellm@sha256:ce00096d012719d58c52cecfa373f7c6256dd1b0ff08f6fa607e10e9628f1f46
+    # The entrypoint routes an argument starting with "-" to the proxy.
+    command: ["--config", "/app/config.yaml", "--port", "8000"]
+    environment:
+      DATABASE_URL: postgresql://einfachllm:einfachllm@postgres:5432/einfachllm
+      LITELLM_MASTER_KEY: ${EINFACHLLM_MASTER_KEY:-loadtest-master-key-0123456789abcdef}
+      # Do not fetch the model cost map from GitHub at startup or per call.
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+    cpuset: "${GATEWAY_CPUSET:?}"
+    cpus: ${GATEWAY_CPUS:?}
+    mem_limit: ${LITELLM_MEM:-5g}
+    memswap_limit: ${LITELLM_MEM:-5g}
+    ulimits:
+      nofile:
+        soft: ${CONTAINER_NOFILE:-65536}
+        hard: ${CONTAINER_NOFILE:-65536}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      fake-llm:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8000}:8000"
+    volumes:
+      - ./targets/litellm/config.yaml:/app/config.yaml:ro
+    healthcheck:
+      # No curl in the image; the bundled Python is enough for a liveness probe.
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8000/health/liveliness\")'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+
+  # One-shot: Prisma migrations for LiteLLM's virtual-key tables. target.sh
+  # runs this between "postgres healthy" and "gateway up".
+  migrations:
+    image: litellm/litellm@sha256:ce00096d012719d58c52cecfa373f7c6256dd1b0ff08f6fa607e10e9628f1f46
+    profiles: ["tools"]
+    command: ["migrations"]
+    environment:
+      DATABASE_URL: postgresql://einfachllm:einfachllm@postgres:5432/einfachllm
+    cpuset: "${MON_CPUSET:?}"
+    cpus: 0.5
+    # Prisma builds several indexes here; 512m gets OOM-killed (exit 137).
+    mem_limit: 2g
+    memswap_limit: 2g
+    depends_on:
+      postgres:
+        condition: service_healthy

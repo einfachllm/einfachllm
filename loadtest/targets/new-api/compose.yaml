@@ -1,0 +1,49 @@
+# Target "new-api": QuantumNous/Calcium-Ion New API, pinned by digest.
+#
+# New API is an OpenAI-compatible relay with its own SQLite user/channel/token
+# store. Every repetition starts from a fresh container, so the seed done in
+# target_mint_key (one OpenAI-type channel to fake-llm plus one user token)
+# happens on a clean database.
+#
+# The default global API rate limit (360 requests / 180 s per IP) would cap a
+# 200 req/s run at ~2 req/s, so it is disabled here. Upstream model metadata
+# syncing is disabled to keep the run hermetic.
+
+services:
+  gateway:
+    image: calciumion/new-api@sha256:3015ce453f9a0cc1b4f332e145b5006a813f0b9a03e7c7573fde9a6ae528f015
+    environment:
+      PORT: "8000"
+      # SQLite serialises the per-request consume logs on a single writer and
+      # caps this profile near 80 req/s. Use the rig's Postgres instead.
+      SQL_DSN: postgresql://einfachllm:einfachllm@postgres:5432/einfachllm
+      SQL_MAX_OPEN_CONNS: "100"
+      BATCH_UPDATE_ENABLED: "true"
+      SESSION_SECRET: loadtest-session-secret-0123456789
+      GENERATE_DEFAULT_TOKEN: "false"
+      GLOBAL_API_RATE_LIMIT_ENABLE: "false"
+      GLOBAL_WEB_RATE_LIMIT_ENABLE: "false"
+      GLOBAL_STATIC_RATE_LIMIT_ENABLE: "false"
+      SEARCH_RATE_LIMIT_ENABLE: "false"
+      CRITICAL_RATE_LIMIT_ENABLE: "false"
+      CHANNEL_UPSTREAM_MODEL_UPDATE_TASK_ENABLED: "false"
+      CHANNEL_TEST_ENABLED: "false"
+      MEMORY_CACHE_ENABLED: "true"
+      CountToken: "false"
+      ERROR_LOG_ENABLED: "false"
+      TZ: UTC
+    cpuset: "${GATEWAY_CPUSET:?}"
+    cpus: ${GATEWAY_CPUS:?}
+    mem_limit: ${NEWAPI_MEM:-1g}
+    memswap_limit: ${NEWAPI_MEM:-1g}
+    ulimits:
+      nofile:
+        soft: ${CONTAINER_NOFILE:-65536}
+        hard: ${CONTAINER_NOFILE:-65536}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      fake-llm:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8000}:8000"

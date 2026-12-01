@@ -1,0 +1,172 @@
+# The golden test's providers: every provider is the in-test fake upstream,
+# tagged as the region and protocol a case needs.
+# FAKE_UPSTREAM_URL is set by the test to the fake it starts.
+
+providers:
+  - id: fake
+    type: cloud
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}
+  # The same fake, spoken to over the Anthropic Messages protocol: exercises
+  # the OpenAI <-> Messages translation.
+  - id: fake-anthropic
+    type: cloud
+    region: eu
+    protocol: anthropic
+    api_key: ${GOLDEN_ANTHROPIC_KEY}
+    base_url: ${FAKE_UPSTREAM_URL}
+  # The same fake on its own provider id: the budget cases must not find
+  # their target parked by the throttling case (which parks `fake`).
+  - id: fake-hold
+    type: cloud
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}
+  # The same fake behind Bedrock's InvokeModel envelope: SigV4 signing with
+  # these static credentials, the model id in the URL, event-stream frames.
+  - id: fake-bedrock
+    type: cloud
+    region: eu
+    protocol: bedrock
+    base_url: ${FAKE_UPSTREAM_URL}
+    aws_region: eu-central-1
+    aws_access_key_id: GOLDENKEY
+    aws_secret_access_key: ${GOLDEN_AWS_SECRET}
+  # The same fake behind Azure OpenAI's v1 API: the OpenAI wire under
+  # /openai/v1, the resource key in `api-key` (the fake refuses a bearer).
+  - id: fake-azure
+    type: cloud
+    region: eu
+    protocol: azure
+    api_key: ${GOLDEN_AZURE_KEY}
+    base_url: ${FAKE_UPSTREAM_URL}/azure/openai/v1
+  # The same, authenticated with a Microsoft Entra ID service principal:
+  # the gateway mints the bearer at the fake's token endpoint. The base
+  # stops at /openai, so the /v1 join is pinned too.
+  - id: fake-azure-entra
+    type: cloud
+    region: eu
+    protocol: azure
+    base_url: ${FAKE_UPSTREAM_URL}/azure-entra/openai
+    azure_tenant_id: golden-tenant
+    azure_client_id: golden-azure-client
+    azure_client_secret: ${GOLDEN_AZURE_CLIENT_SECRET}
+    azure_authority_host: ${FAKE_UPSTREAM_URL}/entra
+  # The same fake behind Google Vertex AI's OpenAI-compatible surface: the
+  # OpenAI wire under …/endpoints/openapi, authenticated with an OAuth2
+  # bearer the gateway mints from the service-account key (JWT-bearer grant)
+  # at the fake's /google/token endpoint. The base is the project/location
+  # root WITHOUT the compat suffix, so the gateway's /endpoints/openapi join
+  # is pinned by a 200 — the fake only answers under
+  # /vertex/v1/projects/golden-project/locations/eu/endpoints/openapi.
+  - id: fake-vertex
+    type: cloud
+    region: eu
+    protocol: vertex
+    base_url: ${FAKE_UPSTREAM_URL}/vertex/v1/projects/golden-project/locations/eu
+    google_service_account_json: ${GOLDEN_GOOGLE_SA_JSON}
+  # The same fake tagged as a non-EU region: sovereignty cases.
+  - id: fake-non-eu
+    type: cloud
+    region: other
+    base_url: ${FAKE_UPSTREAM_URL}
+  # A "local" tier with a concurrency cap, a health threshold and a
+  # per-provider read timeout.
+  - id: fake-local
+    type: local
+    region: local
+    base_url: ${FAKE_UPSTREAM_URL}
+    max_concurrency: 8
+    degraded_after_seconds: 5.0
+    read_timeout_seconds: 30.0
+  # Configured but unrouted: no model targets it. The admin catalog lists
+  # every configured provider, so /admin/api/providers must show it.
+  - id: fake-unrouted
+    type: cloud
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}
+  # The broken-stream models on providers of their own: their failures must
+  # not count against `fake` (a circuit breaker would open it for the cases
+  # that follow).
+  - id: fake-broken-stream
+    type: cloud
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}
+  - id: fake-dead-stream
+    type: cloud
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}
+  - id: fake-broken-stream-anthropic
+    type: cloud
+    region: eu
+    protocol: anthropic
+    api_key: ${GOLDEN_ANTHROPIC_KEY}
+    base_url: ${FAKE_UPSTREAM_URL}
+  # Streams that carry an `error` event after the 200: failures, so on a
+  # provider of their own.
+  - id: fake-stream-error-anthropic
+    type: cloud
+    region: eu
+    protocol: anthropic
+    api_key: ${GOLDEN_ANTHROPIC_KEY}
+    base_url: ${FAKE_UPSTREAM_URL}
+  # The model-ceiling case's own copy: two errored streams trip a breaker,
+  # and the stream-error cases above must not share one.
+  - id: fake-stream-error-capped-anthropic
+    type: cloud
+    region: eu
+    protocol: anthropic
+    api_key: ${GOLDEN_ANTHROPIC_KEY}
+    base_url: ${FAKE_UPSTREAM_URL}
+  # The Responses translation's own error providers: its failure must not
+  # park or trip the providers the chat stream-error cases share.
+  - id: fake-responses-error-anthropic
+    type: cloud
+    region: eu
+    protocol: anthropic
+    api_key: ${GOLDEN_ANTHROPIC_KEY}
+    base_url: ${FAKE_UPSTREAM_URL}
+  - id: fake-responses-error-bedrock
+    type: cloud
+    region: eu
+    protocol: bedrock
+    base_url: ${FAKE_UPSTREAM_URL}
+    aws_region: eu-central-1
+    aws_access_key_id: GOLDENKEY
+    aws_secret_access_key: ${GOLDEN_AWS_SECRET}
+  # The same fake behind a route that answers 302 to another origin: the
+  # gateway must refuse the hop rather than carry `x-api-key` (and, on
+  # bedrock, a live STS token) to whatever host an upstream names.
+  - id: fake-redirect
+    type: cloud
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}/redirect
+  # Nothing listens here: the background health check finds it down at
+  # boot and the router skips it before any request pays for a connect.
+  - id: fake-down
+    type: cloud
+    region: eu
+    base_url: http://127.0.0.1:1
+  # The fake's flaky route: its model list fails for a few probes after it
+  # serves a chat, so a case can watch the router skip it and take it back.
+  - id: fake-flaky
+    type: cloud
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}/flaky
+  # The breaker cases' own provider: its failing model trips the breaker
+  # without poisoning the shared fake.
+  - id: fake-broken
+    type: cloud
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}
+  # Dedicated denied providers keep the provider-policy cases isolated from
+  # the shared fake provider used by the rest of this suite.
+  - id: fake-provider-rpm-denied
+    type: cloud
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}
+    limit_policy: policy-provider-rpm-denied
+  - id: fake-provider-cost-denied
+    type: cloud
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}
+    budget_policy: budget-provider-denied

@@ -1,0 +1,63 @@
+# Demo gateway for the site screenshots (site/scripts/screenshots/run.sh).
+# Muster AG / Produktteam; both providers are the local fake upstream on
+# :18080, so nothing leaves the machine. Prices are illustrative.
+runtime:
+  currency: EUR
+routing:
+  providers:
+    - id: lokal
+      type: local
+      region: local
+      base_url: http://127.0.0.1:18080
+    - id: mistral
+      type: cloud
+      region: eu
+      base_url: http://127.0.0.1:18080
+      api_key: ${DEMO_UPSTREAM_KEY}
+  models:
+    - name: mistral-large-eu
+      provider: mistral
+      upstream_model: mistral-large-latest
+      input_price: 1.80
+      output_price: 5.40
+      context_length: 128000
+    - name: mistral-small-eu
+      provider: mistral
+      upstream_model: mistral-small-latest
+      input_price: 0.18
+      output_price: 0.54
+      context_length: 128000
+    - name: lokal-gemma
+      provider: lokal
+      upstream_model: gemma3
+      reference_input_price: 0.15
+      reference_output_price: 0.60
+governance:
+  budget_policies:
+    budget-500-lifetime:
+      windows:
+        - { amount: 500.0, period: lifetime }
+    budget-200-month:
+      windows:
+        - { amount: 200.0, period: calendar_month }
+access:
+  login:
+    session_cookie_secure: false
+tenancy:
+  organizations:
+    - id: muster
+      name: Muster AG
+      allow_non_eu: false
+      budget_policy: budget-500-lifetime
+  teams:
+    - id: produkt
+      org: muster
+      name: Produktteam
+      budget_policy: budget-200-month
+  users:
+    - id: alice
+      org: muster
+      type: service
+      role: member
+      teams:
+        - produkt

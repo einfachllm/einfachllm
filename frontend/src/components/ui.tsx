@@ -1,0 +1,609 @@
+// Broadsheet primitives (Tailwind). Hand-rolled against the design-system
+// recipes in the "AI Gateway Development" Claude Design project (broadsheet.css):
+// flat surface cards, print-shop corners, cyan as the one interactive ink.
+import { useEffect, useRef, useState } from "react";
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  ButtonHTMLAttributes,
+  InputHTMLAttributes,
+  ReactNode,
+  SelectHTMLAttributes,
+} from "react";
+import { useT } from "../lib/i18n";
+
+/**
+ * Copy `text` to the clipboard. The async clipboard API only exists in secure
+ * contexts (HTTPS or localhost); the admin app is commonly served over plain
+ * HTTP on a LAN host, so fall back to a hidden textarea plus the legacy
+ * execCommand path, which works there. Resolves false when both fail.
+ */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to the legacy path
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "0";
+    ta.style.left = "0";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Small button that copies `text` to the clipboard and briefly confirms. */
+export function CopyButton({ text, label }: { text: string; label?: string }) {
+  const t = useT();
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="rounded-sm border border-line px-2 py-0.5 text-xs text-slate-600 hover:bg-hover"
+      onClick={async () => {
+        if (await copyText(text)) {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1200);
+        }
+      }}
+    >
+      {copied ? t("ui.copied") : (label ?? t("ui.copy"))}
+    </button>
+  );
+}
+
+export function Button({
+  className = "",
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      className={
+        "inline-flex items-center justify-center rounded-md bg-accent px-4 py-2 " +
+        "text-sm font-semibold text-slate-50 transition hover:bg-accent-600 " +
+        "active:bg-accent-700 disabled:opacity-45 " +
+        className
+      }
+      {...props}
+    />
+  );
+}
+
+export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <input
+      className={
+        "w-full rounded-md border border-line bg-white px-3 py-2 text-sm " +
+        "caret-accent outline-none placeholder:text-ink-65 " +
+        "hover:border-line-strong focus:border-accent " +
+        className
+      }
+      {...props}
+    />
+  );
+}
+
+/** Field that must not join the browser's password machinery: not offered for
+ * autofill, not saved as a credential, not treated as a username/password pair.
+ *
+ * `off` is the right token on a *login* secret. The usual "keep Chrome off this
+ * password field" token is `new-password`, but on a login page that says the
+ * opposite — it flags the value as a credential Chrome should offer to save,
+ * which is exactly what must not happen to a deployment master key.
+ *
+ * It is best-effort, not a guarantee: Chrome ignores `off` on `type=password`
+ * for autofill specifically, and the reveal affordance (the key glyph the
+ * operator sees inside the field) is a separate browser infobar that no
+ * autocomplete token removes. What `off` buys is that the value is not
+ * remembered; the glyph is Chrome's own and the operator can dismiss it. */
+export const NO_PASSWORD_MANAGER = "off";
+
+// Gap between the code boxes, mirrored by `gap-1.5` on the wrapper: a press
+// there belongs to the nearer box rather than falling outside the field.
+const GAP = 6;
+
+/** One-time-code field: a single input under `length` boxes.
+ *
+ * Why one input and not `length` of them. Six short numeric fields are exactly
+ * what password managers and autofill heuristics read as a credential group —
+ * the last thing a TOTP needs — while a single input still carries
+ * `autocomplete="one-time-code"`, so the code the OS offers lands in one
+ * keystroke-free action. It also keeps the value a plain digit string, and
+ * gives the field one caret instead of six that can disagree.
+ *
+ * `value` is that string: digits, left-packed, at most `length` of them. A
+ * cursor sits among them; Backspace and Delete take a digit out and the ones
+ * after it shift up, because that is what a code field does everywhere else and
+ * a code with a hole in the middle is not a thing anyone can submit.
+ *
+ * `invalid` is the caller's "this code was refused", not a per-keystroke check:
+ * a TOTP is only knowable once the sixth digit is in, so the boxes stay neutral
+ * while the operator is still typing. */
+export function OtpInput({
+  value,
+  onChange,
+  length = 6,
+  invalid = false,
+  autoFocus = false,
+  ariaLabel,
+  describedBy,
+  id,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  length?: number;
+  invalid?: boolean;
+  autoFocus?: boolean;
+  ariaLabel: string;
+  describedBy?: string;
+  id?: string;
+}) {
+  // The value is the whole truth: digits, left-packed, at most `length` of
+  // them. Both the boxes and the real input render from it, so they cannot
+  // disagree, and a caller clearing it (the login page does on a mode switch)
+  // clears the field rather than leaving stale boxes behind.
+  const code = value.replace(/[^0-9]/g, "").slice(0, length);
+  // The cursor, in React state and nowhere else.
+  //
+  // The input's own DOM selection was tried and cannot work: React re-asserts a
+  // controlled input's value asynchronously, and the browser moves the caret of
+  // an input it rewrote. Reading the selection then returns positions that
+  // belong to an earlier render — six digits typed at speed came out in the
+  // wrong boxes (`123456` became `231564`). State is what the boxes are
+  // painted from, so the cursor the operator sees and the cursor the next
+  // keystroke uses are the same value.
+  const [caret, setCaret] = useState(0);
+  // Whether the field is focused, as state — not `document.activeElement` read
+  // during render. That read is a dependency React knows nothing about, so the
+  // cursor box would be painted from whatever focus happened to be when the
+  // component last rendered, and could stay wrong after a click or a Tab.
+  const [focused, setFocused] = useState(false);
+  // The clipboard fills the whole field at once — the common path, since an
+  // authenticator app hands over a code rather than a keystroke. Taken always,
+  // even when it holds no digit: the boxes are the only thing the operator
+  // reads, so text this field cannot use must not be left standing in one of
+  // them.
+  //
+  // Cancelled, and nothing more. React keeps its own idea of what the input
+  // holds and re-asserts it after a render; stopping propagation here would
+  // hide the paste from that bookkeeping, and the next render would then write
+  // back the value React still believes in — a code the operator has since
+  // pasted away. `preventDefault` alone keeps Chromium from running its own
+  // insertText while leaving React's tracker intact.
+  const onPasteCode = (clipboardText: string) => {
+    const pasted = clipboardText.replace(/[^0-9]/g, "").slice(0, length);
+    onChange(pasted);
+    setCaret(pasted.length);
+    holdFocus();
+    return pasted;
+  };
+  const boxRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const pasteRef = useRef(onPasteCode);
+  pasteRef.current = onPasteCode;
+  // Take the paste on the element, in the capture phase. React's delegated
+  // onPaste runs at the root, by which time a real browser has already carried
+  // the clipboard into the input's editor; cancelling here is what keeps text
+  // the field cannot use — a pasted "hunter2", say — out of the boxes the
+  // operator reads. The digits are taken from the clipboard directly, so a
+  // code with spaces or dashes between them still fills the field in one go.
+  //
+  // The element is written to as well, to the code that was accepted. A
+  // controlled input is re-asserted by React only when it thinks the value
+  // changed; a clipboard the field rejected (no digits in it) leaves the code
+  // unchanged, so nothing else would pull the browser's own write back out of
+  // the element, and a "2" from "hunter2" would sit there invisible behind the
+  // empty boxes and go out on submit.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    const fill = (e: ClipboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const raw = e.clipboardData?.getData("text") ?? "";
+      const pasted = pasteRef.current(raw);
+      el.value = pasted;
+    };
+    el.addEventListener("paste", fill, true);
+    return () => el.removeEventListener("paste", fill, true);
+  }, []);
+  // Keep the element on the code it renders.
+  //
+  // The field is controlled, so the code the boxes show is the only truth; but
+  // the input can still be written from a path React does not see — a paste the
+  // browser applies through its editor before any page handler runs, an
+  // extension, a `fill()` that sets the value directly. React re-asserts the
+  // value only when it believes it changed, so such a write would otherwise
+  // stick, and the element would then hold a code the operator is not looking
+  // at — a "2" from a rejected "hunter2" that would go out on submit. The
+  // boxes are repainted on every render, so this is where the element is
+  // brought back to agree with them.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (el && el.value !== code) el.value = code;
+  });
+  // The cursor sits at an *edge* of the digits, 0..length, the way a text caret
+  // stands between characters: after the last digit when the code is complete,
+  // which is no box at all (box indices stop at length-1). Box i is the one the
+  // next digit lands in, or the one under the cursor once the field is full —
+  // typing then overwrites it (see onKeyDown), so highlighting it is what the
+  // key is about to do to that box.
+  const at = Math.max(0, Math.min(caret, code.length));
+  // On a full code there is no edge left to stand at, so the cursor is folded
+  // onto the digit a keystroke would affect — otherwise the highlight would
+  // refuse to move when ArrowLeft says it did.
+  const cursorAt = (i: number) => focused && i === Math.min(at, length - 1);
+
+  // A caller clearing the code from outside — the login page does it on a mode
+  // switch, and the browser's own fill can empty it — takes the cursor with it.
+  // A cursor left pointing at box 4 of an empty field is a position that no
+  // longer exists, and the next keystroke would land against nothing.
+  const lastLen = useRef(code.length);
+  if (lastLen.current !== code.length) {
+    const was = lastLen.current;
+    lastLen.current = code.length;
+    if (code.length === 0 && was !== 0) setCaret(0);
+  }
+
+  const holdFocus = () => {
+    inputRef.current?.focus();
+  };
+  const moveTo = (i: number) => setCaret(Math.max(0, Math.min(i, length)));
+
+  // Every keystroke reaches the wrapper — from the focused input, or from a box
+  // under the pointer — so this is the single place a key is interpreted, and
+  // each handled key calls preventDefault so the browser makes no edit of its
+  // own on top of ours. Its deletions would leave a hole, its insertions an
+  // overshoot, and neither is what a code field does.
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const digits = Array.from(code);
+    if (/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
+      // The field is full and the cursor sits on a digit: typing there would
+      // push a digit past the sixth box and silently drop the code's last
+      // character, so the key is refused. Overtype instead — the cursor is on
+      // the digit the operator is looking at. Moving the cursor back and typing
+      // is how a digit is inserted deliberately.
+      if (digits.length >= length && at < length) {
+        digits[at] = e.key;
+        onChange(digits.join(""));
+        return;
+      }
+      if (digits.length >= length) return;
+      // Insert at the cursor: digits after it shift up, as they do in every
+      // code field, so the code never holds a gap the operator cannot see.
+      digits.splice(at, 0, e.key);
+      onChange(digits.join(""));
+      setCaret(at + 1);
+    } else if (e.key === "Backspace" || e.key === "Delete") {
+      e.preventDefault();
+      const i = e.key === "Backspace" ? at - 1 : at;
+      if (i < 0 || i >= digits.length) return;
+      digits.splice(i, 1);
+      onChange(digits.join(""));
+      setCaret(Math.min(i, digits.length));
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      holdFocus();
+      moveTo(at - 1);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      holdFocus();
+      moveTo(at + 1);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      holdFocus();
+      moveTo(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      holdFocus();
+      moveTo(code.length);
+    }
+  };
+
+  // Which digit the pointer meant. Hit-testing cannot be used: the transparent
+  // input lies above the boxes to take the keyboard, so `e.target` is always
+  // the input. The x of the press against the boxes' own rects says it instead.
+  const caretFromPointer = (x: number) => {
+    const i = boxRefs.current.findIndex(b => {
+      if (!b) return false;
+      const r = b.getBoundingClientRect();
+      // The gap between two boxes belongs to the nearer one.
+      return x >= r.left - GAP / 2 && x <= r.right + GAP / 2;
+    });
+    if (i < 0) return code.length;
+    const r = boxRefs.current[i]!.getBoundingClientRect();
+    return x > r.left + r.width / 2 ? i + 1 : i;
+  };
+
+  const boxCls = (filled: boolean, cursor: boolean) =>
+    // Surface and ink are the ones every other input already uses (`Input`,
+    // `Select`): a second set of colours for the same field would have to
+    // track five themes instead of inheriting them.
+    "flex h-10 w-8 items-center justify-center rounded-md border bg-white font-mono text-base " +
+    (invalid
+      ? "border-red-500 text-red-600 "
+      : filled
+        ? "border-line-strong "
+        : "border-line text-ink-65 ") +
+    (cursor ? "border-accent ring-2 ring-accent/30 " : "") +
+    "transition";
+
+  return (
+    <div
+      className="relative flex gap-1.5"
+      onKeyDown={onKeyDown}
+      onClick={(e) => {
+        holdFocus();
+        moveTo(caretFromPointer(e.clientX));
+      }}
+    >
+      {Array.from({ length }, (_, i) => (
+        <span
+          key={i}
+          ref={(node) => {
+            boxRefs.current[i] = node;
+          }}
+          aria-hidden="true"
+          data-box={i}
+          // The cursor is announced as an attribute rather than only a class:
+          // it is the one piece of state a test (or a debugging human) needs to
+          // read back, and a class list is not a stable thing to match on.
+          data-cursor={cursorAt(i) ? (at >= length ? "after" : "on") : undefined}
+          className={boxCls(i < code.length, cursorAt(i))}
+        >
+          {code[i] ?? ""}
+        </span>
+      ))}
+      <input
+        ref={(el) => {
+          inputRef.current = el;
+        }}
+        // The control: what a screen reader announces (name, value,
+        // aria-invalid) and what the browser's one-time-code fill targets. It
+        // stays focusable and in the tab order; taking it out of the
+        // accessibility tree would delete the field from the page.
+        //
+        // Transparent, beneath the boxes, and its own caret hidden
+        // (`caret-color`) — the highlighted box is the cursor the operator
+        // reads, and there is only one.
+        className="absolute inset-0 h-full w-full cursor-text select-text opacity-0 caret-transparent"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        maxLength={length}
+        autoComplete="one-time-code"
+        id={id}
+        aria-label={ariaLabel}
+        aria-describedby={describedBy}
+        aria-invalid={invalid || undefined}
+        autoFocus={autoFocus}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        value={code}
+        // Keystrokes are cancelled in onKeyDown and a paste in onPaste, so this
+        // is a write the browser made itself — the OS one-time-code fill, above
+        // all. Its digits are kept, that is all the operator can have meant,
+        // and the cursor goes behind them so the next keystroke extends the
+        // code rather than cutting into it.
+        onChange={(e) => {
+          const next = e.currentTarget.value.replace(/[^0-9]/g, "").slice(0, length);
+          onChange(next);
+          setCaret(next.length);
+        }}
+      />
+    </div>
+  );
+}
+
+export function Select({ className = "", ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <select
+      className={
+        "w-full rounded-md border border-line bg-white px-3 py-2 text-sm " +
+        "outline-none focus:border-accent " +
+        className
+      }
+      {...props}
+    />
+  );
+}
+
+export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
+  // The surface fill yields to an explicit bg-* override (utility order in the
+  // generated CSS is not guaranteed, so don't rely on "last class wins").
+  const bg = className.split(" ").some((c) => c.startsWith("bg-")) ? "" : "bg-white ";
+  return (
+    <div className={"rounded-md border border-line-soft p-4 " + bg + className}>{children}</div>
+  );
+}
+
+/** Broadsheet table header: micro-cap ink labels over a hairline rule (the
+ * Dashboard TopTable treatment, codified). Children are `Th` cells. */
+export function THead({ children }: { children: ReactNode }) {
+  return (
+    <thead className="text-left text-[11px] uppercase tracking-[0.08em] text-ink-60">
+      <tr className="border-b border-line">{children}</tr>
+    </thead>
+  );
+}
+
+export function Th({
+  right = false,
+  className = "",
+  children,
+}: {
+  right?: boolean;
+  className?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <th
+      className={
+        "whitespace-nowrap py-1.5 font-normal " + (right ? "text-right " : "") + className
+      }
+    >
+      {children}
+    </th>
+  );
+}
+
+/** Body-row treatment matching `THead`: hairline rule + quiet hover. Rows that
+ * should not read as hoverable (inline edit forms, detail expansions) use
+ * `rowStaticCls` instead. */
+export const rowCls = "border-b border-line-soft hover:bg-hover-soft";
+export const rowStaticCls = "border-b border-line-soft";
+
+/** Quiet centered empty state for lists and tables. */
+export function Empty({ title, hint }: { title: string; hint?: string }) {
+  return (
+    <div className="py-8 text-center">
+      <p className="text-sm text-slate-500">{title}</p>
+      {hint && <p className="mt-1 text-xs text-slate-400">{hint}</p>}
+    </div>
+  );
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block space-y-1">
+      <span className="text-xs text-ink-70">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+/** KPI tile (broadsheet stat card). Shared by Dashboard, Usage and KeyDetail
+ * so the metric tiles read the same everywhere. */
+export function Kpi({
+  label,
+  value,
+  delta,
+  accent2 = false, // the magenta spot — reserved for the local-savings figure
+  footer,
+  title,
+}: {
+  label: string;
+  value: string;
+  /** The exact figure when `value` is abbreviated (e.g. 4.23B tokens). */
+  title?: string;
+  delta?: ReactNode;
+  accent2?: boolean;
+  /** Full-width line under the figure (e.g. a budget bar). */
+  footer?: ReactNode;
+}) {
+  // A width container: the value font scales with the tile via cqw, so a long
+  // figure (grouped tokens, money) shrinks instead of spilling out of the box
+  // when the grid gives the tile little room.
+  return (
+    <Card className={"kpi @container " + (accent2 ? "bg-accent2-100" : "")}>
+      <div
+        className={
+          "kpi-label text-[10px] uppercase tracking-[0.1em] " +
+          (accent2 ? "text-accent2-700" : "text-accent")
+        }
+      >
+        {label}
+      </div>
+      <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+        <span
+          title={title}
+          className={
+            "min-w-0 whitespace-nowrap text-[length:min(28px,13cqw)] font-semibold leading-none tabular-nums " +
+            (accent2 ? "text-accent2-800" : "")
+          }
+        >
+          {value}
+        </span>
+        <span className="shrink-0 whitespace-nowrap text-xs">{delta}</span>
+      </div>
+      {footer}
+    </Card>
+  );
+}
+
+/** Press-ink label chip (broadsheet `.tag`): accent = cyan, accent2 = magenta,
+ * neutral = ink-on-newsprint. */
+export function Tag({
+  color = "neutral",
+  hue,
+  children,
+}: {
+  color?: "accent" | "accent2" | "neutral";
+  /** A stable category index (0–5) a scheme may tint a neutral chip by
+   * (index.css, `colorful`); the other schemes ignore it. */
+  hue?: number;
+  children: ReactNode;
+}) {
+  const palette = {
+    accent: "bg-accent-100 text-accent-800",
+    accent2: "bg-accent2-100 text-accent2-800",
+    neutral: "bg-slate-100 text-slate-700",
+  }[color];
+  return (
+    <span data-hue={color === "neutral" ? hue : undefined}
+      className={"inline-flex items-center rounded-sm px-2.5 py-[3px] text-[11px] " + palette}>
+      {children}
+    </span>
+  );
+}
+
+/** Segmented control (broadsheet `.seg`): the checked option prints in cyan. */
+export function Seg<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: { id: T; label: string }[];
+  value: T;
+  onChange: (id: T) => void;
+  /** Visible caption above the control, e.g. "Time range". A filter that says
+   * what it filters needs no explanation elsewhere. */
+  label?: string;
+}) {
+  const control = (
+    <span
+      role="group"
+      aria-label={label}
+      className="inline-flex overflow-hidden rounded-md border border-line text-[13px]"
+    >
+      {options.map((o, i) => (
+        <button
+          type="button"
+          key={o.id}
+          aria-pressed={o.id === value}
+          onClick={() => onChange(o.id)}
+          className={
+            (i > 0 ? "border-l border-line " : "") +
+            "px-3 py-[7px] " +
+            (o.id === value ? "bg-accent text-slate-50" : "hover:bg-hover")
+          }
+        >
+          {o.label}
+        </button>
+      ))}
+    </span>
+  );
+  if (!label) return control;
+  return (
+    <span className="inline-flex flex-col gap-1">
+      <span aria-hidden="true" className="text-xs text-ink-70">
+        {label}
+      </span>
+      {control}
+    </span>
+  );
+}
