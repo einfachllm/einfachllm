@@ -1,0 +1,66 @@
+# cargo-deny policy for the workspace: `cargo deny --manifest-path
+# rust/dataplane/Cargo.toml check` (run by .github/workflows/security.yml).
+#
+# - advisories: any RustSec advisory (vulnerability, unsound, unmaintained) for
+#   a crate in Cargo.lock fails the check. To accept one, add its id to
+#   `ignore` with the reason and the date it was reviewed.
+# - licenses: every dependency must be under a license the AGPL-3.0-only
+#   distribution can carry. Add a license here only after checking it is
+#   compatible; a crate offering several (MIT OR Apache-2.0) needs one of them.
+# - bans/sources: crates come from crates.io only, never a git URL or another
+#   registry, so Cargo.lock is the whole supply chain.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+ignore = [
+    # rsa: Marvin timing attack on PKCS#1 v1.5 decryption and signing with a
+    # private key. The gateway only verifies WebAuthn RS256 assertions with
+    # public keys (core/src/webauthn.rs); no fixed rsa release exists.
+    # Reviewed 2026-12-01.
+    { id = "RUSTSEC-2023-0071", reason = "rsa is used for public-key signature verification only" },
+    # libsqlite3-sys bundles SQLite < 3.54.0 (CVE-2026-119375): a crafted
+    # database + -wal pair can leak page-cache memory. Needs a less trusted
+    # party to write the gateway's own data files. The fix is in
+    # libsqlite3-sys 0.39, which sqlx 0.8 cannot take; it comes with the sqlx
+    # upgrade. Reviewed 2026-12-01.
+    { id = "RUSTSEC-2026-0459", reason = "needs write access to the data dir; fixed by the sqlx upgrade" },
+    # chrono is unmaintained (no vulnerability). Migrating to time/jiff is
+    # tracked separately. Reviewed 2026-12-01.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained, no known vulnerability; migration tracked" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+# The workspace's own crates (AGPL-3.0-only, publish = false) are not checked.
+private = { ignore = true }
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0", # webpki-roots: the Mozilla root store data
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

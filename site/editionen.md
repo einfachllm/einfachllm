@@ -37,6 +37,7 @@ description: einfachllm Community Edition (AGPL-3.0, kostenlos), Enterprise-Modu
         <li>SSO (OIDC) und SCIM</li>
         <li>Secret-Management (Vault, AWS, GCP, Infisical)</li>
         <li>Guardrails, Routing, Fallback, Weboberfläche</li>
+        <li>Signierte Releases und Images mit SBOM<small>prüfbar mit cosign und GitHub-Attestierungen</small></li>
         <li>Community-Support über GitHub</li>
       </ul>
       <a class="landing-btn" href="en/reference/quickstart">Jetzt starten</a>
@@ -61,7 +62,7 @@ description: einfachllm Community Edition (AGPL-3.0, kostenlos), Enterprise-Modu
         <li>SLA mit zugesicherten Reaktionszeiten</li>
         <li>Priorisierte Fehlerbehebung</li>
         <li>Long-Term-Support-Versionen mit Security-Backports</li>
-        <li>Gehärtete, signierte Images<small>mit SBOM und Schwachstellen-Scan-Berichten</small></li>
+        <li>Gehärtete, minimale Images<small>auf LTS-Linien, mit VEX-bewerteten Schwachstellenberichten</small></li>
         <li>Frühzeitige Sicherheitshinweise</li>
         <li>Unterstützung bei Integration und Betrieb</li>
       </ul>

@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
 description = "Shared core of the einfachllm gateway: database pool and schema, the config loader and routing snapshot, error envelopes, request ids, audit and usage sinks, the metrics registry, and principal/RBAC resolution. The einfachllm binary links this."
 
 [dependencies]
