@@ -81,6 +81,17 @@ On top of persisted spend, each pod adds:
    (default `300`, `0` disables holds). A request's own hold never blocks itself;
    holds bound concurrent burst overshoot to at most one crossing request per pod.
 
+**Cost on the request path.** Every budgeted scope costs one `SUM(cost)` over
+its window per request, and a windowed sum scans the rows the window has
+accumulated, so the database work grows with traffic over the period, not just
+with the request rate. In the load-test rig (`small` profile: one gateway core
+on 512 MiB, one Postgres core) a team budget plus a member budget held the
+gateway's own share at 3.7 ms p50 at 50 req/s, but at 200 req/s one Postgres
+core saturated and requests queued for seconds while the gateway sat at 12%
+CPU. Size the database for the spend windows you attach, and prefer fewer
+budgeted scopes on the hottest keys. The guardrail and rate-limit steps in the
+same path cost ~0.15 ms p99 at 200 req/s.
+
 **DB read failure fallback:** each pod retains the last spend read per
 (scope, window) and compares that value plus local deltas/holds on DB errors
 (`calendar_month` only within the same month). A window never read on this pod
