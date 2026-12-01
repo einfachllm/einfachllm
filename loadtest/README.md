@@ -114,8 +114,9 @@ file lists its knobs and defaults.
 | `06-spike` | 10× jump and recovery | fake-fast | rate before/spike/after |
 | `07-limits` | per-model rate limit correctness under load | fake-limited | constant rate |
 | `08-failover` | fallback with a 20%-failing first target | fake-failover | constant rate |
+| `09-budgets` | per-model money budget correctness under load | fake-budget | constant rate |
 
-`./run.sh suite -p PROFILE` runs 00-04 and 06-08 one after another, each with
+`./run.sh suite -p PROFILE` runs 00-04 and 06-09 one after another, each with
 its defaults. Add `--with-soak` to include 05.
 
 Why constant arrival rate: the rate scenarios start requests on a schedule,
@@ -124,6 +125,40 @@ shows up as higher latency and *dropped iterations* instead of quietly
 lowering the load (coordinated omission). The report warns when k6 dropped
 iterations. Only `04` uses a fixed number of VUs, because there concurrency is
 the variable.
+
+### A production-like run
+
+A single scenario isolates one property. A run that resembles a day in
+production combines:
+
+- **Topology.** `-p medium --replicas 3` puts the target's load balancer and
+  three gateway pods in the path. For `einfachllm`, Redis then holds the exact
+  rate and budget counters, so ceilings are enforced across pods instead of per
+  pod.
+- **Shape.** `02` (streaming, ~2.3 s answers), `06` (10× spike) and `05` (one
+  hour, six windows) cover what a constant-rate run hides: time to first
+  token, queueing after a spike, and drift or leaks.
+- **Money.** Every request carries a key minted fresh for the run; limits and
+  budgets come from the owner's policies, which the seed config attaches.
+  `07` proves a hard per-model `rpm` ceiling, `09` a soft per-model budget.
+- **The admission order** stays the client contract: auth, model allowlist,
+  region ceiling, rate, budget, dispatch. A production-like suite shows 429
+  from both a rate ceiling and a budget, and no 5xx.
+
+```bash
+./run.sh suite -p medium --replicas 3 --with-soak
+```
+
+`09-budgets` runs against `fake-budget`: a 10 EUR `day` window on the model
+scope, priced at 120 EUR per 1M tokens on both sides. The fake prices the
+request body at `bytes/4` prompt tokens plus one per completion chunk, so the
+scenario derives the expected count from the body it sends — about 0.021 EUR
+per request and ~470 answers for the default 512-byte prompt — and asserts
+0.9–1.15× that count. The overshoot is the in-flight holds (bounded per pod),
+not a broken ceiling. The price is a test precondition so the ceiling is
+reachable inside a run - like New API's raised wallet - not a statement about
+real prices. `report.md` shows the expected count next to the measured 2xx and
+429 counts.
 
 ### Reading the maximum (scenario 03)
 

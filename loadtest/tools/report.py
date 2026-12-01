@@ -330,6 +330,10 @@ def render_rep(res):
         minutes = (plan.get("main_seconds") or 0) / 60
         L.append(f"| expected 2xx under the limit | ≈ {fmt(plan['limit_per_min'] * minutes, 0)} "
                  f"(+ up to one full bucket at start) for {plan['limit_per_min']}/min |")
+    if plan.get("expected_2xx"):
+        L.append(f"| expected 2xx under the budget | ≈ {fmt(plan['expected_2xx'], 0)} "
+                 f"({fmt(plan.get('budget_eur'), 2)} at {fmt(plan.get('price_per_request_eur'), 5)} per request), "
+                 "plus bounded overshoot |")
     L.append("")
 
     if res["steps"]:

@@ -522,7 +522,7 @@ case "$cmd" in
   suite)
     parse_opts "$@"; resolve_profile; resolve_target; check
     ((${#K6_ENV[@]} == 0)) || die "suite runs every scenario with its defaults; use 'run' for -e overrides"
-    list=(00 01 02 03 04 06 07 08)
+    list=(00 01 02 03 04 06 07 08 09)
     [[ "$WITH_SOAK" == 1 ]] && list+=(05)
     for s in "${list[@]}"; do run_scenario "$s"; done ;;
   report)

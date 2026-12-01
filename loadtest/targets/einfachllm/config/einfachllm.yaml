@@ -59,6 +59,19 @@ routing:
       upstream_model: fake-fast
       input_price: 0.10
       output_price: 0.20
+    # Scenario 09: the fast profile behind a per-model money budget. The
+    # price is deliberately high so the ceiling is reachable inside a run:
+    # the fake prices the whole request body at bytes/4 prompt tokens plus one
+    # per completion chunk, so a default 512-byte prompt costs about
+    # (645/4)*120/1e6 + 16*120/1e6 ≈ 0.021 EUR and the 10 EUR day window
+    # below closes after ~470 requests (9 s at 50 req/s). Scenario 09 derives
+    # its expectation from the body it sends rather than from this number.
+    - name: fake-budget
+      provider: fake
+      upstream_model: fake-fast
+      input_price: 120
+      output_price: 120
+      budget_policy: loadtest-budget
 
   aliases:
     # Every fifth request on the first target fails; the gateway must fall
@@ -86,6 +99,15 @@ governance:
   model_rate_limits:
     fake-limited:
       total: 600
+  # Scenario 09: the money ceiling on `fake-budget`. A budget policy is a
+  # template, so the model gets its own 10 EUR window; no other model and no
+  # key carries a budget. `day` rather than `lifetime` because a model scope
+  # has no running spend counter to read a lifetime total from.
+  budget_policies:
+    loadtest-budget:
+      windows:
+        - amount: 10
+          period: day
 
 observability:
   # Every successful /v1 answer carries `Server-Timing: gateway;dur=…,
