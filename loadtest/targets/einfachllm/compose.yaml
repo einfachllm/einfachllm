@@ -1,0 +1,133 @@
+# Target "einfachllm": the gateway built from this repository's
+# docker/Dockerfile, seeded from targets/einfachllm/config. Merged over
+# ../../compose.yaml by run.sh; relative paths resolve against loadtest/.
+#
+# Replica setup: gateway-lb (nginx) owns
+# GATEWAY_PORT so `--replicas N` works, and Redis carries the exact
+# cross-pod rate-limit counters (routing.resilience.redis.url).
+
+services:
+  gateway:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: einfachllm-loadtest/gateway:local
+    environment:
+      DATABASE_URL: postgresql://einfachllm:einfachllm@postgres:5432/einfachllm
+      # A fixed, non-secret master key: the stack is for an isolated test box
+      # and its port binds to 127.0.0.1 only.
+      EINFACHLLM_MASTER_KEY: ${EINFACHLLM_MASTER_KEY:-loadtest-master-key-0123456789abcdef}
+      DP_DB_MAX_CONNECTIONS: ${GATEWAY_DB_MAX_CONNECTIONS:?}
+      HOME: /tmp
+    cpuset: "${GATEWAY_CPUSET:?}"
+    cpus: ${GATEWAY_CPUS:?}
+    mem_limit: ${GATEWAY_MEM:?}
+    memswap_limit: ${GATEWAY_MEM:?}
+    ulimits:
+      nofile:
+        soft: ${CONTAINER_NOFILE:-65536}
+        hard: ${CONTAINER_NOFILE:-65536}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      fake-llm:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./targets/einfachllm/config:/app/config:ro
+    # No host port: gateway-lb owns GATEWAY_PORT so replicas can share one
+    # published address.
+    expose:
+      - "8000"
+
+  redis:
+    # 7.2.x is BSD-3; 7.4+ is RSALv2/SSPL. Pinned by tag and digest so
+    # published numbers are reproducible.
+    image: redis:7.2.10-alpine@sha256:395ccd7ee4db0867de0d0410f4712a9e0331cff9fdbd864f71ec0f7982d3ffe6
+    # Ephemeral per-minute counters: no disk, no volume.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    restart: unless-stopped
+    cpuset: "${MON_CPUSET:?}"
+    cpus: 0.5
+    mem_limit: 256m
+    memswap_limit: 256m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  # Reverse proxy in front of the gateway replicas. nginx resolves the scaled
+  # service's DNS name once at startup; run.sh restarts it after `up` so every
+  # replica is in the pool.
+  gateway-lb:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    cpuset: "${LB_CPUSET:-${MON_CPUSET:?}}"
+    cpus: ${LB_CPUS:-1}
+    # Every proxied request holds two descriptors (client + upstream). The
+    # container default of 1024 caps the whole stack at ~500 concurrent
+    # requests, which looks exactly like a gateway limit.
+    ulimits:
+      nofile:
+        soft: ${LB_NOFILE:-65536}
+        hard: ${LB_NOFILE:-65536}
+    mem_limit: 512m
+    memswap_limit: 512m
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8000}:8000"
+    configs:
+      - source: einfachllm_lb
+        target: /etc/nginx/nginx.conf
+        mode: 0444
+    depends_on:
+      gateway:
+        condition: service_healthy
+        restart: true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+configs:
+  einfachllm_lb:
+    content: |
+      # One worker per available core: a single worker caps the whole
+      # stack at ~14k req/s (measured), which would masquerade as a
+      # gateway limit. reuseport lets each worker take its own accept
+      # queue.
+      worker_processes auto;
+      error_log /dev/stderr warn;
+      pid /tmp/nginx.pid;
+
+      events { worker_connections 8192; }
+
+      http {
+        access_log off;
+        client_max_body_size 0;
+        # Generations and SSE must stream: never collect the response here.
+        proxy_buffering off;
+
+        upstream gateway {
+          server gateway:8000 max_fails=3 fail_timeout=10s;
+          keepalive 2048;
+        }
+
+        server {
+          listen 8000 reuseport;
+          location / {
+            proxy_pass http://gateway;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+            proxy_set_header Host $$host;
+            proxy_set_header X-Real-IP $$remote_addr;
+            # Match routing.resilience.request_deadline_seconds: a shorter
+            # read timeout would cut long generations off at the proxy.
+            proxy_read_timeout 600s;
+            proxy_send_timeout 600s;
+          }
+        }
+      }

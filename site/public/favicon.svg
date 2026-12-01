@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" fill="none">
+  <style>
+    .bg { fill: #f3f2f2; }
+    .panel-l { fill: #006786; }
+    .panel-c { fill: #0088b0; }
+    .panel-r { fill: #1186ac; }
+    .gold-fill { fill: #c88a2b; }
+    .gold-stroke { stroke: #c88a2b; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #201e1d; }
+      .panel-l { fill: #1186ac; }
+      .panel-c { fill: #38a6cf; }
+      .panel-r { fill: #62c5ee; }
+      .gold-fill { fill: #d49a3a; }
+      .gold-stroke { stroke: #d49a3a; }
+    }
+  </style>
+  <rect class="bg" width="48" height="48" rx="8"/>
+  <rect class="gold-fill" x="23" y="7" width="2" height="3.5" rx="1"/>
+  <path class="panel-l" d="M6 27 C8 17.5 14.5 12 22.2 11.2 C18.2 15.2 15.8 20.5 14.8 27 C11.8 25.3 8.8 25.3 6 27 Z"/>
+  <path class="panel-c" d="M24 11 C20 15 17.6 20.4 16.7 27 C21 24.8 27 24.8 31.3 27 C30.4 20.4 28 15 24 11 Z"/>
+  <path class="panel-r" d="M42 27 C40 17.5 33.5 12 25.8 11.2 C29.8 15.2 32.2 20.5 33.2 27 C36.2 25.3 39.2 25.3 42 27 Z"/>
+  <path class="gold-stroke" d="M24 27.5 V36 A4 4 0 0 1 16 36" stroke-width="2.6" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,69 @@
+{{- if and .Values.migrations.enabled (eq .Values.migrations.mode "job") }}
+{{- if and .Values.postgresql.enabled .Release.IsInstall }}
+{{- fail "migrations.mode=job cannot run on a first install with postgresql.enabled=true: the pre-install hook completes before the in-cluster Postgres exists. Install with migrations.mode=initContainer (or externalDatabase.url), then upgrade to mode=job." }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "einfachllm.fullname" . }}-migrate
+  labels:
+    {{- include "einfachllm.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-weight": "0"
+    # Keep failed Jobs around for debugging; replace on the next rollout.
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrations.job.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrations.job.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        # Deliberately NOT the selector labels: the Service (and NetworkPolicy)
+        # must not pick up the migration pod.
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "einfachllm.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["einfachllm", "migrate"]
+          {{- if .Values.secrets.existingSecret }}
+          # The whole operator-managed Secret, like the gateway pods get it:
+          # DATABASE_URL plus whatever the DSN relies on (PGSSLMODE, ...).
+          envFrom:
+            - secretRef:
+                name: {{ .Values.secrets.existingSecret }}
+          {{- else }}
+          # The chart-managed Secret is applied only after pre-install/upgrade
+          # hooks complete, so the DSN comes from the hook Secret instead.
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "einfachllm.fullname" . }}-migrate-db
+                  key: DATABASE_URL
+          {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          {{- with .Values.migrations.job.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

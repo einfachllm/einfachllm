@@ -1,0 +1,69 @@
+[package]
+name = "einfachllm-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Shared core of the einfachllm gateway: database pool and schema, the config loader and routing snapshot, error envelopes, request ids, audit and usage sinks, the metrics registry, and principal/RBAC resolution. The einfachllm binary links this."
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync", "net", "time"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "rustls-tls-native-roots", "blocking"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde = { version = "1.0.229", features = ["derive", "rc"] }
+sha2 = "0.10"
+# Admin session cookies (`einfachllm_admin`): HMAC-SHA256 keyed by the master
+# key. 0.13 moves to digest 0.11, which sha2/sha1 here (and rsa's pkcs1v15
+# verifier in webauthn) do not use yet — keep 0.12 until they are bumped together.
+hmac = "0.12"
+sha1 = "0.10"
+subtle = "2"
+hex = "0.4"
+# Passkey assertion signatures: ES256 (P-256 ECDSA) and
+# RS256 (PKCS#1 v1.5), both over SHA-256, verified against the stored COSE key.
+p256 = "0.14"
+rsa = { version = "0.9", features = ["sha2"] }
+futures-util = "0.3"
+http-body-util = "0.1"
+# The egress guard (`egress`): a reqwest connector layer that reads the
+# connected peer address before the request is written. These are the
+# versions reqwest itself links, named directly for their trait and type.
+tower = { version = "0.5", default-features = false }
+hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "tokio"] }
+http = "1"
+# Session affinity hashes the session id with BLAKE2b (digest 8), so a session
+# lands on the same target from every pod.
+blake2 = "0.11"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "sqlite", "postgres"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+uuid = { version = "1.26.0", features = ["v4"] }
+# API key and operator token material: 32 CSPRNG bytes, url-safe base64.
+rand = "0.10"
+libc = "0.2"
+# Admin password hashing: scrypt N=2^14 r=8
+# p=1, self-describing `scrypt$<n>$<r>$<p>$<salt_hex>$<hash_hex>` form.
+scrypt = "0.12"
+# OIDC ID-token verification: RS256/384/512 + ES256/384 against the IdP's JWKS
+# (EdDSA excluded).
+jsonwebtoken = { version = "11", features = ["aws_lc_rs"] }
+# OIDC state cookies and PKCE challenges: url-safe base64 without padding
+# (RFC 7636 §4.2).
+base64 = "0.23"
+# Provider credentials pasted into the admin UI on shared PostgreSQL metadata:
+# AES-256-GCM with an HKDF-SHA256 key from the master key. Already in the tree
+# through jsonwebtoken's `aws_lc_rs` backend.
+aws-lc-rs = "1"
+# Authorization-redirect and logout query strings, form-urlencoded (space
+# becomes `+`).
+url = "2"
+# Shared rate-limit buckets and provider cooldowns: fixed Lua scripts and key
+# names, so every pod counts against one bucket, across a rolling upgrade too.
+redis = { version = "1.7", default-features = false, features = ["tokio-comp", "script", "aio", "connection-manager"] }
+yaml-rust2 = "0.13.0"
+fancy-regex = "0.20.0"
+lettre = { version = "0.11.23", default-features = false, features = ["smtp-transport", "builder", "rustls-tls", "tokio1-rustls"] }
+
+[features]
+# Compiles the snapshot fixtures the binary crate's tests share.
+test-util = []

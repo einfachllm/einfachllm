@@ -1,0 +1,474 @@
+[
+ {
+  "entry": {
+   "id": "ollama",
+   "type": "local",
+   "region": "local",
+   "base_url": "http://127.0.0.1:11434"
+  },
+  "indent": 2,
+  "expected": [
+   "  - id: ollama",
+   "    type: local",
+   "    region: local",
+   "    base_url: http://127.0.0.1:11434"
+  ]
+ },
+ {
+  "entry": {
+   "id": "ollama",
+   "type": "local",
+   "region": "local",
+   "base_url": "http://127.0.0.1:11434"
+  },
+  "indent": 4,
+  "expected": [
+   "    - id: ollama",
+   "      type: local",
+   "      region: local",
+   "      base_url: http://127.0.0.1:11434"
+  ]
+ },
+ {
+  "entry": {
+   "name": "mistral",
+   "provider": "p",
+   "upstream_model": "u",
+   "input_price": 2.0,
+   "output_price": 6.0,
+   "context_length": 8192,
+   "reference_input_price": 0.5
+  },
+  "indent": 2,
+  "expected": [
+   "  - name: mistral",
+   "    provider: p",
+   "    upstream_model: u",
+   "    input_price: 2.0",
+   "    output_price: 6.0",
+   "    context_length: 8192",
+   "    reference_input_price: 0.5"
+  ]
+ },
+ {
+  "entry": {
+   "name": "mistral",
+   "provider": "p",
+   "upstream_model": "u",
+   "input_price": 2.0,
+   "output_price": 6.0,
+   "context_length": 8192,
+   "reference_input_price": 0.5
+  },
+  "indent": 4,
+  "expected": [
+   "    - name: mistral",
+   "      provider: p",
+   "      upstream_model: u",
+   "      input_price: 2.0",
+   "      output_price: 6.0",
+   "      context_length: 8192",
+   "      reference_input_price: 0.5"
+  ]
+ },
+ {
+  "entry": {
+   "name": "a",
+   "targets": [
+    {
+     "model": "m1",
+     "weight": 1
+    },
+    "m2"
+   ],
+   "routing": "weighted"
+  },
+  "indent": 2,
+  "expected": [
+   "  - name: a",
+   "    targets:",
+   "      - model: m1",
+   "        weight: 1",
+   "      - m2",
+   "    routing: weighted"
+  ]
+ },
+ {
+  "entry": {
+   "name": "a",
+   "targets": [
+    {
+     "model": "m1",
+     "weight": 1
+    },
+    "m2"
+   ],
+   "routing": "weighted"
+  },
+  "indent": 4,
+  "expected": [
+   "    - name: a",
+   "      targets:",
+   "        - model: m1",
+   "          weight: 1",
+   "        - m2",
+   "      routing: weighted"
+  ]
+ },
+ {
+  "entry": {
+   "name": "b",
+   "policy": {
+    "allow_non_eu": true,
+    "fallback": false,
+    "local_first": false,
+    "session_affinity": true
+   }
+  },
+  "indent": 2,
+  "expected": [
+   "  - name: b",
+   "    policy:",
+   "      allow_non_eu: true",
+   "      fallback: false",
+   "      local_first: false",
+   "      session_affinity: true"
+  ]
+ },
+ {
+  "entry": {
+   "name": "b",
+   "policy": {
+    "allow_non_eu": true,
+    "fallback": false,
+    "local_first": false,
+    "session_affinity": true
+   }
+  },
+  "indent": 4,
+  "expected": [
+   "    - name: b",
+   "      policy:",
+   "        allow_non_eu: true",
+   "        fallback: false",
+   "        local_first: false",
+   "        session_affinity: true"
+  ]
+ },
+ {
+  "entry": {
+   "name": "c",
+   "capabilities": [
+    "tools",
+    "vision"
+   ],
+   "parameter_override": {
+    "temperature": 0.2,
+    "top_p": 0.95
+   },
+   "parameter_drop": [
+    "logit_bias"
+   ]
+  },
+  "indent": 2,
+  "expected": [
+   "  - name: c",
+   "    capabilities:",
+   "      - tools",
+   "      - vision",
+   "    parameter_override:",
+   "      temperature: 0.2",
+   "      top_p: 0.95",
+   "    parameter_drop:",
+   "      - logit_bias"
+  ]
+ },
+ {
+  "entry": {
+   "name": "c",
+   "capabilities": [
+    "tools",
+    "vision"
+   ],
+   "parameter_override": {
+    "temperature": 0.2,
+    "top_p": 0.95
+   },
+   "parameter_drop": [
+    "logit_bias"
+   ]
+  },
+  "indent": 4,
+  "expected": [
+   "    - name: c",
+   "      capabilities:",
+   "        - tools",
+   "        - vision",
+   "      parameter_override:",
+   "        temperature: 0.2",
+   "        top_p: 0.95",
+   "      parameter_drop:",
+   "        - logit_bias"
+  ]
+ },
+ {
+  "entry": {
+   "name": "empty-colls",
+   "override": {},
+   "drop": [],
+   "access_groups": []
+  },
+  "indent": 2,
+  "expected": [
+   "  - name: empty-colls",
+   "    override: {}",
+   "    drop: []",
+   "    access_groups: []"
+  ]
+ },
+ {
+  "entry": {
+   "name": "empty-colls",
+   "override": {},
+   "drop": [],
+   "access_groups": []
+  },
+  "indent": 4,
+  "expected": [
+   "    - name: empty-colls",
+   "      override: {}",
+   "      drop: []",
+   "      access_groups: []"
+  ]
+ },
+ {
+  "entry": {
+   "name": "shadowy",
+   "shadow": {
+    "model": "m1",
+    "sample_rate": 0.5
+   },
+   "limit_policy": "std"
+  },
+  "indent": 2,
+  "expected": [
+   "  - name: shadowy",
+   "    shadow:",
+   "      model: m1",
+   "      sample_rate: 0.5",
+   "    limit_policy: std"
+  ]
+ },
+ {
+  "entry": {
+   "name": "shadowy",
+   "shadow": {
+    "model": "m1",
+    "sample_rate": 0.5
+   },
+   "limit_policy": "std"
+  },
+  "indent": 4,
+  "expected": [
+   "    - name: shadowy",
+   "      shadow:",
+   "        model: m1",
+   "        sample_rate: 0.5",
+   "      limit_policy: std"
+  ]
+ },
+ {
+  "entry": {
+   "name": "tricky",
+   "value": "true",
+   "num": "5",
+   "empty": "",
+   "none": null,
+   "hash": "has # hash",
+   "colon": "a: b",
+   "dash": "- x",
+   "quote": "it's",
+   "dquote": "say \"hi\"",
+   "uni": "Straße ✓",
+   "url": "https://api.example.com/v1?key=value&other=1"
+  },
+  "indent": 2,
+  "expected": [
+   "  - name: tricky",
+   "    value: 'true'",
+   "    num: '5'",
+   "    empty: ''",
+   "    none: null",
+   "    hash: 'has # hash'",
+   "    colon: 'a: b'",
+   "    dash: '- x'",
+   "    quote: it's",
+   "    dquote: say \"hi\"",
+   "    uni: Straße ✓",
+   "    url: https://api.example.com/v1?key=value&other=1"
+  ]
+ },
+ {
+  "entry": {
+   "name": "tricky",
+   "value": "true",
+   "num": "5",
+   "empty": "",
+   "none": null,
+   "hash": "has # hash",
+   "colon": "a: b",
+   "dash": "- x",
+   "quote": "it's",
+   "dquote": "say \"hi\"",
+   "uni": "Straße ✓",
+   "url": "https://api.example.com/v1?key=value&other=1"
+  },
+  "indent": 4,
+  "expected": [
+   "    - name: tricky",
+   "      value: 'true'",
+   "      num: '5'",
+   "      empty: ''",
+   "      none: null",
+   "      hash: 'has # hash'",
+   "      colon: 'a: b'",
+   "      dash: '- x'",
+   "      quote: it's",
+   "      dquote: say \"hi\"",
+   "      uni: Straße ✓",
+   "      url: https://api.example.com/v1?key=value&other=1"
+  ]
+ },
+ {
+  "entry": {
+   "name": "nums",
+   "i": 5,
+   "f": 0.5,
+   "f2": 1.0,
+   "neg": -3,
+   "exp": 1e-05,
+   "big": 1000000,
+   "tiny": 0.25
+  },
+  "indent": 2,
+  "expected": [
+   "  - name: nums",
+   "    i: 5",
+   "    f: 0.5",
+   "    f2: 1.0",
+   "    neg: -3",
+   "    exp: 1.0e-05",
+   "    big: 1000000",
+   "    tiny: 0.25"
+  ]
+ },
+ {
+  "entry": {
+   "name": "nums",
+   "i": 5,
+   "f": 0.5,
+   "f2": 1.0,
+   "neg": -3,
+   "exp": 1e-05,
+   "big": 1000000,
+   "tiny": 0.25
+  },
+  "indent": 4,
+  "expected": [
+   "    - name: nums",
+   "      i: 5",
+   "      f: 0.5",
+   "      f2: 1.0",
+   "      neg: -3",
+   "      exp: 1.0e-05",
+   "      big: 1000000",
+   "      tiny: 0.25"
+  ]
+ },
+ {
+  "entry": {
+   "name": "longfold",
+   "long": "a very long value with many spaces that should exceed eighty characters for folding yes indeed it does continue",
+   "short": "x"
+  },
+  "indent": 2,
+  "expected": [
+   "  - name: longfold",
+   "    long: a very long value with many spaces that should exceed eighty characters for",
+   "      folding yes indeed it does continue",
+   "    short: x"
+  ]
+ },
+ {
+  "entry": {
+   "name": "longfold",
+   "long": "a very long value with many spaces that should exceed eighty characters for folding yes indeed it does continue",
+   "short": "x"
+  },
+  "indent": 4,
+  "expected": [
+   "    - name: longfold",
+   "      long: a very long value with many spaces that should exceed eighty characters for",
+   "        folding yes indeed it does continue",
+   "      short: x"
+  ]
+ },
+ {
+  "entry": {
+   "name": "deep",
+   "nested": {
+    "a": {
+     "b": [
+      "x",
+      "y"
+     ]
+    },
+    "c": [
+     {
+      "d": 1
+     }
+    ]
+   }
+  },
+  "indent": 2,
+  "expected": [
+   "  - name: deep",
+   "    nested:",
+   "      a:",
+   "        b:",
+   "          - x",
+   "          - y",
+   "      c:",
+   "        - d: 1"
+  ]
+ },
+ {
+  "entry": {
+   "name": "deep",
+   "nested": {
+    "a": {
+     "b": [
+      "x",
+      "y"
+     ]
+    },
+    "c": [
+     {
+      "d": 1
+     }
+    ]
+   }
+  },
+  "indent": 4,
+  "expected": [
+   "    - name: deep",
+   "      nested:",
+   "        a:",
+   "          b:",
+   "            - x",
+   "            - y",
+   "        c:",
+   "          - d: 1"
+  ]
+ }
+]

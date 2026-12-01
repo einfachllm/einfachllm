@@ -1,0 +1,188 @@
+# Template — the repository ships only *.yml.example files. Copy this one to
+# `docker-compose.langfuse.yml` (gitignored) and run the commands below against that copy.
+#
+# Tracing overlay: a self-hosted Langfuse v3 stack next to the gateway, so the
+# built-in Langfuse exporter (docs/observability.md) has an EU instance to
+# post its content-free traces/generations to. Langfuse v3 is a multi-process
+# application: web + worker + Postgres + ClickHouse + MinIO + Redis.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.langfuse.yml up --build
+#
+# Langfuse UI:  http://localhost:3001  (sign up, create an org + project,
+# then mint API keys under Settings → API Keys).
+#
+# Then hand the keys to the gateway:
+#
+#   - set LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY on the host (or a compose
+#     `.env` file) — they are passed into the gateway container with `unused`
+#     defaults, like the other ${…} refs in config/einfachllm.yaml;
+#   - enable the exporter in config/einfachllm.yaml (the langfuse block is
+#     there, commented):
+#
+#       observability:
+#         exporters:
+#           langfuse:
+#             enabled: true
+#             host: http://langfuse-web:3000   # on the compose network
+#             public_key: ${LANGFUSE_PUBLIC_KEY}
+#             secret_key: ${LANGFUSE_SECRET_KEY}
+#
+#   - restart the gateway: exporters are built once at startup and a
+#     `POST /admin/reload` does not rebuild them (restart_required reports it).
+#
+# On a database that already started once, config/einfachllm.yaml is seed
+# input only: set the same keys on the Settings page / Config editor instead,
+# publish, and restart the gateway replicas.
+#
+# Everything binds to the compose network only except the web UI (:3001) —
+# keep it that way; the ingestion API is where the gateway's keys are used.
+
+services:
+  langfuse-postgres:
+    image: postgres:16
+    # Deliberately separate from the gateway's postgres service: Langfuse
+    # owns its schema (and its next upgrade) independently of einfachllm's.
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - langfuse_pgdata:/var/lib/postgresql/data
+
+  langfuse-clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - langfuse_clickhousedata:/var/lib/clickhouse
+
+  langfuse-minio:
+    # MinIO pulled minio/minio and minio/mc from Docker Hub in 2025-09 and from
+    # quay.io afterwards (their repos are gone/auth-gated), so this stack uses
+    # Chainguard's free public images (cgr.dev/chainguard/minio, minio-client).
+    # The image has no curl/wget/mc — do not add an HTTP healthcheck here; the
+    # init service below gates the web/worker containers instead.
+    image: cgr.dev/chainguard/minio:latest
+    # The image drops privileges to uid 65532; the named volume is created
+    # root-owned, so run this local stack's server as root to keep it writable.
+    user: "0:0"
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: miniosecret
+    volumes:
+      - langfuse_miniodata:/data
+
+  langfuse-redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # One bucket for the object store, created once and idempotently. No shell
+  # in the client image: the MC_HOST_<alias> env var defines the alias, and
+  # `restart: on-failure` retries until the MinIO server answers (it exits 0
+  # once the bucket exists). Web/worker wait for its success below.
+  langfuse-minio-init:
+    image: cgr.dev/chainguard/minio-client:latest
+    environment:
+      MC_HOST_minio: http://minio:miniosecret@langfuse-minio:9000
+    command: ["mb", "--ignore-existing", "minio/langfuse"]
+    restart: on-failure
+    depends_on:
+      - langfuse-minio
+
+
+  langfuse-web:
+    image: langfuse/langfuse:3
+    ports:
+      - "3001:3000"
+    environment: &langfuse_env
+      # This host has no IPv6: without HOSTNAME=0.0.0.0 Next.js binds only the
+      # container IP, and a localhost healthcheck resolves to ::1 and fails.
+      HOSTNAME: 0.0.0.0
+      DATABASE_URL: postgresql://postgres:postgres@langfuse-postgres:5432/postgres
+      NEXTAUTH_URL: http://localhost:3001
+      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:-langfuse-nextauth-secret}
+      SALT: ${LANGFUSE_SALT:-langfuse-salt}
+      # Exactly 64 hex chars (32 bytes); override all three via env for anything shared.
+      ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
+      CLICKHOUSE_URL: http://langfuse-clickhouse:8123
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: clickhouse
+      CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
+      CLICKHOUSE_MIGRATION_USER: clickhouse
+      CLICKHOUSE_MIGRATION_PASSWORD: clickhouse
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
+      REDIS_CONNECTION_STRING: redis://langfuse-redis:6379
+      # Blob storage in MinIO (events, batch exports, media).
+      LANGFUSE_S3_EVENT_UPLOAD_ENABLED: "true"
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: miniosecret
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+      LANGFUSE_S3_BATCH_EXPORT_ENABLED: "true"
+      LANGFUSE_S3_BATCH_EXPORT_BUCKET: langfuse
+      LANGFUSE_S3_BATCH_EXPORT_ACCESS_KEY_ID: minio
+      LANGFUSE_S3_BATCH_EXPORT_SECRET_ACCESS_KEY: miniosecret
+      LANGFUSE_S3_BATCH_EXPORT_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_BATCH_EXPORT_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_BATCH_EXPORT_REGION: auto
+      LANGFUSE_S3_MEDIA_UPLOAD_ENABLED: "true"
+      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: minio
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: miniosecret
+      LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+      LANGFUSE_S3_MEDIA_UPLOAD_DISABLE_CHECKS: "true"
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/api/public/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    depends_on:
+      langfuse-postgres:
+        condition: service_healthy
+      langfuse-clickhouse:
+        condition: service_healthy
+      langfuse-minio-init:
+        condition: service_completed_successfully
+      langfuse-redis:
+        condition: service_healthy
+
+  langfuse-worker:
+    image: langfuse/langfuse-worker:3
+    environment:
+      <<: *langfuse_env
+      PORT: 3030
+    depends_on:
+      langfuse-postgres:
+        condition: service_healthy
+      langfuse-clickhouse:
+        condition: service_healthy
+      langfuse-minio-init:
+        condition: service_completed_successfully
+      langfuse-redis:
+        condition: service_healthy
+
+volumes:
+  langfuse_pgdata:
+  langfuse_clickhousedata:
+  langfuse_miniodata:

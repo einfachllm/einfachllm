@@ -1,0 +1,31 @@
+# Target "portkey": Portkey AI Gateway OSS v1.15.2, pinned by digest.
+# Node/Hono, single process, no Portkey cloud involved.
+#
+# Caveats recorded in docs/performance/v0.3.0.md: the OSS build has no
+# inbound auth, and the client selects provider + upstream via headers
+# (TRUSTED_CUSTOM_HOSTS below allowlists the rig's fake-llm). The headers
+# come from TARGET_K6_ENV / TARGET_SMOKE_HEADERS in target.sh.
+services:
+  gateway:
+    image: portkeyai/gateway@sha256:97f094d9c8a764cbfaa2a7138c0017b247ca923bb06db1b4c13b7f8a33b5200d
+    # start-server.js reads --port= from argv, not $PORT. Skip npm so the
+    # args reach node directly; --headless keeps the console UI unmounted.
+    entrypoint: ["node", "build/start-server.js"]
+    command: ["--port=8000", "--headless"]
+    environment:
+      TRUSTED_CUSTOM_HOSTS: fake-llm
+      LOG_LEVEL: ERROR
+      NODE_ENV: production
+    cpuset: "${GATEWAY_CPUSET:?}"
+    cpus: ${GATEWAY_CPUS:?}
+    mem_limit: ${PORTKEY_MEM:-512m}
+    memswap_limit: ${PORTKEY_MEM:-512m}
+    ulimits:
+      nofile:
+        soft: ${CONTAINER_NOFILE:-65536}
+        hard: ${CONTAINER_NOFILE:-65536}
+    depends_on:
+      fake-llm:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8000}:8000"

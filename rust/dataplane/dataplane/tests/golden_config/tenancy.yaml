@@ -1,0 +1,292 @@
+# The golden test's tenancy (rust/dataplane/dataplane/tests/golden.rs): one
+# EU-locked org; a plain team, a team with a guardrail policy attached, and a
+# team entitled to models through an access group — each with a service user
+# to mint keys against.
+
+organizations:
+  - id: golden
+    name: Golden Org
+    allow_non_eu: false
+
+teams:
+  - id: golden-team
+    org: golden
+    name: Golden Team
+  # The Langfuse content mirror's two states: capture and the team grant both
+  # on (content may leave), and capture on with the grant off (content-free).
+  - id: mirror-team
+    org: golden
+    name: Mirror Team
+    audit_content: true
+    allow_content_export_langfuse: true
+  - id: capture-only-team
+    org: golden
+    name: Capture Only Team
+    audit_content: true
+  - id: guarded-team
+    org: golden
+    name: Guarded Team
+    guardrail_policy: guardrail-block-email
+  - id: gated-team
+    org: golden
+    name: Gated Team
+    allowed_models: [bench-gated-group]
+  - id: ner-team
+    org: golden
+    name: NER Team
+    guardrail_policy: guardrail-presidio-redact
+  - id: backtrack-team
+    org: golden
+    name: Backtrack Team
+    guardrail_policy: guardrail-backtrack
+  # A team RPM low enough to trip inside a burst: the rate-limit cases mint
+  # one plain key and two keys with their own tighter policy against it.
+  - id: rpm-team
+    org: golden
+    name: RPM Team
+    limit_policy: team-rpm-3
+  # A team-wide MCP tool-call ceiling, shared by two of its keys.
+  - id: mcp-team
+    org: golden
+    name: MCP Team
+    limit_policy: team-mcp-1
+  # A named gateway policy inherited from the team (shared by every key
+  # in it) and one inherited by each member (per user), each allowing one
+  # MCP call and one A2A send per minute.
+  - id: policy-team
+    org: golden
+    name: Policy Team
+    limit_policy: policy-gateway-rpm
+  - id: member-policy-team
+    org: golden
+    name: Member Policy Team
+    member_limit_policy: policy-gateway-rpm
+  # Keys carry neither a rate nor a money ceiling any more (D4/D5): the
+  # allowance belongs to the team member. These three teams exist so a case
+  # can give one member a tiny (or exhausted) budget without touching the
+  # golden-team every other case shares.
+  - id: tight-budget-team
+    org: golden
+    name: Tight Budget Team
+    member_budget_policy: budget-tight
+  - id: broke-mcp-team
+    org: golden
+    name: Broke MCP Team
+    member_budget_policy: budget-broke
+  - id: broke-a2a-team
+    org: golden
+    name: Broke A2A Team
+    member_budget_policy: budget-broke
+  # The tight per-member allowances the rate-limit cases need. They used to
+  # be key policies; a key carries none now, so each is a member policy on a
+  # team of its own. Two keys of one member share the allowance, which the
+  # paired cases pin.
+  - id: tight-rpm-team
+    org: golden
+    name: Tight RPM Team
+    member_limit_policy: key-rpm-1
+  - id: tight-tpm-team
+    org: golden
+    name: Tight TPM Team
+    member_limit_policy: key-tpm-1
+  - id: tight-tpm-responses-team
+    org: golden
+    name: Tight TPM Responses Team
+    member_limit_policy: key-tpm-1
+  - id: roomy-tpm-team
+    org: golden
+    name: Roomy TPM Team
+    member_limit_policy: key-tpm-100
+  - id: tight-gateway-team
+    org: golden
+    name: Tight Gateway Team
+    member_limit_policy: key-gateway-1
+  - id: gateway-policy-team
+    org: golden
+    name: Gateway Policy Team
+    member_limit_policy: policy-gateway-rpm
+  - id: mcp-cost-team
+    org: golden
+    name: MCP Cost Team
+    member_budget_policy: budget-gateway-cost
+  - id: a2a-cost-team
+    org: golden
+    name: A2A Cost Team
+    member_budget_policy: budget-gateway-cost
+
+users:
+  - id: golden-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - golden-team
+  # One member per tight-allowance team above.
+  - id: tight-rpm-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - tight-rpm-team
+  - id: tight-tpm-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - tight-tpm-team
+  - id: tight-tpm-responses-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - tight-tpm-responses-team
+  - id: roomy-tpm-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - roomy-tpm-team
+  - id: tight-gateway-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - tight-gateway-team
+  - id: gateway-policy-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - gateway-policy-team
+  - id: mcp-cost-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - mcp-cost-team
+  - id: a2a-cost-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - a2a-cost-team
+  - id: mirror-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - mirror-team
+  - id: capture-only-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - capture-only-team
+  - id: guarded-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - guarded-team
+  # One member per budget team: the allowance is the member's, so a case
+  # attaches it here rather than to a key.
+  - id: tight-budget-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - tight-budget-team
+  - id: broke-mcp-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - broke-mcp-team
+  - id: broke-a2a-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - broke-a2a-team
+  - id: backtrack-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - backtrack-team
+  - id: gated-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - gated-team
+  # The key ceiling: a team lead, a gateway admin, the lead of another team
+  # and a plain peer share the gated team. Signed in as the lead, minting a
+  # key for the admin or for the other lead is refused (a key logs in as
+  # its user, with everything that user reaches), minting one for the peer
+  # is not.
+  - id: gated-peer
+    org: golden
+    type: service
+    role: member
+    teams:
+      - gated-team
+  - id: cross-lead
+    org: golden
+    type: human
+    email: cross-lead@golden.example
+    role: member
+    teams:
+      - gated-team
+      - id: golden-team
+        role: team_admin
+  - id: lead-user
+    org: golden
+    type: human
+    email: lead-user@golden.example
+    role: team_admin
+    teams:
+      - gated-team
+  - id: ops-user
+    org: golden
+    type: human
+    email: ops-user@golden.example
+    role: admin
+    teams:
+      - gated-team
+  - id: ner-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - ner-team
+  - id: rpm-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - rpm-team
+  - id: mcp-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - mcp-team
+  - id: policy-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - policy-team
+  - id: member-policy-user
+    org: golden
+    type: service
+    role: member
+    teams:
+      - member-policy-team
+  - id: member-policy-user-b
+    org: golden
+    type: service
+    role: member
+    teams:
+      - member-policy-team

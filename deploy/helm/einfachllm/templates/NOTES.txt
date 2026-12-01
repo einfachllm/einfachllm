@@ -1,0 +1,27 @@
+einfachllm has been deployed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+1. Wait for the rollout (the migrate init container runs `einfachllm migrate` first):
+
+   kubectl rollout status deploy/{{ include "einfachllm.fullname" . }} -n {{ .Release.Namespace }}
+
+2. Port-forward the gateway:
+
+   kubectl port-forward svc/{{ include "einfachllm.fullname" . }} 8000:{{ .Values.service.port }} -n {{ .Release.Namespace }}
+
+3. Check health:
+
+   curl localhost:8000/health
+
+4. Mint an API key (proves DB + migrations + master key + config are wired):
+
+   export EINFACHLLM_BASE_URL=http://localhost:8000
+   export EINFACHLLM_MASTER_KEY={{ if .Values.secrets.existingSecret }}<from {{ .Values.secrets.existingSecret }}>{{ else }}{{ .Values.secrets.masterKey }}{{ end }}
+   einfachllm admin mint --team platform --user alice --name smoke
+{{ if not .Values.ingress.enabled }}
+Ingress is disabled (ingress.enabled=false) — use the port-forward above.
+{{- end }}
+{{- if .Values.postgresql.enabled }}
+
+NOTE: in-cluster Postgres (bitnami subchart) is enabled. For production, set
+postgresql.enabled=false and supply externalDatabase.url pointing at managed Postgres.
+{{- end }}

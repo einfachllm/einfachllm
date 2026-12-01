@@ -1,0 +1,13 @@
+# Grafana datasource provisioning for the compose observability overlay.
+# The uid is what the provisioned copy of the einfachllm dashboard is pinned
+# to (the overlay's sed replaces ${DS_PROMETHEUS} with "prometheus").
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: true

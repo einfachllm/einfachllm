@@ -1,0 +1,59 @@
+# Pages: build the documentation site (site/, VitePress) and publish it to
+# GitHub Pages at https://einfachllm.github.io/einfachllm/.
+#
+# Manual only (workflow_dispatch): nothing publishes on push. Before the first
+# run, set Settings -> Pages -> Source to "GitHub Actions". Pages needs a
+# public repository, or a paid plan for a private one.
+#
+# The build mirrors docs/ into en/reference/ (scripts/sync-reference.mjs), so
+# the published reference is the docs/ of the commit the run is started on.
+name: pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - name: Build the documentation site
+        working-directory: site
+        # A project page is served under /<repo>/; the base must match it, or
+        # every asset link 404s. A custom domain needs SITE_BASE=/ instead.
+        run: |
+          npm ci
+          SITE_BASE=/einfachllm/ npm run build
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/.vitepress/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

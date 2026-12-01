@@ -1,0 +1,849 @@
+import { Fragment, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError, api, type User } from "../api";
+import { Button, Card, CopyButton, Field, Input, Kpi, rowCls, rowStaticCls, Select, Tag, Th, THead } from "../components/ui";
+import { QueryStatus } from "../components/QueryStatus";
+import { ToolPolicySelect, useToolPolicyNames } from "../components/ToolPolicySelect";
+import { useT } from "../lib/i18n";
+import { useUrlText } from "../lib/urlState";
+import { QuickFilters, useQuickFilter } from "../components/QuickFilters";
+
+/** Inline team-membership editor (expanding row) — replaces the old browser
+ * prompt()s: add via a select of teams the user is not in, plus an optional
+ * per-team role the backend reports as grantable there, remove per team. */
+function TeamMembershipEditor({
+  user,
+  pending,
+  onAdd,
+  onRemove,
+  onClose,
+}: {
+  user: User;
+  pending: boolean;
+  onAdd: (team: string, role: string | null) => void;
+  onRemove: (team: string) => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const [team, setTeam] = useState("");
+  const [role, setRole] = useState("");
+  const options = useQuery({
+    queryKey: ["membership-options", user.id],
+    queryFn: () => api.membershipOptions(user.id),
+    retry: false,
+  });
+  const allTeams = (options.data ?? []).map((option) => option.id);
+  const blocked = pending || options.isFetching || options.isError;
+  const addable = allTeams.filter((tm) => !user.teams.includes(tm));
+  // The selected team's grantable roles; a role the caller cannot confer in
+  // another team never appears, so switching teams resets the choice.
+  const selected = options.data?.find((option) => option.id === team);
+  // `role: null` keeps the user's base role there; the backend says whether
+  // the caller may confer that, so an ungrantable default is not offered.
+  const defaultAllowed = selected?.default_allowed !== false;
+  return (
+    <div className="flex flex-wrap items-end gap-4">
+      <div className="w-full"><QueryStatus query={options} /></div>
+      <div className="w-64">
+        <Field label={t("users.addToTeam", { id: user.id })}>
+          <Select
+            value={team}
+            onChange={(e) => { setTeam(e.target.value); setRole(""); }}
+            disabled={blocked}
+          >
+            <option value="">{t("users.selectTeam")}</option>
+            {addable.map((tm) => (
+              <option key={tm}>{tm}</option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <div className="w-48">
+        <Field label={t("users.teamRole")}>
+          <Select value={role} onChange={(e) => setRole(e.target.value)} disabled={blocked || !selected}>
+            <option value="" disabled={!defaultAllowed}>
+              {defaultAllowed ? t("users.defaultTeamRole", { role: user.role }) : t("users.selectRole")}
+            </option>
+            {(selected?.roles ?? []).map((r) => (
+              <option key={r}>{r}</option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <Button
+        className="px-3 py-1.5 text-xs"
+        disabled={!addable.includes(team) || blocked || (!role && !defaultAllowed)}
+        onClick={() => {
+          onAdd(team, role || null);
+          setTeam("");
+          setRole("");
+        }}
+      >
+        {t("users.addBtn")}
+      </Button>
+      {user.teams.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-slate-500">{t("users.memberOf")}</span>
+          {user.teams.map((tm) => (
+            <span
+              key={tm}
+              className="inline-flex items-center gap-1.5 rounded-sm bg-slate-100 px-2 py-1"
+            >
+              {tm}
+              <button
+                className="text-red-600 hover:underline disabled:opacity-50"
+                disabled={blocked || !allTeams.includes(tm)}
+                title={t("users.removeFromTeam", { team: tm })}
+                onClick={() => {
+                  if (confirm(t("users.removeMembershipConfirm", { id: user.id, team: tm }))) onRemove(tm);
+                }}
+              >
+                {t("users.removeBtn")}
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <button className="py-1.5 text-xs text-slate-500 hover:underline" onClick={onClose}>
+        {t("users.closeBtn")}
+      </button>
+    </div>
+  );
+}
+
+/** Invite link for a local human user (expanding row): the user opens it and
+ * sets their own password. The link is shown once — only its hash is stored —
+ * and can also go out by email through the gateway's SMTP relay. */
+function InvitePanel({ user, onClose }: { user: User; onClose: () => void }) {
+  const t = useT();
+  const [sendEmail, setSendEmail] = useState(!!user.email);
+  const invite = useMutation({ mutationFn: () => api.createInvite(user.id, sendEmail && !!user.email) });
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-4">
+        <label className="flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={sendEmail && !!user.email}
+            disabled={!user.email || invite.isPending}
+            onChange={(e) => setSendEmail(e.target.checked)}
+          />
+          {user.email ? t("users.invite.sendTo", { email: user.email }) : t("users.invite.noEmail")}
+        </label>
+        <Button className="px-3 py-1.5 text-xs" disabled={invite.isPending} onClick={() => invite.mutate()}>
+          {invite.data ? t("users.invite.again") : t("users.invite.create")}
+        </Button>
+        <button className="py-1.5 text-xs text-slate-500 hover:underline" onClick={onClose}>
+          {t("users.closeBtn")}
+        </button>
+      </div>
+      {invite.isError && (
+        <p role="alert" className="text-xs text-red-600">
+          {invite.error instanceof ApiError ? invite.error.message : String(invite.error)}
+        </p>
+      )}
+      {invite.data && (
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Input
+              readOnly
+              aria-label={t("users.invite.link")}
+              value={invite.data.url}
+              onFocus={(e) => e.target.select()}
+            />
+            <CopyButton text={invite.data.url} />
+          </div>
+          <p className="text-xs text-slate-500">
+            {invite.data.email_sent
+              ? t("users.invite.sent", { email: user.email ?? "" })
+              : t("users.invite.copyHint")}{" "}
+            {t("users.invite.expires", { at: new Date(invite.data.expires_at).toLocaleString() })}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A comma-separated list as entered: trimmed, empty entries dropped. */
+function splitList(raw: string): string[] {
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** Who may own an agent: an enabled human user of the agent's org. */
+function ownerCandidates(users: User[], org: string): string[] {
+  return users
+    .filter((u) => u.type === "human" && !u.disabled && u.org_id === org)
+    .map((u) => u.id)
+    .sort();
+}
+
+/** The A2A agents an agent can be linked to, plus its current link even
+ *  when the configuration no longer has it. Empty without catalog:read. */
+function useA2aChoices(current: string | null): string[] {
+  const q = useQuery({ queryKey: ["a2a-catalog"], queryFn: api.a2aCatalog, retry: false });
+  const ids = (q.data ?? []).map((a) => a.id);
+  if (current && !ids.includes(current)) ids.push(current);
+  return ids.sort();
+}
+
+/** The A2A link picker: "none" or one configured A2A agent. */
+function A2aSelect({
+  value,
+  onChange,
+  choices,
+  disabled,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  choices: string[];
+  disabled?: boolean;
+}) {
+  const t = useT();
+  return (
+    <Field label={t("users.fieldA2aAgent")}>
+      <Select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+        <option value="">{t("users.noA2aAgent")}</option>
+        {choices.map((a) => (
+          <option key={a}>{a}</option>
+        ))}
+      </Select>
+    </Field>
+  );
+}
+
+/** Change an agent's owner, A2A link and description (expanding row). */
+function AgentEditor({ user, users, onClose }: { user: User; users: User[]; onClose: () => void }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [owner, setOwner] = useState(user.owner ?? "");
+  const [a2a, setA2a] = useState(user.a2a_agent ?? "");
+  const [description, setDescription] = useState(user.agent_description ?? "");
+  const currentTeams = (user.delegation_teams ?? []).join(", ");
+  const [teams, setTeams] = useState(currentTeams);
+  const [chainOnly, setChainOnly] = useState(user.chain_only ?? false);
+  const a2aChoices = useA2aChoices(user.a2a_agent);
+  // Only what changed is sent: an empty field clears its value.
+  const body = {
+    ...(owner !== (user.owner ?? "") ? { owner } : {}),
+    ...(a2a !== (user.a2a_agent ?? "") ? (a2a ? { a2a_agent: a2a } : { clear_a2a_agent: true }) : {}),
+    ...(description.trim() !== (user.agent_description ?? "")
+      ? description.trim()
+        ? { agent_description: description.trim() }
+        : { clear_agent_description: true }
+      : {}),
+    ...(teams.trim() !== currentTeams ? { delegation_teams: splitList(teams) } : {}),
+    ...(chainOnly !== (user.chain_only ?? false) ? { chain_only: chainOnly } : {}),
+  };
+  const save = useMutation({
+    mutationFn: () => api.patchUser(user.id, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["users"] });
+      onClose();
+    },
+  });
+  return (
+    <div className="flex flex-wrap items-end gap-4">
+      <div className="w-64">
+        <Field label={t("users.fieldOwner")}>
+          <Select value={owner} onChange={(e) => setOwner(e.target.value)} disabled={save.isPending}>
+            <option value="">{t("users.selectOwner")}</option>
+            {ownerCandidates(users, user.org_id).map((o) => (
+              <option key={o}>{o}</option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <div className="w-56">
+        <A2aSelect value={a2a} onChange={setA2a} choices={a2aChoices} disabled={save.isPending} />
+      </div>
+      <div className="w-80">
+        <Field label={t("users.fieldAgentDescription")}>
+          <Input
+            value={description}
+            maxLength={1000}
+            onChange={(e) => setDescription(e.target.value)}
+            disabled={save.isPending}
+          />
+        </Field>
+      </div>
+      <div className="w-64">
+        <Field label={t("users.fieldDelegationTeams")}>
+          <Input
+            value={teams}
+            placeholder={t("users.delegationTeamsPlaceholder")}
+            onChange={(e) => setTeams(e.target.value)}
+            disabled={save.isPending}
+          />
+        </Field>
+      </div>
+      <label className="flex items-center gap-2 py-1.5 text-sm" title={t("users.chainOnlyHint")}>
+        <input
+          type="checkbox"
+          checked={chainOnly}
+          onChange={(e) => setChainOnly(e.target.checked)}
+          disabled={save.isPending}
+        />
+        {t("users.fieldChainOnly")}
+      </label>
+      <Button
+        className="px-3 py-1.5 text-xs"
+        disabled={!owner || Object.keys(body).length === 0 || save.isPending}
+        onClick={() => save.mutate()}
+      >
+        {t("users.ownerSave")}
+      </Button>
+      <button className="py-1.5 text-xs text-slate-500 hover:underline" onClick={onClose}>
+        {t("users.closeBtn")}
+      </button>
+      {save.isError && (
+        <span role="alert" className="text-xs text-red-600">
+          {save.error instanceof ApiError ? save.error.message : String(save.error)}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Create-user form: tenancy is DB-owned, people are added here. */
+function CreateUser({ onDone }: { onDone: () => void }) {
+  const t = useT();
+  const [id, setId] = useState("");
+  const [email, setEmail] = useState("");
+  const [org, setOrg] = useState("");
+  const [type, setType] = useState("human");
+  const [role, setRole] = useState("member");
+  const [teams, setTeams] = useState("");
+  const [agent, setAgent] = useState(false);
+  const [owner, setOwner] = useState("");
+  const [a2a, setA2a] = useState("");
+  const [description, setDescription] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const orgsQ = useQuery({ queryKey: ["orgs"], queryFn: api.orgs });
+  const orgs = (orgsQ.data ?? []).map((org) => org.id);
+  const chosenOrg = org || orgs[0] || "";
+  const usersQ = useQuery({ queryKey: ["users"], queryFn: api.users });
+  const owners = ownerCandidates(usersQ.data ?? [], chosenOrg);
+  const isAgent = type === "service" && agent;
+  const a2aChoices = useA2aChoices(null);
+  // Valid roles come from the access matrix — the same data the Policies page
+  // renders — so a typo can no longer mint a role that unlocks nothing.
+  const policiesQ = useQuery({ queryKey: ["policies"], queryFn: api.policies, retry: false });
+  const roles = Object.keys(policiesQ.data?.roles ?? {}).sort();
+  const create = useMutation({
+    mutationFn: () =>
+      api.createUser({
+        id: id.trim(),
+        org: org || orgs[0] || "",
+        type,
+        role,
+        email: email.trim() || null,
+        ...(isAgent ? { agent: true, owner } : {}),
+        ...(isAgent && a2a ? { a2a_agent: a2a } : {}),
+        ...(isAgent && description.trim() ? { agent_description: description.trim() } : {}),
+        teams: Object.fromEntries(
+          teams
+            .split(",")
+            .map((t) => t.trim())
+            .filter(Boolean)
+            .map((t) => [t, null]),
+        ),
+      }),
+    onSuccess: onDone,
+    onError: (e) => setError(e instanceof ApiError ? e.message : String(e)),
+  });
+  return (
+    <div className="mb-4 grid gap-3 rounded border border-slate-200 p-3 md:grid-cols-3">
+      <Field label={t("users.fieldId")}>
+        <Input
+          placeholder={t("users.idPlaceholder")}
+          value={id}
+          onChange={(e) => setId(e.target.value)}
+        />
+      </Field>
+      <Field label={t("users.fieldEmail")}>
+        <Input
+          type="email"
+          placeholder={type === "human" ? t("users.emailRequired") : t("users.optionalPlaceholder")}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+      </Field>
+      <Field label={t("users.fieldOrg")}>
+        <Select value={org || orgs[0] || ""} onChange={(e) => setOrg(e.target.value)}>
+          {orgs.map((o) => (
+            <option key={o}>{o}</option>
+          ))}
+        </Select>
+      </Field>
+      <Field label={t("users.fieldType")}>
+        <Select
+          value={type}
+          onChange={(e) => {
+            setType(e.target.value);
+            if (e.target.value !== "service") setAgent(false);
+          }}
+        >
+          <option value="human">human</option>
+          <option value="service">service</option>
+        </Select>
+      </Field>
+      <Field label={t("users.fieldRole")}>
+        {roles.length > 0 ? (
+          <Select value={role} onChange={(e) => setRole(e.target.value)}>
+            {roles.map((r) => (
+              <option key={r}>{r}</option>
+            ))}
+          </Select>
+        ) : (
+          // Roles unreadable (no policies:read) — keep the free-text fallback.
+          <Input
+            placeholder={t("users.rolePlaceholder")}
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+          />
+        )}
+      </Field>
+      <Field label={t("users.fieldTeams")}>
+        <Input
+          placeholder={t("users.optionalPlaceholder")}
+          value={teams}
+          onChange={(e) => setTeams(e.target.value)}
+        />
+      </Field>
+      {type === "service" && (
+        <div className="md:col-span-3 grid gap-3 md:grid-cols-3">
+          <label className="flex items-center gap-2 self-end py-1.5 text-sm">
+            <input type="checkbox" checked={agent} onChange={(e) => setAgent(e.target.checked)} />
+            {t("users.agentCheckbox")}
+          </label>
+          {agent && (
+            <Field label={t("users.fieldOwner")}>
+              <Select value={owner} onChange={(e) => setOwner(e.target.value)}>
+                <option value="">{t("users.selectOwner")}</option>
+                {owners.map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </Select>
+            </Field>
+          )}
+          {agent && <A2aSelect value={a2a} onChange={setA2a} choices={a2aChoices} />}
+          {agent && (
+            <div className="md:col-span-3">
+              <Field label={t("users.fieldAgentDescription")}>
+                <Input value={description} maxLength={1000} onChange={(e) => setDescription(e.target.value)} />
+              </Field>
+            </div>
+          )}
+          {agent && <p className="text-xs text-slate-500 md:col-span-3">{t("users.agentHint")}</p>}
+        </div>
+      )}
+      <div className="md:col-span-3 flex items-center gap-3">
+        <Button
+          className="px-3 py-1 text-sm"
+          disabled={
+            create.isPending ||
+            !id.trim() ||
+            !(org || orgs[0]) ||
+            (type === "human" && !email.trim()) ||
+            (isAgent && !owner)
+          }
+          onClick={() => {
+            setError(null);
+            create.mutate();
+          }}
+        >
+          {t("users.createBtn")}
+        </Button>
+        {error && <span className="text-xs text-red-600">{error}</span>}
+        {orgsQ.isError && <span role="alert" className="text-xs text-red-600">{orgsQ.error.message}</span>}
+      </div>
+    </div>
+  );
+}
+
+// Quick filters over the list. "local" includes users once seeded from YAML:
+// they are DB-managed since, exactly like a user created here.
+const IDP_SOURCES = ["sso", "scim"];
+const QUICK_FILTERS = {
+  all: () => true,
+  human: (u: User) => u.type === "human",
+  service: (u: User) => u.type === "service",
+  agents: (u: User) => !!u.agent,
+  idp: (u: User) => IDP_SOURCES.includes(u.source),
+  local: (u: User) => !IDP_SOURCES.includes(u.source),
+  disabled: (u: User) => u.disabled,
+} as const;
+type QuickFilter = keyof typeof QUICK_FILTERS;
+
+export function Users() {
+  const t = useT();
+  const qc = useQueryClient();
+  const session = useQuery({ queryKey: ["session"], queryFn: api.session });
+  const users = useQuery({ queryKey: ["users"], queryFn: api.users });
+  // Invites set a password: none while access.login.password is off.
+  const setup = useQuery({ queryKey: ["setup-status"], queryFn: api.setupStatus });
+  const passwordLogin = setup.data?.password_login ?? true;
+  const [filter, setFilter] = useUrlText("q", { delayMs: 200 });
+  const [view, setView] = useQuickFilter(QUICK_FILTERS);
+  const allUsers = users.data ?? [];
+  const q = filter.toLowerCase();
+  const matching = allUsers.filter(
+    (u) =>
+      u.id.toLowerCase().includes(q) ||
+      (u.email ?? "").toLowerCase().includes(q) ||
+      u.teams.some((team) => team.toLowerCase().includes(q)),
+  );
+  const shown = matching.filter(QUICK_FILTERS[view]);
+  const count = (key: QuickFilter) => allUsers.filter(QUICK_FILTERS[key]).length;
+
+  // users:write at team scope = membership management (team_admin);
+  // tenancy:write = full user lifecycle (admin / master).
+  const writeReach = session.data?.permission_reach?.["users:write"];
+  const canWrite = !!writeReach && (writeReach.everything || writeReach.teams.length > 0);
+  const canLifecycle = "tenancy:write" in (session.data?.permissions ?? {});
+  const canDisable = !!writeReach?.everything;
+  const canAct = canWrite || canLifecycle;
+  const [showCreate, setShowCreate] = useState(false);
+  // Which user's team-membership editor row is open, and the last mutation
+  // error — rendered inline next to the header instead of a browser alert().
+  const [editingTeams, setEditingTeams] = useState<string | null>(null);
+  // Which user's invite panel is open.
+  const [inviting, setInviting] = useState<string | null>(null);
+  // Which user's tool-policy editor row is open.
+  const [editingToolPolicy, setEditingToolPolicy] = useState<string | null>(null);
+  // Which agent's owner editor row is open.
+  const [editingOwner, setEditingOwner] = useState<string | null>(null);
+  const { defaultName: toolPolicyDefault } = useToolPolicyNames();
+  const [actionError, setActionError] = useState<string | null>(null);
+  const membership = useMutation({
+    mutationFn: (
+      { id, team, role, add }: { id: string; team: string; role: string | null; add: boolean },
+    ) => (add ? api.addMembership(id, team, role) : api.removeMembership(id, team)),
+    onMutate: () => setActionError(null),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["users"] });
+      qc.invalidateQueries({ queryKey: ["keys"] });
+      qc.invalidateQueries({ queryKey: ["session"] });
+      qc.invalidateQueries({ queryKey: ["membership-options"] });
+      qc.invalidateQueries({ queryKey: ["key-options"] });
+    },
+    onError: (e) => setActionError(e instanceof ApiError ? e.message : String(e)),
+  });
+  const deleteUser = useMutation({
+    mutationFn: (id: string) => api.deleteUser(id, true),
+    onMutate: () => setActionError(null),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["users"] });
+      qc.invalidateQueries({ queryKey: ["keys"] });
+    },
+    onError: (e) => setActionError(e instanceof ApiError ? e.message : String(e)),
+  });
+  const selfId = session.data?.user_id ?? null;
+  const setDisabled = useMutation({
+    mutationFn: ({ id, disabled }: { id: string; disabled: boolean }) =>
+      disabled ? api.disableUser(id) : api.enableUser(id),
+    onMutate: () => setActionError(null),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
+    onError: (e) => setActionError(e instanceof ApiError ? e.message : String(e)),
+  });
+
+  return (
+    <>
+      {users.isSuccess && allUsers.length > 0 && (
+        <div className="mb-4 grid gap-4 sm:grid-cols-3">
+          <Kpi label={t("users.kpi.total")} value={String(allUsers.length)} />
+          <Kpi
+            label={t("users.kpi.provisioning")}
+            value={t("users.kpi.provisioningValue", { idp: count("idp"), local: count("local") })}
+          />
+          <Kpi
+            label={t("users.kpi.types")}
+            value={t("users.kpi.typesValue", { human: count("human"), service: count("service") })}
+          />
+        </div>
+      )}
+      <Card>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <h2 className="text-sm font-semibold">{t("users.title")}</h2>
+            {users.isSuccess && (
+              <span className="text-xs text-slate-500">
+                {t("table.count", { shown: shown.length, total: allUsers.length })}
+              </span>
+            )}
+            {actionError && <span className="text-xs text-red-600">{actionError}</span>}
+          </div>
+          <div className="flex items-center gap-2">
+            {canLifecycle && (
+              <Button className="px-3 py-1 text-xs" onClick={() => setShowCreate((v) => !v)}>
+                {showCreate ? t("users.closeBtn") : t("users.newUserBtn")}
+              </Button>
+            )}
+            <div className="w-56">
+              <Input
+                placeholder={t("users.filterPlaceholder")}
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              />
+            </div>
+          </div>
+        </div>
+        <QuickFilters
+          label={t("users.quickFilter")}
+          filters={QUICK_FILTERS}
+          rows={matching}
+          value={view}
+          onChange={setView}
+          labelFor={(key, n) => t(`users.quick.${key}`, { n })}
+        />
+        {showCreate && (
+          <CreateUser
+            onDone={() => {
+              setShowCreate(false);
+              qc.invalidateQueries({ queryKey: ["users"] });
+            }}
+          />
+        )}
+        <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <THead>
+            <Th>{t("users.th.id")}</Th>
+            <Th>{t("users.th.email")}</Th>
+            <Th>{t("users.th.type")}</Th>
+            <Th>{t("users.th.role")}</Th>
+            <Th>{t("users.th.source")}</Th>
+            <Th>{t("users.th.org")}</Th>
+            <Th>{t("users.th.teams")}</Th>
+            <Th>{t("users.th.status")}</Th>
+            {canAct && <Th />}
+          </THead>
+          <tbody>
+            {shown.map((u) => (
+              <Fragment key={u.id}>
+              <tr className={rowCls}>
+                <td className="py-1.5 font-mono text-xs">{u.id}</td>
+                <td className="py-1.5">
+                  {u.email ?? (
+                    <span className="whitespace-nowrap text-slate-400">
+                      {u.type === "service" ? t("users.noEmailService") : "—"}
+                    </span>
+                  )}
+                </td>
+                <td className="py-1.5">
+                  {u.type}
+                  {u.agent && (
+                    <>
+                      {" "}
+                      <Tag color="accent">{t("users.agentTag")}</Tag>
+                      <div className="text-xs text-slate-500">
+                        {u.owner ? t("users.ownerLabel", { owner: u.owner }) : t("users.ownerHidden")}
+                      </div>
+                      {u.a2a_agent && (
+                        <div className="text-xs text-slate-500">{t("users.a2aLabel", { agent: u.a2a_agent })}</div>
+                      )}
+                      {u.chain_only && <div className="text-xs text-slate-500">{t("users.chainOnlyLabel")}</div>}
+                      {(u.delegation_teams ?? []).length > 0 && (
+                        <div className="text-xs text-slate-500">
+                          {t("users.delegationLabel", { teams: u.delegation_teams.join(", ") })}
+                        </div>
+                      )}
+                      {u.agent_description && (
+                        <div className="max-w-xs truncate text-xs text-slate-500" title={u.agent_description}>
+                          {u.agent_description}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </td>
+                <td className="py-1.5">{u.role}</td>
+                <td className="py-1.5">
+                  {/* sso/scim = managed by the IdP (marked); local is
+                      DB-authored (UI/API or the one-time tenancy seed). */}
+                  <Tag color={IDP_SOURCES.includes(u.source) ? "accent2" : "neutral"}>{u.source || "local"}</Tag>
+                </td>
+                <td className="py-1.5">{u.org_id}</td>
+                <td className="py-1.5 text-slate-500">
+                  {/* A team the user holds a different role in is annotated, so
+                      the base role in the column left of this is never read as
+                      the whole story. */}
+                  {u.teams.length === 0 ? (
+                    "—"
+                  ) : (
+                    <span className="flex flex-wrap gap-1">
+                      {u.teams.map((team) => (
+                        <span
+                          key={team}
+                          className="whitespace-nowrap rounded-full border border-line-soft px-2 py-0.5 text-xs text-slate-700"
+                        >
+                          {team}
+                          {u.team_roles?.[team] && (
+                            <span className="text-accent"> ({u.team_roles[team]})</span>
+                          )}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                </td>
+                <td className="py-1.5">
+                  {u.disabled ? (
+                    <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
+                      {t("users.disabled")}
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">
+                      {t("common.active")}
+                    </span>
+                  )}
+                </td>
+                {canAct && (
+                  <td className="py-1.5 text-right">
+                    <div className="flex justify-end gap-2 whitespace-nowrap">
+                      {/* Membership edits: local users only — IdP rows are synced
+                          from AD/Okta and would be clobbered at the next sync. */}
+                      {canWrite && !["sso", "scim"].includes(u.source) && (
+                        <button
+                          className="text-xs text-accent hover:underline"
+                          title={t("users.teamsBtnTitle")}
+                          onClick={() => setEditingTeams(editingTeams === u.id ? null : u.id)}
+                        >
+                          {t("users.teamsBtn")}
+                        </button>
+                      )}
+                      {/* The personal tool-access attachment: team-wide
+                          users:write with reach over the user (the backend
+                          checks per target; own-scoped callers are refused). */}
+                      {canWrite && (
+                        <button
+                          className="text-xs text-accent hover:underline"
+                          title={t("users.toolPolicyBtnTitle")}
+                          onClick={() =>
+                            setEditingToolPolicy(editingToolPolicy === u.id ? null : u.id)
+                          }
+                        >
+                          {t("users.toolPolicyBtn")}
+                        </button>
+                      )}
+                      {canLifecycle && u.agent && (
+                        <button
+                          className="text-xs text-accent hover:underline"
+                          title={t("users.ownerBtnTitle")}
+                          onClick={() => setEditingOwner(editingOwner === u.id ? null : u.id)}
+                        >
+                          {t("users.ownerBtn")}
+                        </button>
+                      )}
+                      {/* Invites set a local password: local, enabled humans only. */}
+                      {canLifecycle && passwordLogin && u.type === "human" && !["sso", "scim"].includes(u.source) && !u.disabled && (
+                        <button
+                          className="text-xs text-accent hover:underline"
+                          title={t("users.inviteBtnTitle")}
+                          onClick={() => setInviting(inviting === u.id ? null : u.id)}
+                        >
+                          {t("users.inviteBtn")}
+                        </button>
+                      )}
+                      {/* No self-disable (the backend rejects it with 400 anyway). */}
+                      {canDisable && u.id !== selfId && (
+                        <button
+                          className="text-xs text-red-600 hover:underline disabled:opacity-50"
+                          disabled={setDisabled.isPending}
+                          title={u.disabled ? t("users.enableTitle") : t("users.disableTitle")}
+                          onClick={() => {
+                            const msg = u.disabled
+                              ? t("users.enableConfirm", { id: u.id })
+                              : t("users.disableConfirm", { id: u.id });
+                            if (confirm(msg))
+                              setDisabled.mutate({ id: u.id, disabled: !u.disabled });
+                          }}
+                        >
+                          {u.disabled ? t("users.enableBtn") : t("users.disableBtn")}
+                        </button>
+                      )}
+                      {canLifecycle && u.id !== selfId && u.disabled && (
+                        <button
+                          className="text-xs text-red-600 hover:underline"
+                          disabled={deleteUser.isPending}
+                          title={t("users.deleteTitle")}
+                          onClick={() => {
+                            if (confirm(t("users.deleteConfirm", { id: u.id })))
+                              deleteUser.mutate(u.id);
+                          }}
+                        >
+                          {t("users.deleteBtn")}
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                )}
+              </tr>
+              {inviting === u.id && (
+                <tr className={rowStaticCls + " bg-slate-50"}>
+                  <td colSpan={canAct ? 9 : 8} className="px-2 py-3">
+                    <InvitePanel user={u} onClose={() => setInviting(null)} />
+                  </td>
+                </tr>
+              )}
+              {editingOwner === u.id && (
+                <tr className={rowStaticCls + " bg-slate-50"}>
+                  <td colSpan={canAct ? 9 : 8} className="px-2 py-3">
+                    <AgentEditor user={u} users={users.data ?? []} onClose={() => setEditingOwner(null)} />
+                  </td>
+                </tr>
+              )}
+              {editingTeams === u.id && (
+                <tr className={rowStaticCls + " bg-slate-50"}>
+                  <td colSpan={canAct ? 9 : 8} className="px-2 py-3">
+                    <TeamMembershipEditor
+                      user={u}
+                      pending={membership.isPending}
+                      onAdd={(team, role) => membership.mutate({ id: u.id, team, role, add: true })}
+                      onRemove={(team) => membership.mutate({ id: u.id, team, role: null, add: false })}
+                      onClose={() => setEditingTeams(null)}
+                    />
+                  </td>
+                </tr>
+              )}
+              {editingToolPolicy === u.id && (
+                <tr className={rowStaticCls + " bg-slate-50"}>
+                  <td colSpan={canAct ? 9 : 8} className="px-2 py-3">
+                    <div className="max-w-sm">
+                      <ToolPolicySelect
+                        scope="users"
+                        id={u.id}
+                        value={u.tool_policy}
+                        canWrite={canWrite}
+                        inherited={toolPolicyDefault}
+                      />
+                    </div>
+                    <button
+                      className="mt-2 py-1.5 text-xs text-slate-500 hover:underline"
+                      onClick={() => setEditingToolPolicy(null)}
+                    >
+                      {t("users.closeBtn")}
+                    </button>
+                  </td>
+                </tr>
+              )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+        </div>
+        {users.isError && <p role="alert" className="text-sm text-red-600">{users.error.message}</p>}
+        {!users.isError && shown.length === 0 && (
+          <p className="text-sm text-slate-500">
+            {users.isLoading
+              ? t("common.loading")
+              : users.data?.length
+                ? t("users.noMatch")
+                : t("users.none")}
+          </p>
+        )}
+      </Card>
+    </>
+  );
+}

@@ -1,0 +1,102 @@
+{{- if .Values.tenancySync.enabled }}
+{{- if not .Values.tenancySync.desiredState }}
+{{- fail "tenancySync.enabled requires tenancySync.desiredState (same shape as config/tenancy.yaml)" }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "einfachllm.fullname" . }}-tenancy-sync
+  labels:
+    {{- include "einfachllm.labels" . | nindent 4 }}
+  annotations:
+    # Runs after the gateway is up (unlike the migrate Job): it reconciles
+    # tenancy over the admin API, not the database directly.
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.tenancySync.job.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.tenancySync.job.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        # Deliberately NOT the selector labels (see the migrate Job): this pod
+        # must not be picked up by the Service. It DOES need to be reachable
+        # as a client of the Service, though — with networkPolicy.enabled,
+        # add this label to networkPolicy.ingressFrom.
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: tenancy-sync
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "einfachllm.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: tenancy-sync
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["einfachllm", "admin", "tenancy-sync", "--dir", "/etc/tenancy-sync"]
+          env:
+            - name: EINFACHLLM_BASE_URL
+              value: "http://{{ include "einfachllm.fullname" . }}:{{ .Values.service.port }}"
+            - name: EINFACHLLM_MASTER_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "einfachllm.secretName" . }}
+                  key: EINFACHLLM_MASTER_KEY
+                  {{- if .Values.secrets.existingSecret }}
+                  optional: true
+                  {{- end }}
+            {{- if .Values.secrets.existingSecret }}
+            - name: EINFACHLLM_OPERATOR_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "einfachllm.secretName" . }}
+                  key: EINFACHLLM_OPERATOR_TOKEN
+                  optional: true
+            {{- end }}
+          volumeMounts:
+            - name: tenancy-sync
+              mountPath: /etc/tenancy-sync
+              readOnly: true
+            {{- if .Values.tenancySync.teams }}
+            - name: tenancy-sync-teams
+              mountPath: /etc/tenancy-sync/teams
+              readOnly: true
+            {{- end }}
+            - name: tmp
+              mountPath: /tmp
+          {{- with .Values.tenancySync.job.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+      volumes:
+        # Two projections of one ConfigMap: the orgs document at the root, and
+        # each per-team governance file under teams/ — the layout load_tenancy
+        # reads (tenancy.yaml + the optional teams/<id>.yaml).
+        - name: tenancy-sync
+          configMap:
+            name: {{ include "einfachllm.fullname" . }}-tenancy-sync
+            items:
+              - key: tenancy.yaml
+                path: tenancy.yaml
+        {{- if .Values.tenancySync.teams }}
+        - name: tenancy-sync-teams
+          configMap:
+            name: {{ include "einfachllm.fullname" . }}-tenancy-sync
+            items:
+              {{- range $id, $body := .Values.tenancySync.teams }}
+              - key: team-{{ $id }}.yaml
+                path: {{ $id }}.yaml
+              {{- end }}
+        {{- end }}
+        - name: tmp
+          emptyDir: {}
+{{- end }}

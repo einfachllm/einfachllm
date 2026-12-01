@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="einfachllm recommended production HA and high-load Kubernetes architecture">
+  <defs>
+    <style>
+      .bg { fill: #f3f2f2; }
+      .zone { fill: #eae9e9; stroke: #201e1d26; stroke-width: 1; }
+      .zone-k8s { fill: #ffffff; stroke: #0088b0; stroke-width: 1.5; }
+      .box { fill: #ffffff; stroke: #201e1d2e; stroke-width: 1; }
+      .box-accent { fill: #e9f8ff; stroke: #0088b0; stroke-width: 1.2; }
+      .box-muted { fill: #f3f2f2; stroke: #201e1d26; stroke-width: 1; }
+      .box-dash { fill: #ffffff; stroke: #201e1d38; stroke-width: 1; stroke-dasharray: 4 3; }
+      .kicker { font: 700 10px/1 Inter, system-ui, -apple-system, sans-serif; letter-spacing: 0.1em; fill: #0088b0; text-transform: uppercase; }
+      .kicker-muted { font: 700 10px/1 Inter, system-ui, -apple-system, sans-serif; letter-spacing: 0.1em; fill: #605d5d; text-transform: uppercase; }
+      .title { font: 600 13px/1.2 Inter, system-ui, -apple-system, sans-serif; fill: #201e1d; }
+      .sub { font: 400 11px/1.3 Inter, system-ui, -apple-system, sans-serif; fill: #605d5d; }
+      .mono { font: 500 10.5px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #006786; }
+      .mono-muted { font: 500 10px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #605d5d; }
+      .line { stroke: #201e1d55; stroke-width: 1.4; fill: none; }
+      .line-accent { stroke: #0088b0; stroke-width: 1.6; fill: none; }
+      .line-dash { stroke: #201e1d44; stroke-width: 1.2; stroke-dasharray: 4 3; fill: none; }
+      .badge-bg { fill: #e9f8ff; }
+      .badge-txt { font: 600 10px/1 Inter, system-ui, -apple-system, sans-serif; fill: #004961; }
+      .badge-warn-bg { fill: #fff1f4; }
+      .badge-warn-txt { font: 600 10px/1 Inter, system-ui, -apple-system, sans-serif; fill: #790e3d; }
+    </style>
+    <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 7 4 L 1 6.5 z" fill="#201e1d66"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 7 4 L 1 6.5 z" fill="#0088b0"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect class="bg" x="0.5" y="0.5" width="959" height="519" rx="4" stroke="#201e1d20"/>
+
+  <!-- Header -->
+  <text x="24" y="28" class="kicker">einfachllm · Production HA &amp; High-Load Deployment</text>
+  <text x="936" y="28" text-anchor="end" class="mono-muted">Helm chart · multi-replica · zero-downtime</text>
+  <line x1="24" y1="38" x2="936" y2="38" stroke="#201e1d18"/>
+
+  <!-- Left: Clients & TLS Ingress -->
+  <rect class="box" x="24" y="70" width="144" height="106" rx="3"/>
+  <text x="36" y="90" class="kicker-muted">Clients</text>
+  <text x="36" y="110" class="title">Apps &amp; Agents</text>
+  <text x="36" y="126" class="sub">OpenAI / Anthropic</text>
+  <text x="36" y="140" class="sub">MCP · A2A · Admin</text>
+  <text x="36" y="162" class="mono">HTTPS :443</text>
+
+  <rect class="box-muted" x="24" y="198" width="144" height="104" rx="3"/>
+  <text x="36" y="218" class="kicker-muted">Edge</text>
+  <text x="36" y="238" class="title">TLS Ingress / LB</text>
+  <text x="36" y="254" class="sub">TLS termination</text>
+  <text x="36" y="268" class="sub">Streaming timeouts</text>
+  <text x="36" y="282" class="sub">No sticky sessions</text>
+
+  <line x1="96" y1="176" x2="96" y2="196" class="line-accent" marker-end="url(#arrow-accent)"/>
+
+  <!-- Center: Kubernetes Cluster -->
+  <rect class="zone-k8s" x="196" y="54" width="528" height="256" rx="3"/>
+  <text x="212" y="74" class="kicker">Kubernetes Cluster</text>
+  <text x="366" y="74" class="mono">HPA (2..N) · PDB (minAvailable: 1) · NetworkPolicy</text>
+
+  <!-- Gateway Replicas -->
+  <rect class="box-accent" x="212" y="92" width="148" height="126" rx="3"/>
+  <text x="224" y="112" class="title">gateway pod 1</text>
+  <text x="224" y="128" class="mono">einfachllm (AZ-a)</text>
+  <text x="224" y="148" class="sub">In-memory snapshot</text>
+  <text x="224" y="162" class="sub">Key cache + HTTP pool</text>
+  <text x="224" y="176" class="sub">Write-behind sinks</text>
+  <rect class="badge-bg" x="224" y="190" width="94" height="18" rx="2"/>
+  <text x="232" y="203" class="badge-txt">Stateless pod</text>
+
+  <rect class="box-accent" x="376" y="92" width="148" height="126" rx="3"/>
+  <text x="388" y="112" class="title">gateway pod 2</text>
+  <text x="388" y="128" class="mono">einfachllm (AZ-b)</text>
+  <text x="388" y="148" class="sub">In-memory snapshot</text>
+  <text x="388" y="162" class="sub">Key cache + HTTP pool</text>
+  <text x="388" y="176" class="sub">Write-behind sinks</text>
+  <rect class="badge-bg" x="388" y="190" width="94" height="18" rx="2"/>
+  <text x="396" y="203" class="badge-txt">Stateless pod</text>
+
+  <rect class="box-dash" x="540" y="92" width="168" height="126" rx="3"/>
+  <text x="552" y="112" class="title">gateway pod N …</text>
+  <text x="552" y="128" class="mono-muted">HPA scale-out (AZ-c)</text>
+  <text x="552" y="148" class="sub">CPU / Memory / RPS</text>
+  <text x="552" y="162" class="sub">Graceful SIGTERM</text>
+  <text x="552" y="176" class="sub">drain (10s bound)</text>
+  <rect class="badge-bg" x="552" y="190" width="118" height="18" rx="2"/>
+  <text x="560" y="203" class="badge-txt">Auto-scaled pods</text>
+
+  <!-- Sync & Migration bar inside K8s -->
+  <rect class="box-muted" x="212" y="234" width="496" height="60" rx="3"/>
+  <text x="224" y="254" class="title">Cross-pod sync &amp; safe rollouts</text>
+  <text x="224" y="270" class="sub">• Postgres LISTEN/NOTIFY broadcasts revocations, tenancy &amp; config reloads to all pods</text>
+  <text x="224" y="284" class="sub">• Helm Migration Job (migrations.mode=job) runs schema updates once before rollouts</text>
+
+  <!-- Arrow from Ingress into K8s pods -->
+  <line x1="168" y1="250" x2="184" y2="250" class="line-accent"/>
+  <line x1="184" y1="155" x2="184" y2="250" class="line-accent"/>
+  <line x1="184" y1="155" x2="210" y2="155" class="line-accent" marker-end="url(#arrow-accent)"/>
+
+  <!-- Right: Upstreams & Sovereignty -->
+  <rect class="box" x="756" y="70" width="180" height="240" rx="3"/>
+  <text x="770" y="90" class="kicker-muted">Approved Egress</text>
+  <text x="770" y="112" class="title">On-Prem / Local LLMs</text>
+  <text x="770" y="128" class="sub">vLLM · Ollama · TGI</text>
+  <line x1="770" y1="142" x2="922" y2="142" stroke="#201e1d14"/>
+  <text x="770" y="160" class="title">EU Cloud Providers</text>
+  <text x="770" y="176" class="sub">Mistral · Azure EU · Bedrock</text>
+  <line x1="770" y1="190" x2="922" y2="190" stroke="#201e1d14"/>
+  <text x="770" y="208" class="title">Non-EU Providers</text>
+  <text x="770" y="224" class="sub">Blocked unless org + key</text>
+  <text x="770" y="238" class="sub">+ alias allow_non_eu</text>
+  <rect class="badge-warn-bg" x="770" y="250" width="132" height="18" rx="2"/>
+  <text x="778" y="263" class="badge-warn-txt">NetworkPolicy gated</text>
+  <text x="770" y="294" class="mono-muted">MCP · A2A · Guardrails</text>
+
+  <!-- Arrow from K8s to Upstreams -->
+  <line x1="724" y1="155" x2="754" y2="155" class="line-accent" marker-end="url(#arrow-accent)"/>
+
+  <!-- Bottom Row: Managed Data & Enterprise Infrastructure -->
+  <rect class="zone" x="24" y="336" width="912" height="164" rx="3"/>
+  <text x="40" y="356" class="kicker-muted">Shared State &amp; Existing Enterprise Infrastructure</text>
+  <text x="920" y="356" text-anchor="end" class="mono-muted">No bundled dev containers in production</text>
+
+  <!-- Connectors from K8s down to shared services (bus below header text) -->
+  <line x1="450" y1="310" x2="450" y2="368" class="line"/>
+  <line x1="140" y1="368" x2="820" y2="368" class="line"/>
+  <line x1="140" y1="368" x2="140" y2="378" class="line" marker-end="url(#arrow)"/>
+  <line x1="366" y1="368" x2="366" y2="378" class="line" marker-end="url(#arrow)"/>
+  <line x1="593" y1="368" x2="593" y2="378" class="line-dash" marker-end="url(#arrow)"/>
+  <line x1="820" y1="368" x2="820" y2="378" class="line-dash" marker-end="url(#arrow)"/>
+
+  <!-- 1. Managed Postgres HA -->
+  <rect class="box-accent" x="40" y="380" width="208" height="106" rx="3"/>
+  <text x="52" y="400" class="title">Managed Postgres HA</text>
+  <text x="52" y="415" class="mono">Required · Primary + Standby</text>
+  <text x="52" y="434" class="sub">Keys, metadata, budgets,</text>
+  <text x="52" y="448" class="sub">usage rollups, audit chain,</text>
+  <text x="52" y="462" class="sub">LISTEN/NOTIFY sync</text>
+  <text x="52" y="478" class="mono-muted">externalDatabase.url</text>
+
+  <!-- 2. Redis HA -->
+  <rect class="box-accent" x="262" y="380" width="208" height="106" rx="3"/>
+  <text x="274" y="400" class="title">Redis (HA / Sentinel)</text>
+  <text x="274" y="415" class="mono">Recommended for &gt;1 pod</text>
+  <text x="274" y="434" class="sub">Exact cross-pod RPM/TPM</text>
+  <text x="274" y="448" class="sub">buckets &amp; cooldowns;</text>
+  <text x="274" y="462" class="sub">fails open to per-pod</text>
+  <text x="274" y="478" class="mono-muted">routing.resilience.redis.url</text>
+
+  <!-- 3. Enterprise Identity & Secrets -->
+  <rect class="box-dash" x="484" y="380" width="218" height="106" rx="3"/>
+  <text x="496" y="400" class="title">Corporate IdP &amp; Secrets</text>
+  <text x="496" y="415" class="mono-muted">Existing enterprise infra</text>
+  <text x="496" y="434" class="sub">OIDC SSO + SCIM (Entra ID,</text>
+  <text x="496" y="448" class="sub">ADFS, Okta, prod Keycloak)</text>
+  <text x="496" y="462" class="sub">Vault / KMS / External Secrets</text>
+  <text x="496" y="478" class="mono-muted">Retire master-key UI login</text>
+
+  <!-- 4. Monitoring & Sinks -->
+  <rect class="box-dash" x="716" y="380" width="204" height="106" rx="3"/>
+  <text x="728" y="400" class="title">Observability &amp; SIEM</text>
+  <text x="728" y="415" class="mono-muted">Optional · async sinks</text>
+  <text x="728" y="434" class="sub">Prometheus / Grafana</text>
+  <text x="728" y="448" class="sub">OTLP · Langfuse · SIEM</text>
+  <text x="728" y="462" class="sub">S3 audit / usage archives</text>
+  <text x="728" y="478" class="mono-muted">Never blocks /v1 traffic</text>
+</svg>

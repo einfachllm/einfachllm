@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Start the local stack — requires live compose files copied from .example templates.
+# Copy each *.yml.example you use to its live name first (live names are gitignored).
+# Extra args passed to `docker compose up`.
+#
+#   ./start-compose-stack.sh              # start, then follow the logs (Ctrl-C stops following)
+#   ./start-compose-stack.sh -d           # detached, wait until :8000 answers, exit
+#   ./start-compose-stack.sh --force-recreate
+#
+# Always starts detached and follows logs afterwards: `gateway-lb` caches the
+# gateway's container IP at startup, and a gateway recreated by `--build` gets a
+# new one, so the LB must be restarted after every `up` (otherwise :8000 answers
+# 502 while both containers report healthy).
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+# All compose files in the intended overlay order (base first, optional overlays last)
+compose_files=(
+  docker-compose.yml
+  docker-compose.vault.yml
+  docker-compose.sso.yml
+  docker-compose.observability.yml
+  docker-compose.redis.yml
+)
+
+# Overlays that join the stack once you copy their template
+optional_files=(
+  docker-compose.langfuse.yml
+)
+
+# Check all required live files exist
+for f in "${compose_files[@]}"; do
+  if [[ ! -f "$f" ]]; then
+    echo "Missing $f — copy it from $f.example and edit as needed (live files are gitignored)" >&2
+    exit 1
+  fi
+done
+
+for f in "${optional_files[@]}"; do
+  if [[ -f "$f" ]]; then
+    compose_files+=("$f")
+  else
+    echo "Skipping $f — copy $f.example to it to include Langfuse tracing" >&2
+  fi
+done
+
+# Build -f args
+args=()
+for f in "${compose_files[@]}"; do
+  args+=(-f "$f")
+done
+
+detach=0
+for a in "$@"; do
+  case "$a" in
+    -d | --detach) detach=1 ;;
+  esac
+done
+
+docker compose "${args[@]}" up --build -d "$@"
+
+# Re-resolve `gateway` after the recreate above (see the header note).
+docker compose "${args[@]}" restart gateway-lb >/dev/null
+
+# `gateway` deliberately publishes no host port; `gateway-lb` owns :8000.
+# Starting a subset of services leaves the stack running but unreachable from
+# the host, so fail loudly instead of leaving that to be discovered later.
+if ! docker compose "${args[@]}" ps --status running --services | grep -qx 'gateway-lb'; then
+  echo "gateway-lb is not running — nothing listens on :8000; start the whole stack, not a subset" >&2
+  exit 1
+fi
+
+ok=0
+for _ in $(seq 1 30); do
+  if curl -fsS -o /dev/null -m 2 http://localhost:8000/health; then
+    ok=1
+    break
+  fi
+  sleep 2
+done
+if ((ok == 0)); then
+  echo "gateway-lb is running but http://localhost:8000/health does not answer; check 'docker compose … logs gateway-lb gateway'" >&2
+  exit 1
+fi
+echo "einfachllm is up: http://localhost:8000/admin/app" >&2
+
+if ((detach)); then
+  exit 0
+fi
+
+echo "Following logs — Ctrl-C stops following, the stack keeps running (stop with 'docker compose … down')" >&2
+exec docker compose "${args[@]}" logs -f

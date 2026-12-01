@@ -1,0 +1,22 @@
+[package]
+name = "fake-llm"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+description = "A deterministic OpenAI-compatible fake LLM for load-testing the einfachllm gateway"
+
+# Standalone on purpose: not a member of rust/dataplane's workspace, so the
+# load-test tooling never touches the gateway's Cargo.lock.
+[workspace]
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "signal"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures-util = "0.3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

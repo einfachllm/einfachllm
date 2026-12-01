@@ -1,0 +1,6 @@
+# Run output and the minted API key: machine-local, never committed.
+# Keep a run you want as a reference outside results/ (it stays local).
+results/
+.state/
+fake-llm/target/
+tools/__pycache__/

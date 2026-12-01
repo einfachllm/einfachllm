@@ -1,0 +1,50 @@
+# Declarative DB-less config for the load-test stack. Nothing here is a real
+# secret; the JWT signing key is fixed and the stack binds to 127.0.0.1 only.
+_format_version: "3.0"
+_transform: true
+
+services:
+  - name: fake-llm
+    host: fake-llm
+    port: 9000
+    protocol: http
+    routes:
+      - name: chat
+        paths:
+          - /v1/chat/completions
+        strip_path: false
+    plugins:
+      - name: jwt
+        config:
+          key_claim_name: iss
+          claims_to_verify:
+            - exp
+      - name: ai-proxy
+        config:
+          route_type: "preserve"
+          model:
+            provider: openai
+            options:
+              upstream_url: http://fake-llm:9000/v1/chat/completions
+
+  # The driver's readiness probe; no auth, no AI plugin.
+  - name: health
+    host: fake-llm
+    port: 9000
+    routes:
+      - name: health
+        paths:
+          - /health
+        strip_path: false
+    plugins:
+      - name: request-termination
+        config:
+          status_code: 200
+          message: ok
+
+consumers:
+  - username: loadtest
+    jwt_secrets:
+      - key: loadtest-issuer
+        secret: loadtest-jwt-secret-for-kong-loadtest
+        algorithm: HS256

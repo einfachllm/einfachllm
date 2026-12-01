@@ -1,0 +1,66 @@
+{
+  "realm": "einfachllm",
+  "enabled": true,
+  "registrationAllowed": false,
+  "sslRequired": "none",
+  "groups": [
+    { "name": "LLM-Platform-Admins" },
+    { "name": "LLM-Platform-Users" }
+  ],
+  "users": [
+    {
+      "username": "kilocode",
+      "enabled": true,
+      "email": "kilocode@example.com",
+      "firstName": "Kilo",
+      "lastName": "Code",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "kilo", "temporary": false }],
+      "groups": ["/LLM-Platform-Users"]
+    },
+    {
+      "username": "adminsso",
+      "enabled": true,
+      "email": "adminsso@example.com",
+      "firstName": "Admin",
+      "lastName": "User",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "adminsso", "temporary": false }],
+      "groups": ["/LLM-Platform-Admins"]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "einfachllm-gateway",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "dev-secret-not-for-production",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://localhost:8000/admin/sso/callback",
+        "http://100.77.48.80:8000/admin/sso/callback"
+      ],
+      "webOrigins": ["http://localhost:8000", "http://100.77.48.80:8000"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

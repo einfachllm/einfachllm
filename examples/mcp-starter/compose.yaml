@@ -1,0 +1,13 @@
+# Example MCP upstream for einfachllm's /mcp gateway. Not part of the gateway
+# deployment: no secrets, no persistence, no ports published.
+#
+# Add it to the gateway's compose project so both share a network:
+#
+#   docker compose -f docker-compose.yml -f examples/mcp-starter/compose.yaml up -d
+#
+# Then register http://mcp-starter:9000/mcp on the MCP servers page. See
+# README.md for the full walkthrough.
+services:
+  mcp-starter:
+    build: .
+    restart: unless-stopped

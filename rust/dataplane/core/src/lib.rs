@@ -1,0 +1,64 @@
+//! Shared core of the einfachllm gateway.
+//!
+//! Everything that is not a specific served surface lives here:
+//!
+//! - [`auth`]: the database pool (`Db`), the bearer-key principal for `/v1`
+//!   and its cache, and the cross-pod revocation listener
+//! - [`config`]: the gateway's routing snapshot (`DpConfig`)
+//! - [`dbx`]: one transaction API over both backends, for the write surfaces
+//! - [`events`]: the cross-pod `LISTEN`/`NOTIFY` invalidation events
+//! - [`keys`]: API key and operator token material (generate, hash, prefix)
+//! - [`textfmt`]: message quoting and the JSON / timestamp renderings
+//! - [`errors`]: request ids and the error envelopes
+//! - [`audit`]: hash-chained denial audit rows (`audit_logs`)
+//! - [`metering`]: the write-behind usage sink (`usage_logs`)
+//! - [`metrics`]: the Prometheus registry
+//! - [`mail`]: outbound email through the operator's SMTP relay
+//!
+//! Admin-surface principal resolution (RBAC, session cookies, operator
+//! tokens) lives beside these modules.
+//! The `einfachllm` binary is the only consumer.
+
+pub mod adminauth;
+pub mod alerts;
+pub mod audit;
+pub mod auth;
+pub mod chain;
+pub mod clientip;
+pub mod config;
+pub mod dbx;
+pub mod delegation;
+pub mod egress;
+pub mod errors;
+pub mod events;
+pub mod export;
+pub mod fnmatch;
+pub mod guardrails;
+pub mod inference_audit;
+pub mod keys;
+pub mod langfuse;
+pub mod limits;
+pub mod login_throttle;
+pub mod mail;
+pub mod mcp_arg;
+pub mod mcp_catalog;
+pub mod mcp_state;
+pub mod metering;
+pub mod metrics;
+pub mod net;
+pub mod oidc;
+pub mod passwords;
+pub mod policy;
+pub mod rbac;
+pub mod retention;
+pub mod schema;
+pub mod session;
+pub mod siem;
+pub mod sso_groups;
+pub mod stats;
+pub mod textfmt;
+pub mod timing;
+pub mod tool_outcomes;
+pub mod totp;
+pub mod webauthn;
+pub mod workload;

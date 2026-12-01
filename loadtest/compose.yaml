@@ -1,0 +1,159 @@
+# The einfachllm load-test stack. Drive it with ./run.sh; it passes a
+# resource profile (profiles/<name>.env) as --env-file, so every CPU, memory
+# and core assignment below is a variable. A variable left unset fails the
+# run (`:?`) instead of silently running unbounded.
+#
+#   gateway     the system under test: defined by the target's own compose
+#               file, targets/<target>/compose.yaml (./run.sh --target),
+#               always as service `gateway` on port 8000 with the GATEWAY_*
+#               limits, so scenarios and profiles stay the same
+#   postgres    the production database dialect (shared by every target)
+#   fake-llm    the deterministic OpenAI-compatible upstream (./fake-llm)
+#   k6          the load generator          (profile "tools", run per scenario)
+#   prometheus, grafana, stats-exporter     (profile "monitoring", optional)
+#
+# Each service is pinned to its own cores (cpuset) AND capped (cpus, memory,
+# no swap): the gateway never shares a core with the load generator, and a
+# profile measures exactly the budget it names.
+
+name: einfachllm-loadtest
+
+# Open-file limit per container: one per connection, so it caps concurrency.
+# It cannot exceed the docker daemon's own hard limit (run.sh check reads it);
+# lower CONTAINER_NOFILE if a container fails with "error setting rlimit".
+x-limits: &nofile
+  ulimits:
+    nofile:
+      soft: ${CONTAINER_NOFILE:-65536}
+      hard: ${CONTAINER_NOFILE:-65536}
+
+services:
+  postgres:
+    image: postgres:16.6
+    environment:
+      POSTGRES_USER: einfachllm
+      POSTGRES_PASSWORD: einfachllm
+      POSTGRES_DB: einfachllm
+    command:
+      - postgres
+      - -c
+      - max_connections=${PG_MAX_CONNECTIONS:?}
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:?}
+    cpuset: "${PG_CPUSET:?}"
+    cpus: ${PG_CPUS:?}
+    mem_limit: ${PG_MEM:?}
+    memswap_limit: ${PG_MEM:?}
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U einfachllm -d einfachllm"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  fake-llm:
+    build:
+      context: ./fake-llm
+    image: einfachllm-loadtest/fake-llm:local
+    cpuset: "${FAKE_CPUSET:?}"
+    cpus: ${FAKE_CPUS:?}
+    mem_limit: ${FAKE_MEM:?}
+    memswap_limit: ${FAKE_MEM:?}
+    <<: *nofile
+    volumes:
+      # Edit profiles without rebuilding the image.
+      - ./fake-llm/profiles.json:/etc/fake-llm/profiles.json:ro
+    ports:
+      - "127.0.0.1:${FAKE_PORT:-9000}:9000"
+    healthcheck:
+      # The image has no curl; bash's /dev/tcp is enough for a liveness probe.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  k6:
+    image: grafana/k6:1.0.0
+    profiles: ["tools"]
+    cpuset: "${K6_CPUSET:?}"
+    cpus: ${K6_CPUS:?}
+    mem_limit: ${K6_MEM:?}
+    memswap_limit: ${K6_MEM:?}
+    <<: *nofile
+    # Root, so k6 can write its summary into the bind-mounted results dir
+    # whatever uid owns it on the host.
+    user: "0:0"
+    environment:
+      GATEWAY_URL: http://gateway:8000
+      FAKE_URL: http://fake-llm:9000
+      K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write
+      K6_PROMETHEUS_RW_TREND_STATS: "p(50),p(95),p(99),max"
+    volumes:
+      - ./scenarios:/scenarios:ro
+      - ./results:/results
+
+  # Native generator for `run.sh -g native` (tools/native_gen.py). Same cores,
+  # network and URL as k6, but ~5x less CPU per request: k6's JS runtime caps
+  # a 20-core box at ~25k req/s before the gateway is near its limit.
+  gen:
+    # Pinned by tag and digest: a published number must be reproducible.
+    # oha 1.17.0 (MIT).
+    image: ghcr.io/hatoo/oha:1.17.0@sha256:9e8cd7468794d692acda410de42738aa1d2fa0268a5c56d1d58581874ee2b0eb
+    profiles: ["tools"]
+    cpuset: "${K6_CPUSET:?}"
+    cpus: ${K6_CPUS:?}
+    mem_limit: ${K6_MEM:?}
+    memswap_limit: ${K6_MEM:?}
+    <<: *nofile
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: ["monitoring"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-remote-write-receiver
+      - --storage.tsdb.retention.time=7d
+    cpuset: "${MON_CPUSET:?}"
+    mem_limit: 1g
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: ["monitoring"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    cpuset: "${MON_CPUSET:?}"
+    mem_limit: 512m
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  # Per-container CPU, throttling, memory and PIDs from the Docker API
+  # (monitoring/docker_stats_exporter.py). The socket mount is root-equivalent
+  # access to the docker host: this is a test box, not production.
+  stats-exporter:
+    image: python:3.12.8-alpine
+    profiles: ["monitoring"]
+    command: ["python", "-u", "/app/docker_stats_exporter.py"]
+    user: "0:0"
+    cpuset: "${MON_CPUSET:?}"
+    mem_limit: 128m
+    volumes:
+      - ./monitoring/docker_stats_exporter.py:/app/docker_stats_exporter.py:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+volumes:
+  pgdata:
+  promdata:

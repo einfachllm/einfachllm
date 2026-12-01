@@ -1,0 +1,44 @@
+einfachllm
+Copyright 2026 Oleksandr Levchenko
+Contributions are copyright their respective contributors and are included
+under the einfachllm Contributor License Agreement (CLA.md).
+
+This product includes software developed by Oleksandr Levchenko and the
+einfachllm contributors (https://github.com/einfachllm/einfachllm).
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, version 3 (AGPL-3.0-only). This program is distributed in
+the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the
+implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See
+the LICENSE file at the root of this repository, or
+<https://www.gnu.org/licenses/agpl-3.0.html>.
+
+This repository is first published under AGPL-3.0-only; earlier commits in the
+private development history were never publicly distributed under another
+license.
+
+Additional terms under AGPL-3.0 section 7:
+- Attribution preservation (section 7(b)): any distributed or network-facing
+  version, including modified versions, must preserve reasonable legal notices
+  and visible author/project attribution ("einfachllm" with a link to
+  <https://github.com/einfachllm/einfachllm>) in the web UI / admin SPA.
+- Trademarks (section 7(e)): this license declines to grant rights under
+  trademark law for the name "einfachllm" or other project marks.
+
+A commercial license (including white-labeling or removal of UI attribution) is
+available from the licensor, Oleksandr Levchenko (info@levchenko-it.com); see
+docs/licensing.md.
+
+einfachllm is an independent implementation, inspired by concepts found in
+other LLM gateways (notably LiteLLM and new-api). No source code from those
+projects is included.
+
+LiteLLM is a trademark of its respective owner. This project is not affiliated
+with, endorsed by, or sponsored by it. No source code from that project is
+included or redistributed.
+
+Third-party components redistributed with this project:
+- The vendored Helm subchart deploy/helm/einfachllm/charts/postgresql-*.tgz is
+  the Bitnami PostgreSQL chart, Copyright Broadcom, Inc., licensed under the
+  Apache License, Version 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>).

@@ -1,0 +1,25 @@
+{
+  "name": "einfachllm-site",
+  "private": true,
+  "version": "0.0.1",
+  "license": "AGPL-3.0-only",
+  "author": "Oleksandr Levchenko",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/einfachllm/einfachllm.git"
+  },
+  "type": "module",
+  "scripts": {
+    "sync": "node scripts/sync-reference.mjs",
+    "dev": "npm run sync && vitepress dev",
+    "build": "npm run sync && vitepress build",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.4"
+  },
+  "overrides": {
+    "esbuild": "^0.25.0",
+    "vite": "^7.0.0"
+  }
+}

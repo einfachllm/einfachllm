@@ -1,0 +1,27 @@
+# Prometheus scrape config for the docker-compose observability overlay template
+# (docker-compose.observability.yml.example). Scrapes the gateway's native /metrics
+# endpoint — enable it via settings.yaml observability.exporters.prometheus.
+global:
+  scrape_interval: 15s
+
+# Operational alert rules (error rate, latency, sink health, policy-outcome
+# spikes). Receiver-agnostic — add an `alerting:` block pointing at your
+# Alertmanager to deliver them:
+# alerting:
+#   alertmanagers:
+#     - static_configs:
+#         - targets: ["alertmanager:9093"]
+rule_files:
+  - /etc/prometheus/rules/einfachllm-alerts.yml
+
+scrape_configs:
+  - job_name: einfachllm
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["gateway:8000"]
+    # The gateway's scrape gate is on by default; the shipped config opts
+    # this internal stack out of it. Once you set
+    # exporters.prometheus.token (and drop its `require_auth: false`),
+    # uncomment and match it here — an unauthenticated scrape is a 401:
+    # authorization:
+    #   credentials: the-token-value

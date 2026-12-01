@@ -1,0 +1,519 @@
+/* Control-desk theme: system sans for dense operational data, with the bundled
+   Source Serif display face reserved for brand and page titles. */
+@import "@fontsource-variable/source-serif-4";
+@import "tailwindcss";
+
+@theme {
+  --font-sans:
+    Inter, Geist, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
+  --font-display: "Source Serif 4 Variable", "Source Serif 4", Georgia, serif;
+  /* Code, key prefixes, request ids. System monospaces only — nothing fetched. */
+  --font-mono:
+    ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
+
+  /* Newsprint has no pure white: `white` is the surface tone (cards, rail). */
+  --color-white: #eae9e9;
+
+  /* slate → Broadsheet neutral ramp, so every existing slate-* utility
+     renders in ink-tinted newsprint tones. 50 is the paper ground. */
+  --color-slate-50: #f3f2f2;
+  --color-slate-100: #eae7e7;
+  --color-slate-200: #d7d3d3;
+  --color-slate-300: #bab6b6;
+  --color-slate-400: #9b9797;
+  --color-slate-500: #7d7979;
+  --color-slate-600: #605d5d;
+  --color-slate-700: #444141;
+  --color-slate-800: #2d2b2b;
+  --color-slate-900: #201e1d;
+  --color-slate-950: #201e1d;
+
+  /* Cyan — the one interactive ink. */
+  --color-accent-100: #e9f8ff;
+  --color-accent-200: #cbeeff;
+  --color-accent-300: #99e0ff;
+  --color-accent-400: #62c5ee;
+  --color-accent-500: #38a6cf;
+  --color-accent-600: #1186ac;
+  --color-accent-700: #006786;
+  --color-accent-800: #004961;
+  --color-accent-900: #0a303e;
+  --color-accent: #0088b0;
+
+  /* Magenta — the rare second spot (local savings, alarms, the chart peak). */
+  --color-accent2-100: #fff1f4;
+  --color-accent2-200: #ffdee6;
+  --color-accent2-300: #ffc0d0;
+  --color-accent2-400: #ff90b1;
+  --color-accent2-500: #ff458e;
+  --color-accent2-600: #d82071;
+  --color-accent2-700: #aa0b56;
+  --color-accent2-800: #790e3d;
+  --color-accent2-900: #4b1528;
+  --color-accent2: #d6006c;
+
+  /* Semantic ramps remapped into the press-ink register so existing
+     green/red/amber/sky utilities recolor without per-page edits:
+     good → cyan, bad → magenta, warn → process yellow, info → neutral. */
+  --color-green-100: #e9f8ff;
+  --color-green-500: #38a6cf;
+  --color-green-600: #1186ac;
+  --color-green-700: #006786;
+  --color-red-100: #fff1f4;
+  --color-red-500: #ff458e;
+  --color-red-600: #d82071;
+  --color-red-700: #aa0b56;
+  --color-amber-100: #fdf3d0;
+  --color-amber-500: #edbb00;
+  --color-amber-600: #c79d00;
+  --color-amber-700: #9a7a00;
+  --color-sky-500: #9b9797;
+
+  /* Semantic overlay tokens: borders, hovers and muted ink as ink-with-alpha
+     values so they read on paper, surface and tinted cards alike. These exist
+     because opacity-modified utilities (border-slate-900/16 …) are compiled
+     to static hex and cannot retint at runtime — the [data-theme] blocks
+     below override these tokens instead. */
+  --color-line: #201e1d29;
+  --color-line-soft: #201e1d14;
+  --color-line-strong: #201e1d73;
+  --color-hover: #201e1d12;
+  --color-hover-soft: #201e1d0a;
+  --color-ink-60: #201e1d99;
+  --color-ink-65: #201e1da6;
+  --color-ink-70: #201e1db3;
+  --color-ink-faint: #201e1d0d;
+
+  /* Print-shop corners. */
+  --radius-sm: 1px;
+  --radius-md: 2px;
+  --radius-lg: 4px;
+  --radius-xl: 4px;
+}
+
+body {
+  margin: 0;
+  background: var(--color-slate-50);
+  color: var(--color-slate-900);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+/* Minimum column gap for data tables — cells historically carried no
+   horizontal padding, which desktop widths hid and narrow viewports exposed
+   as colliding columns. Base layer, so per-cell utilities (pr-6 …) win. */
+@layer base {
+  th:not(:last-child),
+  td:not(:last-child) {
+    padding-right: 1rem;
+  }
+}
+
+h1,
+h2,
+h3,
+h4 {
+  line-height: 1.12;
+  letter-spacing: -0.015em;
+}
+
+h1 {
+  font-family: var(--font-display);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-accent) 30%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Scrollbars in the ink register instead of the OS default chrome — matters
+   for the dark/terminal schemes, where a bright system scrollbar is the one
+   element that ignores the theme. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-line-strong);
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* The active destination is a tab, not a paint bucket: a tinted ground with a
+   tick at the rail edge, so the accent stays readable as "this is where you
+   are" without competing with the page's actions. */
+.nav-link {
+  position: relative;
+}
+.nav-link[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: var(--color-accent);
+}
+
+/* The destination list is the only scrolling part of the rail. Its bar is
+   suppressed outright: a 6px grey capsule spanning most of the rail is the
+   loudest thing in a 214px column, and at 900px height nothing overflows
+   anyway — the bottom fade marks the cut on shorter windows. Unlayered, so it
+   wins over the global `* { scrollbar-width: thin }`. */
+.nav-scroll {
+  scrollbar-width: none;
+}
+.nav-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Page-enter: a short settle when navigating between areas. */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.animate-page {
+  animation: page-in 150ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-page {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Color schemes. Broadsheet (above) is the default — no data-theme attribute.
+   These blocks are deliberately UNLAYERED so they beat the @layer theme
+   :root rule at runtime; the attribute is set before first paint by the
+   inline script in index.html and switched via the sidebar picker.
+   Dark schemes invert the slate ramp (50 = page ground … 900 = ink), so
+   text-slate-50 on bg-accent automatically becomes dark-on-bright. */
+
+/* Dark — the broadsheet after sundown: same newsprint character, dark ink. */
+html[data-theme="dark"] {
+  --color-white: #262322;
+  --color-slate-50: #1c1a19;
+  --color-slate-100: #262322;
+  --color-slate-200: #363231;
+  --color-slate-300: #4c4846;
+  --color-slate-400: #6b6663;
+  --color-slate-500: #8f8a86;
+  --color-slate-600: #aca7a2;
+  --color-slate-700: #c8c3bd;
+  --color-slate-800: #ddd8d2;
+  --color-slate-900: #ece8e2;
+  --color-slate-950: #f6f3ee;
+  --color-accent-100: #10303c;
+  --color-accent-200: #0f4356;
+  --color-accent-300: #135f79;
+  --color-accent-400: #1f81a3;
+  --color-accent-500: #3fb4dc;
+  --color-accent-600: #66c6e6;
+  --color-accent-700: #8fd7ef;
+  --color-accent-800: #bce8f7;
+  --color-accent-900: #ddf3fb;
+  --color-accent: #3fb4dc;
+  --color-accent2-100: #3c1424;
+  --color-accent2-200: #571a33;
+  --color-accent2-300: #7d2149;
+  --color-accent2-400: #b03068;
+  --color-accent2-500: #ff5c9d;
+  --color-accent2-600: #ff85b4;
+  --color-accent2-700: #ffabc9;
+  --color-accent2-800: #ffcede;
+  --color-accent2-900: #ffe6ee;
+  --color-accent2: #ff5c9d;
+  --color-green-100: #10303c;
+  --color-green-500: #3fb4dc;
+  --color-green-600: #66c6e6;
+  --color-green-700: #8fd7ef;
+  --color-red-100: #3c1424;
+  --color-red-500: #ff5c9d;
+  --color-red-600: #ff85b4;
+  --color-red-700: #ffabc9;
+  --color-amber-100: #33290a;
+  --color-amber-500: #edbb00;
+  --color-amber-600: #f4cc33;
+  --color-amber-700: #f9dc66;
+  --color-sky-500: #8f8a86;
+  --color-line: #ece8e229;
+  --color-line-soft: #ece8e214;
+  --color-line-strong: #ece8e273;
+  --color-hover: #ece8e212;
+  --color-hover-soft: #ece8e20a;
+  --color-ink-60: #ece8e299;
+  --color-ink-65: #ece8e2a6;
+  --color-ink-70: #ece8e2b3;
+  --color-ink-faint: #ece8e20d;
+}
+
+/* Sepia — warm paper for long sessions. */
+html[data-theme="sepia"] {
+  --color-white: #faf4e7;
+  --color-slate-50: #f1e8d7;
+  --color-slate-100: #e9dec9;
+  --color-slate-200: #d9cbaf;
+  --color-slate-300: #bfae8e;
+  --color-slate-400: #a08f70;
+  --color-slate-500: #837256;
+  --color-slate-600: #675a42;
+  --color-slate-700: #4c4230;
+  --color-slate-800: #3a3122;
+  --color-slate-900: #2e2418;
+  --color-slate-950: #241c12;
+  --color-accent-100: #e5f2f4;
+  --color-accent-200: #c6e3e8;
+  --color-accent-300: #97ccd5;
+  --color-accent-400: #5aabba;
+  --color-accent-500: #2f8b9d;
+  --color-accent-600: #0d5d6d;
+  --color-accent-700: #0a4b58;
+  --color-accent-800: #073843;
+  --color-accent-900: #06262d;
+  --color-accent: #106b7d;
+  --color-accent2-100: #f8e8ec;
+  --color-accent2-200: #efc9d4;
+  --color-accent2-300: #e2a1b4;
+  --color-accent2-400: #cf6d8c;
+  --color-accent2-500: #b53a67;
+  --color-accent2-600: #9c2653;
+  --color-accent2-700: #7d1c42;
+  --color-accent2-800: #5c1531;
+  --color-accent2-900: #3a0d1f;
+  --color-accent2: #a82b58;
+  --color-green-100: #e5f2f4;
+  --color-green-500: #2f8b9d;
+  --color-green-600: #0d5d6d;
+  --color-green-700: #0a4b58;
+  --color-red-100: #f8e8ec;
+  --color-red-500: #b53a67;
+  --color-red-600: #9c2653;
+  --color-red-700: #7d1c42;
+  --color-amber-100: #f7ecc4;
+  --color-amber-500: #b98a00;
+  --color-amber-600: #997200;
+  --color-amber-700: #775900;
+  --color-sky-500: #837256;
+  --color-line: #2e241829;
+  --color-line-soft: #2e241814;
+  --color-line-strong: #2e241873;
+  --color-hover: #2e241812;
+  --color-hover-soft: #2e24180a;
+  --color-ink-60: #2e241899;
+  --color-ink-65: #2e2418a6;
+  --color-ink-70: #2e2418b3;
+  --color-ink-faint: #2e24180d;
+}
+
+/* Terminal — dark, phosphor-green accent, amber as the second spot. */
+html[data-theme="terminal"] {
+  --color-white: #121812;
+  --color-slate-50: #0c110d;
+  --color-slate-100: #121812;
+  --color-slate-200: #1d251d;
+  --color-slate-300: #2e3a2e;
+  --color-slate-400: #465646;
+  --color-slate-500: #637763;
+  --color-slate-600: #839883;
+  --color-slate-700: #a5b8a5;
+  --color-slate-800: #c2d4c2;
+  --color-slate-900: #d8ecd8;
+  --color-slate-950: #e8f7e8;
+  --color-accent-100: #0b2a16;
+  --color-accent-200: #0d3a1e;
+  --color-accent-300: #11522a;
+  --color-accent-400: #18793c;
+  --color-accent-500: #22a854;
+  --color-accent-600: #57e18c;
+  --color-accent-700: #85ebac;
+  --color-accent-800: #b5f3cc;
+  --color-accent-900: #d9fae6;
+  --color-accent: #34d873;
+  --color-accent2-100: #332405;
+  --color-accent2-200: #664705;
+  --color-accent2-300: #996a02;
+  --color-accent2-400: #cc8d00;
+  --color-accent2-500: #d99c00;
+  --color-accent2-600: #ffb81a;
+  --color-accent2-700: #ffc133;
+  --color-accent2-800: #ffd77a;
+  --color-accent2-900: #ffeebb;
+  --color-accent2: #ffb000;
+  --color-green-100: #0b2a16;
+  --color-green-500: #34d873;
+  --color-green-600: #57e18c;
+  --color-green-700: #85ebac;
+  --color-red-100: #33110e;
+  --color-red-500: #ff6b5e;
+  --color-red-600: #ff8a80;
+  --color-red-700: #ffaba3;
+  --color-amber-100: #332405;
+  --color-amber-500: #ffb000;
+  --color-amber-600: #ffc133;
+  --color-amber-700: #ffd77a;
+  --color-sky-500: #637763;
+  --color-line: #d8ecd829;
+  --color-line-soft: #d8ecd814;
+  --color-line-strong: #d8ecd873;
+  --color-hover: #d8ecd812;
+  --color-hover-soft: #d8ecd80a;
+  --color-ink-60: #d8ecd899;
+  --color-ink-65: #d8ecd8a6;
+  --color-ink-70: #d8ecd8b3;
+  --color-ink-faint: #d8ecd80d;
+}
+
+/* Chart series inks (Chart.tsx). Outside @theme: they are read only through
+   inline `var()` styles, which Tailwind's scan would not keep alive. They
+   resolve against the active scheme's ramps, so every scheme but `colorful`
+   draws its series in steps of its own two inks. */
+:root {
+  --color-series-1: var(--color-accent-700);
+  --color-series-2: var(--color-accent2-600);
+  --color-series-3: var(--color-accent-400);
+  --color-series-4: var(--color-accent2-300);
+  --color-series-5: var(--color-accent-900);
+  --color-series-6: var(--color-accent2-800);
+}
+
+/* Colorful ("Bunt") — friendly and light: violet as the interactive ink,
+   coral as the second spot, real green/amber/blue for good/warn/info, six
+   distinct chart hues and rounder corners. */
+html[data-theme="colorful"] {
+  --color-white: #ffffff;
+  --color-slate-50: #f7f5fc;
+  --color-slate-100: #f0edf7;
+  --color-slate-200: #e2ddef;
+  --color-slate-300: #c9c2dc;
+  --color-slate-400: #a69fbd;
+  --color-slate-500: #77708f;
+  --color-slate-600: #5d5677;
+  --color-slate-700: #463f5e;
+  --color-slate-800: #2f2a44;
+  --color-slate-900: #1f1a33;
+  --color-slate-950: #15112a;
+  --color-accent-100: #f1ebff;
+  --color-accent-200: #e1d3ff;
+  --color-accent-300: #c6aaff;
+  --color-accent-400: #a67bff;
+  --color-accent-500: #8b55f7;
+  --color-accent-600: #7339e6;
+  --color-accent-700: #5b27c4;
+  --color-accent-800: #451d96;
+  --color-accent-900: #2d1463;
+  --color-accent: #6d35e8;
+  --color-accent2-100: #ffeef0;
+  --color-accent2-200: #ffd6db;
+  --color-accent2-300: #ffadb8;
+  --color-accent2-400: #ff7b8e;
+  --color-accent2-500: #f8506b;
+  --color-accent2-600: #e2334f;
+  --color-accent2-700: #bb2240;
+  --color-accent2-800: #8c1a31;
+  --color-accent2-900: #5a1220;
+  --color-accent2: #e8385a;
+  --color-green-100: #e3f9ec;
+  --color-green-500: #22b573;
+  --color-green-600: #12955c;
+  --color-green-700: #0d7449;
+  --color-red-100: #ffeef0;
+  --color-red-500: #f8506b;
+  --color-red-600: #e2334f;
+  --color-red-700: #bb2240;
+  --color-amber-100: #fff4d6;
+  --color-amber-500: #f5b400;
+  --color-amber-600: #d49600;
+  --color-amber-700: #a87600;
+  --color-sky-500: #3b8fe8;
+  --color-line: #1f1a3324;
+  --color-line-soft: #1f1a3312;
+  --color-line-strong: #1f1a3366;
+  --color-hover: #6d35e812;
+  --color-hover-soft: #6d35e80a;
+  --color-ink-60: #1f1a3399;
+  --color-ink-65: #1f1a33a6;
+  --color-ink-70: #1f1a33b3;
+  --color-ink-faint: #6d35e80f;
+  --color-series-1: #7339e6;
+  --color-series-2: #f0405f;
+  --color-series-3: #14b8a6;
+  --color-series-4: #f59e0b;
+  --color-series-5: #3b82f6;
+  --color-series-6: #22a35a;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+}
+
+/* Colorful: one ink per navigation group (its heading, the page eyebrow and
+   the active item), five rotating KPI inks, and six tool-chip tints. Inks
+   are dark enough for white text on the active item. */
+html[data-theme="colorful"] [data-group-ink="overview"] { --group-ink: #6d35e8; }
+html[data-theme="colorful"] [data-group-ink="traffic"] { --group-ink: #d92d4b; }
+html[data-theme="colorful"] [data-group-ink="gateway"] { --group-ink: #0f8a7e; }
+html[data-theme="colorful"] [data-group-ink="access"] { --group-ink: #c2410c; }
+html[data-theme="colorful"] [data-group-ink="settings"] { --group-ink: #2563eb; }
+html[data-theme="colorful"] .nav-group-title {
+  color: var(--group-ink);
+}
+html[data-theme="colorful"] [data-group-ink] .nav-link[aria-current="page"] {
+  background: var(--group-ink);
+  color: #fff;
+}
+html[data-theme="colorful"] [data-group-ink] .nav-link[aria-current="page"]::before {
+  background: var(--group-ink);
+}
+html[data-theme="colorful"] [data-group-ink] .nav-link:not([aria-current]):hover {
+  background: color-mix(in srgb, var(--group-ink) 10%, transparent);
+}
+html[data-theme="colorful"] .kpi:nth-child(5n + 1) { --kpi-ink: #6d35e8; }
+html[data-theme="colorful"] .kpi:nth-child(5n + 2) { --kpi-ink: #d92d4b; }
+html[data-theme="colorful"] .kpi:nth-child(5n + 3) { --kpi-ink: #0f8a7e; }
+html[data-theme="colorful"] .kpi:nth-child(5n + 4) { --kpi-ink: #c2410c; }
+html[data-theme="colorful"] .kpi:nth-child(5n + 5) { --kpi-ink: #2563eb; }
+html[data-theme="colorful"] .kpi {
+  border-top: 4px solid var(--kpi-ink);
+  background: color-mix(in srgb, var(--kpi-ink) 5%, var(--color-white));
+}
+html[data-theme="colorful"] .kpi .kpi-label {
+  color: var(--kpi-ink);
+}
+html[data-theme="colorful"] [data-hue="0"] { background: #efe7ff; color: #5b27c4; }
+html[data-theme="colorful"] [data-hue="1"] { background: #dcf3fb; color: #0b6584; }
+html[data-theme="colorful"] [data-hue="2"] { background: #dcf7f2; color: #0b6e64; }
+html[data-theme="colorful"] [data-hue="3"] { background: #ffefd9; color: #a3400b; }
+html[data-theme="colorful"] [data-hue="4"] { background: #e2ecff; color: #1e4fc2; }
+html[data-theme="colorful"] [data-hue="5"] { background: #e2f6e8; color: #17703f; }
+
+/* Keep streamed Markdown readable in narrow comparison columns. */
+.playground-markdown { overflow-wrap: anywhere; }
+.playground-markdown > * + * { margin-top: .75rem; }
+.playground-markdown h1, .playground-markdown h2, .playground-markdown h3 { font-weight: 600; }
+.playground-markdown h1 { font-size: 1.25rem; }
+.playground-markdown h2 { font-size: 1.125rem; }
+.playground-markdown ul { list-style: disc; padding-left: 1.5rem; }
+.playground-markdown ol { list-style: decimal; padding-left: 1.5rem; }
+.playground-markdown li + li { margin-top: .25rem; }
+.playground-markdown a { color: var(--color-accent); text-decoration: underline; }
+.playground-markdown blockquote { border-left: 2px solid var(--color-line); padding-left: .75rem; }
+.playground-markdown table { border-collapse: collapse; width: 100%; }
+.playground-markdown th, .playground-markdown td { border: 1px solid var(--color-line); padding: .4rem .6rem; text-align: left; }
+.playground-markdown :not(pre) > code { background: var(--color-hover); padding: .1rem .25rem; border-radius: .2rem; }

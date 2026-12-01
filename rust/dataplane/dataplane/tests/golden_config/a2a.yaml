@@ -1,0 +1,37 @@
+# A2A agents for the end-to-end cases: both are the in-test fake upstream's
+# agent (its card at the fake's /.well-known/agent-card.json, its JSON-RPC
+# at /a2a). The second exists so a key can be scoped to it and refused the
+# first.
+# Every agent carries the fake's secret: it refuses any other bearer, so a
+# caller's key forwarded upstream would fail the send.
+agents:
+  - id: golden-agent
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}/a2a
+    api_key: ${GOLDEN_AGENT_KEY}
+    message_price: 0.01
+  # A second agent on its own route with a credential and card of its own.
+  - id: golden-agent-b
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}/a2a-b
+    card_url: ${FAKE_UPSTREAM_URL}/a2a-b/card
+    api_key: ${GOLDEN_AGENT_B_KEY}
+  # The same agent under a one-send-per-minute policy of its own.
+  - id: golden-agent-capped
+    region: eu
+    base_url: ${FAKE_UPSTREAM_URL}/a2a
+    api_key: ${GOLDEN_AGENT_KEY}
+    limit_policy: policy-agent-a2a
+  # An agent nobody answers at: the catalog skips it, its card and a send
+  # to it fail at the transport.
+  - id: golden-agent-dead
+    region: eu
+    base_url: http://127.0.0.1:1/a2a
+    card_url: http://127.0.0.1:1/card
+    api_key: ${GOLDEN_AGENT_DEAD_KEY}
+  # The same agent tagged as a non-EU region, reachable: the EU-locked org's
+  # keys must neither see its card nor send to it.
+  - id: golden-agent-other
+    region: other
+    base_url: ${FAKE_UPSTREAM_URL}/a2a
+    api_key: ${GOLDEN_AGENT_KEY}

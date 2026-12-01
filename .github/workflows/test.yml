@@ -1,0 +1,139 @@
+# Full test suite: everything the fast gate in ci.yml cannot run hermetically.
+#
+# Triggers: nightly (02:30 UTC against main) and by hand —
+#   Actions → "Tests" → Run workflow (pick the branch)
+#
+# Runs what AGENTS.md calls the final gate plus everything that needs a service
+# or a browser: cargo fmt/clippy/test, the ignored Postgres/Redis tests, the
+# admin SPA's unit, browser and integration tests, the install.sh tests and the
+# Helm render matrix. Nothing here publishes anything.
+
+name: Tests
+
+on:
+  schedule:
+    # Nightly: the service-gated set is too slow for every push, but a
+    # regression on main should not wait for someone to remember this page.
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One full run at a time: a nightly run must not overlap a manual one and
+  # thrash the shared cargo/rust-cache and the Postgres/Redis services.
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  MANIFEST: rust/dataplane/Cargo.toml
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, tests, Postgres/Redis)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup component add rustfmt clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/dataplane
+      - name: cargo fmt
+        run: cargo fmt --manifest-path "$MANIFEST" --all --check
+      - name: cargo clippy
+        run: cargo clippy --manifest-path "$MANIFEST" --release --locked -- -D warnings
+      - name: cargo test
+        run: cargo test --manifest-path "$MANIFEST" --locked
+      - name: cargo test (ignored, Postgres + Redis) — core
+        run: cargo test --manifest-path "$MANIFEST" --locked -p einfachllm-core -- --ignored
+      - name: cargo test (ignored, Postgres) — binary
+        run: cargo test --manifest-path "$MANIFEST" --locked -p einfachllm -- --ignored
+
+  frontend:
+    name: Admin SPA (unit, browser, integration)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/dataplane
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Unit tests
+        run: npm test
+      - name: Browser tests (builds the SPA)
+        run: npm run test:browser
+      - name: Gateway binary for the integration test
+        run: cargo build --manifest-path "$GITHUB_WORKSPACE/$MANIFEST" --locked
+      - name: Integration test
+        run: npm run test:integration
+
+  install:
+    name: install.sh
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh scripts/test-install.sh
+
+  helm:
+    name: Helm chart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CHART: deploy/helm/einfachllm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - run: helm dependency build "$CHART"
+      - name: Lint and render the toggle matrix
+        run: |
+          set -eu
+          S='--set secrets.masterKey=helm-render-check-master-key-0123456789 --set postgresql.auth.password=p'
+          EXT='--set postgresql.enabled=false --set externalDatabase.url=postgresql://u:p@h:5432/d'
+          helm lint "$CHART" $S
+          helm template einfachllm "$CHART" $S >/dev/null
+          helm template einfachllm "$CHART" $S $EXT >/dev/null
+          helm template einfachllm "$CHART" $S --set 'imagePullSecrets[0].name=ghcr' >/dev/null
+          helm template einfachllm "$CHART" $S $EXT \
+            --set autoscaling.enabled=true \
+            --set podDisruptionBudget.enabled=true \
+            --set networkPolicy.enabled=true \
+            --set migrations.mode=job >/dev/null
+          helm template einfachllm "$CHART" $S --set tenancySync.enabled=true -f - >/dev/null <<'EOF'
+          tenancySync:
+            desiredState: |
+              organizations:
+                - id: acme
+                  name: ACME GmbH
+          EOF

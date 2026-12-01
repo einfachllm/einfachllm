@@ -1,0 +1,36 @@
+# Every model name the rig smokes is mapped onto the deterministic fake LLM
+# (loadtest/fake-llm). Nothing here is a secret; the stack binds to loopback.
+#
+# Scenario 01 uses fake-fast only. The other models exist so the driver's
+# smoke check passes; rate limits and fallbacks are deliberately absent, so
+# a throughput run measures the proxy, not a policy.
+
+model_list:
+  - model_name: fake-fast
+    litellm_params:
+      model: openai/fake-fast
+      api_base: http://fake-llm:9000/v1
+      api_key: fake-key
+  - model_name: fake-realistic
+    litellm_params:
+      model: openai/fake-realistic
+      api_base: http://fake-llm:9000/v1
+      api_key: fake-key
+  - model_name: fake-slow
+    litellm_params:
+      model: openai/fake-slow
+      api_base: http://fake-llm:9000/v1
+      api_key: fake-key
+  - model_name: fake-limited
+    litellm_params:
+      model: openai/fake-fast
+      api_base: http://fake-llm:9000/v1
+      api_key: fake-key
+  - model_name: fake-failover
+    litellm_params:
+      model: openai/fake-fast
+      api_base: http://fake-llm:9000/v1
+      api_key: fake-key
+
+litellm_settings:
+  drop_params: true

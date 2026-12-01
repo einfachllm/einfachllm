@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>einfachllm · admin</title>
+    <!-- Faceted umbrella brand mark on newsprint. Inline data URI — no asset
+         request, nothing fetched. -->
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none'%3E%3Crect width='48' height='48' rx='8' fill='%23eae9e9'/%3E%3Crect x='23' y='7' width='2' height='3.5' rx='1' fill='%23c88a2b'/%3E%3Cpath d='M6 27 C8 17.5 14.5 12 22.2 11.2 C18.2 15.2 15.8 20.5 14.8 27 C11.8 25.3 8.8 25.3 6 27 Z' fill='%23006786'/%3E%3Cpath d='M24 11 C20 15 17.6 20.4 16.7 27 C21 24.8 27 24.8 31.3 27 C30.4 20.4 28 15 24 11 Z' fill='%230088b0'/%3E%3Cpath d='M42 27 C40 17.5 33.5 12 25.8 11.2 C29.8 15.2 32.2 20.5 33.2 27 C36.2 25.3 39.2 25.3 42 27 Z' fill='%231186ac'/%3E%3Cpath d='M24 27.5 V36 A4 4 0 0 1 16 36' stroke='%23c88a2b' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <script>
+      // Apply the stored theme + language before first paint (no flash of the
+      // default theme). Keys mirror src/lib/prefs.ts.
+      try {
+        var t = localStorage.getItem("einfachllm.theme");
+        // `colorful` replaced the `contrast` scheme (src/lib/prefs.ts).
+        if (t === "contrast") t = "colorful";
+        if (t && t !== "broadsheet") document.documentElement.dataset.theme = t;
+        var l = localStorage.getItem("einfachllm.lang");
+        document.documentElement.lang =
+          l === "de" || l === "en" ? l : /^de\b/i.test(navigator.language) ? "de" : "en";
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

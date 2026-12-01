@@ -1,0 +1,70 @@
+{{- if .Values.prometheusRule.enabled }}
+# Operational alert rules (error rate, latency, sink health, policy-outcome
+# spikes) for the Prometheus Operator. Mirrors
+# deploy/prometheus/rules/einfachllm-alerts.yml from the compose overlay.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "einfachllm.fullname" . }}
+  labels:
+    {{- include "einfachllm.labels" . | nindent 4 }}
+    {{- with .Values.prometheusRule.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: einfachllm
+      rules:
+        - alert: EinfachllmHighErrorRate
+          expr: |
+            sum(rate(einfachllm_errors_total[5m]))
+              / clamp_min(sum(rate(einfachllm_requests_total[5m])), 1e-9) > 0.05
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "einfachllm error rate above 5%"
+            description: "More than 5% of model calls failed over the last 5 minutes (upstream failures and broken streams included)."
+        - alert: EinfachllmSlowRequests
+          expr: |
+            histogram_quantile(0.95,
+              sum by (le) (rate(einfachllm_request_duration_seconds_bucket[10m]))) > 60
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "einfachllm p95 request duration above 60s"
+            description: "The p95 of request duration exceeded 60 seconds for 10 minutes — a provider is likely degraded."
+        - alert: EinfachllmSinkDroppingData
+          expr: rate(einfachllm_sink_dropped_total[5m]) > 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "einfachllm sink {{ `{{ $labels.sink }}` }} is dropping records"
+            description: "A background sink dropped items on a full queue — billing/audit/telemetry data is being lost. Check DB health and sink queue depth."
+        - alert: EinfachllmSinkQueueBacklog
+          expr: einfachllm_sink_queue_depth > 5000
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "einfachllm sink {{ `{{ $labels.sink }}` }} queue is backing up"
+            description: "Queue depth has been above half the default capacity for 5 minutes — the flush target is slow or down; drops follow if it fills."
+        - alert: EinfachllmAuthFailureSpike
+          expr: sum(rate(einfachllm_audit_events_total{action=~"auth.*", status="error"}[5m])) > 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "einfachllm authentication failures are spiking"
+            description: "Sustained stream of failed authentications (> 1/s for 5 minutes) — possible credential stuffing or a misconfigured client."
+        - alert: EinfachllmRateLimit429Spike
+          expr: sum(rate(einfachllm_audit_events_total{action=~"rate_?limit[.].*"}[5m])) > 5
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "einfachllm rate-limit denials are spiking"
+            description: "Clients are being 429'd at a sustained rate — limits may be sized wrong for current traffic, or one client is misbehaving. Covers the scoped and named-policy denials (`ratelimit.<kind>.<scope>`), the per-model ceilings included since they became limit policies."
+{{- end }}

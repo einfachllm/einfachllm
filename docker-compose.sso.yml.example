@@ -1,0 +1,67 @@
+# Template — the repository ships only *.yml.example files. Copy this one to
+# `docker-compose.sso.yml` (gitignored) and run the commands below against that copy.
+#
+# SSO dev overlay: a Keycloak container as a stand-in for ADFS (no Microsoft
+# infrastructure needed to test the browser flow).
+#
+#   docker compose -f docker-compose.yml -f docker-compose.sso.yml up --build
+#
+# The realm import (docker/dev-idp/realm-einfachllm.json) ships ready to click:
+#   - realm `einfachllm` (sslRequired none: plain-http dev)
+#   - client `einfachllm-gateway` (confidential, PKCE S256,
+#     redirect http://localhost:8000/admin/sso/callback)
+#   - groups `LLM-Platform-Admins` / `LLM-Platform-Users` with members
+#     adminsso / password adminsso and kilocode / password kilo
+#   - a group-membership mapper that emits the `groups` claim
+#
+# Enable SSO in the gateway by adding to config/einfachllm.yaml:
+#
+#   access:
+#     login:
+#       session_cookie_secure: false      # plain-http dev
+#     sso:
+#       issuer: http://localhost:8080/realms/einfachllm
+#       client_id: einfachllm-gateway
+#       client_secret: dev-secret-not-for-production
+#       redirect_url: http://localhost:8000/admin/sso/callback
+#       username_claim: preferred_username   # Keycloak; ADFS uses upn
+#       group_mappings:
+#         - group: LLM-Platform-Admins
+#           team: platform
+#           role: team_admin
+#         - group: LLM-Platform-Users
+#           team: platform
+#
+# Keycloak admin console: http://localhost:8080 (admin / admin).
+#
+# Machine-specific tweaks — another host/port for the browser, a different
+# Keycloak hostname, the realm's redirect URI carrying that host — belong in
+# your live docker-compose.sso.yml copy (gitignored), or in a separate
+# untracked overlay added last with -f.
+# NOTE: `issuer` is resolved from inside the gateway container, so it must be
+# reachable there; the extra_hosts entry below maps the container's localhost
+# to the host.
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev", "--import-realm"]
+    # The IdP is the only path to an SSO login; if it exits, every SSO login
+    # fails with `idp_unreachable` while the gateway stays healthy. Bring it
+    # back unless an operator stopped it on purpose.
+    restart: unless-stopped
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./docker/dev-idp:/opt/keycloak/data/import:ro
+
+  gateway:
+    # The gateway fetches the issuer's discovery document itself, and that
+    # issuer is a browser-facing hostname (`localhost` in the block above).
+    # Map the container's localhost onto the host so the fetch resolves to the
+    # Keycloak container's published port.
+    extra_hosts:
+      - "localhost:host-gateway"

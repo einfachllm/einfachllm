@@ -1,0 +1,326 @@
+# In-cluster data services for the einfachllm Helm chart on k3d.
+#
+# Postgres, Redis and MinIO (S3) run as plain Deployments in the einfachllm
+# namespace so the gateway does not depend on host docker containers or the
+# removed bitnami Postgres image. Credentials come from pre-created Secrets
+# (created automatically by bootstrap.sh, or manually per stack/README.md):
+#   einfachllm-postgres   POSTGRES_PASSWORD
+#   einfachllm-redis      REDIS_PASSWORD
+#   einfachllm-minio      MINIO_ROOT_USER, MINIO_ROOT_PASSWORD
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: einfachllm-postgres-data
+  namespace: einfachllm
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: einfachllm-postgres
+  namespace: einfachllm
+  labels:
+    app.kubernetes.io/name: einfachllm-postgres
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: einfachllm-postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: einfachllm-postgres
+    spec:
+      securityContext:
+        fsGroup: 999
+      containers:
+        - name: postgres
+          image: postgres:16
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: POSTGRES_USER
+              value: einfachllm
+            - name: POSTGRES_DB
+              value: einfachllm
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: einfachllm-postgres
+                  key: POSTGRES_PASSWORD
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "einfachllm", "-d", "einfachllm"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "einfachllm", "-d", "einfachllm"]
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: einfachllm-postgres-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: einfachllm-postgres
+  namespace: einfachllm
+  labels:
+    app.kubernetes.io/name: einfachllm-postgres
+spec:
+  selector:
+    app.kubernetes.io/name: einfachllm-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: einfachllm-redis
+  namespace: einfachllm
+  labels:
+    app.kubernetes.io/name: einfachllm-redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: einfachllm-redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: einfachllm-redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          imagePullPolicy: IfNotPresent
+          args:
+            - redis-server
+            - --appendonly
+            - "no"
+            - --save
+            - ""
+            - --requirepass
+            - $(REDIS_PASSWORD)
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: einfachllm-redis
+                  key: REDIS_PASSWORD
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli -a \"$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "redis-cli -a \"$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: einfachllm-redis
+  namespace: einfachllm
+  labels:
+    app.kubernetes.io/name: einfachllm-redis
+spec:
+  selector:
+    app.kubernetes.io/name: einfachllm-redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: einfachllm-minio-data
+  namespace: einfachllm
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: einfachllm-minio
+  namespace: einfachllm
+  labels:
+    app.kubernetes.io/name: einfachllm-minio
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: einfachllm-minio
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: einfachllm-minio
+    spec:
+      securityContext:
+        fsGroup: 65532
+      containers:
+        - name: minio
+          # Same Chainguard image docker-compose.langfuse.yml.example uses.
+          image: cgr.dev/chainguard/minio:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - server
+            - /data
+            - --console-address
+            - ":9001"
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: einfachllm-minio
+                  key: MINIO_ROOT_USER
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: einfachllm-minio
+                  key: MINIO_ROOT_PASSWORD
+          ports:
+            - name: s3
+              containerPort: 9000
+            - name: console
+              containerPort: 9001
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            httpGet:
+              path: /minio/health/live
+              port: s3
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /minio/health/live
+              port: s3
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: einfachllm-minio-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: einfachllm-minio
+  namespace: einfachllm
+  labels:
+    app.kubernetes.io/name: einfachllm-minio
+spec:
+  selector:
+    app.kubernetes.io/name: einfachllm-minio
+  ports:
+    - name: s3
+      port: 9000
+      targetPort: s3
+    - name: console
+      port: 9001
+      targetPort: console
+---
+# One-shot bucket creation. Re-apply with:
+#   kubectl -n einfachllm delete job einfachllm-minio-buckets --ignore-not-found
+#   kubectl apply -f deploy/k8s-bootstrap/stack/data-services.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: einfachllm-minio-buckets
+  namespace: einfachllm
+spec:
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      initContainers:
+        - name: alias
+          image: cgr.dev/chainguard/minio-client:latest
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/bin/mc"]
+          args:
+            - --config-dir
+            - /tmp/mc
+            - alias
+            - set
+            - local
+            - http://einfachllm-minio:9000
+            - $(MINIO_ROOT_USER)
+            - $(MINIO_ROOT_PASSWORD)
+          envFrom:
+            - secretRef:
+                name: einfachllm-minio
+          volumeMounts:
+            - name: mc-config
+              mountPath: /tmp/mc
+      containers:
+        - name: buckets
+          image: cgr.dev/chainguard/minio-client:latest
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/bin/mc"]
+          args:
+            - --config-dir
+            - /tmp/mc
+            - mb
+            - --ignore-existing
+            - local/einfachllm-audit
+            - local/einfachllm-usage
+          envFrom:
+            - secretRef:
+                name: einfachllm-minio
+          volumeMounts:
+            - name: mc-config
+              mountPath: /tmp/mc
+      volumes:
+        - name: mc-config
+          emptyDir: {}

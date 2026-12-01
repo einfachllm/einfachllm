@@ -1,0 +1,37 @@
+# Env / secrets
+.env
+.env.*
+!.env.example
+secrets.yaml
+*.pem
+*.key
+
+# Personal deployment config — live-edited local files, never committed.
+# The repository ships the *.example templates as the start point.
+config/einfachllm.yaml
+docker-compose.yml
+docker-compose.*.yml
+start-compose-stack.sh
+
+# Machine-specific Keycloak realm copy (see docs/sso.md)
+docker/dev-idp/local/
+
+# Local database (SQLite default)
+*.db
+
+# Build / dist
+build/
+dist/
+rust/dataplane/target/
+
+# Node deps (any subproject: frontend/, site/, postman/, ...)
+node_modules/
+
+# The admin SPA build (served from here by a source checkout)
+frontend/dist/
+
+# Public site: VitePress build output, and the operator reference
+# mirrored from docs/ at build time (site/scripts/sync-reference.mjs)
+site/.vitepress/dist/
+site/.vitepress/cache/
+site/en/reference/

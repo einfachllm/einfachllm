@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/einfachllm/einfachllm/security/advisories/new
+    about: Report privately through a GitHub security advisory, never as a public issue.
+  - name: Documentation
+    url: https://github.com/einfachllm/einfachllm/blob/main/docs/README.md
+    about: Configuration, deployment, API reference, and operations guides.

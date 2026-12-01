@@ -1,0 +1,27 @@
+{{- if .Values.serviceMonitor.enabled }}
+# Prometheus Operator scrape config for GET /metrics. Requires the operator's
+# ServiceMonitor CRD in the cluster and observability.exporters.prometheus
+# enabled in settings.yaml. If the exporter is token-guarded, point
+# bearerTokenSecret at the secret holding it.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "einfachllm.fullname" . }}
+  labels:
+    {{- include "einfachllm.labels" . | nindent 4 }}
+    {{- with .Values.serviceMonitor.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "einfachllm.selectorLabels" . | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.serviceMonitor.interval }}
+      {{- with .Values.serviceMonitor.bearerTokenSecret }}
+      bearerTokenSecret:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

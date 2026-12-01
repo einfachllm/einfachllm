@@ -1,0 +1,574 @@
+# The golden test's models, every one routed to the in-test fake upstream.
+# Prices are per-entry fields; omitted, a model is unpriced.
+
+models:
+  - name: bench-model
+    provider: fake
+    upstream_model: bench-model
+    access_groups: [bench-gated-group]
+  # Carries a per-model rate ceiling (settings.model_rate_limits) high enough
+  # that the one-request cases never trip it.
+  - name: gateway-only-model
+    provider: fake
+    upstream_model: gateway-only-model
+  # A ceiling low enough to trip inside a burst.
+  - name: capped-model
+    provider: fake
+    upstream_model: bench-model
+  # The `successful` ceiling, settled after the response.
+  - name: soft-capped-model
+    provider: fake
+    upstream_model: bench-model
+  # The model scope of the named-policy conjunction: this model attaches a
+  # policy with its own rpm, which every key reaching it shares.
+  - name: policy-model
+    provider: fake
+    upstream_model: bench-model
+    limit_policy: policy-model-rpm
+  - name: anthropic-model
+    provider: fake-anthropic
+    upstream_model: anthropic-model
+  # A Bedrock model id carries a colon, which the invoke URL must encode
+  # and the signature must double-encode.
+  - name: bedrock-model
+    provider: fake-bedrock
+    upstream_model: eu.anthropic.claude-golden-v1:0
+  # Azure deployments: the deployment name is the upstream model.
+  - name: azure-model
+    provider: fake-azure
+    upstream_model: bench-model
+  - name: azure-entra-model
+    provider: fake-azure-entra
+    upstream_model: bench-model
+  - name: azure-embed-model
+    provider: fake-azure
+    upstream_model: embed-model
+  # Vertex AI (Gemini) through the OpenAI-compatible surface: the model in
+  # the body is the publisher-prefixed Vertex model id; the fake answers
+  # chat and embeddings only (Responses reaches it through the translation).
+  - name: vertex-model
+    provider: fake-vertex
+    upstream_model: google/gemini-2.5-pro
+  - name: vertex-embed-model
+    provider: fake-vertex
+    upstream_model: google/text-embedding-005
+  # Streams that fail after the 200 on the Responses translation's own
+  # providers: the translated failure must not perturb the chat cases that
+  # share the stream-error providers.
+  - name: responses-error-anthropic-model
+    provider: fake-responses-error-anthropic
+    upstream_model: stream-error-model
+  - name: responses-error-bedrock-model
+    provider: fake-responses-error-bedrock
+    upstream_model: bedrock-error-model
+  # The fake answers 429 (Retry-After: 7) for this upstream model: the
+  # target is parked and the throttle reported, never served.
+  - name: throttled-model
+    provider: fake
+    upstream_model: throttled-model
+  - name: non-eu-model
+    provider: fake-non-eu
+    upstream_model: bench-model
+  # Priced and slow (the fake sleeps on it): the budget cases spend on it.
+  - name: hold-model
+    provider: fake-hold
+    upstream_model: hold-model
+    input_price: 1.0
+    output_price: 1.0
+  # parameter_drop / parameter_override: applied per target.
+  - name: tuned-model
+    provider: fake
+    upstream_model: bench-model
+    parameter_drop: [logit_bias]
+    parameter_override:
+      temperature: 0.2
+  - name: local-model
+    provider: fake-local
+    upstream_model: bench-model
+    context_length: 4000
+    capabilities: [tools]
+  # Distinguishable targets for the strategy aliases below.
+  - name: alt-model
+    provider: fake
+    upstream_model: alt-model
+  - name: dear-model
+    provider: fake
+    upstream_model: dear-model
+    input_price: 5.0
+    output_price: 5.0
+  - name: cheap-model
+    provider: fake
+    upstream_model: cheap-model
+    input_price: 0.5
+    output_price: 0.5
+  - name: half-priced-model
+    provider: fake
+    upstream_model: half-priced-model
+    input_price: 0.1
+  - name: small-ctx-model
+    provider: fake
+    upstream_model: small-ctx-model
+    context_length: 4000
+  # The feature endpoints (embeddings / rerank / responses): OpenAI-protocol
+  # providers only. The access groups back the team-entitlement cases: a team
+  # grant naming a group is expanded to the group's members. `bench-embed-group`
+  # is the group-entitled model-card case; `bench-gated-group` spans every
+  # model the entitled cases dispatch to, so one team grant covers them all.
+  - name: embed-model
+    provider: fake
+    upstream_model: embed-model
+    access_groups: [bench-embed-group, bench-gated-group]
+  # Declares capabilities without `embeddings`: a chat model, which the
+  # embeddings endpoint must refuse rather than send an embeddings body to.
+  - name: chat-only-model
+    provider: fake
+    upstream_model: bench-model
+    capabilities: [tools]
+  # Declared without `responses` and cut off by its ceiling: the Responses
+  # translation's terminal event on a length cutoff.
+  - name: length-declared-model
+    provider: fake
+    upstream_model: length-model
+    capabilities: [tools]
+  # Declared without `responses` and stopped by the upstream content filter:
+  # the Responses translation's terminal event on a filtered answer.
+  - name: filter-declared-model
+    provider: fake
+    upstream_model: filter-model
+    capabilities: [tools]
+  # Declared without `responses`, streams text then a tool call and is cut
+  # off: every item closes under the response's status.
+  - name: tool-length-declared-model
+    provider: fake
+    upstream_model: tool-length-model
+    capabilities: [tools]
+  # Closes the stream right after the finish chunk's `data:` line, without
+  # the delimiter or `[DONE]`: the translators still read that frame. On the
+  # Messages surface (translated to chat) and on the Responses surface.
+  - name: tail-model
+    provider: fake
+    upstream_model: tail-model
+  - name: tail-declared-model
+    provider: fake
+    upstream_model: tail-model
+    capabilities: [tools]
+  # Azure v1's stream preface: an empty `model` on the filter-results event
+  # before the first chunk that names it. The dispatched name must be the one
+  # the mismatch check compares ('upstream.model_mismatch' must stay empty).
+  - name: empty-model-preface-model
+    provider: fake
+    upstream_model: empty-model-preface-model
+  - name: empty-model-preface-declared-model
+    provider: fake
+    upstream_model: empty-model-preface-model
+    capabilities: [tools]
+  # Undeclared capabilities, so `/v1/responses` reaches it natively: the
+  # relay's own tap is the one that must ignore the empty-name preface.
+  - name: empty-model-preface-native-model
+    provider: fake
+    upstream_model: empty-model-preface-model
+  # The empty preface, then a chunk that names a model it was not sent: the
+  # real divergence must still be audited (a latched empty name would hide it).
+  - name: empty-model-preface-diverge-model
+    provider: fake
+    upstream_model: empty-model-preface-served-other-model
+  # Answers 200 and then an in-band error object on the stream: the
+  # translations (Messages, and Responses on the declared one) fail the
+  # stream with the error rather than fabricating a completed answer.
+  - name: inband-error-model
+    provider: fake
+    upstream_model: inband-error-model
+  - name: inband-error-declared-model
+    provider: fake
+    upstream_model: inband-error-model
+    capabilities: [tools]
+  # Route params reshape the prompt a count describes: the Anthropic target
+  # drops the client's tools and forces a system prompt (the fake echoes
+  # both); the OpenAI one drops the tools the estimate would count.
+  - name: count-shaped-anthropic-model
+    provider: fake-anthropic
+    upstream_model: anthropic-model
+    parameter_drop: [tools]
+    parameter_override:
+      system: route says so
+  - name: count-shaped-model
+    provider: fake
+    upstream_model: bench-model
+    parameter_drop: [tools]
+  - name: rerank-model
+    provider: fake
+    upstream_model: rerank-model
+    access_groups: [bench-gated-group]
+  # The audio passthrough: a model that declares `transcriptions`, so the
+  # endpoint's candidate filter keeps it; the body's `file` is opaque and
+  # forwarded as sent.
+  - name: transcribe-model
+    provider: fake
+    upstream_model: transcribe-model
+    capabilities: [transcriptions]
+  # The same passthrough with no `usage` from the upstream: the gateway
+  # bills the estimate (zero for these endpoints) rather than nothing.
+  - name: unmetered-transcribe-model
+    provider: fake
+    upstream_model: unmetered-model
+    input_price: 1.0
+    output_price: 1.0
+    capabilities: [transcriptions]
+  # Declares capabilities without `transcriptions`: a chat model, which the
+  # transcriptions endpoint must refuse rather than send a transcription body
+  # to.
+  - name: no-transcribe-cap-model
+    provider: fake
+    upstream_model: bench-model
+    capabilities: [tools]
+  # The image-generation passthrough: a model that declares `images`.
+  - name: image-model
+    provider: fake
+    upstream_model: image-model
+    capabilities: [images]
+  # The same passthrough with no `usage` from the upstream.
+  - name: unmetered-image-model
+    provider: fake
+    upstream_model: unmetered-model
+    input_price: 1.0
+    output_price: 1.0
+    capabilities: [images]
+  # Declares capabilities without `images`: a chat model, which the images
+  # endpoint must refuse rather than send a generation body to.
+  - name: no-image-cap-model
+    provider: fake
+    upstream_model: bench-model
+    capabilities: [tools]
+  - name: responses-model
+    provider: fake
+    upstream_model: responses-model
+    access_groups: [bench-gated-group]
+  # Declares `tools` plus `responses`: the Responses body must still reach it
+  # natively rather than through the chat translation. Proved by the
+  # `responses-declared-*-previous-id` golden pair: `previous_response_id` is
+  # forwarded and answered here (200), where `chat-only-model`, declaring
+  # `[tools]` only, gets the translation's 400.
+  - name: responses-declared-native-model
+    provider: fake
+    upstream_model: responses-model
+    capabilities: [tools, responses]
+    access_groups: [bench-gated-group]
+  # Its provider's base_url points at a route that 302s to another origin.
+  - name: redirect-model
+    provider: fake-redirect
+    upstream_model: bench-model
+  # The fake answers 500 for this upstream model: the breaker cases fail
+  # it until the provider opens. The healthy sibling on the same provider
+  # is the half-open trial.
+  - name: broken-model
+    provider: fake-broken
+    upstream_model: failing-model
+  - name: broken-provider-ok-model
+    provider: fake-broken
+    upstream_model: bench-model
+  # The health-check cases: a provider nothing listens on, and one whose
+  # probes fail for a while after it serves.
+  - name: down-model
+    provider: fake-down
+    upstream_model: bench-model
+  - name: flaky-model
+    provider: fake-flaky
+    upstream_model: bench-model
+  # Priced, and the fake answers them without any usage: what the gateway
+  # bills when the upstream never says what a response cost.
+  - name: unmetered-model
+    provider: fake
+    upstream_model: unmetered-model
+    input_price: 1.0
+    output_price: 1.0
+  - name: unmetered-embed-model
+    provider: fake
+    upstream_model: unmetered-model
+    input_price: 1.0
+    output_price: 1.0
+  - name: unmetered-responses-model
+    provider: fake
+    upstream_model: unmetered-model
+    input_price: 1.0
+    output_price: 1.0
+  - name: unmetered-anthropic-model
+    provider: fake-anthropic
+    upstream_model: unmetered-model
+    input_price: 1.0
+    output_price: 1.0
+  # Per-token-kind prices. The fake reports cached and reasoning tokens for
+  # this upstream model, so the row bills cached tokens at their own price
+  # rather than the ratio, and reasoning tokens dearer than plain output.
+  # Also the fully described catalog card: window, completion ceiling and
+  # capabilities.
+  - name: kinds-model
+    description: Every token kind priced on its own; the fully described card.
+    provider: fake
+    upstream_model: kinds-model
+    input_price: 1.0
+    output_price: 2.0
+    cached_input_price: 0.1
+    reasoning_output_price: 4.0
+    context_length: 128000
+    max_output_tokens: 2048
+    capabilities: [tools, reasoning]
+  # The same over the Anthropic translation, which is the only path that
+  # reports cache writes: priced at Anthropic's 1.25x.
+  - name: kinds-anthropic-model
+    provider: fake-anthropic
+    upstream_model: kinds-model
+    input_price: 1.0
+    output_price: 2.0
+    cached_input_price: 0.1
+    cache_write_price: 1.25
+  # Streams a usage chunk carrying an empty object. An empty block is not a
+  # report of zero, so this must bill the estimate like the models above.
+  - name: empty-usage-model
+    provider: fake
+    upstream_model: empty-usage-model
+    input_price: 1.0
+    output_price: 1.0
+  # Reports negative token counts. Priced, so a negative would be a negative
+  # cost — a `usage_logs` row that subtracts from every windowed budget sum
+  # this key's other requests added to.
+  - name: negative-usage-model
+    provider: fake
+    upstream_model: negative-usage-model
+    input_price: 1.0
+    output_price: 1.0
+  # The same negative counts over the Anthropic translation, whose streaming
+  # finalizer builds its counts from the translator rather than from a usage
+  # block — the path that bypasses the parser.
+  - name: negative-usage-anthropic-model
+    provider: fake-anthropic
+    upstream_model: negative-usage-model
+    input_price: 1.0
+    output_price: 1.0
+  # Drops the client's ceiling and reports no usage: the upstream never saw
+  # the client's number, so the deployment default is what gets billed.
+  - name: dropped-ceiling-model
+    provider: fake
+    upstream_model: unmetered-model
+    input_price: 1.0
+    output_price: 1.0
+    parameter_drop: [max_tokens]
+  # Drops only the *first* of the ceilings a client can name, and reports no
+  # usage: `max_tokens` survives into the dispatched body, so that surviving
+  # number is what gets billed — not the deployment default.
+  - name: dropped-first-ceiling-model
+    provider: fake
+    upstream_model: unmetered-model
+    input_price: 1.0
+    output_price: 1.0
+    parameter_drop: [max_completion_tokens]
+  # Forces its own completion ceiling and reports no usage: what the gateway
+  # bills is the ceiling it dispatched, not the client's.
+  - name: forced-ceiling-model
+    provider: fake
+    upstream_model: unmetered-model
+    input_price: 1.0
+    output_price: 1.0
+    parameter_override:
+      max_tokens: 4096
+  # The same behind the Anthropic translation: a translated Responses
+  # request's `max_completion_tokens` gives way to the forced `max_tokens`.
+  - name: forced-ceiling-anthropic-model
+    provider: fake-anthropic
+    upstream_model: unmetered-model
+    input_price: 1.0
+    output_price: 1.0
+    parameter_override:
+      max_tokens: 4096
+  # Priced models whose upstream stream breaks after the first content
+  # event, before any usage could arrive: the finalizer's drop path. On
+  # providers of their own so the failures poison no other case.
+  - name: unmetered-broken-model
+    provider: fake-broken-stream
+    upstream_model: unmetered-broken-model
+    input_price: 1.0
+    output_price: 1.0
+  - name: unmetered-broken-responses-model
+    provider: fake-broken-stream
+    upstream_model: unmetered-broken-model
+    input_price: 1.0
+    output_price: 1.0
+  - name: unmetered-broken-anthropic-model
+    provider: fake-broken-stream-anthropic
+    upstream_model: unmetered-broken-model
+    input_price: 1.0
+    output_price: 1.0
+  # An `error` event after the 200 — delimited mid-stream, and as the last
+  # bytes before EOF with no delimiter — ends the relay as a failure.
+  - name: stream-error-anthropic-model
+    provider: fake-stream-error-anthropic
+    upstream_model: stream-error-model
+  # The same error stream under a `successful: 1` model ceiling
+  # (settings.yaml): an errored stream must not spend it.
+  - name: stream-error-capped-anthropic-model
+    provider: fake-stream-error-capped-anthropic
+    upstream_model: stream-error-model
+  - name: stream-error-eof-anthropic-model
+    provider: fake-stream-error-anthropic
+    upstream_model: stream-error-eof-model
+  # Priced, and its stream dies before the first event: 2xx headers reach the
+  # client, nothing else does. Nothing was delivered, so nothing is billed.
+  - name: unmetered-dead-model
+    provider: fake-dead-stream
+    upstream_model: unmetered-dead-model
+    input_price: 1.0
+    output_price: 1.0
+  # Streams its Responses events with CRLF separators, and reports usage: the
+  # tap must parse that framing, so the row carries the upstream's counters
+  # rather than this request's estimate.
+  - name: crlf-responses-model
+    provider: fake
+    upstream_model: crlf-responses-model
+    input_price: 1.0
+    output_price: 1.0
+  # Priced, and answers 200 with a body that is not JSON: nothing this side
+  # can recognize as a completion, so the row stays at zero rather than
+  # billing an estimate for an answer `/v1/messages` turns into a 502.
+  - name: non-json-model
+    provider: fake
+    upstream_model: non-json-model
+    input_price: 1.0
+    output_price: 1.0
+  # Echoes what it can tell about the `traceparent` it was sent: the
+  # trace-propagation cases.
+  - name: trace-echo-model
+    provider: fake
+    upstream_model: trace-echo-model
+  - name: provider-rpm-denied-model
+    provider: fake-provider-rpm-denied
+    upstream_model: provider-rpm-denied-model
+  - name: provider-cost-denied-model
+    provider: fake-provider-cost-denied
+    upstream_model: provider-cost-denied-model
+
+aliases:
+  # The open breaker is skipped and the healthy target serves.
+  - name: broken-fallback-alias
+    routing: priority
+    targets: [broken-model, bench-model]
+    policy:
+      fallback: true
+  # Default alias policy: allow_non_eu false, so its non-EU target is out of
+  # reach even for a cleared key and org (the alias ceiling).
+  - name: non-eu-alias
+    targets: [non-eu-model]
+  # The feature-endpoint candidate filter: the EU target speaks Anthropic (no
+  # embeddings), the OpenAI one is non-EU — so an EU-locked key loses its only
+  # compatible target to its ceiling (403 region_blocked), while a cleared key
+  # still cannot serve the feature (the alias ceiling hides the non-EU target;
+  # 404 does-not-support).
+  - name: embed-mixed-alias
+    targets: [non-eu-model, anthropic-model]
+    policy:
+      allow_non_eu: true
+  # No fallback + a fixed Anthropic leader: the alias serves exactly one
+  # target per request, so its OpenAI follower can never lead — embeddings
+  # answer 404 does-not-support, never dispatch to the follower (the
+  # filter-after-narrowing order).
+  - name: embed-nofallback-alias
+    routing: priority
+    targets: [anthropic-model, embed-model]
+    policy:
+      fallback: false
+  # The alias's own ceiling (allow_non_eu false, the default) is what hides
+  # the non-EU OpenAI target — not the caller's — so embeddings answer 404
+  # does-not-support with no region.denied audit row, for an EU-locked key
+  # and a cleared one alike.
+  - name: embed-alias-ceiling-alias
+    targets: [non-eu-model, anthropic-model]
+  # Every routing strategy and alias policy. The strategy cases pair
+  # bench-model with targets whose upstream names differ, so the recorded
+  # `model` says which target served.
+  - name: weighted-alias
+    routing: weighted
+    targets:
+      - {model: bench-model, weight: 3}
+      - {model: tuned-model, weight: 1}
+  - name: fallback-alias
+    routing: priority
+    targets: [bench-model, tuned-model]
+    policy:
+      fallback: true
+  # A refused redirect is a transport failure, not an upstream answer, so
+  # the next candidate still gets its turn.
+  - name: redirect-fallback-alias
+    routing: priority
+    targets: [redirect-model, bench-model]
+    policy:
+      fallback: true
+  # Nothing in flight: the stable tie keeps config order.
+  - name: least-busy-alias
+    routing: least_busy
+    targets: [alt-model, bench-model]
+    policy:
+      fallback: true
+  # One provider behind both targets, so neither is "unmeasured" alone: the
+  # stable tie keeps config order.
+  - name: latency-alias
+    routing: latency
+    targets: [alt-model, bench-model]
+    policy:
+      fallback: true
+  # Cheapest first by input + output; a target priced on one side only
+  # ranks by that side, an unpriced cloud target last.
+  - name: cost-alias
+    routing: cost
+    targets: [dear-model, alt-model, cheap-model, half-priced-model]
+    policy:
+      fallback: true
+  - name: local-first-alias
+    targets: [bench-model, local-model]
+    policy:
+      fallback: true
+      local_first: true
+  # BLAKE2b("conv-a") lands on index 0, BLAKE2b("conv-b") on index 1.
+  - name: affinity-alias
+    targets: [alt-model, bench-model]
+    policy:
+      fallback: true
+      session_affinity: true
+  # A mixed-protocol affinity alias: "conv-a" pins anthropic-model, which
+  # chat serves and the embeddings filter removes (alt-model serves, un-pinned).
+  - name: affinity-mixed-alias
+    targets: [anthropic-model, alt-model]
+    policy:
+      fallback: true
+      session_affinity: true
+  # The context demotion on the Responses surface: a 4000-token window
+  # leads until an `input` too large for it moves it behind alt-model.
+  - name: responses-demotion-alias
+    routing: priority
+    targets: [small-ctx-model, alt-model]
+    policy:
+      fallback: true
+  # Demotions: the local target declares a context window and capabilities.
+  - name: demotion-alias
+    routing: priority
+    targets: [local-model, bench-model]
+    policy:
+      fallback: true
+  # Provider-policy fallback: the first target is refused locally and the
+  # existing unrestricted provider serves the request.
+  - name: provider-rpm-fallback-alias
+    routing: priority
+    targets: [provider-rpm-denied-model, bench-model]
+    policy:
+      fallback: true
+  - name: provider-rpm-denied-alias
+    targets: [provider-rpm-denied-model]
+  - name: provider-cost-fallback-alias
+    routing: priority
+    targets: [provider-cost-denied-model, embed-model]
+    policy:
+      fallback: true
+  - name: provider-cost-denied-alias
+    targets: [provider-cost-denied-model]
+  - name: provider-denied-then-throttled-alias
+    routing: priority
+    targets: [provider-rpm-denied-model, throttled-model]
+    policy:
+      fallback: true

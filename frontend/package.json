@@ -1,0 +1,39 @@
+{
+  "name": "einfachllm-frontend",
+  "private": true,
+  "version": "0.3.0",
+  "license": "AGPL-3.0-only",
+  "author": "Oleksandr Levchenko",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/einfachllm/einfachllm.git"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "node --experimental-strip-types tests/playgroundStream.test.mjs && node --experimental-strip-types tests/playgroundStorage.test.mjs && node --experimental-strip-types tests/playgroundMcp.test.mjs && node --experimental-strip-types tests/computeCost.test.mjs && node --experimental-strip-types tests/money.test.mjs && node --experimental-strip-types tests/scale.test.mjs && node --experimental-strip-types tests/tokens.test.mjs && node --experimental-strip-types tests/uid.test.mjs && node --experimental-strip-types tests/chooseModels.test.mjs && node --experimental-strip-types tests/tenancyTree.test.mjs && node --experimental-strip-types tests/qr.test.mjs && node --experimental-strip-types tests/argRules.test.mjs && node --experimental-strip-types tests/policyDimRows.test.mjs && node --experimental-strip-types tests/policyNames.test.mjs && node --experimental-strip-types tests/integrations.test.mjs",
+    "test:browser": "npm run build && node tests/playground.browser.test.mjs && node tests/observability.browser.test.mjs && node tests/access.browser.test.mjs && node tests/orgs.browser.test.mjs && node tests/setup.browser.test.mjs && node tests/providers.browser.test.mjs && node tests/hardware.browser.test.mjs && node tests/mcp.browser.test.mjs && node tests/settings.browser.test.mjs && node tests/login.browser.test.mjs && node tests/invite.browser.test.mjs && node tests/catalog.browser.test.mjs && node tests/usage.browser.test.mjs && node tests/agents.browser.test.mjs",
+    "test:integration": "node tests/setup.integration.test.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/source-serif-4": "^5.3.1",
+    "@tanstack/react-query": "^5.107.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "react-router-dom": "^7.18.5",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "playwright": "^1.65.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8"
+  }
+}

@@ -1,0 +1,19 @@
+{{- if .Values.tenancySync.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "einfachllm.fullname" . }}-tenancy-sync
+  labels:
+    {{- include "einfachllm.labels" . | nindent 4 }}
+data:
+  # Projected to /etc/tenancy-sync/tenancy.yaml by the Job below. Holds the
+  # organizations (and anything not split into a per-team file).
+  tenancy.yaml: |
+{{ .Values.tenancySync.desiredState | indent 4 }}
+  {{- range $id, $body := .Values.tenancySync.teams }}
+  # Projected to /etc/tenancy-sync/teams/{{ $id }}.yaml — ConfigMap keys cannot
+  # contain "/", so the subdirectory is created by the volume's items/path.
+  team-{{ $id }}.yaml: |
+{{ $body | indent 4 }}
+  {{- end }}
+{{- end }}

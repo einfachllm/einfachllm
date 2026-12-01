@@ -1,0 +1,161 @@
+// Run after npm run build. Uses the production SPA with an isolated API fixture.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { resolve, extname } from "node:path";
+import { chromium } from "playwright";
+
+const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+
+// The metadata store as far as the reload button sees it: an active version,
+// a draft (equal unless a test edits it) and a reload counter.
+async function fixture(t, { permissions }) {
+  const active = {
+    access: { login: { model_catalog: false } },
+    routing: { providers: [{ id: "mistral", api_key: "${vault:secret/data/m#k}" }] },
+  };
+  const state = { active, draft: structuredClone(active), reloads: 0, dialogs: [] };
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    const path = url.pathname;
+    const json = (body, status = 200) => {
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    if (path === "/admin/session")
+      return json({ authenticated: true, kind: "user", user_id: "admin", permissions });
+    if (path === "/admin/setup-status") return json({ first_run: false });
+    if (path === "/admin/api/meta") return json({ version: "test", currency: "EUR" });
+    if (path === "/admin/api/config/values")
+      return json({ writable: true, reason: null, revision: "1", values: [] });
+    if (path === "/admin/api/config/export") {
+      const draft = url.searchParams.get("draft") === "true";
+      // Same content, different key order: not a pending change.
+      const doc = draft ? { routing: state.draft.routing, access: state.draft.access } : state.active;
+      return json({ content: JSON.stringify(doc, null, 2), revision: 1, active_version: 1, draft });
+    }
+    if (path === "/admin/reload") {
+      state.reloads += 1;
+      state.active = structuredClone(state.draft);
+      return json({ status: "reloaded", providers: 1, models: 0, teams: 0, tenancy_warnings: [] });
+    }
+    if (path.startsWith("/admin/api/")) return json({});
+    const relative = path.startsWith("/admin/app/assets/") ? path.slice("/admin/app/".length) : "index.html";
+    const filename = resolve(dist, relative);
+    if (!filename.startsWith(dist)) return res.writeHead(403).end();
+    try {
+      const data = await readFile(filename);
+      res.setHeader(
+        "Content-Type",
+        { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" }[
+          extname(filename)
+        ] ?? "application/octet-stream",
+      );
+      res.end(data);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: "en-US" });
+  page.setDefaultTimeout(10_000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, []));
+  await page.addInitScript(() => localStorage.setItem("sidebar-open", "closed"));
+  return {
+    state,
+    page,
+    goto: (path) => page.goto(`http://127.0.0.1:${server.address().port}/admin/app/${path}`),
+  };
+}
+
+const admin = { "config:write": "all", "reload:write": "all" };
+
+test("reload secrets publishes at once when the draft holds nothing pending", async (t) => {
+  const { state, page, goto } = await fixture(t, { permissions: admin });
+  page.on("dialog", (dialog) => {
+    state.dialogs.push(dialog.message());
+    return dialog.dismiss();
+  });
+  await goto("settings");
+  await page.getByRole("button", { name: "Reload secrets" }).click();
+  await page.getByText("Secrets reloaded and applied.").waitFor();
+  assert.equal(state.reloads, 1);
+  assert.deepEqual(state.dialogs, []);
+});
+
+test("pending draft edits are named first; declining leaves everything unpublished", async (t) => {
+  const { state, page, goto } = await fixture(t, { permissions: admin });
+  state.draft.routing.providers[0].base_url = "https://edited.example";
+  let accept = false;
+  page.on("dialog", (dialog) => {
+    state.dialogs.push(dialog.message());
+    return accept ? dialog.accept() : dialog.dismiss();
+  });
+  await goto("settings");
+  const button = page.getByRole("button", { name: "Reload secrets" });
+  await button.click();
+  for (let i = 0; i < 100 && state.dialogs.length < 1; i++)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.match(state.dialogs[0], /not applied yet/);
+  assert.equal(state.reloads, 0);
+  accept = true;
+  await button.click();
+  await page.getByText("Secrets reloaded and applied.").waitFor();
+  assert.equal(state.reloads, 1);
+  assert.equal(state.active.routing.providers[0].base_url, "https://edited.example");
+});
+
+test("without reload permission there is no button", async (t) => {
+  const { page, goto } = await fixture(t, { permissions: { "config:write": "all" } });
+  await goto("settings");
+  await page.getByRole("heading", { name: "Gateway settings" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Reload secrets" }).count(), 0);
+});
+
+// The integration map reads the *active* document and nothing else: what it
+// lights is what is configured there, each node opens its page, and a
+// publish redraws it.
+test("the integration map shows what the active config wires up, and follows a publish", async (t) => {
+  const { state, page, goto } = await fixture(t, { permissions: admin });
+  // A draft-only change must not light anything until it is published.
+  state.draft.access.scim = { enabled: true, token: "${vault:secret/data/scim#t}" };
+  page.on("dialog", (dialog) => dialog.accept());
+  await goto("settings");
+  const map = page.getByTestId("integration-map");
+  await map.getByRole("heading", { name: "Integrations" }).waitFor();
+  const node = (id) => map.locator(`[data-integration="${id}"]`);
+  assert.equal(await node("providers").getAttribute("data-on"), "true");
+  assert.match(await node("providers").innerText(), /1/);
+  assert.equal(await node("secrets").getAttribute("data-on"), "true");
+  assert.match(await node("secrets").innerText(), /vault/);
+  assert.equal(await node("sso").getAttribute("data-on"), "false");
+  assert.equal(await node("scim").getAttribute("data-on"), "false");
+  assert.equal(await node("grafana").getAttribute("data-on"), "false");
+  assert.equal(await node("providers").getAttribute("href"), "/admin/app/providers");
+  assert.equal(await node("sso").getAttribute("href"), "/admin/app/config");
+  assert.equal(await node("grafana").getAttribute("href"), null, "Grafana is not einfachllm's to configure");
+  // Wires are drawn on a wide screen, one per node.
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="integration-map"] path[id^="wire-"]').length > 0);
+  assert.equal(await map.locator('path[id^="wire-"]').count(), await map.locator("[data-integration]").count());
+
+  await page.getByRole("button", { name: "Reload secrets" }).click();
+  await page.getByText("Secrets reloaded and applied.").waitFor();
+  await page.waitForFunction(() => document.querySelector('[data-integration="scim"]')?.dataset.on === "true");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(overflow <= 0, `horizontal overflow ${overflow}px`);
+});
