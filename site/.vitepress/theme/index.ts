@@ -3,7 +3,7 @@ import { inBrowser } from "vitepress";
 import { defineComponent, h, onMounted, watch } from "vue";
 import type { Theme } from "vitepress";
 import "./custom.css";
-import GatewayViz from "./GatewayViz.vue";
+import UmbrellaViz from "./UmbrellaViz.vue";
 import BlogIndex from "./BlogIndex.vue";
 import BlogPostHeader from "./BlogPostHeader.vue";
 
@@ -81,7 +81,7 @@ const theme: Theme = {
     },
   }),
   enhanceApp({ app, router }) {
-    app.component("GatewayViz", GatewayViz);
+    app.component("UmbrellaViz", UmbrellaViz);
     app.component("BlogIndex", BlogIndex);
     if (!inBrowser) return;
     document.documentElement.classList.add("js");
