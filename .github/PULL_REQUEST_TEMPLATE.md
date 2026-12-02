@@ -1,11 +1,12 @@
 <!--
 Read this first — it decides whether your PR is reviewed at all.
 
-Feature PRs are not accepted and will be closed. Open a feature request instead
-and describe your situation: https://github.com/einfachllm/einfachllm/issues/new/choose
+Feature PRs are accepted and reviewed as time allows, not right away. Open a
+feature request first and describe your situation, so the scope is agreed before
+the code: https://github.com/einfachllm/einfachllm/issues/new/choose
 
-A bug fix or a patch the maintainer asked for is welcome, but it starts as an
-issue with a reproduction, and the problem is confirmed there first. See
+A bug fix is welcome too; it starts as an issue with a reproduction, and the
+problem is confirmed there first. See
 CONTRIBUTING.md for why, and for the review bar (golden case, route-access and
 tenant-scope coverage, both SQL dialects).
 

@@ -11,11 +11,12 @@ body:
         [milestones](https://github.com/einfachllm/einfachllm/milestones) and
         existing issues first.
 
-        Feature pull requests are not accepted (see
-        [CONTRIBUTING.md](https://github.com/einfachllm/einfachllm/blob/main/CONTRIBUTING.md)),
-        so this issue is the contribution: describe the problem, and the
-        maintainer decides whether to build it. Need it on a deadline? Ask about
-        sponsored development at info@levchenko-it.com.
+        Feature pull requests are accepted and reviewed as time allows (see
+        [CONTRIBUTING.md](https://github.com/einfachllm/einfachllm/blob/main/CONTRIBUTING.md)).
+        Open this issue first either way: describe the problem, say whether you
+        want to send a patch, and the scope is agreed here before the code.
+        Need it on a deadline? Ask about sponsored development at
+        info@levchenko-it.com.
 
   - type: textarea
     id: problem
@@ -49,6 +50,6 @@ body:
       label: Contribution
       options:
         - label: >
-            I understand feature pull requests are not accepted, and that this
-            issue is the request: the maintainer decides whether it is built.
+            I understand the maintainer decides whether this is in scope, and
+            that a feature pull request is reviewed as time allows.
           required: true
