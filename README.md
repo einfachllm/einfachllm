@@ -121,12 +121,13 @@ Full endpoint reference: [docs/api.md](docs/api.md).
 Bug reports with a reproduction, security reports, feature requests, 
 and deployment/testing reports are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Pull requests that add features are not accepted; they will be closed. Bug-fix
-pull requests are, but start with an issue so the problem is confirmed first.
-That keeps your time from being wasted on work that would be declined, and it is
-how this project has to operate: the review bar here spans the golden suite,
-route-access and tenant-scope tests and two SQL dialects, so a patch that has not
-been discussed cannot be reviewed honestly by one person.
+Pull requests are welcome, for features as well as bug fixes. Feature pull
+requests are reviewed as time allows, so expect a wait rather than an immediate
+review. Start with an issue either way, so the problem (and, for a feature, the
+scope) is agreed before you write the code. That keeps your time from being
+wasted on work that would be declined, and it is how this project has to
+operate: the review bar here spans the golden suite, route-access and
+tenant-scope tests and two SQL dialects, and one person reviews it all.
 
 Need something that does not exist, on a deadline? Ask about sponsored
 development: info@levchenko-it.com. The project follows the

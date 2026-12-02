@@ -10,27 +10,30 @@ That shapes what this project can take from you, and what it cannot.
   problem; a curl command against a local `docker compose up` is ideal.
 - **Security reports**, privately — never as a public issue. See
   [`SECURITY.md`](SECURITY.md).
-- **Feature requests** that describe your situation, not a patch.
+- **Feature requests** that describe your situation.
+- **Feature pull requests**, reviewed as time allows (see below).
 - **Deployment and testing reports**: platforms and architectures you ran on,
   Postgres or Redis behaviour, Helm or Compose problems, provider wire-protocol
   quirks. This is the work a single maintainer genuinely cannot do alone, and it
   feeds the golden test suite.
 
-## What is not
+## Feature pull requests
 
-**Pull requests that add features, options, or new behaviour are not accepted.
-They will be closed.**
+**Pull requests that add features, options, or new behaviour are accepted, and
+reviewed as time allows — not right away.** Bug fixes and security fixes come
+first in the review queue, so a feature PR may wait.
 
-Not because the idea is bad — because every feature is a permanent maintenance
-cost, and deciding to carry that cost is the maintainer's call alone. A feature
-that lands outside this project's scope is declined after the work is done,
-which wastes your time; the rule exists so you find that out first.
-
-If you need something that does not exist, open a
+Every feature is a permanent maintenance cost, and deciding to carry that cost
+is the maintainer's call. A feature that lands outside this project's scope is
+still declined, and finding that out after the work is done wastes your time.
+So open a
 [feature request](https://github.com/einfachllm/einfachllm/issues/new/choose)
-and describe what you are trying to do. If you need it on a deadline, ask about
-sponsored development at info@levchenko-it.com — that is the fastest route, and
-it pays for the maintenance the project would otherwise owe.
+first, describe what you are trying to do, and say that you want to send a
+patch; reference that issue in the PR title.
+
+If you need it on a deadline, ask about sponsored development at
+info@levchenko-it.com — that is the fastest route, and it pays for the
+maintenance the project would otherwise owe.
 
 ## Bug fixes and invited patches
 
