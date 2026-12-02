@@ -8,7 +8,7 @@ import { createUmbrellaScene, type UmbrellaApi, type Lang } from "./umbrella-viz
 // and handle are the SPA's LoginUmbrellaCanopy / LoginUmbrellaHandle
 // (frontend/src/components/BrandMark.tsx). It only runs while it is on screen
 // and the tab is visible, and holds a still frame for reduced motion.
-const props = withDefaults(defineProps<{ lang?: Lang }>(), { lang: "de" });
+const props = withDefaults(defineProps<{ lang?: Lang }>(), { lang: "en" });
 const en = props.lang === "en";
 const label = en
   ? "Animation: requests flowing through the einfachllm gateway, past access limits and guardrails (simulation, no real data)"

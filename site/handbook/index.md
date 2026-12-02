@@ -5,7 +5,7 @@ handed an API key and want to talk to a language model — from your own code,
 from a tool, or straight in the browser.
 
 Setting the gateway up, configuring it and issuing keys is covered by the
-[operator reference](/en/reference/).
+[operator reference](/reference/).
 
 ## What you need
 
