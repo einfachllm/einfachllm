@@ -34,7 +34,6 @@ use std::sync::Arc;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use chrono::Utc;
 use serde::Deserialize;
 
 use einfachllm_core::config::schema::AGENT_DESCRIPTION_MAX;
@@ -1650,7 +1649,7 @@ pub async fn delete_team(
         Val::str(team.string_("org_id")),
         Val::F64(team.opt_f64("spend").unwrap_or(0.0)),
         Val::str(ctx.principal.actor()),
-        tx.ts_value(Utc::now()),
+        tx.ts_value(jiff::Timestamp::now()),
     ];
     let deleted = tx.execute(&tombstone, &params).await.is_ok()
         && tx
@@ -2103,7 +2102,7 @@ pub async fn create_user(State(state): State<Arc<AppState>>, req: Request) -> Re
         }
     }
     let revoked_ts = tx.ts_placeholder();
-    let now = tx.ts_value(chrono::Utc::now());
+    let now = tx.ts_value(jiff::Timestamp::now());
     let mut inserted = tx
         .execute(
             &format!(

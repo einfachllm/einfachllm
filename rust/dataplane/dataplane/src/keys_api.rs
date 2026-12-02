@@ -218,7 +218,7 @@ pub(crate) async fn effective_limits(
             &snapshot.limit_policy_order,
         )
     };
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
 
     let member_budget = column("member_budget_policy");
     let member = json!({
@@ -488,7 +488,7 @@ pub async fn get_team_member_limits(
         snapshot.default_budget_policy_member.as_deref(),
         &snapshot,
     );
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     // One grouped read per window; a failed read renders `spend: null`.
     let mut by_window = Vec::new();
     for window in resolved
@@ -568,7 +568,7 @@ pub async fn get_key_timeseries(
             Ok(ctx) => ctx,
             Err(resp) => return resp,
         };
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let since = match stats::windows::since(q.window.as_deref(), now) {
         Ok(since) => since,
         Err(msg) => return bad_request(&msg, &ctx.request_id),

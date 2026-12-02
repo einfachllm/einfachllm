@@ -33,7 +33,6 @@ libc = "0.2"
 # router, so a session lands on the same target from either plane.
 blake2 = "0.11"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "sqlite", "postgres"] }
-chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 uuid = { version = "1.26.0", features = ["v4"] }
 serde = { version = "1.0.229", features = ["derive"] }
 flate2 = "1.1.10"
@@ -48,6 +47,7 @@ opentelemetry-otlp = { version = "0.33.0", default-features = false, features = 
 url = "2.5.8"
 async-stream = "0.3.6"
 clap = { version = "4.6.6", features = ["derive", "env"] }
+jiff = "1"
 
 [dev-dependencies]
 einfachllm-core = { path = "../core", features = ["test-util"] }

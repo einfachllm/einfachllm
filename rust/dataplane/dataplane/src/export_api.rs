@@ -19,7 +19,6 @@ use axum::body::Body;
 use axum::extract::{Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
 use einfachllm_core::audit::AuditEvent;
@@ -212,7 +211,7 @@ fn export_window(db: &Db, q: &ExportQuery, column: &str) -> Result<(Vec<String>,
 }
 
 /// A bound of the exported range for the audit target; `-` when open.
-fn range_bound(at: Option<DateTime<Utc>>) -> String {
+fn range_bound(at: Option<jiff::Timestamp>) -> String {
     at.map_or_else(|| "-".to_owned(), einfachllm_core::textfmt::utc_timestamp)
 }
 

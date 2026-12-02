@@ -24,7 +24,6 @@ use std::sync::Arc;
 use axum::extract::{Path, Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 
 use einfachllm_core::audit::AuditEvent;
@@ -67,8 +66,8 @@ fn invite_subject() -> &'static str {
 
 /// German first, then English: the same facts, never more than the user id,
 /// the link and its expiry.
-fn invite_body(user_id: &str, url: &str, expires_at: DateTime<Utc>) -> String {
-    let until = expires_at.format("%Y-%m-%d %H:%M UTC");
+fn invite_body(user_id: &str, url: &str, expires_at: jiff::Timestamp) -> String {
+    let until = expires_at.strftime("%Y-%m-%d %H:%M UTC");
     format!(
         "Hallo,\n\n\
          für Sie wurde ein Zugang zu einfachllm eingerichtet. Ihr Benutzername: {user_id}\n\n\
@@ -204,8 +203,8 @@ pub async fn create_invite(
 
     let token = token_urlsafe(TOKEN_BYTES);
     let token_hash = hash_api_key(&token);
-    let now = Utc::now();
-    let expires_at = now + Duration::hours(ttl_hours);
+    let now = jiff::Timestamp::now();
+    let expires_at = einfachllm_core::clock::add_hours(now, ttl_hours);
     let ts = tx.ts_placeholder();
     // One row per user (the primary key): an existing invite is replaced in
     // the same statement, so two concurrent mints leave one live link.
@@ -283,7 +282,7 @@ pub async fn create_invite(
 struct Invite {
     user_id: String,
     email: Option<String>,
-    expires_at: DateTime<Utc>,
+    expires_at: jiff::Timestamp,
 }
 
 /// The invite `token` names, if it can still be redeemed: unexpired, and
@@ -319,7 +318,7 @@ async fn redeemable(tx: &mut Tx, token: &str) -> Result<Option<Invite>, sqlx::Er
     else {
         return Ok(None);
     };
-    if expires_at <= Utc::now() {
+    if expires_at <= jiff::Timestamp::now() {
         return Ok(None);
     }
     Ok(Some(Invite {
@@ -640,9 +639,7 @@ mod tests {
 
     #[test]
     fn the_email_names_the_user_link_and_expiry() {
-        let at = DateTime::parse_from_rfc3339("2026-10-21T09:30:00Z")
-            .unwrap()
-            .with_timezone(&Utc);
+        let at = "2026-10-21T09:30:00Z".parse::<jiff::Timestamp>().unwrap();
         let body = invite_body("alice", "https://llm.example/admin/app/invite#t", at);
         assert!(body.contains("Benutzername: alice"), "{body}");
         assert!(body.contains("username: alice"), "{body}");

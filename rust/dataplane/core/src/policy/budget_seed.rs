@@ -2,8 +2,6 @@
 //! first-start seed of `governance.budget_policies`, and the content-addressed
 //! find-or-create behind the budget pickers' "Custom amount…".
 
-use chrono::Utc;
-
 use super::budget::{self, BudgetBody, BudgetWindow};
 use super::store::{insert_active_in, NewPolicy, PolicyError};
 use super::PolicyBody;
@@ -35,7 +33,7 @@ pub async fn find_or_create(
     origin: &str,
     description: &str,
     actor: &str,
-    now: chrono::DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<(String, BudgetBody, bool), PolicyError> {
     let mut sorted = windows.to_vec();
     sorted.sort_by_key(|window| {
@@ -106,7 +104,7 @@ pub async fn find_or_create(
 pub async fn seed_governance(
     tx: &mut dbx::Tx,
     seed: &[(String, BudgetBody)],
-    now: chrono::DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<Vec<String>, PolicyError> {
     const SEED_MARKER: &str = "budget_policy_seed";
     if tx
@@ -182,7 +180,7 @@ mod tests {
             ORIGIN_CUSTOM,
             "Custom amount",
             "t",
-            Utc::now(),
+            jiff::Timestamp::now(),
         )
         .await
         .unwrap();
@@ -193,7 +191,7 @@ mod tests {
             ORIGIN_CUSTOM,
             "Custom amount",
             "t",
-            Utc::now(),
+            jiff::Timestamp::now(),
         )
         .await
         .unwrap();
@@ -212,7 +210,7 @@ mod tests {
                 }),
                 actor: "t",
             },
-            Utc::now(),
+            jiff::Timestamp::now(),
         )
         .await
         .unwrap();
@@ -222,7 +220,7 @@ mod tests {
             ORIGIN_CUSTOM,
             "Custom amount",
             "t",
-            Utc::now(),
+            jiff::Timestamp::now(),
         )
         .await
         .unwrap();
@@ -253,14 +251,16 @@ mod tests {
         )];
         let mut tx = dbx::begin(&db).await.unwrap();
         assert_eq!(
-            seed_governance(&mut tx, &seed, Utc::now()).await.unwrap(),
+            seed_governance(&mut tx, &seed, jiff::Timestamp::now())
+                .await
+                .unwrap(),
             ["b"]
         );
         tx.execute("DELETE FROM policy_versions", &[])
             .await
             .unwrap();
         tx.execute("DELETE FROM policies", &[]).await.unwrap();
-        assert!(seed_governance(&mut tx, &seed, Utc::now())
+        assert!(seed_governance(&mut tx, &seed, jiff::Timestamp::now())
             .await
             .unwrap()
             .is_empty());

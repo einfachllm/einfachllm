@@ -17,8 +17,6 @@
 //! read is judged on the pod's local spend alone — with a warning counted —
 //! so a database outage cannot exempt spend this pod already knows about.
 
-use chrono::{DateTime, Datelike, TimeZone, Utc};
-
 use crate::auth::RowLike;
 
 /// A refused request: which scope's money ceiling it crossed. No retry hint —
@@ -62,25 +60,26 @@ impl Period {
 /// that resets on a wall-clock instant — the 1st of the *UTC* month, since the
 /// gateway converts to UTC before truncating. The rest are **rolling**
 /// lookbacks, and `month` is 30 days, not a calendar month.
-pub fn window_start(now: DateTime<Utc>, period: Option<Period>) -> DateTime<Utc> {
+pub fn window_start(now: jiff::Timestamp, period: Option<Period>) -> jiff::Timestamp {
     match period {
-        None | Some(Period::Lifetime) => Utc.timestamp_opt(0, 0).single().expect("epoch"),
-        Some(Period::CalendarMonth) => Utc
-            .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
-            .single()
-            .expect("first of the month"),
-        Some(Period::Day) => now - chrono::Duration::days(1),
-        Some(Period::Week) => now - chrono::Duration::days(7),
-        Some(Period::Month) => now - chrono::Duration::days(30),
+        None | Some(Period::Lifetime) => jiff::Timestamp::UNIX_EPOCH,
+        Some(Period::CalendarMonth) => {
+            let civil = crate::clock::civil(now);
+            crate::clock::utc(civil.year().into(), civil.month() as u32, 1, 0, 0, 0)
+                .expect("first of the month")
+        }
+        Some(Period::Day) => now - jiff::SignedDuration::from_hours(24),
+        Some(Period::Week) => now - jiff::SignedDuration::from_hours(24 * 7),
+        Some(Period::Month) => now - jiff::SignedDuration::from_hours(24 * 30),
     }
 }
 
 /// Timestamps go into the query in the gateway's stored form: SQLite keeps
 /// naive UTC strings, Postgres a timestamptz.
-fn bound(db: &crate::auth::Db, since: DateTime<Utc>) -> String {
+fn bound(db: &crate::auth::Db, since: jiff::Timestamp) -> String {
     match db {
-        crate::auth::Db::Sqlite(_) => since.format("%Y-%m-%d %H:%M:%S%.6f").to_string(),
-        crate::auth::Db::Postgres(_) => since.to_rfc3339(),
+        crate::auth::Db::Sqlite(_) => since.strftime("%Y-%m-%d %H:%M:%S%.6f").to_string(),
+        crate::auth::Db::Postgres(_) => crate::textfmt::rfc3339(since),
     }
 }
 
@@ -92,7 +91,7 @@ async fn sum_cost(
     db: &crate::auth::Db,
     scope_sql: &str,
     binds: &[&str],
-    since: DateTime<Utc>,
+    since: jiff::Timestamp,
 ) -> Result<f64, sqlx::Error> {
     let since = bound(db, since);
     match db {
@@ -268,22 +267,22 @@ pub struct SpendCache {
 }
 
 impl SpendCache {
-    fn anchor(period: Period, since: DateTime<Utc>) -> i64 {
+    fn anchor(period: Period, since: jiff::Timestamp) -> i64 {
         match period {
-            Period::Lifetime | Period::CalendarMonth => since.timestamp(),
+            Period::Lifetime | Period::CalendarMonth => since.as_second(),
             Period::Day | Period::Week | Period::Month => 0,
         }
     }
 
     /// Record a successful read.
-    pub fn record(&self, scope: &BudgetScope, period: Period, since: DateTime<Utc>, spent: f64) {
+    pub fn record(&self, scope: &BudgetScope, period: Period, since: jiff::Timestamp, spent: f64) {
         let mut seen = self.seen.lock().expect("spend cache lock");
         seen.insert((scope.clone(), period, Self::anchor(period, since)), spent);
     }
 
     /// The last figure for this scope and window, or `None` when this pod
     /// never read it.
-    pub fn get(&self, scope: &BudgetScope, period: Period, since: DateTime<Utc>) -> Option<f64> {
+    pub fn get(&self, scope: &BudgetScope, period: Period, since: jiff::Timestamp) -> Option<f64> {
         let seen = self.seen.lock().expect("spend cache lock");
         seen.get(&(scope.clone(), period, Self::anchor(period, since)))
             .copied()
@@ -303,7 +302,7 @@ pub async fn scope_spend(
     db: &crate::auth::Db,
     scope: &BudgetScope,
     period: Period,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<f64, sqlx::Error> {
     if period == Period::Lifetime {
         if let Some((sql, id)) = scope.lifetime_counter() {
@@ -325,7 +324,7 @@ pub async fn read_scope(
     cache: &SpendCache,
     scope: BudgetScope,
     windows: &[Window],
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> ScopeReading {
     let mut out = Vec::with_capacity(windows.len());
     for window in windows {
@@ -377,7 +376,7 @@ pub async fn window_spend(
     db: &crate::auth::Db,
     scope: &BudgetScope,
     period: Period,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<f64, sqlx::Error> {
     scope_spend(db, scope, period, now).await
 }
@@ -391,7 +390,7 @@ pub async fn member_spend_by_user(
     db: &crate::auth::Db,
     team: &str,
     period: Period,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<std::collections::HashMap<String, f64>, sqlx::Error> {
     let since = bound(db, window_start(now, Some(period)));
     let rows = match db {
@@ -429,15 +428,16 @@ pub async fn member_spend_by_user(
 /// When a window's spend resets: the first instant of the next UTC month for
 /// a `calendar_month`; `None` for a rolling lookback (`day`/`week`/`month`),
 /// which has no reset instant, and for `lifetime`, which never resets.
-pub fn resets_at(now: DateTime<Utc>, period: Period) -> Option<DateTime<Utc>> {
+pub fn resets_at(now: jiff::Timestamp, period: Period) -> Option<jiff::Timestamp> {
     match period {
         Period::CalendarMonth => {
-            let (year, month) = if now.month() == 12 {
-                (now.year() + 1, 1)
+            let civil = crate::clock::civil(now);
+            let (year, month) = if civil.month() == 12 {
+                (i32::from(civil.year()) + 1, 1)
             } else {
-                (now.year(), now.month() + 1)
+                (i32::from(civil.year()), civil.month() as u32 + 1)
             };
-            Utc.with_ymd_and_hms(year, month, 1, 0, 0, 0).single()
+            crate::clock::utc(year, month, 1, 0, 0, 0)
         }
         Period::Lifetime | Period::Day | Period::Week | Period::Month => None,
     }
@@ -476,7 +476,7 @@ mod tests {
         crate::auth::Db::Sqlite(pool)
     }
 
-    async fn spend(db: &crate::auth::Db, team: &str, model: &str, cost: f64, at: DateTime<Utc>) {
+    async fn spend(db: &crate::auth::Db, team: &str, model: &str, cost: f64, at: jiff::Timestamp) {
         let crate::auth::Db::Sqlite(pool) = db else {
             unreachable!("sqlite")
         };
@@ -487,7 +487,7 @@ mod tests {
         .bind(team)
         .bind(model)
         .bind(cost)
-        .bind(at.format("%Y-%m-%d %H:%M:%S%.6f").to_string())
+        .bind(at.strftime("%Y-%m-%d %H:%M:%S%.6f").to_string())
         .execute(pool)
         .await
         .unwrap();
@@ -503,8 +503,8 @@ mod tests {
             .unwrap();
     }
 
-    fn now() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 9, 4, 12, 30, 0).unwrap()
+    fn now() -> jiff::Timestamp {
+        crate::clock::utc(2026, 9, 4, 12, 30, 0).unwrap()
     }
 
     fn model(name: &str) -> BudgetScope {
@@ -516,7 +516,7 @@ mod tests {
         cache: &SpendCache,
         scope: BudgetScope,
         windows: &[Window],
-        at: DateTime<Utc>,
+        at: jiff::Timestamp,
     ) -> BudgetReading {
         BudgetReading {
             scopes: vec![read_scope(db, cache, scope, windows, at).await],
@@ -528,8 +528,8 @@ mod tests {
     #[tokio::test]
     async fn member_spend_by_user_matches_the_member_scope() {
         let db = ledger().await;
-        let at = now() - chrono::Duration::hours(1);
-        let ts = at.format("%Y-%m-%d %H:%M:%S%.6f").to_string();
+        let at = now() - jiff::SignedDuration::from_hours(1);
+        let ts = at.strftime("%Y-%m-%d %H:%M:%S%.6f").to_string();
         for (user, team, cost, shadow) in [
             ("alice", "t", 2.0, 0),
             ("alice", "t", 1.5, 0),
@@ -564,14 +564,14 @@ mod tests {
 
     #[test]
     fn only_a_calendar_month_has_a_reset_instant() {
-        let at = Utc.with_ymd_and_hms(2026, 12, 15, 8, 0, 0).unwrap();
+        let at = crate::clock::utc(2026, 12, 15, 8, 0, 0).unwrap();
         assert_eq!(
             resets_at(at, Period::CalendarMonth),
-            Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).single()
+            crate::clock::utc(2027, 1, 1, 0, 0, 0)
         );
         assert_eq!(
             resets_at(now(), Period::CalendarMonth),
-            Utc.with_ymd_and_hms(2026, 10, 1, 0, 0, 0).single()
+            crate::clock::utc(2026, 10, 1, 0, 0, 0)
         );
         for period in [Period::Lifetime, Period::Day, Period::Week, Period::Month] {
             assert_eq!(resets_at(now(), period), None, "{period:?}");
@@ -594,10 +594,24 @@ mod tests {
                 period: Period::CalendarMonth,
             },
         ];
-        spend(&db, "t", "m", 85.0, now() - chrono::Duration::hours(1)).await;
+        spend(
+            &db,
+            "t",
+            "m",
+            85.0,
+            now() - jiff::SignedDuration::from_hours(1),
+        )
+        .await;
         let read = reading(&db, &cache, model("m"), &windows, now()).await;
         assert_eq!(read.over(|_| 0.0), None, "85 is under both");
-        spend(&db, "t", "m", 15.0, now() - chrono::Duration::hours(1)).await;
+        spend(
+            &db,
+            "t",
+            "m",
+            15.0,
+            now() - jiff::SignedDuration::from_hours(1),
+        )
+        .await;
         let read = reading(&db, &cache, model("m"), &windows, now()).await;
         assert_eq!(
             read.over(|_| 0.0),
@@ -611,7 +625,14 @@ mod tests {
     async fn windowed_and_lifetime_windows_see_different_spend() {
         let db = ledger().await;
         let cache = SpendCache::default();
-        spend(&db, "t", "m", 200.0, now() - chrono::Duration::days(60)).await;
+        spend(
+            &db,
+            "t",
+            "m",
+            200.0,
+            now() - jiff::SignedDuration::from_hours(24 * 60),
+        )
+        .await;
         let month = [Window {
             limit: 100.0,
             period: Period::CalendarMonth,
@@ -632,7 +653,14 @@ mod tests {
     async fn local_spend_counts_against_a_window() {
         let db = ledger().await;
         let cache = SpendCache::default();
-        spend(&db, "t", "m", 90.0, now() - chrono::Duration::hours(1)).await;
+        spend(
+            &db,
+            "t",
+            "m",
+            90.0,
+            now() - jiff::SignedDuration::from_hours(1),
+        )
+        .await;
         let windows = [Window {
             limit: 100.0,
             period: Period::CalendarMonth,
@@ -652,7 +680,14 @@ mod tests {
         exec(&db, "INSERT INTO teams VALUES ('t', 120.0)").await;
         exec(&db, "INSERT INTO organizations VALUES ('o', 5.0)").await;
         // The ledger kept only 10 of the team's spend; the counter has 120.
-        spend(&db, "t", "m", 10.0, now() - chrono::Duration::hours(1)).await;
+        spend(
+            &db,
+            "t",
+            "m",
+            10.0,
+            now() - jiff::SignedDuration::from_hours(1),
+        )
+        .await;
         let lifetime = [Window {
             limit: 100.0,
             period: Period::Lifetime,
@@ -677,7 +712,14 @@ mod tests {
     async fn a_failed_read_falls_back_to_the_scopes_own_last_spend() {
         let db = ledger().await;
         let cache = SpendCache::default();
-        spend(&db, "t", "a", 500.0, now() - chrono::Duration::hours(1)).await;
+        spend(
+            &db,
+            "t",
+            "a",
+            500.0,
+            now() - jiff::SignedDuration::from_hours(1),
+        )
+        .await;
         let month = [Window {
             limit: 100.0,
             period: Period::CalendarMonth,
@@ -699,7 +741,7 @@ mod tests {
             .over(|_| 0.0)
             .is_none());
         exec(&db, "DROP TABLE usage_logs").await;
-        let later = now() + chrono::Duration::seconds(5);
+        let later = now() + jiff::SignedDuration::from_secs(5);
         // Scope a still refuses on its own figure, the rolling window too.
         assert!(reading(&db, &cache, model("a"), &month, later)
             .await
@@ -780,7 +822,14 @@ mod tests {
     async fn a_calendar_month_figure_does_not_carry_into_the_next_month() {
         let db = ledger().await;
         let cache = SpendCache::default();
-        spend(&db, "t", "a", 500.0, now() - chrono::Duration::hours(1)).await;
+        spend(
+            &db,
+            "t",
+            "a",
+            500.0,
+            now() - jiff::SignedDuration::from_hours(1),
+        )
+        .await;
         let month = [Window {
             limit: 100.0,
             period: Period::CalendarMonth,
@@ -790,7 +839,7 @@ mod tests {
             .over(|_| 0.0)
             .is_some());
         exec(&db, "DROP TABLE usage_logs").await;
-        let next_month = Utc.with_ymd_and_hms(2026, 10, 1, 0, 0, 1).unwrap();
+        let next_month = crate::clock::utc(2026, 10, 1, 0, 0, 1).unwrap();
         let read = reading(&db, &cache, model("a"), &month, next_month).await;
         assert_eq!(read.scopes[0].windows[0].spent, None);
     }
@@ -802,8 +851,8 @@ mod tests {
         let crate::auth::Db::Sqlite(pool) = &db else {
             unreachable!()
         };
-        let at = (now() - chrono::Duration::hours(1))
-            .format("%Y-%m-%d %H:%M:%S%.6f")
+        let at = (now() - jiff::SignedDuration::from_hours(1))
+            .strftime("%Y-%m-%d %H:%M:%S%.6f")
             .to_string();
         for (provider, cost, shadow) in [("pa", 2.0, 0), ("pa", 7.0, 1), ("pb", 3.0, 0)] {
             sqlx::query(
@@ -825,34 +874,34 @@ mod tests {
 
     #[test]
     fn lifetime_window_starts_at_the_epoch() {
-        let now = Utc.with_ymd_and_hms(2026, 9, 4, 12, 30, 0).unwrap();
-        assert_eq!(window_start(now, None).timestamp(), 0);
-        assert_eq!(window_start(now, Some(Period::Lifetime)).timestamp(), 0);
+        let now = crate::clock::utc(2026, 9, 4, 12, 30, 0).unwrap();
+        assert_eq!(window_start(now, None).as_second(), 0);
+        assert_eq!(window_start(now, Some(Period::Lifetime)).as_second(), 0);
     }
 
     #[test]
     fn calendar_month_resets_on_the_first_utc() {
-        let now = Utc.with_ymd_and_hms(2026, 9, 4, 12, 30, 45).unwrap();
+        let now = crate::clock::utc(2026, 9, 4, 12, 30, 45).unwrap();
         let start = window_start(now, Some(Period::CalendarMonth));
-        assert_eq!(start, Utc.with_ymd_and_hms(2026, 9, 1, 0, 0, 0).unwrap());
+        assert_eq!(start, crate::clock::utc(2026, 9, 1, 0, 0, 0).unwrap());
     }
 
     #[test]
     fn rolling_windows_are_plain_lookbacks_and_month_is_thirty_days() {
-        let now = Utc.with_ymd_and_hms(2026, 9, 4, 12, 30, 0).unwrap();
+        let now = crate::clock::utc(2026, 9, 4, 12, 30, 0).unwrap();
         assert_eq!(
             window_start(now, Some(Period::Day)),
-            Utc.with_ymd_and_hms(2026, 9, 3, 12, 30, 0).unwrap()
+            crate::clock::utc(2026, 9, 3, 12, 30, 0).unwrap()
         );
         assert_eq!(
             window_start(now, Some(Period::Week)),
-            Utc.with_ymd_and_hms(2026, 8, 28, 12, 30, 0).unwrap()
+            crate::clock::utc(2026, 8, 28, 12, 30, 0).unwrap()
         );
         // 30 days back from 4 September is 5 August, not 4 August: `month`
         // is a rolling 30 days, never a calendar month.
         assert_eq!(
             window_start(now, Some(Period::Month)),
-            Utc.with_ymd_and_hms(2026, 8, 5, 12, 30, 0).unwrap()
+            crate::clock::utc(2026, 8, 5, 12, 30, 0).unwrap()
         );
     }
 

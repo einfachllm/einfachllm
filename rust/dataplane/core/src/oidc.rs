@@ -100,7 +100,7 @@ pub fn pkce_challenge(verifier: &str) -> String {
 /// Fresh (cookie_value, SsoState) for a new authorization request (`now`:
 /// epoch seconds override for tests; `None` = the current time).
 pub fn mint_state(master: &str, now: Option<i64>) -> (String, SsoState) {
-    let issued_at = now.unwrap_or_else(|| chrono::Utc::now().timestamp());
+    let issued_at = now.unwrap_or_else(|| jiff::Timestamp::now().as_second());
     // RFC 7636: the verifier must be 43..128 chars; token_urlsafe(48) → 64.
     let st = SsoState {
         state: token_urlsafe(24),
@@ -123,7 +123,7 @@ pub fn verify_state(
     now: Option<i64>,
 ) -> Option<SsoState> {
     use subtle::ConstantTimeEq;
-    let current = now.unwrap_or_else(|| chrono::Utc::now().timestamp());
+    let current = now.unwrap_or_else(|| jiff::Timestamp::now().as_second());
     let parts: Vec<&str> = cookie.split('.').collect();
     if parts.len() != 6 {
         return None;

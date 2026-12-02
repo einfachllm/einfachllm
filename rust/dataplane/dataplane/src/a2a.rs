@@ -695,7 +695,7 @@ async fn bind(
             Val::str(team_id),
             Val::opt_str(p.org_id.clone()),
             Val::opt_str(context_id.clone()),
-            tx.ts_value(chrono::Utc::now()),
+            tx.ts_value(jiff::Timestamp::now()),
         ];
         if let Err(err) = tx.execute(&sql, &params).await {
             tx.rollback().await;
@@ -743,7 +743,7 @@ async fn claim_contexts(
             Val::str(team_id),
             Val::opt_str(p.org_id.clone()),
             Val::str(context_id),
-            tx.ts_value(chrono::Utc::now()),
+            tx.ts_value(jiff::Timestamp::now()),
             Val::str(agent_id),
             Val::str(context_id),
         ];
@@ -1516,7 +1516,7 @@ async fn over_budget(
     let catalog = proxy::policy_catalog(cfg);
     // The `budget` policies' windows: a agent send is not a model, so the
     // model scope is empty and only the caller's own windows apply.
-    match proxy::check_budgets(state, &catalog, p, "", chrono::Utc::now()).await {
+    match proxy::check_budgets(state, &catalog, p, "", jiff::Timestamp::now()).await {
         Ok(reading) => Ok(reading),
         Err(err) => {
             audit(
@@ -2389,7 +2389,7 @@ mod tests {
             path: vec!["a".into(), "b".into()],
             delegator_id: Some("bob".into()),
             delegation_team_id: Some("chain-root".into()),
-            expires_at: chrono::Utc::now(),
+            expires_at: jiff::Timestamp::now(),
             caller_keys: vec!["key-a".into()],
         });
         assert_eq!(owning_team(&p), "chain-root");

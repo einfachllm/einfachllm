@@ -338,7 +338,13 @@ impl einfachllm_core::metering::SpanSink for Otel {
         let trace = event.trace.as_deref();
         let start: std::time::SystemTime = match trace {
             Some(trace) => trace.started,
-            None => event.ts.into(),
+            // Every row's instant is after the epoch; one that is not starts
+            // the span at the epoch rather than failing the export.
+            None => {
+                std::time::Duration::try_from(event.ts.duration_since(jiff::Timestamp::UNIX_EPOCH))
+                    .map(|since| std::time::UNIX_EPOCH + since)
+                    .unwrap_or(std::time::UNIX_EPOCH)
+            }
         };
         // A tool or agent call's row carries no latency (it is a fact, not a
         // measurement), so its span ends with its last phase.
@@ -629,7 +635,7 @@ mod tests {
             path: vec!["agent-a".to_owned(), "agent-b".to_owned()],
             delegator_id: Some("anna".to_owned()),
             delegation_team_id: Some("support".to_owned()),
-            expires_at: chrono::Utc::now(),
+            expires_at: jiff::Timestamp::now(),
             caller_keys: vec!["key-a".to_owned()],
         });
         let mut event =

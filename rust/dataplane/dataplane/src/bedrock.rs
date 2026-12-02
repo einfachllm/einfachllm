@@ -194,15 +194,15 @@ pub fn sigv4_headers(
     url: &str,
     body: &[u8],
     creds: &Credentials<'_>,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Option<Vec<(&'static str, String)>> {
     let parsed = url::Url::parse(url).ok()?;
     let mut host = parsed.host_str().filter(|h| !h.is_empty())?.to_owned();
     if let Some(port) = parsed.port() {
         host = format!("{host}:{port}");
     }
-    let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
-    let datestamp = now.format("%Y%m%d").to_string();
+    let amz_date = now.strftime("%Y%m%dT%H%M%SZ").to_string();
+    let datestamp = now.strftime("%Y%m%d").to_string();
     let mut signed = std::collections::BTreeMap::new();
     signed.insert("content-type", "application/json".to_owned());
     signed.insert("host", host);
@@ -482,10 +482,8 @@ mod tests {
         }
     }
 
-    fn at() -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::parse_from_rfc3339("2026-08-13T12:00:00Z")
-            .unwrap()
-            .with_timezone(&chrono::Utc)
+    fn at() -> jiff::Timestamp {
+        "2026-08-13T12:00:00Z".parse::<jiff::Timestamp>().unwrap()
     }
 
     fn header<'a>(headers: &'a [(&'static str, String)], name: &str) -> Option<&'a str> {

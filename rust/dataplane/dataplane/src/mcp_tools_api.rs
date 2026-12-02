@@ -17,7 +17,6 @@ use std::sync::Arc;
 use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -194,10 +193,17 @@ async fn decide(
     let mut tx = dbx::begin(&state.db)
         .await
         .map_err(|_| db_unavailable(request_id))?;
-    let changes =
-        mcp_catalog::set_status_in(&mut tx, &server.id, names, status, note, actor, Utc::now())
-            .await
-            .map_err(|_| db_unavailable(request_id))?;
+    let changes = mcp_catalog::set_status_in(
+        &mut tx,
+        &server.id,
+        names,
+        status,
+        note,
+        actor,
+        jiff::Timestamp::now(),
+    )
+    .await
+    .map_err(|_| db_unavailable(request_id))?;
     if single && changes.is_empty() {
         tx.rollback().await;
         return Err(einfachllm_core::errors::detail_response(
@@ -460,7 +466,7 @@ pub async fn refresh_tools(
         &server.new_tools,
         &server.on_tool_change,
         &observed,
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .await
     {

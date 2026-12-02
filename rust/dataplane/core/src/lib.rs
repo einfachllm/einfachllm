@@ -25,6 +25,7 @@ pub mod audit;
 pub mod auth;
 pub mod chain;
 pub mod clientip;
+pub mod clock;
 pub mod config;
 pub mod dbx;
 pub mod delegation;

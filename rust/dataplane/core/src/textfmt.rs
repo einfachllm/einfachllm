@@ -209,12 +209,87 @@ fn write_json_str(s: &str, out: &mut String, ascii: bool) {
 /// An instant as the API returns it: RFC 3339 in UTC with `Z`, the
 /// microseconds only when nonzero (`2026-09-02T10:00:00Z`,
 /// `2026-09-02T10:00:00.123456Z`).
-pub fn utc_timestamp(ts: chrono::DateTime<chrono::Utc>) -> String {
-    if ts.timestamp_subsec_micros() == 0 {
-        ts.format("%Y-%m-%dT%H:%M:%SZ").to_string()
+pub fn utc_timestamp(ts: jiff::Timestamp) -> String {
+    if ts.subsec_microsecond() == 0 {
+        ts.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
     } else {
-        ts.format("%Y-%m-%dT%H:%M:%S%.6fZ").to_string()
+        ts.strftime("%Y-%m-%dT%H:%M:%S%.6fZ").to_string()
     }
+}
+
+/// An instant as RFC 3339 with a `+00:00` offset and the fraction in groups
+/// of three digits only when nonzero (`2026-09-02T10:00:00+00:00`,
+/// `2026-09-02T10:00:00.120+00:00`): the text earlier releases wrote with
+/// chrono's `to_rfc3339`, kept byte for byte because it is stored and
+/// compared as text.
+pub fn rfc3339(ts: jiff::Timestamp) -> String {
+    let nanos = ts.subsec_nanosecond();
+    let format = if nanos == 0 {
+        "%Y-%m-%dT%H:%M:%S+00:00"
+    } else if nanos % 1_000_000 == 0 {
+        "%Y-%m-%dT%H:%M:%S%.3f+00:00"
+    } else if nanos % 1_000 == 0 {
+        "%Y-%m-%dT%H:%M:%S%.6f+00:00"
+    } else {
+        "%Y-%m-%dT%H:%M:%S%.9f+00:00"
+    };
+    ts.strftime(format).to_string()
+}
+
+/// An instant as RFC 3339 in UTC with exactly three fraction digits and `Z`
+/// (`2026-09-02T10:00:00.120Z`).
+pub fn rfc3339_millis_z(ts: jiff::Timestamp) -> String {
+    ts.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+}
+
+/// Parse an RFC 3339 instant: `YYYY-MM-DD`, `T` (either case) or a space,
+/// `HH:MM:SS`, an optional fraction, then `Z` (either case) or `±HH:MM`.
+/// Stricter than jiff's own parser, which also takes ISO 8601 forms (no
+/// seconds, `±HH` offsets, basic format, `[zone]` annotations) that this
+/// gateway has never accepted.
+pub fn parse_rfc3339(text: &str) -> Option<jiff::Timestamp> {
+    let b = text.as_bytes();
+    let digits = |range: std::ops::Range<usize>| {
+        b.get(range)
+            .is_some_and(|d| d.iter().all(u8::is_ascii_digit))
+    };
+    let shape = b.len() >= 20
+        && digits(0..4)
+        && b[4] == b'-'
+        && digits(5..7)
+        && b[7] == b'-'
+        && digits(8..10)
+        && matches!(b[10], b'T' | b't' | b' ')
+        && digits(11..13)
+        && b[13] == b':'
+        && digits(14..16)
+        && b[16] == b':'
+        && digits(17..19);
+    if !shape {
+        return None;
+    }
+    let mut i = 19;
+    if b[i] == b'.' {
+        let start = i + 1;
+        i = start;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == start {
+            return None;
+        }
+    }
+    let offset = &b[i..];
+    let offset_ok = matches!(offset, [b'Z' | b'z'])
+        || (offset.len() == 6
+            && matches!(offset[0], b'+' | b'-')
+            && offset[1..3].iter().all(u8::is_ascii_digit)
+            && offset[3] == b':'
+            && offset[4..6].iter().all(u8::is_ascii_digit));
+    if !offset_ok {
+        return None;
+    }
+    text.parse().ok()
 }
 
 /// A float as text: the shortest digits that read back exactly, integral
@@ -328,11 +403,79 @@ mod tests {
 
     #[test]
     fn timestamps_are_utc_with_z() {
-        use chrono::TimeZone;
-        let ts = chrono::Utc.with_ymd_and_hms(2026, 9, 2, 10, 0, 0).unwrap();
+        let ts: jiff::Timestamp = "2026-09-02T10:00:00Z".parse().unwrap();
         assert_eq!(utc_timestamp(ts), "2026-09-02T10:00:00Z");
-        let micros = ts + chrono::Duration::microseconds(123_456);
+        let micros = ts + jiff::SignedDuration::from_micros(123_456);
         assert_eq!(utc_timestamp(micros), "2026-09-02T10:00:00.123456Z");
+        // Sub-microsecond digits are truncated, never rounded up.
+        let nanos = micros + jiff::SignedDuration::from_nanos(999);
+        assert_eq!(utc_timestamp(nanos), "2026-09-02T10:00:00.123456Z");
+        let only_nanos = ts + jiff::SignedDuration::from_nanos(999);
+        assert_eq!(utc_timestamp(only_nanos), "2026-09-02T10:00:00Z");
+    }
+
+    #[test]
+    fn rfc3339_matches_the_text_earlier_releases_wrote() {
+        let at = |s: &str| s.parse::<jiff::Timestamp>().unwrap();
+        // Expected values are chrono's `to_rfc3339` output.
+        assert_eq!(
+            rfc3339(at("2026-09-02T10:00:00Z")),
+            "2026-09-02T10:00:00+00:00"
+        );
+        assert_eq!(
+            rfc3339(at("2026-09-02T10:00:00.12Z")),
+            "2026-09-02T10:00:00.120+00:00"
+        );
+        assert_eq!(
+            rfc3339(at("2026-09-02T10:00:00.1234Z")),
+            "2026-09-02T10:00:00.123400+00:00"
+        );
+        assert_eq!(
+            rfc3339(at("2026-09-02T10:00:00.123456789Z")),
+            "2026-09-02T10:00:00.123456789+00:00"
+        );
+        assert_eq!(
+            rfc3339(at("1969-12-31T23:59:59.5Z")),
+            "1969-12-31T23:59:59.500+00:00"
+        );
+        assert_eq!(
+            rfc3339_millis_z(at("2026-09-02T10:00:00.123456789Z")),
+            "2026-09-02T10:00:00.123Z"
+        );
+        assert_eq!(
+            rfc3339_millis_z(at("2026-09-02T10:00:00Z")),
+            "2026-09-02T10:00:00.000Z"
+        );
+    }
+
+    #[test]
+    fn rfc3339_parsing_is_strict() {
+        let ok = |s: &str| parse_rfc3339(s).map(|t| t.to_string());
+        assert_eq!(ok("2026-09-02T10:00:00Z").unwrap(), "2026-09-02T10:00:00Z");
+        assert_eq!(
+            ok("2026-09-02t10:00:00.5+02:00").unwrap(),
+            "2026-09-02T08:00:00.5Z"
+        );
+        assert_eq!(ok("2026-09-02 10:00:00z").unwrap(), "2026-09-02T10:00:00Z");
+        assert_eq!(
+            ok("2026-09-02T10:00:00-00:00").unwrap(),
+            "2026-09-02T10:00:00Z"
+        );
+        // ISO 8601 forms jiff would take on its own.
+        for text in [
+            "2026-09-02T10:00Z",
+            "2026-09-02T10:00:00+02",
+            "20260902T100000Z",
+            "2026-09-02T10:00:00+02:00[Europe/Berlin]",
+            "2026-09-02T10:00:00",
+            "2026-09-02T10:00:00.Z",
+            "2026-09-02T10:00:00+0200",
+            "2026-09-02T10:00:00 Z",
+            "2026-13-02T10:00:00Z",
+            "",
+        ] {
+            assert_eq!(parse_rfc3339(text), None, "{text}");
+        }
     }
 
     #[test]

@@ -25,7 +25,6 @@ use std::sync::Arc;
 use axum::extract::{Path, Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use chrono::Utc;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -214,7 +213,7 @@ pub async fn put_agent(
     ) {
         return ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, &detail);
     }
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let requested_expiry = match key.expires_at.as_deref() {
         None => None,
         Some(raw) => match crate::admin_write::parse_client_datetime(raw) {
@@ -449,7 +448,7 @@ async fn rerun(
         )
         .await;
     }
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let ts = tx.ts_placeholder();
     let live = match tx
         .fetch_optional(
@@ -667,7 +666,7 @@ async fn create(
         }
     }
     let revoked_ts = tx.ts_placeholder();
-    let now = tx.ts_value(chrono::Utc::now());
+    let now = tx.ts_value(jiff::Timestamp::now());
     let inserted = tx
         .execute(
             &format!(
@@ -720,7 +719,7 @@ async fn create(
     if let Some(resp) = binding_conflict(ctx, &mut tx, new_key).await {
         return abort_done(tx, resp).await;
     }
-    let (key_id, secret) = match insert_key(&mut tx, new_key, Utc::now()).await {
+    let (key_id, secret) = match insert_key(&mut tx, new_key, jiff::Timestamp::now()).await {
         Ok(minted) => minted,
         Err(_) => return abort_done(tx, ctx.db_error()).await,
     };

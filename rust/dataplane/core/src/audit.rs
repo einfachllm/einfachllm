@@ -45,7 +45,6 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use chrono::Timelike;
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, oneshot};
 
@@ -167,7 +166,10 @@ impl Audit {
     pub fn record(&self, event: AuditEvent) {
         let event = event.sanitized();
         if let Some(siem) = self.siem.get() {
-            siem.record(crate::siem::Event::from_audit(&event, chrono::Utc::now()));
+            siem.record(crate::siem::Event::from_audit(
+                &event,
+                jiff::Timestamp::now(),
+            ));
         }
         if let Err(
             mpsc::error::TrySendError::Full(AuditMsg::Event(event))
@@ -275,17 +277,16 @@ async fn flush(db: &Db, audit: &Audit, batch: &mut Vec<AuditEvent>) {
 }
 
 /// The timestamp exactly as it participates in the hash (`canonical_ts`).
-fn canonical_ts(ts: &chrono::DateTime<chrono::Utc>) -> String {
-    ts.format("%Y-%m-%dT%H:%M:%S%.6f").to_string()
+fn canonical_ts(ts: &jiff::Timestamp) -> String {
+    ts.strftime("%Y-%m-%dT%H:%M:%S%.6f").to_string()
 }
 
 /// `now()` at the precision the row stores: Postgres `timestamptz` and the
 /// gateway's SQLite strings both carry microseconds, and the hashed value
 /// must be exactly the stored value.
-fn now_micros() -> chrono::DateTime<chrono::Utc> {
-    let now = chrono::Utc::now();
-    now.with_nanosecond(now.nanosecond() / 1000 * 1000)
-        .unwrap_or(now)
+fn now_micros() -> jiff::Timestamp {
+    let now = jiff::Timestamp::now();
+    jiff::Timestamp::from_microsecond(now.as_microsecond()).unwrap_or(now)
 }
 
 /// Recompute a *stored* row's hash for verification.
@@ -418,7 +419,7 @@ fn legacy_hash(
 /// `chain_hash`: the v2 self-describing hash of a new row.
 fn chain_hash(
     prev_hash: &str,
-    ts: &chrono::DateTime<chrono::Utc>,
+    ts: &jiff::Timestamp,
     actor: &str,
     action: &str,
     target: &str,
@@ -443,7 +444,7 @@ const HEAD_SQL: &str = "SELECT row_hash FROM audit_logs WHERE row_hash IS NOT NU
 
 struct ChainedRow<'a> {
     event: &'a AuditEvent,
-    ts: chrono::DateTime<chrono::Utc>,
+    ts: jiff::Timestamp,
     prev_hash: String,
     row_hash: String,
 }
@@ -507,7 +508,7 @@ async fn write_batch(db: &Db, events: &[AuditEvent]) -> Result<(), sqlx::Error> 
                     .await?;
                 for row in chain_rows(head, &events) {
                     // Stored naive; the gateway treats SQLite datetimes as UTC.
-                    let ts = row.ts.format("%Y-%m-%d %H:%M:%S%.6f").to_string();
+                    let ts = row.ts.strftime("%Y-%m-%d %H:%M:%S%.6f").to_string();
                     sqlx::query(
                         "INSERT INTO audit_logs (actor, action, target, request_id, team_id, \
                          ts, prev_hash, row_hash) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -546,7 +547,7 @@ async fn write_batch(db: &Db, events: &[AuditEvent]) -> Result<(), sqlx::Error> 
                 .fetch_optional(&mut *tx)
                 .await?;
             for row in chain_rows(head, &events) {
-                let ts = row.ts.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string();
+                let ts = row.ts.strftime("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string();
                 sqlx::query(
                     "INSERT INTO audit_logs (actor, action, target, request_id, team_id, \
                      ts, prev_hash, row_hash) VALUES ($1,$2,$3,$4,$5,$6::timestamptz,$7,$8)",
@@ -570,7 +571,6 @@ async fn write_batch(db: &Db, events: &[AuditEvent]) -> Result<(), sqlx::Error> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
     use sqlx::Row;
 
     #[test]
@@ -619,8 +619,8 @@ mod tests {
     fn chain_hash_matches_the_v2_reference() {
         // A reference v2 hash: prev "abc", 2026-09-01T12:00:00.123456Z,
         // "conf-1", "model.denied", target "m", no team, request "req-1".
-        let ts = chrono::Utc.with_ymd_and_hms(2026, 9, 1, 12, 0, 0).unwrap();
-        let ts = ts.with_nanosecond(123_456_000).unwrap();
+        let ts = crate::clock::utc(2026, 9, 1, 12, 0, 0).unwrap();
+        let ts = ts + jiff::SignedDuration::from_micros(123_456);
         assert_eq!(canonical_ts(&ts), "2026-09-01T12:00:00.123456");
         // `sha256(b"einfachllm-audit-chain:v2" ++ "3:abc" ++
         // "26:2026-09-01T12:00:00.123456" ++ "6:conf-1" ++
@@ -657,8 +657,7 @@ mod tests {
     /// hashed the same material. The v2 length prefixes make that impossible.
     #[test]
     fn delimiter_shift_cannot_reuse_a_hash() {
-        let ts = chrono::Utc.with_ymd_and_hms(2026, 9, 1, 12, 0, 0).unwrap();
-        let ts = ts.with_nanosecond(0).unwrap();
+        let ts = crate::clock::utc(2026, 9, 1, 12, 0, 0).unwrap();
         let shifted = chain_hash("abc", &ts, "a\nb", "c", "m", None, "r");
         let plain = chain_hash("abc", &ts, "a", "b\nc", "m", None, "r");
         assert_ne!(shifted, plain);
@@ -674,8 +673,7 @@ mod tests {
     /// only the correlation id changes.
     #[test]
     fn request_id_is_covered_by_the_hash() {
-        let ts = chrono::Utc.with_ymd_and_hms(2026, 9, 1, 12, 0, 0).unwrap();
-        let ts = ts.with_nanosecond(0).unwrap();
+        let ts = crate::clock::utc(2026, 9, 1, 12, 0, 0).unwrap();
         assert_ne!(
             chain_hash("abc", &ts, "conf-1", "a", "m", None, "req-1"),
             chain_hash("abc", &ts, "conf-1", "a", "m", None, "req-2")
@@ -779,7 +777,7 @@ mod tests {
     #[test]
     fn timestamps_are_truncated_to_the_stored_precision() {
         let ts = now_micros();
-        assert_eq!(ts.nanosecond() % 1000, 0);
+        assert_eq!(ts.subsec_nanosecond() % 1000, 0);
         assert_eq!(canonical_ts(&ts).len(), "2026-09-01T12:00:00.123456".len());
     }
 
@@ -845,9 +843,7 @@ mod tests {
         // And the stored ts re-hashes to the stored row_hash, exactly like
         // the gateway's verifier (naive SQLite string, treated as UTC).
         for row in &rows {
-            let ts = chrono::NaiveDateTime::parse_from_str(&row.2, "%Y-%m-%d %H:%M:%S%.f")
-                .unwrap()
-                .and_utc();
+            let ts = crate::clock::parse_naive(&row.2, "%Y-%m-%d %H:%M:%S%.f").unwrap();
             assert_eq!(
                 chain_hash(&row.3, &ts, "conf-1", &row.0, &row.1, None, "req"),
                 row.4

@@ -178,7 +178,7 @@ impl AwsSecretsManagerBackend {
     fn credentials(&self) -> Result<AwsCredentials, String> {
         if let Some(cached) = self.cached.lock().expect("credential mutex").clone() {
             let fresh = cached.expires_at.is_none_or(|at| {
-                chrono::Utc::now().timestamp() < at - CREDENTIAL_EARLY_REFRESH_SECS
+                jiff::Timestamp::now().as_second() < at - CREDENTIAL_EARLY_REFRESH_SECS
             });
             if fresh {
                 return Ok(cached);
@@ -398,9 +398,9 @@ impl AwsSecretsManagerBackend {
         let region = Self::region();
         let host = format!("secretsmanager.{region}.amazonaws.com");
         let endpoint = format!("https://{host}/");
-        let now = chrono::Utc::now();
-        let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
-        let date_stamp = now.format("%Y%m%d").to_string();
+        let now = jiff::Timestamp::now();
+        let amz_date = now.strftime("%Y%m%dT%H%M%SZ").to_string();
+        let date_stamp = now.strftime("%Y%m%d").to_string();
         let body = serde_json::json!({ "SecretId": locator }).to_string();
         let payload_hash = hex::encode(sha2::Sha256::digest(body.as_bytes()));
         let credential_scope = format!("{date_stamp}/{region}/secretsmanager/aws4_request");
@@ -501,10 +501,10 @@ fn xml_tag<'a>(body: &'a str, tag: &str) -> Option<&'a str> {
 /// absent or unreadable value falls back to a short life so the set is
 /// re-fetched rather than served stale.
 fn parse_expiry(text: Option<&str>) -> i64 {
-    let now = chrono::Utc::now().timestamp();
+    let now = jiff::Timestamp::now().as_second();
     match text {
-        Some(text) => chrono::DateTime::parse_from_rfc3339(text.trim())
-            .map(|dt| dt.timestamp())
+        Some(text) => crate::textfmt::parse_rfc3339(text.trim())
+            .map(|ts| ts.as_second())
             .unwrap_or(now + CREDENTIAL_EARLY_REFRESH_SECS),
         None => now + CREDENTIAL_EARLY_REFRESH_SECS,
     }
@@ -712,7 +712,9 @@ impl GcpSecretManagerBackend {
     /// a little before they expire, like the AWS chain's.
     fn access_token(&self) -> SecretResult {
         if let Some(cached) = self.cached.lock().expect("token mutex").clone() {
-            if chrono::Utc::now().timestamp() < cached.expires_at - CREDENTIAL_EARLY_REFRESH_SECS {
+            if jiff::Timestamp::now().as_second()
+                < cached.expires_at - CREDENTIAL_EARLY_REFRESH_SECS
+            {
                 return Ok(cached.access_token);
             }
         }
@@ -756,7 +758,7 @@ impl GcpSecretManagerBackend {
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
             .unwrap_or(GCP_TOKEN_URI);
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         let assertion = gcp_assertion(client_email, private_key, token_uri, now)
             .map_err(|_| format!("{FAIL} has a private_key that cannot sign"))?;
         let client = reqwest::blocking::Client::builder()
@@ -797,7 +799,7 @@ impl GcpSecretManagerBackend {
         let body: serde_json::Value = response
             .json()
             .map_err(|_| "the metadata response is not JSON".to_string())?;
-        parse_gcp_token(&body, chrono::Utc::now().timestamp())
+        parse_gcp_token(&body, jiff::Timestamp::now().as_second())
             .ok_or_else(|| "the metadata response has no access_token".to_string())
     }
 }
@@ -1518,9 +1520,10 @@ QNpWE/sk23w+Xe+cPhBAkTSd4zAj1w==
         assert_eq!(
             creds.expires_at,
             Some(
-                chrono::DateTime::parse_from_rfc3339("2026-09-04T12:00:00Z")
+                "2026-09-04T12:00:00Z"
+                    .parse::<jiff::Timestamp>()
                     .expect("fixture date")
-                    .timestamp()
+                    .as_second()
             )
         );
         assert!(parse_sts_credentials("<Error><Code>AccessDenied</Code></Error>").is_none());

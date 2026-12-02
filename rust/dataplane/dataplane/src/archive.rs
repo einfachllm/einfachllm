@@ -23,7 +23,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::Timelike;
 use einfachllm_core::audit::{Audit, AuditEvent};
 use einfachllm_core::auth::Db;
 use einfachllm_core::config::snapshot::S3Archive;
@@ -113,10 +112,9 @@ async fn run_once(
 ) -> Result<(), String> {
     // `lag_seconds` keeps the window clear of rows still being written, and
     // the truncation to whole seconds is what makes the key reproducible.
-    let upper = (chrono::Utc::now()
-        - chrono::Duration::milliseconds((task.cfg.lag_seconds * 1000.0) as i64))
-    .with_nanosecond(0)
-    .unwrap_or_else(chrono::Utc::now);
+    let lagged = jiff::Timestamp::now()
+        - jiff::SignedDuration::from_millis((task.cfg.lag_seconds * 1000.0) as i64);
+    let upper = jiff::Timestamp::from_second(lagged.as_second()).unwrap_or(lagged);
 
     // Held until this cycle returns: the lock is transaction-scoped, so the
     // transaction has to outlive the work it guards.
@@ -171,8 +169,8 @@ async fn run_once(
 async fn serialize(
     db: &Db,
     task: &Task,
-    start: chrono::DateTime<chrono::Utc>,
-    end: chrono::DateTime<chrono::Utc>,
+    start: jiff::Timestamp,
+    end: jiff::Timestamp,
 ) -> Result<(Vec<u8>, u64), String> {
     let spec = task.spec;
     let csv = task.cfg.format == "csv";
@@ -255,10 +253,10 @@ fn gzip(raw: &[u8]) -> std::io::Result<Vec<u8>> {
 fn object_key(
     cfg: &S3Archive,
     basename: &str,
-    start: chrono::DateTime<chrono::Utc>,
-    end: chrono::DateTime<chrono::Utc>,
+    start: jiff::Timestamp,
+    end: jiff::Timestamp,
 ) -> String {
-    let stamp = |at: chrono::DateTime<chrono::Utc>| at.format("%Y%m%dT%H%M%S").to_string();
+    let stamp = |at: jiff::Timestamp| at.strftime("%Y%m%dT%H%M%S").to_string();
     let suffix = if cfg.compress {
         format!(".{}.gz", cfg.format)
     } else {
@@ -267,7 +265,7 @@ fn object_key(
     format!(
         "{}{}/{basename}-{}-{}{suffix}",
         cfg.prefix,
-        start.format("%Y/%m/%d"),
+        start.strftime("%Y/%m/%d"),
         stamp(start),
         stamp(end)
     )
@@ -312,7 +310,7 @@ async fn try_lock(db: &Db, key: i64) -> Result<Option<Lock>, String> {
     }
 }
 
-async fn watermark(db: &Db, name: &str) -> Result<Option<chrono::DateTime<chrono::Utc>>, String> {
+async fn watermark(db: &Db, name: &str) -> Result<Option<jiff::Timestamp>, String> {
     let raw: Option<String> = match db {
         Db::Sqlite(pool) => {
             sqlx::query_scalar("SELECT watermark FROM rollup_watermarks WHERE name = ?1")
@@ -332,11 +330,7 @@ async fn watermark(db: &Db, name: &str) -> Result<Option<chrono::DateTime<chrono
     Ok(raw.and_then(|text| parse_watermark(&text)))
 }
 
-async fn insert_watermark(
-    db: &Db,
-    name: &str,
-    at: chrono::DateTime<chrono::Utc>,
-) -> Result<(), String> {
+async fn insert_watermark(db: &Db, name: &str, at: jiff::Timestamp) -> Result<(), String> {
     let value = format_watermark(at);
     match db {
         Db::Sqlite(pool) => {
@@ -359,7 +353,7 @@ async fn insert_watermark(
     .map_err(|err| err.to_string())
 }
 
-async fn advance(db: &Db, name: &str, at: chrono::DateTime<chrono::Utc>) -> Result<(), String> {
+async fn advance(db: &Db, name: &str, at: jiff::Timestamp) -> Result<(), String> {
     let value = format_watermark(at);
     match db {
         Db::Sqlite(pool) => {
@@ -385,7 +379,7 @@ async fn advance(db: &Db, name: &str, at: chrono::DateTime<chrono::Utc>) -> Resu
 /// `SELECT MIN(ts)` — where a first run starts. Rendered through
 /// `ts_column` because a Postgres `timestamptz` cannot be read back as text
 /// without it.
-async fn earliest(db: &Db, table: &str) -> Result<Option<chrono::DateTime<chrono::Utc>>, String> {
+async fn earliest(db: &Db, table: &str) -> Result<Option<jiff::Timestamp>, String> {
     let sql = format!(
         "SELECT {} FROM {table}",
         crate::admin_api::ts_column(db, "MIN(ts)", "ts")
@@ -400,11 +394,11 @@ async fn earliest(db: &Db, table: &str) -> Result<Option<chrono::DateTime<chrono
 /// A `ts` as either backend renders it above: SQLite's naive
 /// `YYYY-MM-DD HH:MM:SS[.ffffff]`, or the `YYYY-MM-DDTHH:MM:SS.ffffffZ`
 /// `to_char` produces on Postgres.
-fn parse_db_ts(raw: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+fn parse_db_ts(raw: &str) -> Option<jiff::Timestamp> {
     let text = raw.trim_end_matches('Z').replace('T', " ");
     for fmt in ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M:%S"] {
-        if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(&text, fmt) {
-            return Some(naive.and_utc());
+        if let Some(at) = einfachllm_core::clock::parse_naive(&text, fmt) {
+            return Some(at);
         }
     }
     None
@@ -450,10 +444,8 @@ mod tests {
         }
     }
 
-    fn at(text: &str) -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::parse_from_rfc3339(text)
-            .expect("ts")
-            .with_timezone(&chrono::Utc)
+    fn at(text: &str) -> jiff::Timestamp {
+        text.parse().expect("ts")
     }
 
     #[tokio::test]

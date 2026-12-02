@@ -386,7 +386,7 @@ async fn evaluate(alerts: &Alerts, scopes: BTreeSet<Scope>) {
             return;
         }
     };
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     for scope in scopes {
         let windows = match load_windows(
             &alerts.db,
@@ -473,7 +473,7 @@ struct WindowState {
 /// instant for a `calendar_month`, which resets on it; empty for `lifetime`
 /// (it never resets) and for a rolling lookback, whose start moves with every
 /// sweep — keying on that would fire once per sweep.
-fn window_key(period: crate::limits::cost::Period, now: chrono::DateTime<chrono::Utc>) -> String {
+fn window_key(period: crate::limits::cost::Period, now: jiff::Timestamp) -> String {
     use crate::limits::cost::{window_start, Period};
     match period {
         Period::CalendarMonth => {
@@ -587,7 +587,7 @@ async fn load_windows(
     policies: &std::collections::HashMap<String, crate::policy::budget::BudgetBody>,
     member_default: Option<&str>,
     scope: &Scope,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<Vec<WindowState>, sqlx::Error> {
     use crate::limits::cost::{self, Period};
     let Some(resolved) = resolve_scope(db, member_default, scope).await? else {
@@ -704,10 +704,10 @@ fn crossings(thresholds: &[f64], scope: &Scope, window: &WindowState) -> Vec<Pay
 /// each other's number and fire once per turn.
 async fn claim(db: &Db, payload: &Payload) -> Result<bool, sqlx::Error> {
     let pct = round_half_even(payload.threshold * 100.0);
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let ts = match db {
-        Db::Sqlite(_) => now.format("%Y-%m-%d %H:%M:%S%.6f").to_string(),
-        Db::Postgres(_) => now.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string(),
+        Db::Sqlite(_) => now.strftime("%Y-%m-%d %H:%M:%S%.6f").to_string(),
+        Db::Postgres(_) => now.strftime("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string(),
     };
     let inserted = insert_claim(db, payload, pct, &ts).await?;
     if inserted > 0 {
@@ -1137,7 +1137,7 @@ mod tests {
         let policies = active_budget_policies(&db).await.unwrap();
         let default = member_budget_default(&db).await.unwrap();
         assert_eq!(default.as_deref(), Some("daily"));
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
 
         let own = load_windows(&db, &policies, default.as_deref(), &member("u/t"), now)
             .await

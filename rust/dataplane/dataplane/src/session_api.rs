@@ -89,12 +89,12 @@ fn delete_named_cookie_at(name: &str) -> String {
     )
 }
 
-fn delete_session_cookie_at(_now: chrono::DateTime<chrono::Utc>) -> String {
+fn delete_session_cookie_at(_now: jiff::Timestamp) -> String {
     delete_named_cookie_at(COOKIE_NAME)
 }
 
 fn delete_session_cookie() -> String {
-    delete_session_cookie_at(chrono::Utc::now())
+    delete_session_cookie_at(jiff::Timestamp::now())
 }
 
 fn append_cookie(resp: &mut Response, value: &str) {
@@ -872,7 +872,7 @@ pub(crate) async fn stamp_session_revoked_in_tx(
     user_id: Option<&str>,
 ) -> Result<(), sqlx::Error> {
     let ts = tx.ts_placeholder();
-    let now = tx.ts_value(chrono::Utc::now());
+    let now = tx.ts_value(jiff::Timestamp::now());
     let touched = if let Some(user_id) = user_id {
         tx.execute(
             &format!("UPDATE users SET session_revoked_at = {ts} WHERE id = ?"),
@@ -888,7 +888,7 @@ pub(crate) async fn stamp_session_revoked_in_tx(
     };
     if touched == 0 && user_id.is_none() {
         let ts = tx.ts_placeholder();
-        let now = tx.ts_value(chrono::Utc::now());
+        let now = tx.ts_value(jiff::Timestamp::now());
         tx.execute(
             &format!(
                 "INSERT INTO master_credential (id, totp_secret, totp_confirmed, \
@@ -1275,7 +1275,7 @@ pub(crate) async fn store_password(
     hashed: &str,
     has_row: bool,
 ) -> Result<(), ()> {
-    let now = tx.ts_value(chrono::Utc::now());
+    let now = tx.ts_value(jiff::Timestamp::now());
     let ts = tx.ts_placeholder();
     let ok = if has_row {
         tx.execute(
@@ -1797,7 +1797,7 @@ pub async fn totp_setup(
         }
         let secret = generate_secret();
         let ts = tx.ts_placeholder();
-        let now = tx.ts_value(chrono::Utc::now());
+        let now = tx.ts_value(jiff::Timestamp::now());
         let wrote = if row.is_some() {
             tx.execute(
                 &format!(
@@ -1897,7 +1897,7 @@ pub async fn totp_setup(
     }
     let secret = generate_secret();
     let ts = tx.ts_placeholder();
-    let now = tx.ts_value(chrono::Utc::now());
+    let now = tx.ts_value(jiff::Timestamp::now());
     let wrote = if credential.is_some() {
         tx.execute(
             &format!(
@@ -2059,7 +2059,7 @@ pub async fn totp_confirm(
     };
     let counter_value = counter_val(counter);
     let ts = tx.ts_placeholder();
-    let now = tx.ts_value(chrono::Utc::now());
+    let now = tx.ts_value(jiff::Timestamp::now());
     let wrote = if is_master {
         tx.execute(
             &format!(
@@ -2189,7 +2189,7 @@ pub async fn totp_disable(
         // Read-only up to here for the master branch; the write below owns
         // the same transaction the row was read in.
         let ts = tx.ts_placeholder();
-        let now = tx.ts_value(chrono::Utc::now());
+        let now = tx.ts_value(jiff::Timestamp::now());
         let wrote = tx
             .execute(
                 &format!(
@@ -2268,7 +2268,7 @@ pub async fn totp_disable(
             return detail_response(StatusCode::CONFLICT, "TOTP is not enrolled", &request_id);
         }
         let ts = tx.ts_placeholder();
-        let now = tx.ts_value(chrono::Utc::now());
+        let now = tx.ts_value(jiff::Timestamp::now());
         let wrote = tx
             .execute(
                 &format!(
@@ -2430,13 +2430,14 @@ async fn consume_webauthn_challenge(
     tx: &mut dbx::Tx,
     purpose: &str,
     challenge: &str,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<bool, sqlx::Error> {
     let ts = tx.ts_placeholder();
     let now_val = tx.ts_value(now);
     // Keep markers slightly past the cookie TTL to absorb clock skew across
     // pods before pruning them.
-    let expires_val = tx.ts_value(now + chrono::Duration::seconds(CHALLENGE_MAX_AGE_SECONDS + 60));
+    let expires_val =
+        tx.ts_value(now + jiff::SignedDuration::from_secs(CHALLENGE_MAX_AGE_SECONDS + 60));
     tx.execute(
         &format!("DELETE FROM webauthn_consumed_challenges WHERE expires_at < {ts}"),
         &[now_val],
@@ -2820,7 +2821,7 @@ pub async fn webauthn_register(
             &request_id,
         );
     }
-    let now_utc = chrono::Utc::now();
+    let now_utc = jiff::Timestamp::now();
     match consume_webauthn_challenge(&mut tx, "register", &challenge, now_utc).await {
         Ok(true) => {}
         Ok(false) => {
@@ -3256,7 +3257,7 @@ pub async fn webauthn_login(
     // Consume the challenge once inside the same transaction as the counter
     // advance: even a non-incrementing passkey (`sign_count == 0`) cannot
     // replay the same challenge cookie + assertion within its 5-minute TTL.
-    match consume_webauthn_challenge(&mut tx, "login", &challenge, chrono::Utc::now()).await {
+    match consume_webauthn_challenge(&mut tx, "login", &challenge, jiff::Timestamp::now()).await {
         Ok(true) => {}
         Ok(false) => {
             tx.rollback().await;
@@ -3375,7 +3376,9 @@ mod tests {
     #[test]
     fn logout_clears_the_cookie() {
         // The epoch expiry, whatever "now" is.
-        let now = chrono::DateTime::from_timestamp(1_767_225_600, 0).expect("fixed instant");
+        let now = jiff::Timestamp::from_second(1_767_225_600)
+            .ok()
+            .expect("fixed instant");
         assert_eq!(
             delete_session_cookie_at(now),
             "einfachllm_admin=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; \
@@ -3526,7 +3529,7 @@ mod tests {
         let db = einfachllm_core::auth::Db::Sqlite(pool);
         einfachllm_core::schema::migrate(&db).await.unwrap();
 
-        let t0 = chrono::DateTime::from_timestamp(1_790_000_000, 0).unwrap();
+        let t0 = jiff::Timestamp::from_second(1_790_000_000).ok().unwrap();
         let mut tx = dbx::begin(&db).await.unwrap();
         assert!(consume_webauthn_challenge(&mut tx, "login", "chal-1", t0)
             .await
@@ -3548,7 +3551,7 @@ mod tests {
             .await
             .unwrap());
         // After expiry, a new consumption prunes the old marker.
-        let t_later = t0 + chrono::Duration::seconds(CHALLENGE_MAX_AGE_SECONDS + 120);
+        let t_later = t0 + jiff::SignedDuration::from_secs(CHALLENGE_MAX_AGE_SECONDS + 120);
         assert!(
             consume_webauthn_challenge(&mut tx, "login", "chal-2", t_later)
                 .await

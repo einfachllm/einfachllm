@@ -734,7 +734,7 @@ async fn reconcile(tx: &mut dbx::Tx, tenancy: &TenancyConfig) -> Result<(), sqlx
     }
     let mut memberships: Vec<(String, String, Option<String>)> = Vec::new();
     let revoked_ts = tx.ts_placeholder();
-    let now = tx.ts_value(chrono::Utc::now());
+    let now = tx.ts_value(jiff::Timestamp::now());
     for user in &tenancy.users {
         tx.execute(
             &format!(
@@ -890,7 +890,7 @@ pub async fn ensure_first_key(
             Val::Bool(false),
             Val::str(&empty),
             Val::Bool(false),
-            tx.ts_value(chrono::Utc::now()),
+            tx.ts_value(jiff::Timestamp::now()),
         ],
     )
     .await?;

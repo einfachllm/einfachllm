@@ -17,7 +17,6 @@ use std::sync::Arc;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
 use einfachllm_core::auth::Db;
@@ -91,8 +90,8 @@ fn request_scope(reach: &Reach, q: &StatsQuery) -> Option<Vec<String>> {
 pub(crate) fn window_filters(
     db: &einfachllm_core::auth::Db,
     column: &str,
-    since: Option<DateTime<Utc>>,
-    until: Option<DateTime<Utc>>,
+    since: Option<jiff::Timestamp>,
+    until: Option<jiff::Timestamp>,
 ) -> Vec<String> {
     let mut filters = Vec::new();
     if let Some(since) = since {
@@ -129,12 +128,12 @@ pub struct StatsQuery {
 
 /// A `datetime` query parameter: ISO-8601 with or without a zone. A naive value is read as UTC, matching
 /// the stored timestamps.
-pub(crate) fn parse_dt(raw: Option<&String>) -> Result<Option<DateTime<Utc>>, String> {
+pub(crate) fn parse_dt(raw: Option<&String>) -> Result<Option<jiff::Timestamp>, String> {
     let Some(raw) = raw.map(String::as_str).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
-    if let Ok(aware) = DateTime::parse_from_rfc3339(raw) {
-        return Ok(Some(aware.with_timezone(&Utc)));
+    if let Some(aware) = einfachllm_core::textfmt::parse_rfc3339(raw) {
+        return Ok(Some(aware));
     }
     for fmt in [
         "%Y-%m-%dT%H:%M:%S%.f",
@@ -144,13 +143,13 @@ pub(crate) fn parse_dt(raw: Option<&String>) -> Result<Option<DateTime<Utc>>, St
         "%Y-%m-%dT%H:%M",
         "%Y-%m-%d",
     ] {
-        if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(raw, fmt) {
-            return Ok(Some(naive.and_utc()));
+        if let Some(naive) = einfachllm_core::clock::parse_naive(raw, fmt) {
+            return Ok(Some(naive));
         }
-        if let Ok(date) = chrono::NaiveDate::parse_from_str(raw, fmt) {
-            return Ok(Some(
-                date.and_hms_opt(0, 0, 0).unwrap_or_default().and_utc(),
-            ));
+        if let Some(date) = jiff::civil::Date::strptime(fmt, raw).ok().and_then(|d| {
+            einfachllm_core::clock::from_civil(d.to_datetime(jiff::civil::Time::midnight()))
+        }) {
+            return Ok(Some(date));
         }
     }
     Err("invalid datetime".to_owned())
@@ -174,7 +173,10 @@ pub(crate) fn bounded(raw: Option<&String>, default: i64, lo: i64, hi: i64) -> O
 }
 
 /// The `[since, until)` a request asks for, or the 400 the gateway raises.
-pub(crate) fn resolve_range(q: &StatsQuery, now: DateTime<Utc>) -> Result<windows::Range, String> {
+pub(crate) fn resolve_range(
+    q: &StatsQuery,
+    now: jiff::Timestamp,
+) -> Result<windows::Range, String> {
     let since = parse_dt(q.since.as_ref())?;
     let until = parse_dt(q.until.as_ref())?;
     windows::parse_range(q.window.as_deref(), since, until, now)
@@ -185,7 +187,7 @@ pub(crate) fn resolve_range(q: &StatsQuery, now: DateTime<Utc>) -> Result<window
 pub(crate) fn resolve_bucket(
     q: &StatsQuery,
     range: windows::Range,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<&'static str, String> {
     let explicit = parse_dt(q.since.as_ref())?.is_some() || parse_dt(q.until.as_ref())?.is_some();
     if explicit {
@@ -216,7 +218,7 @@ pub async fn summary(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let explicit = match (parse_dt(q.since.as_ref()), parse_dt(q.until.as_ref())) {
         (Ok(s), Ok(u)) => s.is_some() || u.is_some(),
         _ => return bad_request("invalid datetime", &ctx.request_id),
@@ -266,7 +268,7 @@ pub async fn timeseries(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let range = match resolve_range(&q, now) {
         Ok(range) => range,
         Err(msg) => return bad_request(&msg, &ctx.request_id),
@@ -310,7 +312,7 @@ pub async fn series(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let range = match resolve_range(&q, now) {
         Ok(range) => range,
         Err(msg) => return bad_request(&msg, &ctx.request_id),
@@ -398,7 +400,7 @@ pub async fn denials(
             &ctx.request_id,
         );
     }
-    let since = match windows::since(Some(window), Utc::now()) {
+    let since = match windows::since(Some(window), jiff::Timestamp::now()) {
         Ok(since) => since,
         Err(msg) => return bad_request(&msg, &ctx.request_id),
     };
@@ -445,7 +447,7 @@ pub async fn performance(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let range = match resolve_range(&q, now) {
         Ok(range) => range,
         Err(msg) => return bad_request(&msg, &ctx.request_id),
@@ -461,7 +463,7 @@ pub async fn performance(
     let seconds: Option<f64> = if explicit {
         range
             .0
-            .map(|since| (range.1.unwrap_or(now) - since).num_milliseconds() as f64 / 1000.0)
+            .map(|since| (range.1.unwrap_or(now) - since).as_millis() as f64 / 1000.0)
     } else {
         match windows::window_seconds(q.window.as_deref()) {
             Ok(seconds) => seconds,
@@ -610,7 +612,7 @@ pub async fn top(
             &ctx.request_id,
         );
     }
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let range = match resolve_range(&q, now) {
         Ok(range) => range,
         Err(msg) => return bad_request(&msg, &ctx.request_id),
@@ -778,7 +780,7 @@ mod team_scope_tests {
                 .await
                 .unwrap();
         }
-        let at = Utc::now() - chrono::Duration::minutes(5);
+        let at = jiff::Timestamp::now() - jiff::SignedDuration::from_mins(5);
         for (team, tokens, cost) in [
             (Some("a"), 10, 1.0),
             (Some("a"), 20, 2.0),
@@ -791,7 +793,7 @@ mod team_scope_tests {
                  VALUES ('key', 'm', 'p', 'success', ?, ?, 1, ?, 0, ?)",
             )
             .bind(team)
-            .bind(at.format("%Y-%m-%d %H:%M:%S").to_string())
+            .bind(at.strftime("%Y-%m-%d %H:%M:%S").to_string())
             .bind(tokens)
             .bind(cost)
             .execute(&pool)
@@ -804,7 +806,10 @@ mod team_scope_tests {
     #[tokio::test]
     async fn team_groups_and_team_filter_on_the_rollup_reads() {
         let db = seeded().await;
-        let window = (Some(Utc::now() - chrono::Duration::hours(1)), None);
+        let window = (
+            Some(jiff::Timestamp::now() - jiff::SignedDuration::from_hours(1)),
+            None,
+        );
         let everything = team_scope(&None);
 
         let top = rollup::top_usage(

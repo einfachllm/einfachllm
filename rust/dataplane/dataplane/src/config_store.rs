@@ -83,7 +83,7 @@ pub async fn bootstrap(db: &Db, dir: String) -> Result<(Stored, Config), String>
     let catalog_pending = einfachllm_core::mcp_catalog::import_allowed_tools_in(
         &mut tx,
         &catalog_servers,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     )
     .await
     .map_err(|e| format!("mcp allowed_tools import: {e}"))?;
@@ -93,7 +93,7 @@ pub async fn bootstrap(db: &Db, dir: String) -> Result<(Stored, Config), String>
     // enforced during the transition, so effective access is unchanged.
     // DB rows only — no document edit — so it shares the imports'
     // transaction and marker gating.
-    let migrated = einfachllm_core::policy::key_allowlists::run_in(&mut tx, chrono::Utc::now())
+    let migrated = einfachllm_core::policy::key_allowlists::run_in(&mut tx, jiff::Timestamp::now())
         .await
         .map_err(|e| format!("mcp key allowlist import: {e}"))?;
     if migrated > 0 {
@@ -112,7 +112,7 @@ pub async fn bootstrap(db: &Db, dir: String) -> Result<(Stored, Config), String>
     let seeded = einfachllm_core::policy::budget_seed::seed_governance(
         &mut tx,
         &seed.settings.budget_policies,
-        chrono::Utc::now(),
+        jiff::Timestamp::now(),
     )
     .await
     .map_err(|e| format!("budget policy seed: {e}"))?;

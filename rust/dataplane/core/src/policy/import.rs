@@ -21,7 +21,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use chrono::Utc;
 use serde_json::Value;
 
 use super::store::{insert_active_in, write_defaults, NewPolicy, PolicyError};
@@ -125,7 +124,7 @@ pub async fn run_in(tx: &mut dbx::Tx, config: &Config) -> Result<Report, PolicyE
     {
         return Ok(Report::default());
     }
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let mut report = Report {
         ran: true,
         ..Report::default()

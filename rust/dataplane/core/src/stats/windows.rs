@@ -5,15 +5,15 @@
 //! 43,200 rows — and because every `ValueError` here becomes a 400 with the
 //! gateway's exact message.
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::SignedDuration as Duration;
 
 /// The named windows and their spans.
 pub fn window_span(window: &str) -> Option<Duration> {
     match window {
-        "1h" => Some(Duration::hours(1)),
-        "24h" => Some(Duration::hours(24)),
-        "7d" => Some(Duration::days(7)),
-        "30d" => Some(Duration::days(30)),
+        "1h" => Some(Duration::from_hours(1)),
+        "24h" => Some(Duration::from_hours(24)),
+        "7d" => Some(Duration::from_hours(24 * 7)),
+        "30d" => Some(Duration::from_hours(24 * 30)),
         _ => None,
     }
 }
@@ -40,7 +40,10 @@ pub fn allowed_buckets(window: Option<&str>) -> &'static [&'static str] {
 }
 
 /// `since(window)`: `None` for all-time, otherwise `now - span`.
-pub fn since(window: Option<&str>, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>, String> {
+pub fn since(
+    window: Option<&str>,
+    now: jiff::Timestamp,
+) -> Result<Option<jiff::Timestamp>, String> {
     match window {
         None | Some("all") => Ok(None),
         Some(name) => match window_span(name) {
@@ -56,23 +59,23 @@ pub fn window_seconds(window: Option<&str>) -> Result<Option<f64>, String> {
     match window {
         None | Some("all") => Ok(None),
         Some(name) => match window_span(name) {
-            Some(span) => Ok(Some(span.num_milliseconds() as f64 / 1000.0)),
+            Some(span) => Ok(Some(span.as_millis() as f64 / 1000.0)),
             None => Err(format!("unknown window {}", crate::textfmt::quote(name))),
         },
     }
 }
 
 /// A resolved query range: `None` on either side means unbounded.
-pub type Range = (Option<DateTime<Utc>>, Option<DateTime<Utc>>);
+pub type Range = (Option<jiff::Timestamp>, Option<jiff::Timestamp>);
 
 /// `parse_range`: explicit bounds win over the window, a naive bound is
 /// *reinterpreted* as UTC rather than converted, and equal bounds are
 /// rejected. A lone `until` does not fall back to the window.
 pub fn parse_range(
     window: Option<&str>,
-    since_at: Option<DateTime<Utc>>,
-    until_at: Option<DateTime<Utc>>,
-    now: DateTime<Utc>,
+    since_at: Option<jiff::Timestamp>,
+    until_at: Option<jiff::Timestamp>,
+    now: jiff::Timestamp,
 ) -> Result<Range, String> {
     if since_at.is_none() && until_at.is_none() {
         return Ok((since(window, now)?, None));
@@ -117,22 +120,22 @@ pub fn resolve_bucket(window: Option<&str>, bucket: Option<&str>) -> Result<&'st
 /// `resolve_bucket_for_range`: the same rule for an explicit `since`/`until`,
 /// where what is permitted follows the span rather than a window name.
 pub fn resolve_bucket_for_range(
-    since_at: Option<DateTime<Utc>>,
-    until_at: Option<DateTime<Utc>>,
+    since_at: Option<jiff::Timestamp>,
+    until_at: Option<jiff::Timestamp>,
     bucket: Option<&str>,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<&'static str, String> {
     let span = since_at.map(|s| until_at.unwrap_or(now) - s);
     let allowed: &[&str] = match span {
         None => &["day"],
-        Some(span) if span <= Duration::hours(25) => &["day", "hour", "minute"],
-        Some(span) if span <= Duration::days(62) => &["day", "hour"],
+        Some(span) if span <= Duration::from_hours(25) => &["day", "hour", "minute"],
+        Some(span) if span <= Duration::from_hours(24 * 62) => &["day", "hour"],
         Some(_) => &["day"],
     };
     let default = match span {
         None => "day",
-        Some(span) if span <= Duration::hours(3) => "minute",
-        Some(span) if span <= Duration::days(3) => "hour",
+        Some(span) if span <= Duration::from_hours(3) => "minute",
+        Some(span) if span <= Duration::from_hours(24 * 3) => "hour",
         Some(_) => "day",
     };
     let resolved = match bucket {
@@ -159,17 +162,16 @@ pub fn resolve_bucket_for_range(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn now() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 9, 4, 12, 0, 0).unwrap()
+    fn now() -> jiff::Timestamp {
+        crate::clock::utc(2026, 9, 4, 12, 0, 0).unwrap()
     }
 
     #[test]
     fn windows_resolve_to_the_gateways_spans() {
         assert_eq!(
             since(Some("24h"), now()).unwrap(),
-            Some(Utc.with_ymd_and_hms(2026, 9, 3, 12, 0, 0).unwrap())
+            Some(crate::clock::utc(2026, 9, 3, 12, 0, 0).unwrap())
         );
         assert_eq!(since(Some("all"), now()).unwrap(), None);
         assert_eq!(since(None, now()).unwrap(), None);
@@ -198,8 +200,8 @@ mod tests {
 
     #[test]
     fn explicit_bounds_win_over_the_window_and_must_not_be_inverted() {
-        let a = Utc.with_ymd_and_hms(2026, 9, 1, 0, 0, 0).unwrap();
-        let b = Utc.with_ymd_and_hms(2026, 9, 2, 0, 0, 0).unwrap();
+        let a = crate::clock::utc(2026, 9, 1, 0, 0, 0).unwrap();
+        let b = crate::clock::utc(2026, 9, 2, 0, 0, 0).unwrap();
         assert_eq!(
             parse_range(Some("24h"), Some(a), Some(b), now()).unwrap(),
             (Some(a), Some(b))
@@ -217,19 +219,20 @@ mod tests {
         // Only the both-None case consults the window.
         assert_eq!(
             parse_range(Some("1h"), None, None, now()).unwrap(),
-            (Some(now() - Duration::hours(1)), None)
+            (Some(now() - Duration::from_hours(1)), None)
         );
     }
 
     #[test]
     fn a_span_narrows_buckets_the_way_a_window_does() {
-        let s = now() - Duration::days(40);
+        let s = now() - Duration::from_hours(24 * 40);
         assert_eq!(
             resolve_bucket_for_range(Some(s), None, Some("minute"), now()).unwrap_err(),
             "bucket 'minute' is too fine for the requested range; allowed: day, hour"
         );
         assert_eq!(
-            resolve_bucket_for_range(Some(now() - Duration::hours(2)), None, None, now()).unwrap(),
+            resolve_bucket_for_range(Some(now() - Duration::from_hours(2)), None, None, now())
+                .unwrap(),
             "minute"
         );
         // No `since` at all: day only.
@@ -244,10 +247,10 @@ mod tests {
 /// against the naive UTC string it stores, Postgres against a timestamptz
 /// literal. Same rule as `limits::cost`'s bound — the two must agree about
 /// what "since" means or a budget and its chart would disagree.
-pub fn sql_instant(db: &crate::auth::Db, at: DateTime<Utc>) -> String {
+pub fn sql_instant(db: &crate::auth::Db, at: jiff::Timestamp) -> String {
     match db {
-        crate::auth::Db::Sqlite(_) => at.format("%Y-%m-%d %H:%M:%S%.6f").to_string(),
-        crate::auth::Db::Postgres(_) => at.to_rfc3339(),
+        crate::auth::Db::Sqlite(_) => at.strftime("%Y-%m-%d %H:%M:%S%.6f").to_string(),
+        crate::auth::Db::Postgres(_) => crate::textfmt::rfc3339(at),
     }
 }
 
@@ -255,7 +258,7 @@ pub fn sql_instant(db: &crate::auth::Db, at: DateTime<Utc>) -> String {
 /// before it (the dashboard's percentage delta). `previous` shifts both
 /// bounds back by one span, which is why it closes the range at `now - span`
 /// where the current window leaves `until` open.
-pub fn range_(window: Option<&str>, previous: bool, now: DateTime<Utc>) -> Result<Range, String> {
+pub fn range_(window: Option<&str>, previous: bool, now: jiff::Timestamp) -> Result<Range, String> {
     match window {
         None | Some("all") => Ok((None, None)),
         Some(name) => match window_span(name) {

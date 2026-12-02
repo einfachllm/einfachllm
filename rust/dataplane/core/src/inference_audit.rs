@@ -52,7 +52,7 @@ pub struct InferenceAuditRecord {
     pub finish_reason: Option<String>,
     pub tokens_in: i64,
     pub tokens_out: i64,
-    pub ts: chrono::DateTime<chrono::Utc>,
+    pub ts: jiff::Timestamp,
 }
 
 /// The prompt and response a request captured, exactly as `inference_audit`
@@ -259,7 +259,7 @@ async fn write_batch(db: &Db, records: &[InferenceAuditRecord]) -> Result<(), sq
             );
             for row in records {
                 // Stored naive; the gateway treats SQLite datetimes as UTC.
-                let ts = row.ts.format("%Y-%m-%d %H:%M:%S%.6f").to_string();
+                let ts = row.ts.strftime("%Y-%m-%d %H:%M:%S%.6f").to_string();
                 bind_row(sqlx::query(crate::dbx::audited(&sql)), row)
                     .bind(&ts)
                     .execute(&mut *tx)
@@ -274,7 +274,7 @@ async fn write_batch(db: &Db, records: &[InferenceAuditRecord]) -> Result<(), sq
                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::timestamptz)"
             );
             for row in records {
-                let ts = row.ts.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string();
+                let ts = row.ts.strftime("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string();
                 bind_row(sqlx::query(crate::dbx::audited(&sql)), row)
                     .bind(&ts)
                     .execute(&mut *tx)
@@ -337,7 +337,7 @@ mod tests {
                 finish_reason: None,
                 tokens_in: 0,
                 tokens_out: 0,
-                ts: chrono::Utc::now(),
+                ts: jiff::Timestamp::now(),
             });
         }
         assert_eq!(sink.sink_stats(), (0, 2));

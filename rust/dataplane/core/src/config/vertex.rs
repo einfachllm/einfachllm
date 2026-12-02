@@ -308,7 +308,7 @@ fn sign_assertion(provider_id: &str, key: &ServiceAccountJson) -> Result<String,
     let cannot_sign = || key_error(provider_id, "has a private_key that cannot sign");
     let encoding = jsonwebtoken::EncodingKey::from_rsa_pem(key.private_key.as_bytes())
         .map_err(|_| cannot_sign())?;
-    let now = chrono::Utc::now().timestamp();
+    let now = jiff::Timestamp::now().as_second();
     let claims = serde_json::json!({
         "iss": key.client_email,
         "sub": key.client_email,

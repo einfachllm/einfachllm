@@ -17,8 +17,6 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use chrono::Utc;
-
 use super::import::{combine, DocumentEdit, ACTOR};
 use super::store::{insert_active_in, NewPolicy, PolicyError};
 use super::{body_hash, policy_id, LimitBody, PolicyBody};
@@ -86,7 +84,7 @@ pub async fn run_in(
     {
         return Ok(Report::default());
     }
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let mut report = Report {
         ran: true,
         ..Report::default()
@@ -247,7 +245,7 @@ mod tests {
                 body: &body,
                 actor: "t",
             },
-            Utc::now(),
+            jiff::Timestamp::now(),
         )
         .await
         .expect("policy");

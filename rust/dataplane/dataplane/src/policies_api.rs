@@ -23,7 +23,6 @@ use std::time::Duration;
 use axum::extract::{Path, Query, RawQuery, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -933,7 +932,7 @@ async fn budget_overview(
     use crate::budget_view::{resolve_budget, scope_windows, window_json, ResolvedBudget};
     use cost::BudgetScope;
 
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let mut rows: Vec<Value> = Vec::new();
     async fn row(
         db: &einfachllm_core::auth::Db,
@@ -942,7 +941,7 @@ async fn budget_overview(
         name: &str,
         scope: BudgetScope,
         resolved: &ResolvedBudget<'_>,
-        now: chrono::DateTime<Utc>,
+        now: jiff::Timestamp,
     ) -> Option<Value> {
         if matches!(resolved.source, "none" | "unlimited") {
             return None;
@@ -1619,7 +1618,7 @@ pub async fn create_policy(State(state): State<Arc<AppState>>, req: Request) -> 
         body: &body,
         actor: &actor,
     };
-    match store::create(&state.db, new, Utc::now()).await {
+    match store::create(&state.db, new, jiff::Timestamp::now()).await {
         Ok(policy) => {
             crate::reload::reload_from_database(&state, true, true).await;
             ctx.audit(&state, "policy.create", &policy.id, None);
@@ -1670,7 +1669,7 @@ pub async fn create_custom_budget(State(state): State<Arc<AppState>>, req: Reque
         einfachllm_core::policy::budget_seed::ORIGIN_CUSTOM,
         "Custom amount",
         &actor,
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .await;
     let (name, _, created) = match found {
@@ -1750,7 +1749,7 @@ pub async fn save_draft(
         &id,
         &body,
         ctx.principal.actor().as_str(),
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .await
     {
@@ -1794,7 +1793,7 @@ pub async fn activate_policy(
         &id,
         request.version,
         ctx.principal.actor().as_str(),
-        Utc::now(),
+        jiff::Timestamp::now(),
     )
     .await
     {
@@ -1896,7 +1895,14 @@ pub async fn deactivate_policy(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    match store::deactivate(&state.db, &id, ctx.principal.actor().as_str(), Utc::now()).await {
+    match store::deactivate(
+        &state.db,
+        &id,
+        ctx.principal.actor().as_str(),
+        jiff::Timestamp::now(),
+    )
+    .await
+    {
         Ok(()) => {
             crate::reload::reload_from_database(&state, true, true).await;
             ctx.audit(&state, "policy.deactivate", &id, None);
@@ -2186,7 +2192,7 @@ async fn impact_rows(
     // Keys carry no rate policies (D4): nothing to list, nothing to count.
     let keys_total = 0;
     let team_ids: Vec<String> = teams.iter().map(|row| row.string_("id")).collect();
-    let minute_ago = Utc::now() - chrono::Duration::seconds(60);
+    let minute_ago = jiff::Timestamp::now() - jiff::SignedDuration::from_secs(60);
     let usage = usage_last_minute(&mut tx, &team_ids, &[], minute_ago).await?;
     tx.rollback().await;
 
@@ -2328,7 +2334,7 @@ async fn tool_access_impact_rows(
         .map(|row| row.string_("n").parse().unwrap_or(0))
         .unwrap_or(0);
     let key_ids: Vec<String> = keys.iter().map(|row| row.string_("id")).collect();
-    let minute_ago = Utc::now() - chrono::Duration::seconds(60);
+    let minute_ago = jiff::Timestamp::now() - jiff::SignedDuration::from_secs(60);
     let usage = usage_last_minute(&mut tx, &[], &key_ids, minute_ago).await?;
     tx.rollback().await;
 
@@ -2385,7 +2391,7 @@ async fn usage_last_minute(
     tx: &mut dbx::Tx,
     team_ids: &[String],
     key_ids: &[String],
-    since: chrono::DateTime<chrono::Utc>,
+    since: jiff::Timestamp,
 ) -> Result<MinuteUsage, PolicyError> {
     let mut usage = MinuteUsage::default();
     let ts = tx.ts_placeholder();

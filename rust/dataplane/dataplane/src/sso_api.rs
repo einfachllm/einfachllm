@@ -32,7 +32,6 @@ use axum::extract::{Request, State};
 use axum::http::header::{HeaderValue, CONTENT_TYPE, LOCATION, SET_COOKIE};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use einfachllm_core::adminauth;
@@ -124,7 +123,7 @@ fn set_cookie(
 
 /// The clearing cookie: `Max-Age=0`
 /// plus the epoch expiry.
-fn delete_cookie_at(name: &str, path: &str, _now: DateTime<Utc>) -> String {
+fn delete_cookie_at(name: &str, path: &str, _now: jiff::Timestamp) -> String {
     format!(
         "{name}=\"\"; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path={path}; SameSite=lax",
     )
@@ -134,7 +133,7 @@ fn error_redirect(code: &str, request_id: &str) -> Response {
     let mut resp = redirect(&format!("/admin/app?sso_error={code}"), request_id);
     append_cookie(
         &mut resp,
-        &delete_cookie_at(STATE_COOKIE, "/admin/sso", Utc::now()),
+        &delete_cookie_at(STATE_COOKIE, "/admin/sso", jiff::Timestamp::now()),
     );
     resp
 }
@@ -338,7 +337,7 @@ async fn provision(
         }
     } else {
         let revoked_ts = tx.ts_placeholder();
-        let now = tx.ts_value(chrono::Utc::now());
+        let now = tx.ts_value(jiff::Timestamp::now());
         if tx
             .execute(
                 &format!(
@@ -622,7 +621,7 @@ pub async fn callback(State(state): State<Arc<AppState>>, req: Request) -> Respo
     );
     append_cookie(
         &mut resp,
-        &delete_cookie_at(STATE_COOKIE, "/admin/sso", Utc::now()),
+        &delete_cookie_at(STATE_COOKIE, "/admin/sso", jiff::Timestamp::now()),
     );
     // The gateway's echo middleware tags every response; the shared helper
     // does the same for the JSON/error paths, so tag this one too.
@@ -725,7 +724,10 @@ pub async fn logout(State(state): State<Arc<AppState>>, req: Request) -> Respons
     // hop happens.
     for name in [COOKIE_NAME, IDTOKEN_COOKIE] {
         if adminauth::cookie_value(&parts.headers, name).is_some() {
-            append_cookie(&mut resp, &delete_cookie_at(name, "/admin", Utc::now()));
+            append_cookie(
+                &mut resp,
+                &delete_cookie_at(name, "/admin", jiff::Timestamp::now()),
+            );
         }
     }
     audit(

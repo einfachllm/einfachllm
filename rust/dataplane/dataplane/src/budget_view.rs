@@ -9,7 +9,6 @@
 //! `spend: null` instead of a zero: an overview that claims a budget is
 //! untouched while the database is unreachable would lie.
 
-use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
 use einfachllm_core::auth::Db;
@@ -122,7 +121,7 @@ pub(crate) fn window_json(
     period: Period,
     label: &str,
     spent: Option<f64>,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Value {
     let calendar = period == Period::CalendarMonth;
     let share = spent.map(|spent| {
@@ -156,7 +155,7 @@ pub(crate) async fn scope_windows(
     db: &Db,
     scope: &BudgetScope,
     body: &BudgetBody,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Vec<Value> {
     let mut out = Vec::with_capacity(body.windows.len());
     for window in &body.windows {
@@ -190,7 +189,7 @@ pub(crate) async fn budget_json(
     db: &Db,
     scope: &BudgetScope,
     resolved: &ResolvedBudget<'_>,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Value {
     let windows = match resolved.body {
         Some(body) => scope_windows(db, scope, body, now).await,
@@ -250,10 +249,9 @@ pub(crate) fn binding(scopes: &[(&str, &Value)]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
 
-    fn now() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2026, 11, 18, 10, 0, 0).unwrap()
+    fn now() -> jiff::Timestamp {
+        einfachllm_core::clock::utc(2026, 11, 18, 10, 0, 0).unwrap()
     }
 
     #[test]

@@ -425,7 +425,7 @@ async fn start_flow(
         &state.master_key,
         &server.id,
         &actor,
-        chrono::Utc::now().timestamp(),
+        jiff::Timestamp::now().as_second(),
     );
     let mut query = vec![
         ("response_type", "code".to_owned()),
@@ -500,7 +500,7 @@ pub async fn callback(
             &state.master_key,
             &server_id,
             state_param,
-            chrono::Utc::now().timestamp(),
+            jiff::Timestamp::now().as_second(),
         ),
         _ => None,
     };
@@ -686,7 +686,7 @@ async fn store_token(
     user_id: Option<&str>,
     access: &str,
     refresh: Option<String>,
-    expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    expires_at: Option<jiff::Timestamp>,
 ) -> Result<(), String> {
     use einfachllm_core::dbx::{self, Val};
     let sealed_access =
@@ -702,14 +702,14 @@ async fn store_token(
     let mut tx = dbx::begin(&state.db)
         .await
         .map_err(|err| format!("token store unavailable: {err}"))?;
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let postgres = tx.is_postgres();
-    let ts = |at: Option<chrono::DateTime<chrono::Utc>>| {
+    let ts = |at: Option<jiff::Timestamp>| {
         at.map(|at| {
             if postgres {
-                at.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string()
+                at.strftime("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string()
             } else {
-                at.format("%Y-%m-%d %H:%M:%S%.6f").to_string()
+                at.strftime("%Y-%m-%d %H:%M:%S%.6f").to_string()
             }
         })
     };

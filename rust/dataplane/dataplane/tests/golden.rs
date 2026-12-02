@@ -371,7 +371,7 @@ fn callback_as(name: &'static str, server_id: &str, actor: &'static str) -> Case
         MASTER_KEY,
         server_id,
         actor,
-        chrono::Utc::now().timestamp(),
+        jiff::Timestamp::now().as_second(),
     );
     let path: &'static str = Box::leak(
         format!("/admin/mcp/{server_id}/oauth/callback?state={csrf}&code=user-code")

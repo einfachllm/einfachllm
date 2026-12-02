@@ -1392,7 +1392,7 @@ mod tests {
             http_client(),
         );
         siem.record(Event {
-            ts: chrono::Utc::now(),
+            ts: jiff::Timestamp::now(),
             status: "success",
             actor: "a".to_owned(),
             action: "key.mint".to_owned(),

@@ -28,7 +28,6 @@ use std::sync::Arc;
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
 use einfachllm_core::auth::{Db, RowLike};
@@ -124,10 +123,8 @@ fn ratio(part: i64, whole: i64) -> f64 {
     }
 }
 
-fn parse_ts(raw: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(&api_datetime(raw))
-        .ok()
-        .map(|t| t.with_timezone(&Utc))
+fn parse_ts(raw: &str) -> Option<jiff::Timestamp> {
+    einfachllm_core::textfmt::parse_rfc3339(&api_datetime(raw))
 }
 
 /// The per-session aggregate select list shared by the two sides of the
@@ -215,7 +212,7 @@ fn session_json(row: &dyn RowLike) -> Value {
 fn usage_filters(
     db: &Db,
     sf: &ScopeFilter,
-    range: (Option<DateTime<Utc>>, Option<DateTime<Utc>>),
+    range: (Option<jiff::Timestamp>, Option<jiff::Timestamp>),
     team: Option<&str>,
 ) -> Vec<String> {
     let mut filters = vec![stats::is_served(db).to_owned()];
@@ -228,7 +225,7 @@ fn usage_filters(
 fn outcome_filters(
     db: &Db,
     sf: &ScopeFilter,
-    range: (Option<DateTime<Utc>>, Option<DateTime<Utc>>),
+    range: (Option<jiff::Timestamp>, Option<jiff::Timestamp>),
     team: Option<&str>,
 ) -> Vec<String> {
     let mut filters = sf.visibility_on("tool_results");
@@ -248,12 +245,12 @@ async fn preamble(
     (
         String,
         ScopeFilter,
-        (Option<DateTime<Utc>>, Option<DateTime<Utc>>),
+        (Option<jiff::Timestamp>, Option<jiff::Timestamp>),
     ),
     Response,
 > {
     let ctx = require(state, headers, path, Permission::CostsRead).await?;
-    let range = resolve_range(&q.range_query(), Utc::now())
+    let range = resolve_range(&q.range_query(), jiff::Timestamp::now())
         .map_err(|msg| bad_request(&msg, &ctx.request_id))?;
     let sf = scope_filter(state, &ctx.principal)
         .await
@@ -603,8 +600,9 @@ pub async fn session_detail(
     let mut turns = Vec::with_capacity(rows.len());
     let mut models: BTreeMap<String, (i64, i64, f64)> = BTreeMap::new();
     let mut agents: Vec<String> = Vec::new();
-    let mut prev_end: Option<DateTime<Utc>> = None;
-    let (mut first, mut last_end): (Option<DateTime<Utc>>, Option<DateTime<Utc>>) = (None, None);
+    let mut prev_end: Option<jiff::Timestamp> = None;
+    let (mut first, mut last_end): (Option<jiff::Timestamp>, Option<jiff::Timestamp>) =
+        (None, None);
     let (mut client_ms, mut model_ms) = (0i64, 0i64);
     let mut totals = (0i64, 0i64, 0i64, 0i64, 0i64, 0.0f64, 0i64, 0i64, 0i64);
     for row in &rows {
@@ -613,7 +611,7 @@ pub async fn session_detail(
         let latency = row.opt_i64("latency_ms").unwrap_or(0).max(0);
         let gap = match (prev_end, start) {
             (Some(prev), Some(start)) => {
-                Some((start - prev).num_milliseconds()).filter(|gap| *gap >= 0)
+                Some((start - prev).as_millis() as i64).filter(|gap| *gap >= 0)
             }
             _ => None,
         };
@@ -624,7 +622,7 @@ pub async fn session_detail(
         turn["tools_requested"] = json!(requested_by_turn.remove(&rid).unwrap_or_default());
         turn["tool_results"] = json!(results_by_turn.remove(&rid).unwrap_or_default());
         if let Some(start) = start {
-            let end = start + chrono::Duration::milliseconds(latency);
+            let end = start + jiff::SignedDuration::from_millis(latency);
             first = Some(first.map_or(start, |f| f.min(start)));
             last_end = Some(last_end.map_or(end, |l| l.max(end)));
             prev_end = Some(prev_end.map_or(end, |p| p.max(end)));
@@ -668,10 +666,10 @@ pub async fn session_detail(
         calls(b).cmp(&calls(a))
     });
     let summary = json!({
-        "first_ts": first.map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
-        "last_ts": last_end.map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
+        "first_ts": first.map(einfachllm_core::textfmt::rfc3339_millis_z),
+        "last_ts": last_end.map(einfachllm_core::textfmt::rfc3339_millis_z),
         "duration_ms": match (first, last_end) {
-            (Some(f), Some(l)) => (l - f).num_milliseconds(),
+            (Some(f), Some(l)) => (l - f).as_millis() as i64,
             _ => 0,
         },
         "model_ms": model_ms,

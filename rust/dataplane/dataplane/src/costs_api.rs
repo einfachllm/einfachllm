@@ -17,7 +17,6 @@ use std::sync::Arc;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use chrono::Utc;
 use serde_json::{json, Value};
 
 use einfachllm_core::dbx::all_rows;
@@ -151,7 +150,7 @@ pub async fn usage_summary(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let range = match crate::stats_api::resolve_range(&q, now) {
         Ok(range) => range,
         Err(msg) => return bad_request(&msg, &ctx.request_id),
@@ -197,7 +196,7 @@ async fn budgets_for(
     use einfachllm_core::limits::cost::BudgetScope;
 
     let snapshot = state.current_config();
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let mut lines: Vec<Value> = Vec::new();
     let mut push = |level: &str, id: String, name: String, budget: Value| {
         // `none`/`unlimited` carry nothing to burn against.
@@ -310,7 +309,7 @@ pub async fn usage_timeseries(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let range = match crate::stats_api::resolve_range(&q, now) {
         Ok(range) => range,
         Err(msg) => return bad_request(&msg, &ctx.request_id),
@@ -354,7 +353,7 @@ pub async fn usage_models(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let range = match crate::stats_api::resolve_range(&q, now) {
         Ok(range) => range,
         Err(msg) => return bad_request(&msg, &ctx.request_id),
@@ -418,7 +417,7 @@ pub async fn usage_sessions(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let range = match crate::stats_api::resolve_range(&q, now) {
         Ok(range) => range,
         Err(msg) => return bad_request(&msg, &ctx.request_id),
@@ -630,7 +629,7 @@ pub async fn request_logs(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let sq = StatsQuery {
         window: q.window.clone(),
         since: q.since.clone(),

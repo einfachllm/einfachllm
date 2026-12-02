@@ -67,7 +67,7 @@ pub fn issue_session(master: &str, subject: &str, now: Option<i64>) -> String {
 /// Mint a millisecond-granular `v3` session token (`now_ms`: epoch millis
 /// override for tests; `None` = current UTC time).
 pub fn issue_session_ms(master: &str, subject: &str, now_ms: Option<i64>) -> String {
-    let issued_at_ms = now_ms.unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+    let issued_at_ms = now_ms.unwrap_or_else(|| jiff::Timestamp::now().as_millisecond());
     let payload = format!("{PREFIX_V3}.{subject}.{issued_at_ms}");
     format!("{payload}.{}", sign(&payload, master))
 }
@@ -93,7 +93,7 @@ pub fn verify_session_issued_ms(
     master: &str,
     now_ms: Option<i64>,
 ) -> Option<(String, i64)> {
-    let current_ms = now_ms.unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+    let current_ms = now_ms.unwrap_or_else(|| jiff::Timestamp::now().as_millisecond());
     let (head, tail) = token.split_once('.')?;
     if (head != PREFIX_V2 && head != PREFIX_V3) || tail.is_empty() {
         return None;

@@ -110,7 +110,7 @@ fn code_at(key: &[u8], counter: u64) -> String {
 /// window, and newer than a counter the enrolment consumed).
 #[cfg(any(test, feature = "test-util"))]
 pub fn code_for(secret: &str, step_offset: i64) -> Option<String> {
-    let counter = chrono::Utc::now().timestamp() / STEP_SECONDS + step_offset;
+    let counter = jiff::Timestamp::now().as_second() / STEP_SECONDS + step_offset;
     Some(code_at(
         &decode_base32(secret)?,
         u64::try_from(counter).ok()?,
@@ -124,7 +124,7 @@ pub fn verify_code(secret: &str, code: &str, last_counter: i64, now: Option<i64>
     if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let current = now.unwrap_or_else(|| chrono::Utc::now().timestamp()) / STEP_SECONDS;
+    let current = now.unwrap_or_else(|| jiff::Timestamp::now().as_second()) / STEP_SECONDS;
     let key = decode_base32(secret)?;
     for counter in (current - DRIFT_STEPS)..=(current + DRIFT_STEPS) {
         if counter <= last_counter || counter < 0 {

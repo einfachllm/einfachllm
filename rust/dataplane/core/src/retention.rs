@@ -113,7 +113,7 @@ pub fn spawn(db: std::sync::Arc<Db>, audit: std::sync::Arc<Audit>, policies: Vec
 
 /// One purge cycle. Returns the number of rows deleted.
 pub async fn purge_once(db: &Db, audit: &Audit, policy: &Policy) -> Result<i64, sqlx::Error> {
-    let mut cutoff = chrono::Utc::now() - chrono::Duration::days(policy.retention_days);
+    let mut cutoff = crate::clock::add_days(jiff::Timestamp::now(), -policy.retention_days);
     if let Some(name) = policy.archive_watermark {
         match archived_up_to(db, name).await? {
             // Fail closed: with no watermark the archive has shipped nothing,
@@ -160,14 +160,14 @@ pub async fn purge_once(db: &Db, audit: &Audit, policy: &Policy) -> Result<i64, 
 async fn delete_chunks(
     db: &Db,
     policy: &Policy,
-    cutoff: chrono::DateTime<chrono::Utc>,
+    cutoff: jiff::Timestamp,
 ) -> Result<i64, sqlx::Error> {
     let mut deleted = 0i64;
     loop {
         let chunk = match db {
             Db::Sqlite(pool) => {
                 let mut tx = pool.begin().await?;
-                let ts = cutoff.format("%Y-%m-%d %H:%M:%S%.6f").to_string();
+                let ts = cutoff.strftime("%Y-%m-%d %H:%M:%S%.6f").to_string();
                 let selector = chunk_selector(policy, "?1");
                 let sql = format!("DELETE FROM {} WHERE id IN ({selector})", policy.table);
                 let result = sqlx::query(crate::dbx::audited(&sql))
@@ -195,7 +195,7 @@ async fn delete_chunks(
                 }
                 let selector = chunk_selector(policy, "$1::timestamptz");
                 let sql = format!("DELETE FROM {} WHERE id IN ({selector})", policy.table);
-                let ts = cutoff.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string();
+                let ts = cutoff.strftime("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string();
                 let result = sqlx::query(crate::dbx::audited(&sql))
                     .bind(&ts)
                     .execute(&mut *tx)
@@ -221,14 +221,14 @@ async fn clear_chunks(
     db: &Db,
     policy: &Policy,
     pseudonymize: &Pseudonymize,
-    cutoff: chrono::DateTime<chrono::Utc>,
+    cutoff: jiff::Timestamp,
 ) -> Result<i64, sqlx::Error> {
     let mut cleared = 0i64;
     loop {
         let chunk = match db {
             Db::Sqlite(pool) => {
                 let mut tx = pool.begin().await?;
-                let ts = cutoff.format("%Y-%m-%d %H:%M:%S%.6f").to_string();
+                let ts = cutoff.strftime("%Y-%m-%d %H:%M:%S%.6f").to_string();
                 let sql = clear_sql(policy.table, pseudonymize, "?1");
                 let result = sqlx::query(crate::dbx::audited(&sql))
                     .bind(&ts)
@@ -251,7 +251,7 @@ async fn clear_chunks(
                     break;
                 }
                 let sql = clear_sql(policy.table, pseudonymize, "$1::timestamptz");
-                let ts = cutoff.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string();
+                let ts = cutoff.strftime("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string();
                 let result = sqlx::query(crate::dbx::audited(&sql))
                     .bind(&ts)
                     .execute(&mut *tx)
@@ -301,10 +301,7 @@ fn chunk_selector(policy: &Policy, placeholder: &str) -> String {
 /// `rollup_watermarks.watermark` for `name`, in the archive's own format
 /// (`%Y-%m-%dT%H:%M:%S`, always UTC, no offset and no subseconds — the one
 /// string the archive and the purge agree on).
-async fn archived_up_to(
-    db: &Db,
-    name: &str,
-) -> Result<Option<chrono::DateTime<chrono::Utc>>, sqlx::Error> {
+async fn archived_up_to(db: &Db, name: &str) -> Result<Option<jiff::Timestamp>, sqlx::Error> {
     let sql = "SELECT watermark FROM rollup_watermarks WHERE name = ?1";
     let raw: Option<String> = match db {
         Db::Sqlite(pool) => {
@@ -323,15 +320,14 @@ async fn archived_up_to(
     Ok(raw.and_then(|text| parse_watermark(&text)))
 }
 
-pub fn parse_watermark(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
-    chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S")
-        .ok()
-        .map(|naive| naive.and_utc())
+pub fn parse_watermark(text: &str) -> Option<jiff::Timestamp> {
+    let naive = jiff::civil::DateTime::strptime("%Y-%m-%dT%H:%M:%S", text).ok()?;
+    jiff::tz::Offset::UTC.to_timestamp(naive).ok()
 }
 
 /// `_fmt`: how the archive writes a watermark back.
-pub fn format_watermark(ts: chrono::DateTime<chrono::Utc>) -> String {
-    ts.format("%Y-%m-%dT%H:%M:%S").to_string()
+pub fn format_watermark(ts: jiff::Timestamp) -> String {
+    ts.strftime("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
 #[cfg(test)]
@@ -388,11 +384,11 @@ mod tests {
             .unwrap();
         let db = std::sync::Arc::new(Db::Sqlite(pool.clone()));
         crate::schema::migrate(&db).await.unwrap();
-        let old = (chrono::Utc::now() - chrono::Duration::days(400))
-            .format("%Y-%m-%d %H:%M:%S%.6f")
+        let old = (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * 400))
+            .strftime("%Y-%m-%d %H:%M:%S%.6f")
             .to_string();
-        let new = chrono::Utc::now()
-            .format("%Y-%m-%d %H:%M:%S%.6f")
+        let new = jiff::Timestamp::now()
+            .strftime("%Y-%m-%d %H:%M:%S%.6f")
             .to_string();
         for (task, at) in [("t-old", &old), ("t-new", &new)] {
             sqlx::query(
@@ -479,9 +475,7 @@ mod tests {
 
     #[test]
     fn the_watermark_format_round_trips_and_rejects_other_shapes() {
-        let ts = chrono::DateTime::parse_from_rfc3339("2026-09-05T13:45:07Z")
-            .expect("ts")
-            .with_timezone(&chrono::Utc);
+        let ts: jiff::Timestamp = "2026-09-05T13:45:07Z".parse().expect("ts");
         assert_eq!(format_watermark(ts), "2026-09-05T13:45:07");
         assert_eq!(parse_watermark("2026-09-05T13:45:07"), Some(ts));
         // The rollup's own watermark shares this column but not this format;

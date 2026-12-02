@@ -281,8 +281,8 @@ async fn expired_a2a_tasks_lose_their_key_and_keep_their_owner_on_postgres() {
     let db = std::sync::Arc::new(Db::Postgres(pool.clone()));
     schema::migrate(&db).await.expect("migrate");
     for (task, age_days) in [("t-old", 400i64), ("t-new", 0)] {
-        let at = (chrono::Utc::now() - chrono::Duration::days(age_days))
-            .format("%Y-%m-%d %H:%M:%S%.6f+00:00")
+        let at = (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * age_days))
+            .strftime("%Y-%m-%d %H:%M:%S%.6f+00:00")
             .to_string();
         sqlx::query(
             "INSERT INTO a2a_tasks (agent_id, task_id, api_key_id, team_id, org_id, \

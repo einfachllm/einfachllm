@@ -15,11 +15,7 @@ all-features = true
 
 [advisories]
 version = 2
-ignore = [
-    # chrono is unmaintained (no vulnerability). Migrating to time/jiff is
-    # tracked separately. Reviewed 2026-12-01.
-    { id = "RUSTSEC-2026-0543", reason = "unmaintained, no known vulnerability; migration tracked" },
-]
+ignore = []
 
 [licenses]
 version = 2

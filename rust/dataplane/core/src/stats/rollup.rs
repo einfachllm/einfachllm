@@ -24,8 +24,6 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Datelike, Duration, TimeZone, Timelike, Utc};
-
 use crate::auth::{Db, RowLike};
 
 /// The single watermark row the usage aggregator maintains.
@@ -34,37 +32,31 @@ pub const WATERMARK_NAME: &str = "usage_hourly";
 const BUCKET_FMT: &str = "%Y-%m-%d %H:00";
 
 /// `_fmt`: an instant as a rollup bucket key.
-pub fn fmt_bucket(at: DateTime<Utc>) -> String {
-    at.format(BUCKET_FMT).to_string()
+pub fn fmt_bucket(at: jiff::Timestamp) -> String {
+    at.strftime(BUCKET_FMT).to_string()
 }
 
 /// `_parse`: a bucket key back to its instant. The stored form is
 /// `%Y-%m-%d %H:00`, which `_parse` reads with `%Y-%m-%d %H:%M`.
-fn parse_bucket(raw: &str) -> Option<DateTime<Utc>> {
-    chrono::NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M")
-        .ok()
-        .and_then(|naive| Utc.from_utc_datetime(&naive).into())
+fn parse_bucket(raw: &str) -> Option<jiff::Timestamp> {
+    crate::clock::parse_naive(raw, "%Y-%m-%d %H:%M")
 }
 
-fn floor_hour(at: DateTime<Utc>) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(at.year(), at.month(), at.day(), at.hour(), 0, 0)
-        .single()
-        .unwrap_or(at)
-}
+use crate::clock::floor_hour;
 
-fn ceil_hour(at: DateTime<Utc>) -> DateTime<Utc> {
+fn ceil_hour(at: jiff::Timestamp) -> jiff::Timestamp {
     let floored = floor_hour(at);
     if floored == at {
         floored
     } else {
-        floored + Duration::hours(1)
+        floored + jiff::SignedDuration::from_hours(1)
     }
 }
 
 /// `watermark()`: how far the aggregator has closed, or `None` when it has
 /// never run (rollup disabled, or the first cycle still pending) — in which
 /// case every read falls back to raw.
-pub async fn watermark(db: &Db) -> Result<Option<DateTime<Utc>>, sqlx::Error> {
+pub async fn watermark(db: &Db) -> Result<Option<jiff::Timestamp>, sqlx::Error> {
     let sql = format!("SELECT watermark FROM rollup_watermarks WHERE name = '{WATERMARK_NAME}'");
     let rows = crate::dbx::all_rows(db, &sql).await?;
     Ok(rows
@@ -75,20 +67,20 @@ pub async fn watermark(db: &Db) -> Result<Option<DateTime<Utc>>, sqlx::Error> {
 }
 
 /// One raw range of a split: `[lo, hi)`, either bound open.
-pub type RawRange = (Option<DateTime<Utc>>, Option<DateTime<Utc>>);
+pub type RawRange = (Option<jiff::Timestamp>, Option<jiff::Timestamp>);
 
 /// A window split at the watermark. `rollup_hi == None` means no rollup part
 /// at all and the whole window reads raw.
 #[derive(Debug, PartialEq)]
 pub struct Split {
-    pub rollup_lo: Option<DateTime<Utc>>,
-    pub rollup_hi: Option<DateTime<Utc>>,
+    pub rollup_lo: Option<jiff::Timestamp>,
+    pub rollup_hi: Option<jiff::Timestamp>,
     pub raw_ranges: Vec<RawRange>,
 }
 
 impl Split {
     /// The whole window read raw — what a deployment with no watermark gets.
-    pub fn all_raw(since: Option<DateTime<Utc>>, until: Option<DateTime<Utc>>) -> Self {
+    pub fn all_raw(since: Option<jiff::Timestamp>, until: Option<jiff::Timestamp>) -> Self {
         Split {
             rollup_lo: None,
             rollup_hi: None,
@@ -99,9 +91,9 @@ impl Split {
 
 /// `_split`.
 pub fn split(
-    since: Option<DateTime<Utc>>,
-    until: Option<DateTime<Utc>>,
-    mark: DateTime<Utc>,
+    since: Option<jiff::Timestamp>,
+    until: Option<jiff::Timestamp>,
+    mark: jiff::Timestamp,
 ) -> Split {
     let lo = since.map(ceil_hour);
     let hi = match until {
@@ -227,7 +219,7 @@ impl Sums {
 }
 
 /// The raw-side window predicate for one part of a split.
-fn raw_window(db: &Db, lo: Option<DateTime<Utc>>, hi: Option<DateTime<Utc>>) -> Vec<String> {
+fn raw_window(db: &Db, lo: Option<jiff::Timestamp>, hi: Option<jiff::Timestamp>) -> Vec<String> {
     let mut parts = Vec::new();
     if let Some(lo) = lo {
         parts.push(format!(
@@ -245,7 +237,7 @@ fn raw_window(db: &Db, lo: Option<DateTime<Utc>>, hi: Option<DateTime<Utc>>) -> 
 }
 
 /// `_rollup_range`: the rollup's bucket predicate, a text comparison.
-fn rollup_window(lo: Option<DateTime<Utc>>, hi: DateTime<Utc>) -> Vec<String> {
+fn rollup_window(lo: Option<jiff::Timestamp>, hi: jiff::Timestamp) -> Vec<String> {
     let mut parts = Vec::new();
     if let Some(lo) = lo {
         parts.push(format!("r.bucket >= {}", super::lit(&fmt_bucket(lo))));
@@ -365,8 +357,8 @@ impl Scope {
 /// `rollup.summary`: the sixteen-field summary, rollup-merged.
 pub async fn summary(
     db: &Db,
-    since: Option<DateTime<Utc>>,
-    until: Option<DateTime<Utc>>,
+    since: Option<jiff::Timestamp>,
+    until: Option<jiff::Timestamp>,
     scope: &Scope,
 ) -> Result<Sums, sqlx::Error> {
     let split = plan(db, since, until, scope).await?;
@@ -394,8 +386,8 @@ pub async fn summary(
 /// expressible in the rollup or the aggregator has never run.
 async fn plan(
     db: &Db,
-    since: Option<DateTime<Utc>>,
-    until: Option<DateTime<Utc>>,
+    since: Option<jiff::Timestamp>,
+    until: Option<jiff::Timestamp>,
     scope: &Scope,
 ) -> Result<Split, sqlx::Error> {
     if !scope.rollup_capable {
@@ -500,8 +492,8 @@ fn rollup_timeseries_sql(bucket: &str, filters: &[String]) -> String {
 /// raw wholesale — the rollup holds closed hours only.
 pub async fn timeseries(
     db: &Db,
-    since: Option<DateTime<Utc>>,
-    until: Option<DateTime<Utc>>,
+    since: Option<jiff::Timestamp>,
+    until: Option<jiff::Timestamp>,
     bucket: &str,
     scope: &Scope,
 ) -> Result<Vec<(String, Cell)>, sqlx::Error> {
@@ -660,8 +652,8 @@ pub async fn top_usage(
     db: &Db,
     raw_column: &str,
     rollup_column: &str,
-    since: Option<DateTime<Utc>>,
-    until: Option<DateTime<Utc>>,
+    since: Option<jiff::Timestamp>,
+    until: Option<jiff::Timestamp>,
     limit: i64,
     scope: &Scope,
 ) -> Result<Vec<(String, TopSums)>, sqlx::Error> {
@@ -877,7 +869,7 @@ pub struct SeriesQuery<'a> {
 /// arrays positionally.
 pub async fn grouped_series(
     db: &Db,
-    window: (Option<DateTime<Utc>>, Option<DateTime<Utc>>),
+    window: (Option<jiff::Timestamp>, Option<jiff::Timestamp>),
     q: &SeriesQuery<'_>,
     scope: &Scope,
 ) -> Result<Result<serde_json::Value, String>, sqlx::Error> {
@@ -1006,8 +998,8 @@ pub async fn grouped_series(
 mod tests {
     use super::*;
 
-    fn at(s: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+    fn at(s: &str) -> jiff::Timestamp {
+        s.parse().unwrap()
     }
 
     #[test]

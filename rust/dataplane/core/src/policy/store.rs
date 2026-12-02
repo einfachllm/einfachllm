@@ -5,8 +5,6 @@
 //! schema, not only by the handlers here, so a race loses with a conflict
 //! instead of leaving a policy with two active versions.
 
-use chrono::{DateTime, Utc};
-
 use super::{ActivePolicy, PolicyBody, PolicySnapshot, KIND_BUDGET, KIND_LIMIT, KIND_TOOL_ACCESS};
 use crate::auth::Db;
 use crate::config::schema::{DefaultLimitPolicies, UNLIMITED_POLICY};
@@ -277,7 +275,7 @@ pub struct NewPolicy<'a> {
 pub async fn create(
     db: &Db,
     new: NewPolicy<'_>,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<PolicyRecord, PolicyError> {
     new.body.validate()?;
     let mut tx = dbx::begin(db).await?;
@@ -337,7 +335,7 @@ pub async fn save_draft(
     id: &str,
     body: &PolicyBody,
     actor: &str,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<VersionRecord, PolicyError> {
     body.validate()?;
     let mut tx = dbx::begin(db).await?;
@@ -447,7 +445,7 @@ pub async fn activate(
     id: &str,
     version: Option<i64>,
     actor: &str,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<VersionRecord, PolicyError> {
     let mut tx = dbx::begin(db).await?;
     let is_pg = tx.is_postgres();
@@ -546,7 +544,7 @@ pub async fn deactivate(
     db: &Db,
     id: &str,
     actor: &str,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<(), PolicyError> {
     let mut tx = dbx::begin(db).await?;
     let ts = tx.ts_placeholder();
@@ -952,7 +950,7 @@ pub async fn set_tool_access_default(
 pub(crate) async fn insert_active_in(
     tx: &mut dbx::Tx,
     new: NewPolicy<'_>,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<(), PolicyError> {
     new.body.validate_values()?;
     let ts = tx.ts_placeholder();
@@ -1026,7 +1024,9 @@ mod tests {
             body: &body,
             actor: "tester",
         };
-        super::create(db, new, Utc::now()).await.expect("created")
+        super::create(db, new, jiff::Timestamp::now())
+            .await
+            .expect("created")
     }
 
     #[tokio::test]
@@ -1050,7 +1050,7 @@ mod tests {
     async fn activate_supersedes_the_previous_version_and_bumps_the_revision() {
         let db = db().await;
         create(&db, "p1", "house", 10).await;
-        let first = activate(&db, "p1", None, "tester", Utc::now())
+        let first = activate(&db, "p1", None, "tester", jiff::Timestamp::now())
             .await
             .expect("activated");
         assert_eq!((first.version, first.status.as_str()), (1, "active"));
@@ -1065,14 +1065,14 @@ mod tests {
             "p1",
             &PolicyBody::Rate(body(20)),
             "tester2",
-            Utc::now(),
+            jiff::Timestamp::now(),
         )
         .await
         .expect("draft");
         assert_eq!(draft.version, 2);
         assert_eq!(draft.parent_version, Some(1));
 
-        let second = activate(&db, "p1", None, "tester", Utc::now())
+        let second = activate(&db, "p1", None, "tester", jiff::Timestamp::now())
             .await
             .expect("activated");
         assert_eq!((second.version, second.status.as_str()), (2, "active"));
@@ -1089,9 +1089,15 @@ mod tests {
     async fn a_saved_draft_is_updated_in_place_not_versioned_again() {
         let db = db().await;
         create(&db, "p1", "house", 10).await;
-        let updated = save_draft(&db, "p1", &PolicyBody::Rate(body(5)), "tester", Utc::now())
-            .await
-            .expect("draft");
+        let updated = save_draft(
+            &db,
+            "p1",
+            &PolicyBody::Rate(body(5)),
+            "tester",
+            jiff::Timestamp::now(),
+        )
+        .await
+        .expect("draft");
         assert_eq!(updated.version, 1);
         assert_eq!(updated.body.as_rate().unwrap().rpm, Some(5));
         let (_, versions) = get(&db, "p1").await.expect("get");
@@ -1102,16 +1108,22 @@ mod tests {
     async fn a_rollback_reactivates_a_superseded_version() {
         let db = db().await;
         create(&db, "p1", "house", 10).await;
-        activate(&db, "p1", None, "tester", Utc::now())
+        activate(&db, "p1", None, "tester", jiff::Timestamp::now())
             .await
             .expect("v1");
-        save_draft(&db, "p1", &PolicyBody::Rate(body(20)), "tester", Utc::now())
-            .await
-            .expect("v2 draft");
-        activate(&db, "p1", None, "tester", Utc::now())
+        save_draft(
+            &db,
+            "p1",
+            &PolicyBody::Rate(body(20)),
+            "tester",
+            jiff::Timestamp::now(),
+        )
+        .await
+        .expect("v2 draft");
+        activate(&db, "p1", None, "tester", jiff::Timestamp::now())
             .await
             .expect("v2");
-        let rolled_back = activate(&db, "p1", Some(1), "tester", Utc::now())
+        let rolled_back = activate(&db, "p1", Some(1), "tester", jiff::Timestamp::now())
             .await
             .expect("rollback");
         assert_eq!(
@@ -1133,10 +1145,10 @@ mod tests {
     async fn activating_the_active_version_is_a_conflict() {
         let db = db().await;
         create(&db, "p1", "house", 10).await;
-        activate(&db, "p1", None, "tester", Utc::now())
+        activate(&db, "p1", None, "tester", jiff::Timestamp::now())
             .await
             .expect("v1");
-        let err = activate(&db, "p1", Some(1), "tester", Utc::now())
+        let err = activate(&db, "p1", Some(1), "tester", jiff::Timestamp::now())
             .await
             .expect_err("already active");
         assert!(matches!(err, PolicyError::Conflict(_)), "{err}");
@@ -1147,17 +1159,19 @@ mod tests {
     async fn deactivate_archives_the_active_version_and_stops_enforcing_it() {
         let db = db().await;
         create(&db, "p1", "house", 10).await;
-        activate(&db, "p1", None, "tester", Utc::now())
+        activate(&db, "p1", None, "tester", jiff::Timestamp::now())
             .await
             .expect("v1");
-        deactivate(&db, "p1", "tester", Utc::now())
+        deactivate(&db, "p1", "tester", jiff::Timestamp::now())
             .await
             .expect("deactivated");
         assert!(active(&db).await.expect("active").is_empty());
         assert_eq!(revision(&db).await.expect("revision"), 3);
         let (_, versions) = get(&db, "p1").await.expect("get");
         assert_eq!(versions[0].status, "archived");
-        assert!(deactivate(&db, "p1", "tester", Utc::now()).await.is_err());
+        assert!(deactivate(&db, "p1", "tester", jiff::Timestamp::now())
+            .await
+            .is_err());
     }
 
     #[tokio::test]
@@ -1172,7 +1186,7 @@ mod tests {
             body: &duplicate_body,
             actor: "tester",
         };
-        let err = super::create(&db, duplicate, Utc::now())
+        let err = super::create(&db, duplicate, jiff::Timestamp::now())
             .await
             .expect_err("duplicate");
         assert!(matches!(err, PolicyError::Conflict(_)), "{err}");
@@ -1181,7 +1195,7 @@ mod tests {
             "nope",
             &PolicyBody::Rate(body(1)),
             "tester",
-            Utc::now(),
+            jiff::Timestamp::now(),
         )
         .await
         .expect_err("missing");
@@ -1199,7 +1213,7 @@ mod tests {
             body: &empty,
             actor: "tester",
         };
-        let err = super::create(&db, new, Utc::now())
+        let err = super::create(&db, new, jiff::Timestamp::now())
             .await
             .expect_err("invalid");
         assert!(matches!(err, PolicyError::Invalid(_)), "{err}");
@@ -1328,7 +1342,9 @@ mod tests {
             body: &ta_body,
             actor: "tester",
         };
-        let policy = super::create(&db, new, Utc::now()).await.expect("created");
+        let policy = super::create(&db, new, jiff::Timestamp::now())
+            .await
+            .expect("created");
         assert_eq!(policy.kind, KIND_TOOL_ACCESS);
         assert_eq!(policy.draft.as_ref().unwrap().body, ta_body);
         // The rate name set does not carry it; the tool-access one does.
@@ -1337,7 +1353,7 @@ mod tests {
         assert_eq!(snap.tool_access_names, ["github-only"]);
         assert!(snap.active.is_empty());
 
-        activate(&db, "ta1", None, "tester", Utc::now())
+        activate(&db, "ta1", None, "tester", jiff::Timestamp::now())
             .await
             .expect("activated");
         let snap = snapshot(&db).await.expect("snapshot");
@@ -1345,9 +1361,15 @@ mod tests {
         assert_eq!(snap.active[0].body, ta_body);
 
         // A rate body cannot be saved onto a tool_access policy.
-        let err = save_draft(&db, "ta1", &PolicyBody::Rate(body(1)), "tester", Utc::now())
-            .await
-            .expect_err("kind mismatch");
+        let err = save_draft(
+            &db,
+            "ta1",
+            &PolicyBody::Rate(body(1)),
+            "tester",
+            jiff::Timestamp::now(),
+        )
+        .await
+        .expect_err("kind mismatch");
         assert!(matches!(err, PolicyError::Invalid(_)), "{err}");
         // A tool_access draft updates in place, like a rate one.
         let edited = PolicyBody::ToolAccess(ToolAccessBody {
@@ -1357,7 +1379,7 @@ mod tests {
                 deny: vec!["github__delete_*".to_owned()],
             }),
         });
-        let draft = save_draft(&db, "ta1", &edited, "tester", Utc::now())
+        let draft = save_draft(&db, "ta1", &edited, "tester", jiff::Timestamp::now())
             .await
             .expect("draft");
         assert_eq!(draft.version, 2);
@@ -1379,8 +1401,10 @@ mod tests {
             body: &ta_body,
             actor: "tester",
         };
-        super::create(&db, new, Utc::now()).await.expect("created");
-        activate(&db, "ta1", None, "tester", Utc::now())
+        super::create(&db, new, jiff::Timestamp::now())
+            .await
+            .expect("created");
+        activate(&db, "ta1", None, "tester", jiff::Timestamp::now())
             .await
             .expect("activated");
 
@@ -1433,7 +1457,7 @@ mod tests {
     async fn delete_is_refused_while_referenced_and_removes_every_version() {
         let db = db().await;
         create(&db, "p-del", "doomed", 10).await;
-        activate(&db, "p-del", None, "tester", Utc::now())
+        activate(&db, "p-del", None, "tester", jiff::Timestamp::now())
             .await
             .expect("activated");
         patch_defaults(&db, Some(Some("doomed".to_owned())), None)

@@ -1048,7 +1048,7 @@ struct RequestCtx {
     model: String,
     request_id: String,
     started: Instant,
-    ts: chrono::DateTime<chrono::Utc>,
+    ts: jiff::Timestamp,
     /// Client-supplied attribution tags (`X-EinfachLLM-*` headers, the
     /// gateway's defaults) — log tags only, never a security input.
     end_user: Option<String>,
@@ -1312,9 +1312,11 @@ fn parse_retry_after(value: &str) -> Option<Duration> {
     if let Ok(secs) = value.trim().parse::<u64>() {
         return Some(Duration::from_secs(secs));
     }
-    let at = chrono::DateTime::parse_from_rfc2822(value).ok()?;
-    let delta = at.signed_duration_since(chrono::Utc::now());
-    Some(Duration::from_secs(delta.num_seconds().max(0) as u64))
+    let at = jiff::fmt::rfc2822::DateTimeParser::new()
+        .parse_timestamp(value.trim())
+        .ok()?;
+    let delta = at.duration_since(jiff::Timestamp::now());
+    Some(Duration::from_secs(delta.as_secs().max(0) as u64))
 }
 
 /// Exponential backoff with equal jitter: a random wait between half and all
@@ -1989,7 +1991,7 @@ async fn dispatch_target<'a>(
                 };
                 let bytes = serde_json::to_vec(&envelope).expect("serializable");
                 let Some(signed_headers) =
-                    bedrock::sigv4_headers(&url, &bytes, &creds, chrono::Utc::now())
+                    bedrock::sigv4_headers(&url, &bytes, &creds, jiff::Timestamp::now())
                 else {
                     last = (
                         502,
@@ -2389,7 +2391,7 @@ pub(crate) async fn check_budgets(
     catalog: &PolicyCatalog,
     p: &Principal,
     model: &str,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
 ) -> Result<cost::BudgetReading, ScopedCostExceeded> {
     use cost::BudgetScope;
     let mut wanted: Vec<(BudgetScope, Vec<cost::Window>)> = Vec::new();
@@ -2445,7 +2447,7 @@ pub(crate) async fn check_provider_budget(
     state: &AppState,
     catalog: &PolicyCatalog,
     provider_id: &str,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     hold: Option<&HoldGuard>,
 ) -> Result<(), ScopedCostExceeded> {
     let Some(body) = catalog.budget_for_provider(provider_id) else {
@@ -2472,7 +2474,7 @@ async fn check_provider_policy(
     state: &AppState,
     provider_id: &str,
     reserve: i64,
-    now: chrono::DateTime<chrono::Utc>,
+    now: jiff::Timestamp,
     verdicts: &mut HashMap<String, Result<(), ProviderPolicyDenied>>,
     hold: Option<&HoldGuard>,
 ) -> Result<(), ProviderPolicyDenied> {
@@ -3253,25 +3255,25 @@ async fn precheck(
     // model, with this pod's unflushed and in-flight spend — after model
     // resolution, the region gate and the rate checks, like the gateway. Soft:
     // the crossing request completes and the next one is refused.
-    let budget = match check_budgets(state, &catalog, &principal, &model, chrono::Utc::now()).await
-    {
-        Ok(reading) => reading,
-        Err(err) => {
-            audit_denial(
-                state,
-                &principal,
-                &format!("budget.{}", err.scope),
-                &model,
-                &request_id,
-            );
-            return Err(error_response(
-                StatusCode::TOO_MANY_REQUESTS,
-                "insufficient_quota",
-                &format!("budget exceeded ({})", err.scope),
-                &request_id,
-            ));
-        }
-    };
+    let budget =
+        match check_budgets(state, &catalog, &principal, &model, jiff::Timestamp::now()).await {
+            Ok(reading) => reading,
+            Err(err) => {
+                audit_denial(
+                    state,
+                    &principal,
+                    &format!("budget.{}", err.scope),
+                    &model,
+                    &request_id,
+                );
+                return Err(error_response(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "insufficient_quota",
+                    &format!("budget exceeded ({})", err.scope),
+                    &request_id,
+                ));
+            }
+        };
 
     timeline.phase("admission", admission);
 
@@ -3313,7 +3315,7 @@ async fn precheck(
         model: model.clone(),
         request_id,
         started,
-        ts: chrono::Utc::now(),
+        ts: jiff::Timestamp::now(),
         end_user: header_tag(headers, &config.end_user_header),
         // A blank agent header is not a tag: it would otherwise end up as a
         // session-less bucket whose label renders empty, so it falls through
@@ -3683,7 +3685,7 @@ async fn walk_candidates<'a>(
     // (parked, breaker-open, at capacity); with every target refused, the
     // answer is the rate limit it actually is.
     let mut last: (u16, String) = (503, "all fallback targets failed".to_owned());
-    let policy_now = chrono::Utc::now();
+    let policy_now = jiff::Timestamp::now();
     let mut provider_verdicts = HashMap::new();
     let mut provider_denied = 0usize;
     let mut last_provider_denial = None;
@@ -6660,7 +6662,7 @@ pub(crate) mod tests {
             model: "m".to_owned(),
             request_id: "r".to_owned(),
             started: Instant::now(),
-            ts: chrono::Utc::now(),
+            ts: jiff::Timestamp::now(),
             end_user: None,
             agent: None,
             session_id: None,
@@ -7658,6 +7660,13 @@ pub(crate) mod tests {
         assert_eq!(hint.min(Duration::from_secs(60)), Duration::from_secs(60));
         assert_eq!(parse_retry_after("5"), Some(Duration::from_secs(5)));
         assert_eq!(parse_retry_after("bogus"), None);
+        // The HTTP-date form: a past date waits zero, a future one its gap.
+        assert_eq!(
+            parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT"),
+            Some(Duration::from_secs(0))
+        );
+        let ahead = parse_retry_after("Thu, 31 Dec 2099 23:59:59 GMT").unwrap();
+        assert!(ahead > Duration::from_secs(365 * 24 * 3600));
     }
 
     #[test]

@@ -22,7 +22,6 @@
 use std::sync::Arc;
 
 use base64::Engine as _;
-use chrono::{DateTime, TimeZone, Utc};
 use sha2::{Digest, Sha256};
 
 use crate::auth::{AuthError, Db, KeyCache, Principal};
@@ -40,7 +39,7 @@ pub struct ChainRef {
     /// The root's human and delegating team (Stage B), if one delegated.
     pub delegator_id: Option<String>,
     pub delegation_team_id: Option<String>,
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: jiff::Timestamp,
     /// The keys of every hop before this one, root first: the caller of the
     /// root send, then each agent that sent on.
     pub caller_keys: Vec<String>,
@@ -125,15 +124,15 @@ pub fn new_handle() -> String {
 
 /// An instant as the dialect binds it in a comparison: `(placeholder,
 /// value)`, the same text `dbx::Tx::ts_value` stores.
-fn ts_bind(db: &Db, ts: DateTime<Utc>) -> (&'static str, Val) {
+fn ts_bind(db: &Db, ts: jiff::Timestamp) -> (&'static str, Val) {
     match db {
         Db::Sqlite(_) => (
             "?",
-            Val::Str(ts.format("%Y-%m-%d %H:%M:%S%.6f").to_string()),
+            Val::Str(ts.strftime("%Y-%m-%d %H:%M:%S%.6f").to_string()),
         ),
         Db::Postgres(_) => (
             "?::timestamptz",
-            Val::Str(ts.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string()),
+            Val::Str(ts.strftime("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string()),
         ),
     }
 }
@@ -161,7 +160,7 @@ pub async fn resolve(
     if headers.contains_key(names.delegation_header) {
         return Err(ChainError::Ambiguous);
     }
-    let (now_mark, now) = ts_bind(db, Utc::now());
+    let (now_mark, now) = ts_bind(db, jiff::Timestamp::now());
     let handle_hash = hash_handle(handle);
     let sql = format!(
         "WITH RECURSIVE ancestors(id, parent_id, ended_at, expires_at) AS ( \
@@ -201,7 +200,7 @@ pub async fn resolve(
     };
     let expires_at = row
         .opt_i64("expires_epoch")
-        .and_then(|epoch| Utc.timestamp_opt(epoch, 0).single())
+        .and_then(|epoch| jiff::Timestamp::from_second(epoch).ok())
         .ok_or(ChainError::Invalid)?;
     let chain = ChainRef {
         id: row.string_("id"),
@@ -349,7 +348,7 @@ pub async fn mint(
         }
         return Ok(None);
     }
-    let node = next_node(caller, &agent_user_id, limits, Utc::now())?;
+    let node = next_node(caller, &agent_user_id, limits, jiff::Timestamp::now())?;
     let handle = new_handle();
     let mut tx = dbx::begin(db).await.map_err(|_| MintRefusal::Backend)?;
     let (ts, json) = (tx.ts_placeholder(), tx.json_placeholder());
@@ -371,7 +370,7 @@ pub async fn mint(
         Val::opt_str(node.delegator_id.clone()),
         Val::opt_str(node.delegation_team_id.clone()),
         Val::opt_str(caller.org_id.clone()),
-        tx.ts_value(Utc::now()),
+        tx.ts_value(jiff::Timestamp::now()),
         tx.ts_value(node.expires_at),
         Val::str(dbx::json_list(&node.caller_keys)),
     ];
@@ -391,7 +390,7 @@ fn next_node(
     caller: &Principal,
     agent_user_id: &str,
     limits: &MintLimits,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<ChainRef, MintRefusal> {
     let (mut path, depth, delegator_id, delegation_team_id, mut expires_at, mut caller_keys) =
         match &caller.chain {
@@ -408,7 +407,7 @@ fn next_node(
                 1,
                 caller.delegation.as_ref().map(|d| d.user_id.clone()),
                 caller.delegation.as_ref().map(|d| d.team_id.clone()),
-                DateTime::<Utc>::MAX_UTC,
+                jiff::Timestamp::MAX,
                 Vec::new(),
             ),
         };
@@ -420,12 +419,12 @@ fn next_node(
         return Err(MintRefusal::Loop);
     }
     path.push(agent_user_id.to_owned());
-    expires_at = expires_at.min(now + chrono::Duration::seconds(limits.max_lifetime_seconds));
+    expires_at = expires_at.min(crate::clock::add_secs(now, limits.max_lifetime_seconds));
     if let Some(exp) = caller
         .delegation
         .as_ref()
         .and_then(|d| d.expires_at)
-        .and_then(|epoch| Utc.timestamp_opt(epoch, 0).single())
+        .and_then(|epoch| jiff::Timestamp::from_second(epoch).ok())
     {
         expires_at = expires_at.min(exp);
     }
@@ -445,7 +444,7 @@ fn next_node(
 pub async fn end(db: &Db, node_id: &str) -> Result<(), sqlx::Error> {
     let mut tx = dbx::begin(db).await?;
     let ts = tx.ts_placeholder();
-    let now = tx.ts_value(Utc::now());
+    let now = tx.ts_value(jiff::Timestamp::now());
     tx.execute(
         &format!(
             "WITH RECURSIVE subtree(id) AS ( \
@@ -498,18 +497,18 @@ mod tests {
 
     #[test]
     fn a_root_node_starts_the_path_at_the_caller() {
-        let now = Utc::now();
+        let now = jiff::Timestamp::now();
         let node = next_node(&caller(), "agent-b", &limits(), now).unwrap();
         assert_eq!(node.depth, 1);
         assert_eq!(node.path, vec!["agent-a", "agent-b"]);
         assert_eq!(node.delegator_id, None);
-        assert_eq!(node.expires_at, now + chrono::Duration::seconds(3600));
+        assert_eq!(node.expires_at, now + jiff::SignedDuration::from_secs(3600));
         assert_eq!(node.caller_keys, vec!["key-a"]);
     }
 
     #[test]
     fn a_child_node_inherits_the_root_human_and_never_outlives_its_parent() {
-        let now = Utc::now();
+        let now = jiff::Timestamp::now();
         let mut p = caller();
         p.chain = Some(ChainRef {
             id: "n1".into(),
@@ -517,7 +516,7 @@ mod tests {
             path: vec!["agent-a".into(), "agent-b".into()],
             delegator_id: Some("anna".into()),
             delegation_team_id: Some("support".into()),
-            expires_at: now + chrono::Duration::seconds(60),
+            expires_at: now + jiff::SignedDuration::from_secs(60),
             caller_keys: vec!["key-a".into()],
         });
         p.user_id = "agent-b".into();
@@ -527,7 +526,7 @@ mod tests {
         assert_eq!(node.path, vec!["agent-a", "agent-b", "agent-c"]);
         assert_eq!(node.delegator_id.as_deref(), Some("anna"));
         assert_eq!(node.delegation_team_id.as_deref(), Some("support"));
-        assert_eq!(node.expires_at, now + chrono::Duration::seconds(60));
+        assert_eq!(node.expires_at, now + jiff::SignedDuration::from_secs(60));
         assert_eq!(node.caller_keys, vec!["key-a", "key-b"]);
         // One deeper than max_depth, and an identity already on the path.
         let mut deep = p.clone();
@@ -544,7 +543,7 @@ mod tests {
 
     #[test]
     fn the_root_delegation_token_caps_the_lifetime() {
-        let now = Utc::now();
+        let now = jiff::Timestamp::now();
         let mut p = caller();
         p.delegation = Some(crate::auth::Delegation {
             user_id: "anna".into(),
@@ -553,11 +552,11 @@ mod tests {
             team_tool_policy: None,
             team_guardrail_policy: None,
             team_allowed_models: vec![],
-            expires_at: Some(now.timestamp() + 120),
+            expires_at: Some(now.as_second() + 120),
         });
         let node = next_node(&p, "agent-b", &limits(), now).unwrap();
         assert_eq!(node.delegator_id.as_deref(), Some("anna"));
-        assert_eq!(node.expires_at.timestamp(), now.timestamp() + 120);
+        assert_eq!(node.expires_at.as_second(), now.as_second() + 120);
     }
 
     #[test]
@@ -632,7 +631,7 @@ mod tests {
         let chain = resolved.chain.clone().unwrap();
         assert_eq!(chain.id, node.id);
         assert_eq!(chain.path, vec!["agent-a", "agent-b"]);
-        assert_eq!(chain.expires_at.timestamp(), node.expires_at.timestamp());
+        assert_eq!(chain.expires_at.as_second(), node.expires_at.as_second());
 
         // Another identity's key, a handle nobody minted, and the handle
         // together with a delegation header.

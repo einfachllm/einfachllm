@@ -207,7 +207,7 @@ pub fn spawn_catalog_writer(
                 &discovery.new_tools,
                 &discovery.on_tool_change,
                 &discovery.tools,
-                chrono::Utc::now(),
+                jiff::Timestamp::now(),
             )
             .await
             {
@@ -1191,9 +1191,9 @@ fn token_ttl(body: &Value) -> f64 {
 /// Clamped like [`token_ttl`] so neither the float→integer cast nor the
 /// `DateTime + Duration` addition can overflow: a value that does not parse
 /// or is not finite leaves the expiry unknown.
-pub(crate) fn token_expiry_after(seconds: f64) -> chrono::DateTime<chrono::Utc> {
+pub(crate) fn token_expiry_after(seconds: f64) -> jiff::Timestamp {
     let millis = (seconds.clamp(0.0, MAX_TOKEN_TTL_SECS) * 1000.0) as i64;
-    chrono::Utc::now() + chrono::Duration::milliseconds(millis)
+    jiff::Timestamp::now() + jiff::SignedDuration::from_millis(millis)
 }
 
 /// Mint an access token with the client-credentials grant.
@@ -1282,8 +1282,7 @@ async fn delegated_token(
         .lock()
         .expect("mcp token lock")
         .contains(&server.id);
-    let remaining =
-        expires_at.map(|at| (at - chrono::Utc::now()).num_milliseconds() as f64 / 1000.0);
+    let remaining = expires_at.map(|at| (at - jiff::Timestamp::now()).as_millis() as f64 / 1000.0);
     let (value, remaining) = if forced || remaining.is_some_and(|left| left < TOKEN_REFRESH_MARGIN)
     {
         let (value, expires_at) = refresh_delegated(
@@ -1296,7 +1295,7 @@ async fn delegated_token(
         )
         .await?;
         let remaining =
-            expires_at.map(|at| (at - chrono::Utc::now()).num_milliseconds() as f64 / 1000.0);
+            expires_at.map(|at| (at - jiff::Timestamp::now()).as_millis() as f64 / 1000.0);
         (value, remaining)
     } else {
         (access, remaining)
@@ -1311,11 +1310,7 @@ async fn delegated_token(
     })
 }
 
-type StoredToken = Option<(
-    String,
-    Option<String>,
-    Option<chrono::DateTime<chrono::Utc>>,
-)>;
+type StoredToken = Option<(String, Option<String>, Option<jiff::Timestamp>)>;
 
 /// One user's own stored token for this server, refreshed lazily exactly like
 /// the deployment row. `Ok(None)` when the user has not connected — the
@@ -1339,8 +1334,7 @@ async fn user_delegated_token(
         .lock()
         .expect("mcp user token lock")
         .contains(&key);
-    let remaining =
-        expires_at.map(|at| (at - chrono::Utc::now()).num_milliseconds() as f64 / 1000.0);
+    let remaining = expires_at.map(|at| (at - jiff::Timestamp::now()).as_millis() as f64 / 1000.0);
     let (value, remaining) = if forced || remaining.is_some_and(|left| left < TOKEN_REFRESH_MARGIN)
     {
         let (value, expires_at) = refresh_delegated(
@@ -1353,7 +1347,7 @@ async fn user_delegated_token(
         )
         .await?;
         let remaining =
-            expires_at.map(|at| (at - chrono::Utc::now()).num_milliseconds() as f64 / 1000.0);
+            expires_at.map(|at| (at - jiff::Timestamp::now()).as_millis() as f64 / 1000.0);
         (value, remaining)
     } else {
         (access, remaining)
@@ -1425,7 +1419,7 @@ async fn refresh_delegated(
     scope: TokenScope<'_>,
     before: &str,
     refresh: Option<String>,
-) -> Result<(String, Option<chrono::DateTime<chrono::Utc>>), UpErr> {
+) -> Result<(String, Option<jiff::Timestamp>), UpErr> {
     let Some(refresh) = refresh else {
         return Err(UpErr::Transport(format!(
             "mcp server {} token has expired or was rejected upstream and no refresh token \
@@ -1485,7 +1479,7 @@ async fn write_token_row(
     scope: TokenScope<'_>,
     access: &str,
     refresh: Option<String>,
-    expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    expires_at: Option<jiff::Timestamp>,
 ) -> Result<(), String> {
     use einfachllm_core::dbx::{self, Val};
     let sealed_access =
@@ -1515,7 +1509,7 @@ async fn write_token_row(
         params.push(Val::str(refresh));
     }
     sql.push_str(", updated_at = ? WHERE server_id = ?");
-    params.push(Val::opt_str(stored_ts(&tx, Some(chrono::Utc::now()))));
+    params.push(Val::opt_str(stored_ts(&tx, Some(jiff::Timestamp::now()))));
     params.push(Val::str(server_id));
     let user_scope = match scope {
         TokenScope::Deployment => None,
@@ -1552,15 +1546,12 @@ async fn write_token_row(
 
 /// Render a timestamp the way each backend stores one (the A2A binder's
 /// convention: Postgres carries an explicit offset, SQLite does not).
-fn stored_ts(
-    tx: &einfachllm_core::dbx::Tx,
-    at: Option<chrono::DateTime<chrono::Utc>>,
-) -> Option<String> {
+fn stored_ts(tx: &einfachllm_core::dbx::Tx, at: Option<jiff::Timestamp>) -> Option<String> {
     at.map(|at| {
         if tx.is_postgres() {
-            at.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string()
+            at.strftime("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string()
         } else {
-            at.format("%Y-%m-%d %H:%M:%S%.6f").to_string()
+            at.strftime("%Y-%m-%d %H:%M:%S%.6f").to_string()
         }
     })
 }
@@ -2565,7 +2556,7 @@ async fn over_budget(
     let catalog = proxy::policy_catalog(cfg);
     // The `budget` policies' windows: a tool call is not a model, so the
     // model scope is empty and only the caller's own windows apply.
-    match proxy::check_budgets(state, &catalog, p, "", chrono::Utc::now()).await {
+    match proxy::check_budgets(state, &catalog, p, "", jiff::Timestamp::now()).await {
         Ok(reading) => Ok(reading),
         Err(err) => {
             audit(

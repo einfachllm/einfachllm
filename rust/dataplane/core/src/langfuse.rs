@@ -345,7 +345,7 @@ fn events_with_ids(
 ) -> Vec<(String, serde_json::Value)> {
     let start = crate::textfmt::utc_timestamp(event.ts);
     let end = crate::textfmt::utc_timestamp(
-        event.ts + chrono::Duration::milliseconds(event.latency_ms.max(0)),
+        event.ts + jiff::SignedDuration::from_millis(event.latency_ms.max(0)),
     );
     let mut trace_meta = serde_json::Map::new();
     trace_meta.insert("team_id".into(), event.team_id.clone().into());
@@ -395,7 +395,8 @@ fn events_with_ids(
     });
     if let Some(ttft) = event.ttft_ms {
         generation["completionStartTime"] =
-            crate::textfmt::utc_timestamp(event.ts + chrono::Duration::milliseconds(ttft)).into();
+            crate::textfmt::utc_timestamp(event.ts + jiff::SignedDuration::from_millis(ttft))
+                .into();
     }
     if let Some(reason) = &event.finish_reason {
         generation["metadata"]["finish_reason"] = reason.clone().into();
@@ -501,7 +502,7 @@ mod tests {
         // start + 80ms, not the end time.
         assert_eq!(
             events[1]["body"]["completionStartTime"],
-            crate::textfmt::utc_timestamp(with.ts + chrono::Duration::milliseconds(80))
+            crate::textfmt::utc_timestamp(with.ts + jiff::SignedDuration::from_millis(80))
         );
         assert!(
             events_for(&event())[1]["body"]
@@ -784,7 +785,7 @@ mod tests {
             finish_reason: None,
             tokens_in: 1,
             tokens_out: 1,
-            ts: chrono::Utc::now(),
+            ts: jiff::Timestamp::now(),
         });
         sink.drain().await;
 

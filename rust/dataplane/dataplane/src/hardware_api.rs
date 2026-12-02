@@ -30,7 +30,6 @@ use std::sync::Arc;
 use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use chrono::{Duration, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -280,7 +279,7 @@ async fn usage(
     db: &einfachllm_core::auth::Db,
     providers: &[String],
 ) -> Result<BTreeMap<String, Value>, sqlx::Error> {
-    let since = Some(Utc::now() - Duration::days(USAGE_DAYS));
+    let since = Some(jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * USAGE_DAYS));
     let mut out = BTreeMap::new();
     if providers.is_empty() {
         return Ok(out);
@@ -574,7 +573,7 @@ pub async fn create_server(State(state): State<Arc<AppState>>, req: Request) -> 
         }
     }
     let ts = tx.ts_placeholder();
-    let now = tx.ts_value(Utc::now());
+    let now = tx.ts_value(jiff::Timestamp::now());
     let inserted = tx
         .execute(
             &format!(
@@ -667,7 +666,7 @@ pub async fn replace_server(
         }
     }
     let ts = tx.ts_placeholder();
-    let now = tx.ts_value(Utc::now());
+    let now = tx.ts_value(jiff::Timestamp::now());
     let updated = tx
         .execute(
             &format!(
@@ -862,7 +861,7 @@ pub async fn put_deployment(
         }
     }
     let ts = tx.ts_placeholder();
-    let now = tx.ts_value(Utc::now());
+    let now = tx.ts_value(jiff::Timestamp::now());
     let written = tx
         .execute(
             &format!(

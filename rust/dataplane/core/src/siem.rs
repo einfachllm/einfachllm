@@ -67,7 +67,7 @@ impl SiemConfig {
 /// stamped with.
 #[derive(Clone, Debug)]
 pub struct Event {
-    pub ts: chrono::DateTime<chrono::Utc>,
+    pub ts: jiff::Timestamp,
     pub status: &'static str,
     pub actor: String,
     pub action: String,
@@ -77,7 +77,7 @@ pub struct Event {
 }
 
 impl Event {
-    pub fn from_audit(event: &AuditEvent, ts: chrono::DateTime<chrono::Utc>) -> Event {
+    pub fn from_audit(event: &AuditEvent, ts: jiff::Timestamp) -> Event {
         Event {
             ts,
             status: event.status,
@@ -427,9 +427,9 @@ mod tests {
 
     fn event(status: &'static str, target: &str) -> Event {
         Event {
-            ts: chrono::DateTime::parse_from_rfc3339("2026-07-17T12:00:00Z")
-                .expect("ts")
-                .with_timezone(&chrono::Utc),
+            ts: "2026-07-17T12:00:00Z"
+                .parse::<jiff::Timestamp>()
+                .expect("ts"),
             status,
             actor: "a".to_owned(),
             action: "key.mint".to_owned(),

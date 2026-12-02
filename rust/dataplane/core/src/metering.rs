@@ -137,7 +137,7 @@ pub struct UsageEvent {
     /// indistinguishable from a measured one downstream. Never carries the
     /// content it was estimated from.
     pub estimated: bool,
-    pub ts: chrono::DateTime<chrono::Utc>,
+    pub ts: jiff::Timestamp,
 }
 
 /// The price rule of one model entry, per 1M tokens (`ModelMapping`'s price
@@ -362,7 +362,7 @@ impl UsageEvent {
             risk_class: None,
             use_case: None,
             estimated: false,
-            ts: chrono::Utc::now(),
+            ts: jiff::Timestamp::now(),
         }
     }
 }
@@ -424,7 +424,7 @@ impl UsageEvent {
             // A tool call is a fact, not a measurement: its cost is the
             // configured per-call price, never an estimate of one.
             estimated: false,
-            ts: chrono::Utc::now(),
+            ts: jiff::Timestamp::now(),
         }
     }
 }
@@ -546,7 +546,7 @@ pub struct Meter {
     alerts: std::sync::OnceLock<Arc<crate::alerts::Alerts>>,
     /// When each agent session's last served turn ended, per key: what the
     /// client's time between turns — its tool execution — is measured from.
-    turn_ends: Mutex<HashMap<(String, String), chrono::DateTime<chrono::Utc>>>,
+    turn_ends: Mutex<HashMap<(String, String), jiff::Timestamp>>,
 }
 
 /// The most sessions whose last turn end is remembered; past it the stale
@@ -835,7 +835,7 @@ impl Meter {
         let key = (event.key_id.clone(), session.clone());
         let mut ends = self.turn_ends.lock().expect("turn ends lock");
         if let Some(prev) = ends.get(&key) {
-            let gap = (event.ts - *prev).num_milliseconds();
+            let gap = (event.ts - *prev).as_millis() as i64;
             if (0..=TURN_GAP_MAX_MS).contains(&gap) {
                 for outcome in event.tool_results.iter_mut().filter(|o| o.source == "llm") {
                     outcome.duration_ms = Some(gap);
@@ -845,9 +845,9 @@ impl Meter {
         if event.status != "success" {
             return;
         }
-        let end = event.ts + chrono::Duration::milliseconds(event.latency_ms.max(0));
+        let end = event.ts + jiff::SignedDuration::from_millis(event.latency_ms.max(0));
         if ends.len() >= TURN_ENDS_CAP && !ends.contains_key(&key) {
-            let stale = chrono::Utc::now() - chrono::Duration::milliseconds(TURN_GAP_MAX_MS);
+            let stale = jiff::Timestamp::now() - jiff::SignedDuration::from_millis(TURN_GAP_MAX_MS);
             ends.retain(|_, ended| *ended > stale);
             if ends.len() >= TURN_ENDS_CAP {
                 ends.clear();
@@ -1311,7 +1311,7 @@ const TOOL_CALL_COLUMN_COUNT: usize = 11;
 fn stamps(events: &[UsageEvent], format: &str) -> Vec<String> {
     events
         .iter()
-        .map(|e| e.ts.format(format).to_string())
+        .map(|e| e.ts.strftime(format).to_string())
         .collect()
 }
 
@@ -1451,8 +1451,8 @@ macro_rules! insert_rows {
 
 async fn write_batch(db: &Db, events: &[UsageEvent], batch_id: &str) -> Result<(), sqlx::Error> {
     let (keys, teams, orgs) = spend_deltas(events);
-    let now = chrono::Utc::now();
-    let cutoff = now - chrono::Duration::from_std(FLUSH_MARKER_RETENTION).expect("in range");
+    let now = jiff::Timestamp::now();
+    let cutoff = now - jiff::SignedDuration::try_from(FLUSH_MARKER_RETENTION).expect("in range");
     match db {
         Db::Sqlite(pool) => {
             let mut tx = pool.begin().await?;
@@ -1460,11 +1460,11 @@ async fn write_batch(db: &Db, events: &[UsageEvent], batch_id: &str) -> Result<(
             // here and aborts the transaction before a single row is written.
             sqlx::query("INSERT INTO usage_flushes (id, ts) VALUES (?1, ?2)")
                 .bind(batch_id)
-                .bind(now.format("%Y-%m-%d %H:%M:%S%.6f").to_string())
+                .bind(now.strftime("%Y-%m-%d %H:%M:%S%.6f").to_string())
                 .execute(&mut *tx)
                 .await?;
             sqlx::query("DELETE FROM usage_flushes WHERE ts < ?1")
-                .bind(cutoff.format("%Y-%m-%d %H:%M:%S%.6f").to_string())
+                .bind(cutoff.strftime("%Y-%m-%d %H:%M:%S%.6f").to_string())
                 .execute(&mut *tx)
                 .await?;
             // Stored naive; the gateway treats SQLite datetimes as UTC.
@@ -1498,11 +1498,11 @@ async fn write_batch(db: &Db, events: &[UsageEvent], batch_id: &str) -> Result<(
             // First, for the same reason as the SQLite arm above.
             sqlx::query("INSERT INTO usage_flushes (id, ts) VALUES ($1, $2::timestamptz)")
                 .bind(batch_id)
-                .bind(now.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string())
+                .bind(now.strftime("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string())
                 .execute(&mut *tx)
                 .await?;
             sqlx::query("DELETE FROM usage_flushes WHERE ts < $1::timestamptz")
-                .bind(cutoff.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string())
+                .bind(cutoff.strftime("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string())
                 .execute(&mut *tx)
                 .await?;
             let stamps = stamps(events, "%Y-%m-%d %H:%M:%S%.6f+00:00");
@@ -2057,7 +2057,7 @@ mod tests {
         event.org_id = p.org_id.clone();
         meter.record(event.clone());
 
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         let seen = |scope: BudgetScope| {
             let db = &db;
             let meter = &meter;
@@ -2430,7 +2430,7 @@ mod tests {
         }
     }
 
-    fn turn(ts: chrono::DateTime<chrono::Utc>, latency_ms: i64) -> UsageEvent {
+    fn turn(ts: jiff::Timestamp, latency_ms: i64) -> UsageEvent {
         let mut event = UsageEvent::blank();
         event.key_id = "k".to_owned();
         event.session_id = Some("s".to_owned());
@@ -2446,16 +2446,16 @@ mod tests {
     #[test]
     fn a_tool_turn_is_timed_from_the_previous_turn_end() {
         let meter = Meter::detached();
-        let t0 = chrono::Utc::now() - chrono::Duration::minutes(5);
+        let t0 = jiff::Timestamp::now() - jiff::SignedDuration::from_mins(5);
         meter.stamp_turn(&mut turn(t0, 2_000));
 
-        let mut next = turn(t0 + chrono::Duration::milliseconds(3_500), 1_000);
+        let mut next = turn(t0 + jiff::SignedDuration::from_millis(3_500), 1_000);
         next.tool_results = vec![outcome("read", false, 1)];
         meter.stamp_turn(&mut next);
         assert_eq!(next.tool_results[0].duration_ms, Some(1_500));
 
         // Another key reusing the label is a different session.
-        let mut other = turn(t0 + chrono::Duration::seconds(10), 0);
+        let mut other = turn(t0 + jiff::SignedDuration::from_secs(10), 0);
         other.key_id = "other".to_owned();
         other.tool_results = vec![outcome("read", false, 1)];
         meter.stamp_turn(&mut other);
@@ -2463,22 +2463,22 @@ mod tests {
 
         // A request that started before the last turn ended (a parallel
         // one) measures nothing.
-        let mut overlap = turn(t0 + chrono::Duration::milliseconds(4_000), 0);
+        let mut overlap = turn(t0 + jiff::SignedDuration::from_millis(4_000), 0);
         overlap.tool_results = vec![outcome("bash", true, 1)];
         meter.stamp_turn(&mut overlap);
         assert_eq!(overlap.tool_results[0].duration_ms, None);
 
         // A failed turn is not where the next one is timed from.
-        let mut failed = turn(t0 + chrono::Duration::seconds(20), 60_000);
+        let mut failed = turn(t0 + jiff::SignedDuration::from_secs(20), 60_000);
         failed.status = "error";
         meter.stamp_turn(&mut failed);
-        let mut after = turn(t0 + chrono::Duration::seconds(30), 0);
+        let mut after = turn(t0 + jiff::SignedDuration::from_secs(30), 0);
         after.tool_results = vec![outcome("grep", false, 1)];
         meter.stamp_turn(&mut after);
         assert_eq!(after.tool_results[0].duration_ms, Some(30_000 - 4_500));
 
         // An MCP row (no protocol) is neither timed nor a turn.
-        let mut mcp = turn(t0 + chrono::Duration::seconds(40), 0);
+        let mut mcp = turn(t0 + jiff::SignedDuration::from_secs(40), 0);
         mcp.protocol = None;
         mcp.tool_results = vec![outcome("srv__t", false, 1)];
         meter.stamp_turn(&mut mcp);
@@ -2501,7 +2501,7 @@ mod tests {
         .await
         .expect("key");
 
-        let mut served = turn(chrono::Utc::now(), 10);
+        let mut served = turn(jiff::Timestamp::now(), 10);
         served.team_id = "t".to_owned();
         served.request_id = "r1".to_owned();
         served.tool_calls = vec!["edit".to_owned()];
@@ -2593,7 +2593,7 @@ mod tests {
         let n = MAX_BINDS_PER_INSERT / USAGE_COLUMN_COUNT + 40;
         let per_event = 3;
         assert!(n * per_event > MAX_BINDS_PER_INSERT / OUTCOME_COLUMN_COUNT);
-        let now = chrono::Utc::now();
+        let now = jiff::Timestamp::now();
         let events: Vec<UsageEvent> = (0..n)
             .map(|i| {
                 let mut e = turn(now, i as i64);

@@ -18,8 +18,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, Datelike, TimeZone, Timelike, Utc};
-
 use super::rollup::{fmt_bucket, WATERMARK_NAME};
 use crate::auth::Db;
 use crate::dbx::{self, Val};
@@ -31,27 +29,21 @@ pub fn lock_key() -> i64 {
 }
 
 /// Hours aggregated per transaction during backfill (`_BACKFILL_STEP`).
-const BACKFILL_STEP: chrono::Duration = chrono::Duration::hours(24);
+const BACKFILL_STEP: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
 
-fn floor_hour(at: DateTime<Utc>) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(at.year(), at.month(), at.day(), at.hour(), 0, 0)
-        .single()
-        .unwrap_or(at)
-}
+use crate::clock::floor_hour;
 
 /// `_parse`: a watermark back to its instant.
-fn parse_bucket(raw: &str) -> Option<DateTime<Utc>> {
-    chrono::NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M")
-        .ok()
-        .map(|naive| Utc.from_utc_datetime(&naive))
+fn parse_bucket(raw: &str) -> Option<jiff::Timestamp> {
+    crate::clock::parse_naive(raw, "%Y-%m-%d %H:%M")
 }
 
 /// A stored `usage_logs.ts` (zoneless UTC text on SQLite, the UTC
 /// text `to_char` renders on Postgres) back to an instant.
-fn parse_instant(raw: &str) -> Option<DateTime<Utc>> {
+fn parse_instant(raw: &str) -> Option<jiff::Timestamp> {
     for fmt in ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M:%S"] {
-        if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(raw, fmt) {
-            return Some(Utc.from_utc_datetime(&naive));
+        if let Some(at) = crate::clock::parse_naive(raw, fmt) {
+            return Some(at);
         }
     }
     None
@@ -72,12 +64,13 @@ pub fn spawn(db: Arc<Db>, interval: Duration, lag: Duration) {
 
 /// Aggregate every closed hour up to `now - lag`; returns the hours advanced.
 pub async fn run_once(db: &Db, lag: Duration) -> Result<u64, sqlx::Error> {
-    let target = floor_hour(Utc::now() - chrono::Duration::from_std(lag).unwrap_or_default());
+    let lag = jiff::SignedDuration::try_from(lag).unwrap_or_default();
+    let target = floor_hour(jiff::Timestamp::now() - lag);
     run_until(db, target).await
 }
 
 /// `run_once` with the target hour given — every step is one transaction.
-pub async fn run_until(db: &Db, target: DateTime<Utc>) -> Result<u64, sqlx::Error> {
+pub async fn run_until(db: &Db, target: jiff::Timestamp) -> Result<u64, sqlx::Error> {
     let mut hours = 0u64;
     loop {
         let mut tx = dbx::begin(db).await?;
@@ -130,7 +123,7 @@ pub async fn run_until(db: &Db, target: DateTime<Utc>) -> Result<u64, sqlx::Erro
         )
         .await?;
         tx.commit().await?;
-        hours += ((step_end - mark).num_seconds() / 3600).max(0) as u64;
+        hours += (step_end.duration_since(mark).as_secs() / 3600).max(0) as u64;
         tokio::task::yield_now().await;
     }
 }
@@ -174,8 +167,8 @@ fn float_sum(db: &Db, expr: &str) -> String {
 async fn aggregate(
     db: &Db,
     tx: &mut dbx::Tx,
-    lo: DateTime<Utc>,
-    hi: DateTime<Utc>,
+    lo: jiff::Timestamp,
+    hi: jiff::Timestamp,
 ) -> Result<(), sqlx::Error> {
     let bucket = super::bucket_expr(db, "hour");
     let ts = tx.ts_placeholder();
@@ -284,7 +277,7 @@ mod tests {
         tx.commit().await.unwrap();
     }
 
-    fn at(text: &str) -> DateTime<Utc> {
+    fn at(text: &str) -> jiff::Timestamp {
         parse_instant(text).unwrap()
     }
 

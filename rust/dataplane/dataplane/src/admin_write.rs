@@ -31,12 +31,12 @@ use axum::extract::{Path, Query, Request, State};
 use axum::http::request::Parts;
 use axum::http::StatusCode;
 use axum::response::Response;
-use chrono::{DateTime, Duration, Utc};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::Value;
 
 use einfachllm_core::audit::AuditEvent;
+use einfachllm_core::clock;
 use einfachllm_core::config::DpConfig;
 use einfachllm_core::dbx::{self, Tx, Val};
 use einfachllm_core::errors::detail_response;
@@ -44,7 +44,7 @@ use einfachllm_core::events;
 use einfachllm_core::keys;
 use einfachllm_core::policy::scopes;
 use einfachllm_core::rbac::{Permission, Principal, PrincipalKind};
-use einfachllm_core::textfmt::{quote, quote_list};
+use einfachllm_core::textfmt::{self, quote, quote_list};
 
 use crate::admin_api::{db_unavailable, json_response, require};
 use crate::proxy::AppState;
@@ -253,19 +253,19 @@ pub(crate) use einfachllm_core::textfmt::utc_timestamp;
 /// the backend stored it with an offset. SQLite stores the zoneless
 /// `YYYY-MM-DD HH:MM:SS[.ffffff]` string and reads it back naive; Postgres
 /// stores `timestamptz` and reads it back aware.
-pub(crate) fn parse_stored_ts(raw: &str) -> Option<(DateTime<Utc>, bool)> {
+pub(crate) fn parse_stored_ts(raw: &str) -> Option<(jiff::Timestamp, bool)> {
     let text = raw.trim();
     if text.is_empty() {
         return None;
     }
     // Postgres, selected through `pg_ts_text`: an explicit UTC offset.
-    if let Ok(parsed) = DateTime::parse_from_rfc3339(&text.replacen(' ', "T", 1)) {
-        return Some((parsed.with_timezone(&Utc), true));
+    if let Some(parsed) = textfmt::parse_rfc3339(&text.replacen(' ', "T", 1)) {
+        return Some((parsed, true));
     }
     let naive = text.replacen(' ', "T", 1);
     for format in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S"] {
-        if let Ok(parsed) = chrono::NaiveDateTime::parse_from_str(&naive, format) {
-            return Some((parsed.and_utc(), false));
+        if let Some(parsed) = clock::parse_naive(&naive, format) {
+            return Some((parsed, false));
         }
     }
     None
@@ -286,24 +286,22 @@ pub(crate) fn ts_text(postgres: bool, expr: &str, alias: &str) -> String {
 /// Parse a client-supplied datetime: ISO-8601, with or without an offset. A naive value is
 /// read as UTC (`_bounded_expiry`: naive datetimes are ambiguous on Postgres,
 /// so the gateway pins them to UTC).
-pub(crate) fn parse_client_datetime(raw: &str) -> Option<DateTime<Utc>> {
+pub(crate) fn parse_client_datetime(raw: &str) -> Option<jiff::Timestamp> {
     let text = raw.trim();
-    if let Ok(parsed) = DateTime::parse_from_rfc3339(text) {
-        return Some(parsed.with_timezone(&Utc));
+    if let Some(parsed) = textfmt::parse_rfc3339(text) {
+        return Some(parsed);
     }
     let text = text.replacen(' ', "T", 1);
-    if let Ok(parsed) = DateTime::parse_from_rfc3339(&text) {
-        return Some(parsed.with_timezone(&Utc));
+    if let Some(parsed) = textfmt::parse_rfc3339(&text) {
+        return Some(parsed);
     }
-    for format in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d"] {
-        if let Ok(parsed) = chrono::NaiveDateTime::parse_from_str(&text, format) {
-            return Some(parsed.and_utc());
+    for format in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S"] {
+        if let Some(parsed) = clock::parse_naive(&text, format) {
+            return Some(parsed);
         }
     }
-    chrono::NaiveDate::parse_from_str(&text, "%Y-%m-%d")
-        .ok()
-        .and_then(|d| d.and_hms_opt(0, 0, 0))
-        .map(|d| d.and_utc())
+    let date = jiff::civil::Date::strptime("%Y-%m-%d", &text).ok()?;
+    clock::from_civil(date.to_datetime(jiff::civil::Time::midnight()))
 }
 
 /// A field that may be absent, present-and-null, or present with a value —
@@ -559,13 +557,13 @@ pub(crate) fn validate_key_scopes(
 /// rejected, never silently clamped.
 pub(crate) fn bounded_expiry(
     config: &DpConfig,
-    expires_at: Option<DateTime<Utc>>,
-    now: DateTime<Utc>,
-) -> Result<Option<DateTime<Utc>>, String> {
+    expires_at: Option<jiff::Timestamp>,
+    now: jiff::Timestamp,
+) -> Result<Option<jiff::Timestamp>, String> {
     let Some(max_days) = config.max_key_lifetime_days else {
         return Ok(expires_at);
     };
-    let latest = now + Duration::days(max_days);
+    let latest = clock::add_days(now, max_days);
     match expires_at {
         None => Ok(Some(latest)),
         Some(at) if at > latest => Err(format!(
@@ -943,7 +941,7 @@ pub async fn create_key(State(state): State<Arc<AppState>>, req: Request) -> Res
         Some(Ok(binding)) => Some(binding),
         Some(Err(detail)) => return ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, &detail),
     };
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let expires_at = match bounded_expiry(&config, expires_at, now) {
         Ok(value) => value,
         Err(detail) => return ctx.detail(StatusCode::BAD_REQUEST, &detail),
@@ -1086,7 +1084,7 @@ pub(crate) struct NewKey<'a> {
     pub(crate) audit_content: bool,
     pub(crate) risk_class: Option<&'a str>,
     pub(crate) use_case: Option<&'a str>,
-    pub(crate) expires_at: Option<DateTime<Utc>>,
+    pub(crate) expires_at: Option<jiff::Timestamp>,
     /// `(issuer, subject)`: a workload key, bound instead of holding a
     /// secret. The caller has resolved the issuer and checked the binding
     /// is free.
@@ -1101,7 +1099,7 @@ pub(crate) struct NewKey<'a> {
 pub(crate) async fn insert_key(
     tx: &mut Tx,
     key: &NewKey<'_>,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<(String, Option<String>), sqlx::Error> {
     let secret = key.workload.is_none().then(keys::generate_api_key);
     let (hashed, prefix) = match (&secret, key.workload) {
@@ -1175,7 +1173,7 @@ struct KeyRow {
     spend: f64,
     prefix: String,
     revoked: bool,
-    expires_at: Option<(DateTime<Utc>, bool)>,
+    expires_at: Option<(jiff::Timestamp, bool)>,
     /// `secret` or `workload`.
     credential: String,
 }
@@ -1505,7 +1503,7 @@ pub async fn update_key(
     // whatever the backend hands back.
     let mut expiry_out = key.expires_at;
     if body.expires_at.is_some() {
-        let bounded = match bounded_expiry(&config, expires_at, Utc::now()) {
+        let bounded = match bounded_expiry(&config, expires_at, jiff::Timestamp::now()) {
             Ok(value) => value,
             Err(detail) => {
                 return abort(tx, ctx.detail(StatusCode::BAD_REQUEST, &detail)).await;
@@ -1564,7 +1562,7 @@ pub async fn update_key(
 async fn read_updated_key(
     tx: &mut Tx,
     key_id: &str,
-    expiry: Option<(DateTime<Utc>, bool)>,
+    expiry: Option<(jiff::Timestamp, bool)>,
 ) -> Result<Value, ()> {
     // The JSON columns come back as text (see `RowLike`).
     let sql = "SELECT name, tool_policy, \
@@ -1755,7 +1753,7 @@ pub async fn rotate_key(
         return invalid_body(&ctx);
     }
     let grace = body.grace_seconds;
-    let now = Utc::now();
+    let now = jiff::Timestamp::now();
     let config = state.current_config();
     let max_days = config.max_key_lifetime_days;
 
@@ -1817,10 +1815,10 @@ pub async fn rotate_key(
     let old_expiry = old.expires_at.map(|(at, _)| at);
     let expires_at = match old_expiry {
         Some(at) if at > now => match max_days {
-            Some(days) => Some(at.min(now + Duration::days(days))),
+            Some(days) => Some(at.min(clock::add_days(now, days))),
             None => Some(at),
         },
-        _ => max_days.map(|days| now + Duration::days(days)),
+        _ => max_days.map(|days| clock::add_days(now, days)),
     };
 
     let secret = keys::generate_api_key();
@@ -1862,9 +1860,9 @@ pub async fn rotate_key(
 
     // The old key is revoked at once, or kept alive for the overlap. The
     // grace window can only shorten an existing expiry, never extend it.
-    let mut previous_valid_until: Option<DateTime<Utc>> = None;
+    let mut previous_valid_until: Option<jiff::Timestamp> = None;
     let outcome = if grace > 0 {
-        let deadline = now + Duration::seconds(grace);
+        let deadline = clock::add_secs(now, grace);
         let new_expiry = match old_expiry {
             Some(at) => at.min(deadline),
             None => deadline,
@@ -1973,7 +1971,7 @@ pub async fn delete_key(
         Val::str(&lineage),
         Val::F64(key.spend),
         Val::str(ctx.principal.actor()),
-        tx.ts_value(Utc::now()),
+        tx.ts_value(jiff::Timestamp::now()),
     ];
     if tx.execute(&tombstone, &params).await.is_err() {
         return abort(tx, ctx.db_error()).await;
@@ -2074,7 +2072,7 @@ pub async fn disable_user(
             ),
             &[
                 Val::Bool(true),
-                tx.ts_value(chrono::Utc::now()),
+                tx.ts_value(jiff::Timestamp::now()),
                 Val::str(&user_id),
             ],
         )
@@ -2314,8 +2312,8 @@ pub async fn mint_operator_token(State(state): State<Arc<AppState>>, req: Reques
 
     let token = keys::generate_operator_token();
     let id = uuid::Uuid::new_v4().to_string();
-    let now = Utc::now();
-    let expires_at = now + Duration::days(body.expires_in_days);
+    let now = jiff::Timestamp::now();
+    let expires_at = clock::add_days(now, body.expires_in_days);
     let mut sorted: Vec<String> = permissions
         .iter()
         .map(|p| p.value().to_owned())
@@ -2426,7 +2424,7 @@ pub async fn revoke_operator_token(
     if !row.bool_("revoked") {
         let ts = tx.ts_placeholder();
         let sql = format!("UPDATE operator_tokens SET revoked = ?, revoked_at = {ts} WHERE id = ?");
-        let now = Utc::now();
+        let now = jiff::Timestamp::now();
         if tx
             .execute(
                 &sql,
@@ -2540,13 +2538,13 @@ mod tests {
             "2027-01-01",
         ] {
             let parsed = parse_client_datetime(raw).unwrap_or_else(|| panic!("{raw}"));
-            assert_eq!(parsed.format("%Y-%m-%d").to_string(), "2027-01-01");
+            assert_eq!(parsed.strftime("%Y-%m-%d").to_string(), "2027-01-01");
         }
         assert!(parse_client_datetime("next tuesday").is_none());
         // A naive value is read as UTC, the gateway's rule for an ambiguous
         // datetime on Postgres.
         let naive = parse_client_datetime("2027-01-01T12:00:00").unwrap();
-        assert_eq!(naive.format("%H").to_string(), "12");
+        assert_eq!(naive.strftime("%H").to_string(), "12");
     }
 
     #[test]
@@ -2696,9 +2694,7 @@ mod tests {
 
     #[test]
     fn expiries_are_bounded_by_the_lifetime_policy() {
-        let now = chrono::DateTime::parse_from_rfc3339("2026-09-02T10:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc);
+        let now = "2026-09-02T10:00:00Z".parse::<jiff::Timestamp>().unwrap();
         let mut config = config();
         config.max_key_lifetime_days = None;
         assert_eq!(bounded_expiry(&config, None, now), Ok(None));
@@ -2706,13 +2702,13 @@ mod tests {
         // A missing expiry defaults to the maximum.
         assert_eq!(
             bounded_expiry(&config, None, now),
-            Ok(Some(now + Duration::days(30)))
+            Ok(Some(clock::add_days(now, 30)))
         );
         // Inside the cap: kept as authored. Beyond it: rejected, not clamped.
-        let inside = now + Duration::days(10);
+        let inside = clock::add_days(now, 10);
         assert_eq!(bounded_expiry(&config, Some(inside), now), Ok(Some(inside)));
         assert_eq!(
-            bounded_expiry(&config, Some(now + Duration::days(31)), now),
+            bounded_expiry(&config, Some(clock::add_days(now, 31)), now),
             Err("expires_at exceeds the maximum key lifetime of 30 days".to_owned())
         );
     }

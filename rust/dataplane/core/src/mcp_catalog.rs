@@ -26,7 +26,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -259,7 +258,7 @@ pub async fn observe_in(
     new_tools: &str,
     on_tool_change: &str,
     tools: &[(String, String)],
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<Vec<StatusChange>, sqlx::Error> {
     let mut changes = Vec::new();
     let ts = tx.ts_value(now);
@@ -363,7 +362,7 @@ pub async fn set_status_in(
     status: ToolStatus,
     note: Option<&str>,
     actor: &str,
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<Vec<StatusChange>, sqlx::Error> {
     let mut changes = Vec::new();
     let ts = tx.ts_value(now);
@@ -490,7 +489,7 @@ pub async fn rows(db: &Db, server_id: &str) -> Result<Vec<CatalogRow>, sqlx::Err
 pub async fn import_allowed_tools_in(
     tx: &mut dbx::Tx,
     servers: &[(String, Vec<String>)],
-    now: DateTime<Utc>,
+    now: jiff::Timestamp,
 ) -> Result<Vec<String>, sqlx::Error> {
     if tx
         .exists(
@@ -618,7 +617,7 @@ mod tests {
     #[tokio::test]
     async fn discovery_inserts_with_the_servers_new_tools_status() {
         let db = memory().await;
-        let now = Utc::now();
+        let now = jiff::Timestamp::now();
         let mut tx = dbx::begin(&db).await.unwrap();
         let tools = vec![("search".to_owned(), "fp1".to_owned())];
         let changes = observe_in(&mut tx, "s", "pending", "keep", &tools, now)
@@ -654,7 +653,7 @@ mod tests {
     #[tokio::test]
     async fn a_changed_fingerprint_demotes_only_under_on_tool_change_pending() {
         let db = memory().await;
-        let now = Utc::now();
+        let now = jiff::Timestamp::now();
         let mut tx = dbx::begin(&db).await.unwrap();
         observe_in(
             &mut tx,
@@ -745,7 +744,7 @@ mod tests {
     #[tokio::test]
     async fn discovery_never_promotes_a_pending_or_blocked_tool() {
         let db = memory().await;
-        let now = Utc::now();
+        let now = jiff::Timestamp::now();
         let mut tx = dbx::begin(&db).await.unwrap();
         observe_in(
             &mut tx,
@@ -797,7 +796,7 @@ mod tests {
     #[tokio::test]
     async fn an_admin_approval_anchors_the_fingerprint_and_audits_the_decider() {
         let db = memory().await;
-        let now = Utc::now();
+        let now = jiff::Timestamp::now();
         let mut tx = dbx::begin(&db).await.unwrap();
         observe_in(
             &mut tx,
@@ -849,7 +848,7 @@ mod tests {
     #[tokio::test]
     async fn the_allowed_tools_import_preserves_semantics_and_runs_once() {
         let db = memory().await;
-        let now = Utc::now();
+        let now = jiff::Timestamp::now();
         let servers = vec![
             (
                 "listed".to_owned(),

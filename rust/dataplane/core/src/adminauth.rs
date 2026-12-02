@@ -559,13 +559,13 @@ fn parse_revoked_epoch(raw: &str) -> Option<i64> {
     if text.is_empty() {
         return None;
     }
-    if let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(&text.replacen(' ', "T", 1)) {
-        return Some(parsed.timestamp_millis());
+    if let Some(parsed) = crate::textfmt::parse_rfc3339(&text.replacen(' ', "T", 1)) {
+        return Some(parsed.as_millisecond());
     }
     let naive = text.replacen(' ', "T", 1);
     for format in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S"] {
-        if let Ok(parsed) = chrono::NaiveDateTime::parse_from_str(&naive, format) {
-            return Some(parsed.and_utc().timestamp_millis());
+        if let Some(parsed) = crate::clock::parse_naive(&naive, format) {
+            return Some(parsed.as_millisecond());
         }
     }
     None
@@ -1218,8 +1218,8 @@ mod tests {
     async fn master_cookie_stamped_revoked_is_rejected_with_its_action() {
         let pool = db().await;
         let cookie = session::issue_session(MASTER, MASTER_SUBJECT, None);
-        let stamped = chrono::Utc::now()
-            .format("%Y-%m-%d %H:%M:%S%.6f")
+        let stamped = jiff::Timestamp::now()
+            .strftime("%Y-%m-%d %H:%M:%S%.6f")
             .to_string();
         sqlx::query("INSERT INTO master_credential (id, session_revoked_at) VALUES (1, ?1)")
             .bind(&stamped)
@@ -1513,9 +1513,9 @@ mod tests {
     }
 
     fn epoch_text(secs: i64) -> String {
-        chrono::DateTime::from_timestamp(secs, 0)
+        jiff::Timestamp::from_second(secs)
             .expect("epoch")
-            .format("%Y-%m-%d %H:%M:%S")
+            .strftime("%Y-%m-%d %H:%M:%S")
             .to_string()
     }
 
@@ -1531,12 +1531,9 @@ mod tests {
     #[test]
     fn revoked_instants_parse_from_both_backends_stored_forms() {
         // SQLite's naive string and Postgres' to_char rendering with offset.
-        let expected = chrono::NaiveDate::from_ymd_opt(2026, 3, 1)
-            .expect("date")
-            .and_hms_opt(12, 0, 0)
-            .expect("time")
-            .and_utc()
-            .timestamp_millis();
+        let expected = crate::clock::utc(2026, 3, 1, 12, 0, 0)
+            .expect("instant")
+            .as_millisecond();
         assert_eq!(parse_revoked_epoch("2026-03-01 12:00:00"), Some(expected));
         assert_eq!(
             parse_revoked_epoch("2026-03-01 12:00:00.500000"),
@@ -1559,7 +1556,7 @@ mod tests {
         // Revoked exactly at the issue instant (the boundary): dead, with
         // its own audit action but the same 401 detail (a client cannot
         // tell it from a missing session).
-        let issued = chrono::Utc::now().timestamp() - 3600;
+        let issued = jiff::Timestamp::now().as_second() - 3600;
         revoke_user(&pool, "u1", issued).await;
         for issued_at in [issued - 1, issued] {
             let cookie = session::issue_session(MASTER, "u:u1", Some(issued_at));
@@ -1588,7 +1585,7 @@ mod tests {
         insert_user(&pool, "u1", "member", false, &[]).await;
         let cache = PrincipalCache::new();
         let a = audit(&pool).await;
-        let issued = chrono::Utc::now().timestamp() - 3600;
+        let issued = jiff::Timestamp::now().as_second() - 3600;
         let cookie = session::issue_session(MASTER, "u:u1", Some(issued));
         // The disable path stamps the revocation alongside the flag.
         sqlx::query("UPDATE users SET disabled = 1, session_revoked_at = ?1 WHERE id = 'u1'")
@@ -1612,7 +1609,7 @@ mod tests {
         let cache = PrincipalCache::new();
         let a = audit(&pool).await;
         // First resolve caches the row (never revoked).
-        let issued = chrono::Utc::now().timestamp() - 3600;
+        let issued = jiff::Timestamp::now().as_second() - 3600;
         let cookie = session::issue_session(MASTER, "u:u1", Some(issued));
         resolve(&pool, &cache, &a, &cookie_headers(&cookie, None))
             .await
@@ -1639,7 +1636,7 @@ mod tests {
         insert_user(&pool, "u1", "member", false, &[]).await;
         let cache = PrincipalCache::with_ttl(Duration::ZERO);
         let a = audit(&pool).await;
-        let issued = chrono::Utc::now().timestamp() - 3600;
+        let issued = jiff::Timestamp::now().as_second() - 3600;
         let cookie = session::issue_session(MASTER, "u:u1", Some(issued));
         resolve(&pool, &cache, &a, &cookie_headers(&cookie, None))
             .await
@@ -1661,7 +1658,7 @@ mod tests {
         insert_user(&pool, "u1", "member", false, &[]).await;
         let cache = PrincipalCache::new();
         let a = audit(&pool).await;
-        let issued = chrono::Utc::now().timestamp() - 3600;
+        let issued = jiff::Timestamp::now().as_second() - 3600;
         let cookie = session::issue_session(MASTER, "u:u1", Some(issued));
         // A reload that disables the cache: existing entries were cleared by
         // the caller, new resolves must not stick.
@@ -1688,7 +1685,7 @@ mod tests {
             .unwrap();
         let cache = PrincipalCache::new();
         let a = audit(&pool).await;
-        let issued = chrono::Utc::now().timestamp() - 3600;
+        let issued = jiff::Timestamp::now().as_second() - 3600;
         let old = session::issue_session(MASTER, MASTER_SUBJECT, Some(issued));
         resolve(&pool, &cache, &a, &cookie_headers(&old, None))
             .await

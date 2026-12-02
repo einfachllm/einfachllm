@@ -848,7 +848,7 @@ pub async fn create_user(State(state): State<Arc<AppState>>, req: Request) -> Re
         // The base role is the sso default; a group mapping's role lands on
         // the membership row for its own team, not on the user.
         let revoked_ts = tx.ts_placeholder();
-        let now = tx.ts_value(chrono::Utc::now());
+        let now = tx.ts_value(jiff::Timestamp::now());
         if tx
             .execute(
                 &format!(
@@ -891,7 +891,7 @@ pub async fn create_user(State(state): State<Arc<AppState>>, req: Request) -> Re
         // Set and value together: the placeholder order is the binding order.
         if deactivating {
             sets.push(&revoked_ts_set);
-            params.push(tx.ts_value(chrono::Utc::now()));
+            params.push(tx.ts_value(jiff::Timestamp::now()));
         }
         if external_raw.is_some() {
             sets.push("external_id = ?");
@@ -1212,7 +1212,7 @@ async fn apply_updates(
                     ),
                     &[
                         Val::Bool(true),
-                        tx.ts_value(chrono::Utc::now()),
+                        tx.ts_value(jiff::Timestamp::now()),
                         Val::str(&uid),
                     ],
                 )

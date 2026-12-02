@@ -20,7 +20,6 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
 
 use super::store::{insert_active_in, NewPolicy, PolicyError};
@@ -70,7 +69,7 @@ fn import_name(servers: &[String], tools: &[String], taken: &HashSet<String>) ->
 /// Run the import inside the caller's transaction. Returns the number of
 /// policies created. A marker already present means nothing runs — not even
 /// the key reads — so an admin's detach or re-attach survives every reboot.
-pub async fn run_in(tx: &mut dbx::Tx, now: DateTime<Utc>) -> Result<usize, PolicyError> {
+pub async fn run_in(tx: &mut dbx::Tx, now: jiff::Timestamp) -> Result<usize, PolicyError> {
     if tx
         .exists(
             "SELECT name FROM config_imports WHERE name = ?",
@@ -214,7 +213,7 @@ mod tests {
         seed_key(&db, "k5", "null", "null").await;
 
         let mut tx = dbx::begin(&db).await.unwrap();
-        let created = run_in(&mut tx, Utc::now()).await.unwrap();
+        let created = run_in(&mut tx, jiff::Timestamp::now()).await.unwrap();
         tx.commit().await.unwrap();
         assert_eq!(created, 2);
 
@@ -271,7 +270,7 @@ mod tests {
         let db = memory().await;
         seed_key(&db, "k1", r#"["github"]"#, "[]").await;
         let mut tx = dbx::begin(&db).await.unwrap();
-        assert_eq!(run_in(&mut tx, Utc::now()).await.unwrap(), 1);
+        assert_eq!(run_in(&mut tx, jiff::Timestamp::now()).await.unwrap(), 1);
         tx.commit().await.unwrap();
         let name = migrated_name(&["github".to_owned()], &[]);
         assert_eq!(key_policy(&db, "k1").await.as_deref(), Some(name.as_str()));
@@ -289,7 +288,7 @@ mod tests {
         tx.commit().await.unwrap();
         seed_key(&db, "k2", r#"["github"]"#, "[]").await;
         let mut tx = dbx::begin(&db).await.unwrap();
-        assert_eq!(run_in(&mut tx, Utc::now()).await.unwrap(), 0);
+        assert_eq!(run_in(&mut tx, jiff::Timestamp::now()).await.unwrap(), 0);
         tx.commit().await.unwrap();
         assert_eq!(key_policy(&db, "k1").await, None);
         assert_eq!(key_policy(&db, "k2").await, None);
@@ -347,7 +346,7 @@ mod tests {
         .unwrap();
         tx.commit().await.unwrap();
         let mut tx = dbx::begin(&db).await.unwrap();
-        assert_eq!(run_in(&mut tx, Utc::now()).await.unwrap(), 0);
+        assert_eq!(run_in(&mut tx, jiff::Timestamp::now()).await.unwrap(), 0);
         tx.commit().await.unwrap();
         assert_eq!(key_policy(&db, "k1").await.as_deref(), Some("admin-choice"));
     }

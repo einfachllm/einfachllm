@@ -87,6 +87,11 @@ under **Changed** with a migration note.
   unfixed Marvin timing advisory (RUSTSEC-2023-0071) are gone. An RSA passkey
   whose modulus is outside 2048–8192 bits is now refused at login with
   "unsupported RSA key size".
+- `chrono`, unmaintained (RUSTSEC-2026-0543), is replaced by `jiff`. Stored
+  and returned timestamps keep their exact text, and RFC 3339 input is parsed
+  as strictly as before. A day count past jiff's range (years ±9999), such
+  as a "keep forever" `retention_days` or `max_key_lifetime_days`, now
+  saturates at that range instead of reaching further out.
 
 ## [0.3.0] - 2026-11-29
 

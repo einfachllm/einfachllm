@@ -171,7 +171,7 @@ pub fn mint_challenge(
     purpose: &str,
     now: Option<i64>,
 ) -> (String, String) {
-    let issued_at = now.unwrap_or_else(|| chrono::Utc::now().timestamp());
+    let issued_at = now.unwrap_or_else(|| jiff::Timestamp::now().as_second());
     let mut random = [0u8; 32];
     {
         use rand::Rng;
@@ -191,7 +191,7 @@ pub fn verify_challenge_cookie(
     purpose: &str,
     now: Option<i64>,
 ) -> Option<(String, String)> {
-    let current = now.unwrap_or_else(|| chrono::Utc::now().timestamp());
+    let current = now.unwrap_or_else(|| jiff::Timestamp::now().as_second());
     let parts: Vec<&str> = cookie.split('.').collect();
     if parts.len() != 6 {
         return None;

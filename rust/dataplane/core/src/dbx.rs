@@ -20,8 +20,6 @@
 //! `DateTime(timezone=True)` columns (Postgres `timestamptz` from text) and
 //! [`Tx::json_placeholder`] for the JSON columns.
 
-use chrono::{DateTime, Utc};
-
 use crate::auth::{Db, RowLike};
 
 /// A bound parameter, typed the way the column is.
@@ -195,11 +193,11 @@ impl Tx {
     /// The stored form of an instant on this backend: SQLite keeps a zoneless
     /// UTC `YYYY-MM-DD HH:MM:SS.ffffff`,
     /// Postgres takes the same text with the offset.
-    pub fn ts_value(&self, ts: DateTime<Utc>) -> Val {
+    pub fn ts_value(&self, ts: jiff::Timestamp) -> Val {
         Val::Str(if self.is_postgres() {
-            ts.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string()
+            ts.strftime("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string()
         } else {
-            ts.format("%Y-%m-%d %H:%M:%S%.6f").to_string()
+            ts.strftime("%Y-%m-%d %H:%M:%S%.6f").to_string()
         })
     }
 
