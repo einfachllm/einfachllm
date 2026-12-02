@@ -8,7 +8,7 @@ import BlogIndex from "./BlogIndex.vue";
 import BlogPostHeader from "./BlogPostHeader.vue";
 
 /*
- * Scroll reveal for the landing pages (site/index.md and site/en/index.md).
+ * Scroll reveal for the landing page (site/index.md).
  * The markup stays plain HTML — no Vue wrappers, no per-page script — so the
  * static render is the same document as the hydrated one. An IntersectionObserver
  * adds .landing-in as elements enter the viewport. The hidden state lives only
@@ -67,6 +67,37 @@ function runReveal() {
   else teardownReveal();
 }
 
+/*
+ * The site used to be German at the root with English under /en/. Old links
+ * (bookmarks, search results) land on the 404 page, which GitHub Pages serves
+ * for any unknown path; send them to the English page that replaced them.
+ */
+const GERMAN_HANDBOOK: Record<string, string> = {
+  zugang: "access",
+  "erste-anfrage": "first-request",
+  modelle: "models",
+  playground: "playground",
+  "kosten-und-limits": "cost-and-limits",
+  fehlermeldungen: "errors",
+  tools: "tools",
+  datenschutz: "data-protection",
+};
+
+function legacyTarget(path: string): string | null {
+  if (path === "en" || path.startsWith("en/")) return path.slice(3);
+  if (path === "editionen" || path === "editionen.html") return "editions";
+  const m = /^handbuch(?:\/([\w-]+?)(?:\.html)?)?\/?$/.exec(path);
+  if (m) return m[1] ? `handbook/${GERMAN_HANDBOOK[m[1]] ?? ""}` : "handbook/";
+  return null;
+}
+
+function redirectLegacy(base: string) {
+  const { pathname, search, hash } = window.location;
+  if (!pathname.startsWith(base)) return;
+  const target = legacyTarget(pathname.slice(base.length));
+  if (target !== null) window.location.replace(base + target + search + hash);
+}
+
 const theme: Theme = {
   extends: DefaultTheme,
   Layout: defineComponent({
@@ -80,10 +111,11 @@ const theme: Theme = {
         });
     },
   }),
-  enhanceApp({ app, router }) {
+  enhanceApp({ app, router, siteData }) {
     app.component("UmbrellaViz", UmbrellaViz);
     app.component("BlogIndex", BlogIndex);
     if (!inBrowser) return;
+    redirectLegacy(siteData.value.base);
     document.documentElement.classList.add("js");
     // Route data changes on every SPA navigation; the page component is
     // patched in the same flush, so observe it and set up on the next frame.

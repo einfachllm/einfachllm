@@ -1,7 +1,7 @@
 // Mirror the repo's operator reference (`docs/`) into the site as
-// `en/reference/`, so the docs have exactly one source of truth: you edit
+// `reference/`, so the docs have exactly one source of truth: you edit
 // `docs/*.md`, the site picks it up on the next build. The copy is generated
-// and git-ignored — never edit `site/en/reference/` by hand.
+// and git-ignored — never edit `site/reference/` by hand.
 //
 // The only transformation is link fixing. Inside `docs/` the cross-links
 // (`[api.md](api.md)`) already resolve, but links that escape the directory
@@ -9,7 +9,7 @@
 // point at repo files that are not part of the site. Those become absolute
 // GitHub links; everything that still resolves inside the tree is left alone.
 //
-// The root `CHANGELOG.md` is mirrored in too, as `en/reference/changelog.md`
+// The root `CHANGELOG.md` is mirrored in too, as `reference/changelog.md`
 // (the site's release-notes page). Its links are repo-root relative, so they
 // get their own rewrite: `docs/x.md` becomes the sibling `x.md` this script
 // just generated, and anything else relative (`CLA.md`, `loadtest/README.md`)
@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 const SITE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = resolve(SITE, "..");
 const SRC = join(REPO, "docs");
-const OUT = join(SITE, "en", "reference");
+const OUT = join(SITE, "reference");
 const BLOB = "https://github.com/einfachllm/einfachllm/blob/main";
 
 /** Every markdown file under `docs/`, as paths relative to `docs/`. */
@@ -57,7 +57,7 @@ function fixLinks(markdown, relPath) {
 
 /**
  * Rewrite the root `CHANGELOG.md`'s repo-root-relative links for its mirrored
- * home in `en/reference/`: `docs/x.md#y` → the sibling `x.md#y`, every other
+ * home in `reference/`: `docs/x.md#y` → the sibling `x.md#y`, every other
  * relative target → an absolute GitHub link. External links are left alone.
  */
 function fixChangelogLinks(markdown) {
@@ -97,4 +97,4 @@ for (const entry of await readdir(SRC, { withFileTypes: true })) {
   }
 }
 
-console.log(`synced docs/ + CHANGELOG.md → site/en/reference/`);
+console.log(`synced docs/ + CHANGELOG.md → site/reference/`);

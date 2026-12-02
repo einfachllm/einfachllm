@@ -252,7 +252,7 @@ fn classify(target: &str) -> Target<'_> {
             Target::Fragment(fragment)
         };
     }
-    // A site-absolute path (`/img/…`, `/en/handbook/`) is resolved by a web
+    // A site-absolute path (`/img/…`, `/handbook/`) is resolved by a web
     // root this checker does not have.
     if target.starts_with('/') || is_external(target) {
         return Target::Skip;

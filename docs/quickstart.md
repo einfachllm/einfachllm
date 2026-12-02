@@ -10,8 +10,7 @@ key — the gateway routes to LLMs, it does not host weights itself.
 > knowledge assumed.
 >
 > Just received an `ein_…` API key from your IT team? Skip this guide and use
-> the end-user handbook ([English](../site/en/handbook/index.md) ·
-> [Deutsch](../site/handbuch/index.md)).
+> the [end-user handbook](../site/handbook/index.md).
 
 ## Before you start
 

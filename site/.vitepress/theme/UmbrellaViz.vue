@@ -6,11 +6,9 @@ import { createUmbrellaScene, type UmbrellaApi, type Lang } from "./umbrella-viz
 // faceted umbrella over the gateway, requests passing access and guardrails —
 // so visitors recognise the umbrella when they open the console. The canopy
 // and handle are the SPA's LoginUmbrellaCanopy / LoginUmbrellaHandle
-// (frontend/src/components/BrandMark.tsx). It only runs while it is on screen,
-// the tab is visible and the screen is wide enough, and holds a still frame for
-// reduced motion. On a narrow screen the CSS hides the canvas and shows only
-// the umbrella and the card.
-const props = withDefaults(defineProps<{ lang?: Lang }>(), { lang: "de" });
+// (frontend/src/components/BrandMark.tsx). It only runs while it is on screen
+// and the tab is visible, and holds a still frame for reduced motion.
+const props = withDefaults(defineProps<{ lang?: Lang }>(), { lang: "en" });
 const en = props.lang === "en";
 const label = en
   ? "Animation: requests flowing through the einfachllm gateway, past access limits and guardrails (simulation, no real data)"

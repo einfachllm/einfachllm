@@ -17,7 +17,8 @@ const settle = async (pg) => { await pg.waitForLoadState("networkidle"); await p
 
 const b = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {});
 const errors = [];
-for (const lang of only ? [only] : ["de", "en"]) {
+// The site is English only; pass `de` to photograph the console in German.
+for (const lang of only ? [only] : ["en"]) {
   const t = L[lang];
   // Sign-in page, signed out.
   const anon = await b.newContext({ viewport: { width: 1180, height: 800 }, deviceScaleFactor: 2, locale: t.locale, reducedMotion: "reduce" });

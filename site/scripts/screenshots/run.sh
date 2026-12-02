@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Retake the admin-UI screenshots under site/public/img/ (ui-*-{de,en}.png).
+# Retake the admin-UI screenshots under site/public/img/ (ui-*-en.png).
 #
 # Boots the real gateway on a throwaway SQLite database with the demo tenancy
 # in demo.yaml (Muster AG with four teams, member "anna", org admin "mara"),

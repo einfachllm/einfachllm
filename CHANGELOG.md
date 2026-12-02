@@ -28,6 +28,12 @@ under **Changed** with a migration note.
   and an option chooser.
 
 ### Changed
+- The documentation site (`site/`, also served at `/docs`) is English only:
+  the German landing page, handbook, editions page and blog are removed and
+  the English pages moved from `/en/` to the root (`/handbook/`,
+  `/reference/`, `/editions`, `/blog/`). Old `/en/…`, `/handbuch/…` and
+  `/editionen` links on GitHub Pages redirect to their English pages. The
+  admin console keeps its German translation.
 - Release workflow: least-privilege token scopes per job, no build caches,
   every action pinned to a commit SHA (all workflows).
 - Oleksandr Levchenko is named as licensor and copyright holder in `NOTICE`,
