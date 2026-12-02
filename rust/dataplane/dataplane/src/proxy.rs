@@ -2032,8 +2032,9 @@ async fn dispatch_target<'a>(
             };
         }
         // OpenCode Go refuses a request without its session header; the
-        // header goes only to that host, never to other providers.
-        if target.protocol == Protocol::OpenAi {
+        // header goes only to that host, never to other providers. Any wire
+        // protocol: OpenCode serves its Claude models on the Messages shape.
+        if target.protocol != Protocol::Bedrock {
             if let Some(value) = opencode_session_header(base_url(target), session, request_id) {
                 request = request.header("x-opencode-session", value);
             }
