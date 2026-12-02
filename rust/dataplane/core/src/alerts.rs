@@ -727,7 +727,7 @@ async fn insert_claim(db: &Db, payload: &Payload, pct: i64, ts: &str) -> Result<
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING";
     let sqlite = sql.replace("$1,$2,$3,$4,$5,$6,$7,$8", "?1,?2,?3,?4,?5,?6,?7,?8");
     Ok(match db {
-        Db::Sqlite(pool) => sqlx::query(&sqlite)
+        Db::Sqlite(pool) => sqlx::query(crate::dbx::audited(&sqlite))
             .bind(payload.scope)
             .bind(&payload.scope_id)
             .bind(pct)
@@ -739,18 +739,20 @@ async fn insert_claim(db: &Db, payload: &Payload, pct: i64, ts: &str) -> Result<
             .execute(pool)
             .await?
             .rows_affected(),
-        Db::Postgres(pool) => sqlx::query(&sql.replace("$8", "$8::timestamptz"))
-            .bind(payload.scope)
-            .bind(&payload.scope_id)
-            .bind(pct)
-            .bind(payload.period)
-            .bind(&payload.window_start)
-            .bind(payload.limit)
-            .bind(payload.spend)
-            .bind(ts)
-            .execute(pool)
-            .await?
-            .rows_affected(),
+        Db::Postgres(pool) => {
+            sqlx::query(crate::dbx::audited(&sql.replace("$8", "$8::timestamptz")))
+                .bind(payload.scope)
+                .bind(&payload.scope_id)
+                .bind(pct)
+                .bind(payload.period)
+                .bind(&payload.window_start)
+                .bind(payload.limit)
+                .bind(payload.spend)
+                .bind(ts)
+                .execute(pool)
+                .await?
+                .rows_affected()
+        }
     })
 }
 
@@ -773,7 +775,7 @@ async fn rearm(db: &Db, payload: &Payload, pct: i64, ts: &str) -> Result<u64, sq
         .replace("$7", "?7")
         .replace("$8", "?8");
     Ok(match db {
-        Db::Sqlite(pool) => sqlx::query(&sqlite)
+        Db::Sqlite(pool) => sqlx::query(crate::dbx::audited(&sqlite))
             .bind(payload.scope)
             .bind(&payload.scope_id)
             .bind(pct)
@@ -785,18 +787,20 @@ async fn rearm(db: &Db, payload: &Payload, pct: i64, ts: &str) -> Result<u64, sq
             .execute(pool)
             .await?
             .rows_affected(),
-        Db::Postgres(pool) => sqlx::query(&sql.replace("$8", "$8::timestamptz"))
-            .bind(payload.scope)
-            .bind(&payload.scope_id)
-            .bind(pct)
-            .bind(payload.period)
-            .bind(&payload.window_start)
-            .bind(payload.limit)
-            .bind(payload.spend)
-            .bind(ts)
-            .execute(pool)
-            .await?
-            .rows_affected(),
+        Db::Postgres(pool) => {
+            sqlx::query(crate::dbx::audited(&sql.replace("$8", "$8::timestamptz")))
+                .bind(payload.scope)
+                .bind(&payload.scope_id)
+                .bind(pct)
+                .bind(payload.period)
+                .bind(&payload.window_start)
+                .bind(payload.limit)
+                .bind(payload.spend)
+                .bind(ts)
+                .execute(pool)
+                .await?
+                .rows_affected()
+        }
     })
 }
 
@@ -1102,7 +1106,7 @@ mod tests {
         .iter()
         .chain(statements)
         {
-            sqlx::query(sql).execute(&pool).await.unwrap();
+            sqlx::query(sqlx::AssertSqlSafe(*sql)).execute(&pool).await.unwrap();
         }
         Db::Sqlite(pool)
     }

@@ -15,16 +15,18 @@ serde_json = { version = "1", features = ["preserve_order"] }
 serde = { version = "1.0.229", features = ["derive", "rc"] }
 sha2 = "0.10"
 # Admin session cookies (`einfachllm_admin`): HMAC-SHA256 keyed by the master
-# key. 0.13 moves to digest 0.11, which sha2/sha1 here (and rsa's pkcs1v15
-# verifier in webauthn) do not use yet — keep 0.12 until they are bumped together.
+# key. 0.13 moves to digest 0.11, which sha2/sha1 here do not use yet — keep
+# 0.12 until they are bumped together.
 hmac = "0.12"
 sha1 = "0.10"
 subtle = "2"
 hex = "0.4"
 # Passkey assertion signatures: ES256 (P-256 ECDSA) and
 # RS256 (PKCS#1 v1.5), both over SHA-256, verified against the stored COSE key.
+# RS256 verifies with ring (already linked by rustls): the rsa crate carries
+# the unfixed Marvin advisory RUSTSEC-2023-0071.
 p256 = "0.14"
-rsa = { version = "0.9", features = ["sha2"] }
+ring = "0.17"
 futures-util = "0.3"
 http-body-util = "0.1"
 # The egress guard (`egress`): a reqwest connector layer that reads the
@@ -36,7 +38,7 @@ http = "1"
 # Session affinity hashes the session id with BLAKE2b (digest 8), so a session
 # lands on the same target from every pod.
 blake2 = "0.11"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "sqlite", "postgres"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "sqlite", "postgres"] }
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 uuid = { version = "1.26.0", features = ["v4"] }
 # API key and operator token material: 32 CSPRNG bytes, url-safe base64.

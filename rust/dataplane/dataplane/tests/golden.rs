@@ -503,7 +503,7 @@ impl GoldenDb {
         let admin = sqlx::PgPool::connect(&server)
             .await
             .expect("connect to POSTGRES_URL");
-        sqlx::query(&format!("CREATE DATABASE {name}"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
             .execute(&admin)
             .await
             .expect("create the golden database");
@@ -536,9 +536,11 @@ impl GoldenDb {
     async fn remove(self) {
         if let GoldenDb::Postgres { server, name } = self {
             let admin = sqlx::PgPool::connect(&server).await.expect("connect");
-            let _ = sqlx::query(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
-                .execute(&admin)
-                .await;
+            let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "DROP DATABASE IF EXISTS {name} WITH (FORCE)"
+            )))
+            .execute(&admin)
+            .await;
             admin.close().await;
         }
     }
@@ -564,7 +566,7 @@ impl GoldenPool {
     async fn exec(&self, sql: &str, binds: &[&str]) {
         match self {
             GoldenPool::Sqlite(pool) => {
-                let mut query = sqlx::query(sql);
+                let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
                 for value in binds {
                     query = query.bind(*value);
                 }
@@ -581,7 +583,7 @@ impl GoldenPool {
                         numbered.push(ch);
                     }
                 }
-                let mut query = sqlx::query(&numbered);
+                let mut query = sqlx::query(sqlx::AssertSqlSafe(numbered.as_str()));
                 for value in binds {
                     query = query.bind(*value);
                 }
@@ -593,7 +595,7 @@ impl GoldenPool {
     async fn scalar(&self, sql: &str, binds: &[&str]) -> String {
         match self {
             GoldenPool::Sqlite(pool) => {
-                let mut query = sqlx::query_scalar::<_, String>(sql);
+                let mut query = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql));
                 for value in binds {
                     query = query.bind(*value);
                 }
@@ -610,7 +612,8 @@ impl GoldenPool {
                         numbered.push(ch);
                     }
                 }
-                let mut query = sqlx::query_scalar::<_, String>(&numbered);
+                let mut query =
+                    sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(numbered.as_str()));
                 for value in binds {
                     query = query.bind(*value);
                 }

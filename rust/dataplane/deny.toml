@@ -16,17 +16,6 @@ all-features = true
 [advisories]
 version = 2
 ignore = [
-    # rsa: Marvin timing attack on PKCS#1 v1.5 decryption and signing with a
-    # private key. The gateway only verifies WebAuthn RS256 assertions with
-    # public keys (core/src/webauthn.rs); no fixed rsa release exists.
-    # Reviewed 2026-12-01.
-    { id = "RUSTSEC-2023-0071", reason = "rsa is used for public-key signature verification only" },
-    # libsqlite3-sys bundles SQLite < 3.54.0 (CVE-2026-119375): a crafted
-    # database + -wal pair can leak page-cache memory. Needs a less trusted
-    # party to write the gateway's own data files. The fix is in
-    # libsqlite3-sys 0.39, which sqlx 0.8 cannot take; it comes with the sqlx
-    # upgrade. Reviewed 2026-12-01.
-    { id = "RUSTSEC-2026-0459", reason = "needs write access to the data dir; fixed by the sqlx upgrade" },
     # chrono is unmaintained (no vulnerability). Migrating to time/jiff is
     # tracked separately. Reviewed 2026-12-01.
     { id = "RUSTSEC-2026-0543", reason = "unmaintained, no known vulnerability; migration tracked" },

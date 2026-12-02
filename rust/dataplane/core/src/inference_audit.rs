@@ -260,7 +260,7 @@ async fn write_batch(db: &Db, records: &[InferenceAuditRecord]) -> Result<(), sq
             for row in records {
                 // Stored naive; the gateway treats SQLite datetimes as UTC.
                 let ts = row.ts.format("%Y-%m-%d %H:%M:%S%.6f").to_string();
-                bind_row(sqlx::query(&sql), row)
+                bind_row(sqlx::query(crate::dbx::audited(&sql)), row)
                     .bind(&ts)
                     .execute(&mut *tx)
                     .await?;
@@ -275,7 +275,7 @@ async fn write_batch(db: &Db, records: &[InferenceAuditRecord]) -> Result<(), sq
             );
             for row in records {
                 let ts = row.ts.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string();
-                bind_row(sqlx::query(&sql), row)
+                bind_row(sqlx::query(crate::dbx::audited(&sql)), row)
                     .bind(&ts)
                     .execute(&mut *tx)
                     .await?;
@@ -288,9 +288,9 @@ async fn write_batch(db: &Db, records: &[InferenceAuditRecord]) -> Result<(), sq
 /// The fourteen non-timestamp binds, shared so the two dialects cannot drift
 /// in column order.
 fn bind_row<'q, DB>(
-    query: sqlx::query::Query<'q, DB, DB::Arguments<'q>>,
+    query: sqlx::query::Query<'q, DB, DB::Arguments>,
     row: &'q InferenceAuditRecord,
-) -> sqlx::query::Query<'q, DB, DB::Arguments<'q>>
+) -> sqlx::query::Query<'q, DB, DB::Arguments>
 where
     DB: sqlx::Database,
     &'q str: sqlx::Encode<'q, DB> + sqlx::Type<DB>,

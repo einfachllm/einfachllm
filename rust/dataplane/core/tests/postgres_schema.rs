@@ -35,7 +35,7 @@ async fn fresh() -> (sqlx::PgPool, String) {
             .as_nanos()
     );
     let admin = sqlx::PgPool::connect(&url()).await.expect("connect");
-    sqlx::query(&format!("CREATE DATABASE {name}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
         .execute(&admin)
         .await
         .expect("create database");
@@ -48,9 +48,11 @@ async fn fresh() -> (sqlx::PgPool, String) {
 
 async fn drop_database(name: &str) {
     let admin = sqlx::PgPool::connect(&url()).await.expect("connect");
-    let _ = sqlx::query(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
-        .execute(&admin)
-        .await;
+    let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE IF EXISTS {name} WITH (FORCE)"
+    )))
+    .execute(&admin)
+    .await;
     admin.close().await;
 }
 

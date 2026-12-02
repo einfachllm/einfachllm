@@ -170,7 +170,10 @@ async fn delete_chunks(
                 let ts = cutoff.format("%Y-%m-%d %H:%M:%S%.6f").to_string();
                 let selector = chunk_selector(policy, "?1");
                 let sql = format!("DELETE FROM {} WHERE id IN ({selector})", policy.table);
-                let result = sqlx::query(&sql).bind(&ts).execute(&mut *tx).await?;
+                let result = sqlx::query(crate::dbx::audited(&sql))
+                    .bind(&ts)
+                    .execute(&mut *tx)
+                    .await?;
                 tx.commit().await?;
                 result.rows_affected() as i64
             }
@@ -193,7 +196,10 @@ async fn delete_chunks(
                 let selector = chunk_selector(policy, "$1::timestamptz");
                 let sql = format!("DELETE FROM {} WHERE id IN ({selector})", policy.table);
                 let ts = cutoff.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string();
-                let result = sqlx::query(&sql).bind(&ts).execute(&mut *tx).await?;
+                let result = sqlx::query(crate::dbx::audited(&sql))
+                    .bind(&ts)
+                    .execute(&mut *tx)
+                    .await?;
                 tx.commit().await?;
                 result.rows_affected() as i64
             }
@@ -224,7 +230,10 @@ async fn clear_chunks(
                 let mut tx = pool.begin().await?;
                 let ts = cutoff.format("%Y-%m-%d %H:%M:%S%.6f").to_string();
                 let sql = clear_sql(policy.table, pseudonymize, "?1");
-                let result = sqlx::query(&sql).bind(&ts).execute(&mut *tx).await?;
+                let result = sqlx::query(crate::dbx::audited(&sql))
+                    .bind(&ts)
+                    .execute(&mut *tx)
+                    .await?;
                 tx.commit().await?;
                 result.rows_affected() as i64
             }
@@ -243,7 +252,10 @@ async fn clear_chunks(
                 }
                 let sql = clear_sql(policy.table, pseudonymize, "$1::timestamptz");
                 let ts = cutoff.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string();
-                let result = sqlx::query(&sql).bind(&ts).execute(&mut *tx).await?;
+                let result = sqlx::query(crate::dbx::audited(&sql))
+                    .bind(&ts)
+                    .execute(&mut *tx)
+                    .await?;
                 tx.commit().await?;
                 result.rows_affected() as i64
             }
