@@ -20,6 +20,12 @@ under **Changed** with a migration note.
   scan of the image and OpenSSF Scorecard.
 - The admin SPA sidebar shows the attribution and source offer the NOTICE's
   AGPL section 7(b) term requires: "einfachllm · AGPL-3.0 · Source code".
+- `docs/introduction.md`: a plain-language introduction for newcomers (what an
+  LLM gateway is, the problems einfachllm solves, fit, cost, adoption path and
+  a glossary), linked from the README, the docs index, the quickstart, the
+  website and `/llms.txt`. The README opens with a plain explanation and an
+  "Is it for you?" section; the quickstart gains a "Before you start" section
+  and an option chooser.
 
 ### Changed
 - Release workflow: least-privilege token scopes per job, no build caches,
@@ -29,6 +35,14 @@ under **Changed** with a migration note.
 - Contributor License Agreement 2.1: the license to the Maintainer is stated
   as perpetual, worldwide, irrevocable and sublicensable, and passes to a
   successor the project's rights are transferred to.
+
+### Fixed
+- Quickstart: the first-request examples called a model named `chat-default`
+  that no setup path creates, so a newcomer's first request failed with
+  `404 model_not_found`. They now use the gateway model name from the setup
+  wizard and show `GET /v1/models` to list the names a key may call.
+- `install.sh`: the unsupported-OS error linked a README anchor that does not
+  exist; it now points at the quickstart.
 
 ### Security
 - Updated dependencies with RustSec advisories: `lettre` 0.11.24 (SMTP

@@ -1,7 +1,9 @@
 # einfachllm documentation
 
-einfachllm is an EU-sovereign, self-hostable, OpenAI-compatible LLM gateway.
+einfachllm is an EU-sovereign, self-hostable, OpenAI-compatible LLM gateway:
+one front door, on your own server, for all of your organization's AI traffic.
 
+- **New to einfachllm?** Start with [What is einfachllm?](introduction.md) — what a gateway is, what problem it solves, whether it fits, and how to adopt it.
 - **Using the gateway** (you were given an `ein_…` key)? Read the end-user handbook: [Deutsch](../site/handbuch/index.md) · [English](../site/en/handbook/index.md).
 - **Deploying and operating the gateway?** Start with the grouped guides below.
 
@@ -9,6 +11,7 @@ einfachllm is an EU-sovereign, self-hostable, OpenAI-compatible LLM gateway.
 
 | Doc | What it covers |
 | --- | --- |
+| [introduction.md](introduction.md) | Plain-language introduction for newcomers: what an LLM gateway is, what einfachllm solves, fit, cost, adoption path, glossary |
 | [quickstart.md](quickstart.md) | Install (local binary, Docker Compose, or standalone image), complete browser setup, mint a key, and make your first request |
 | [deploy-kubernetes.md](deploy-kubernetes.md) | Production deployment with the Helm chart, external Postgres, HPA, Redis, and tenancy sync |
 

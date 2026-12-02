@@ -22,6 +22,7 @@ import { withBase } from "vitepress";
     </p>
     <div class="landing-actions">
       <a class="landing-btn landing-btn-brand" href="en/reference/quickstart">In 5 Minuten starten</a>
+      <a class="landing-btn" href="en/reference/introduction">Was ist ein LLM-Gateway? (englisch)</a>
       <a class="landing-btn" href="#architektur">Architektur ansehen</a>
       <a class="landing-btn" href="https://github.com/einfachllm/einfachllm">GitHub</a>
     </div>

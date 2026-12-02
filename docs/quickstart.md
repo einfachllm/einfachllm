@@ -5,13 +5,46 @@ create your first model and API key, and send a real request in under five
 minutes. You need an existing model runtime (such as Ollama) or a provider API
 key — the gateway routes to LLMs, it does not host weights itself.
 
+> New to einfachllm or to LLM gateways in general? Read
+> [What is einfachllm?](introduction.md) first — ten minutes, no prior
+> knowledge assumed.
+>
 > Just received an `ein_…` API key from your IT team? Skip this guide and use
 > the end-user handbook ([English](../site/en/handbook/index.md) ·
 > [Deutsch](../site/handbuch/index.md)).
 
+## Before you start
+
+You need two things:
+
+1. **A machine to run the gateway on.** Linux for the one-command install, or
+   any machine with Docker (the release archives are built for Linux; on macOS
+   and Windows use Docker).
+2. **A model to talk to** — one of:
+   - a local [Ollama](https://ollama.com) with at least one model pulled
+     (`ollama pull llama3.2`), or
+   - an API key from a provider such as Mistral, OpenAI or Anthropic.
+
+What happens in this guide:
+
+1. You start the gateway (one command).
+2. You sign in to the admin console in your browser with the **master key** —
+   a setup password the gateway generates for you.
+3. A setup wizard connects your provider, picks a model and creates an
+   application key (`ein_…`).
+4. You send a request with that key, the same way you would call OpenAI.
+
 ## 1. Start the gateway
 
 Pick the option that matches your environment:
+
+| Option | Choose it when | Database |
+| --- | --- | --- |
+| [A: Local app](#option-a-local-app-fastest-single-machine-sqlite) | You want to try it on your own Linux machine | SQLite (a file) |
+| [B: Standalone Docker container](#option-b-standalone-docker-container-fastest-with-docker-no-repo-checkout) | You have Docker (also on macOS/Windows) and want to try it | SQLite (a file) |
+| [C: Docker Compose](#option-c-docker-compose-recommended-for-teams-postgres) | You are setting up a pilot for a team | Postgres |
+
+If unsure, start with A or B; you can move to C or Kubernetes later.
 
 ### Option A: Local app (fastest, single machine, SQLite)
 
@@ -154,13 +187,20 @@ The **Setup guide** walks through four steps — no YAML editing required:
 
 ## 4. Send your first request from an app
 
-Point any OpenAI-compatible client at `<base-url>/v1` with your `ein_…` key:
+Point any OpenAI-compatible client at `<base-url>/v1` with your `ein_…` key.
+Use the **Gateway model name** you chose in Step 2 of the wizard as `model`
+(the examples use `llama-local`). Not sure which names your key may use? Ask
+the gateway:
+
+```bash
+curl http://localhost:8000/v1/models -H "Authorization: Bearer ein_..."
+```
 
 ```bash
 curl http://localhost:8000/v1/chat/completions \
   -H "Authorization: Bearer ein_..." \
   -H "Content-Type: application/json" \
-  -d '{"model": "chat-default", "messages": [{"role": "user", "content": "Hello!"}]}'
+  -d '{"model": "llama-local", "messages": [{"role": "user", "content": "Hello!"}]}'
 ```
 
 ```python
@@ -168,7 +208,7 @@ from openai import OpenAI
 
 client = OpenAI(base_url="http://localhost:8000/v1", api_key="ein_...")
 resp = client.chat.completions.create(
-    model="chat-default",
+    model="llama-local",
     messages=[{"role": "user", "content": "Hello!"}],
     stream=True,
 )
@@ -190,6 +230,7 @@ Other built-in surfaces (same auth, sovereignty, budgets, and metering):
 - **Provider unreachable:** verify endpoint URL, container-to-host networking (`host.docker.internal`), and that the upstream is running.
 - **Provider auth rejected:** fix the provider credential on the **Providers** page, not the gateway `ein_…` key.
 - **No models returned:** ensure at least one model is installed/enabled on the provider.
+- **Model not found (`404`) or not allowed (`403`) on your first request:** `model` must be a name from `GET /v1/models` for your key — the **Gateway model name** from the wizard, not the provider's upstream name.
 - **Request denied (`403` / `429`):** for non-EU providers, verify that `allow_non_eu` is enabled on **both** the organization (**Organizations** page) and the API key (**Keys** page); also check model allowlists, budgets, expiry, and rate limits (see [api.md](api.md#error-envelope)).
 - **Configuration is read-only (`409`):** `EINFACHLLM_CONFIG_EDITOR=off` is set. A read-only YAML mount is *not* the cause.
 - **Unresolved `${VAR}` reference:** export the variable in the gateway process/container environment.
