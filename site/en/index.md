@@ -35,7 +35,7 @@ import { withBase } from "vitepress";
     </ul>
   </section>
 
-  <GatewayViz lang="en" />
+  <UmbrellaViz lang="en" />
 
   <nav class="landing-pills" aria-label="Sections">
     <a href="#formats">OpenAI &amp; Anthropic</a>
