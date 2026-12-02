@@ -36,6 +36,7 @@ const referenceSidebar = [
     text: "Start & deploy",
     items: [
       { text: "Overview", link: "/en/reference/" },
+      { text: "What is einfachllm?", link: "/en/reference/introduction" },
       { text: "Quickstart", link: "/en/reference/quickstart" },
       { text: "Deploy on Kubernetes", link: "/en/reference/deploy-kubernetes" },
     ],
