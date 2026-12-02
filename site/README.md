@@ -15,15 +15,17 @@ npm run build    # static output in .vitepress/dist
 
 | Path | Content | Edit? |
 | --- | --- | --- |
-| `index.md`, `en/index.md` | landing page (DE / EN) | yes |
-| `handbuch/` | end-user handbook, German | yes |
-| `en/handbook/` | end-user handbook, English | yes |
-| `en/reference/` | operator reference, mirrored from `docs/` | **no — generated** |
+| `index.md` | landing page | yes |
+| `handbook/` | end-user handbook | yes |
+| `editions.md` | editions and support | yes |
+| `reference/` | operator reference, mirrored from `docs/` | **no — generated** |
 | `public/img/` | admin-UI screenshots used by the handbook | regenerate, see below |
-| `blog/`, `en/blog/` | blog posts (DE / EN), listed automatically | yes |
+| `blog/` | blog posts, listed automatically | yes |
+
+The site is English only.
 
 `npm run build` runs `scripts/sync-reference.mjs` first, which copies `docs/**`
-into `en/reference/` — plus the root `CHANGELOG.md` as `en/reference/changelog.md`,
+into `reference/` — plus the root `CHANGELOG.md` as `reference/changelog.md`,
 the release-notes page — and rewrites the links that escape the repo's `docs/`
 directory into absolute GitHub URLs. The directory is git-ignored: `docs/` (and
 `CHANGELOG.md`) stay the single source of truth, and the site picks up edits on
@@ -32,7 +34,7 @@ context, so any Dockerfile or CI job that builds the site must provide it.
 
 ## Blog
 
-A post is one markdown file: German in `blog/`, English in `en/blog/`. Name it
+A post is one markdown file in `blog/`. Name it
 `YYYY-MM-DD-short-slug.md` (the file name is the URL) and start it with:
 
 ```markdown
@@ -50,11 +52,10 @@ next: false
 Text …
 ```
 
-`title` and `date` are required; the list on `/blog/` (`/en/blog/`) is built
+`title` and `date` are required; the list on `/blog/` is built
 from them at build time, newest first, so there is no index to edit. Add
 `draft: true` to keep a post out of the list while you work on it — the page
-still builds and can be previewed by its URL. A post exists in one language
-only unless you write both files. Images go in `public/img/blog/` and are
+still builds and can be previewed by its URL. Images go in `public/img/blog/` and are
 referenced as `/img/blog/name.png`. Check with `npm run dev` before pushing.
 
 ## Audiences
@@ -62,8 +63,7 @@ referenced as `/img/blog/name.png`. Check with `npm run dev` before pushing.
 The split is deliberate and worth keeping:
 
 - **Handbook** — someone who was handed an `ein_…` key. No YAML, no deployment,
-  no admin API. German first, because the audience is German-speaking
-  organizations.
+  no admin API.
 - **Reference** (`docs/`) — someone who runs the gateway. English, dense,
   complete.
 
@@ -72,13 +72,13 @@ handbook.
 
 ## Screenshots
 
-`public/img/ui-*.png` show the real admin SPA (sign-in, playground, usage), in
-German and English. They were taken against a throwaway local instance: SQLite,
+`public/img/ui-*-en.png` show the real admin SPA (sign-in, dashboard,
+playground, usage) in English. They were taken against a throwaway local instance: SQLite,
 a demo tenancy (Muster AG / Produktteam), and a mock upstream so the playground
 shows a real answer with real latency and cost. No production data, no real key
 — the key fields are masked password inputs.
 
-They go stale when the SPA changes; retake all eight together so they show
+They go stale when the SPA changes; retake all five together so they show
 the same release and the same data. `scripts/screenshots/run.sh` does the whole
 job: it boots the release binary on a throwaway SQLite database with the demo
 tenancy in `scripts/screenshots/demo.yaml`, points both providers at a local
@@ -95,8 +95,8 @@ site/scripts/screenshots/run.sh
 
 If the installed Chromium does not match the pinned Playwright, pass its path
 as `PLAYWRIGHT_CHROMIUM_EXECUTABLE`. The playground image's height follows the
-longer answer, so update the `width`/`height` attributes in `index.md` and
-`en/index.md` when it changes.
+longer answer, so update the `width`/`height` attributes in `index.md` when
+it changes.
 
 ## Base path
 

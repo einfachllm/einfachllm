@@ -3,8 +3,8 @@
 //! The build is `site/.vitepress/dist` in a checkout after `npm run build`
 //! with `SITE_BASE=/docs/`, and `/app/static/docs` in the image. The first
 //! directory holding an `index.html` wins, so `EINFACHLLM_DOCS_DIR` overrides
-//! both. VitePress runs with `cleanUrls`, so the build emits `seite.html` for
-//! `seite.md` while the rendered links point at `/docs/seite`; a request is
+//! both. VitePress runs with `cleanUrls`, so the build emits `page.html` for
+//! `page.md` while the rendered links point at `/docs/page`; a request is
 //! resolved as the file itself, then with `.html`, then as a directory index.
 //!
 //! The request path comes from the URL, so its components are checked, not
@@ -46,7 +46,7 @@ fn find_docs_dir(configured: Option<PathBuf>, executable: Option<&Path>) -> Opti
 }
 
 /// Append a suffix to the last component; `PathBuf::with_extension` would
-/// replace an existing one, and `zugang.md` must not become `zugang.html`.
+/// replace an existing one, and `access.md` must not become `access.html`.
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut raw: OsString = path.as_os_str().to_owned();
     raw.push(suffix);
@@ -186,25 +186,25 @@ mod tests {
     fn a_request_path_keeps_only_plain_names() {
         assert_eq!(requested_path(""), Some(PathBuf::new()));
         assert_eq!(
-            requested_path("handbuch/zugang"),
-            Some(PathBuf::from("handbuch/zugang"))
+            requested_path("handbook/access"),
+            Some(PathBuf::from("handbook/access"))
         );
         assert_eq!(requested_path("../config"), None);
-        assert_eq!(requested_path("handbuch/../../secret"), None);
+        assert_eq!(requested_path("handbook/../../secret"), None);
         assert_eq!(requested_path("/etc/passwd"), None);
-        assert_eq!(requested_path("handbuch\\zugang"), None);
+        assert_eq!(requested_path("handbook\\access"), None);
         assert_eq!(requested_path("."), None);
     }
 
     #[test]
     fn resolve_tries_the_file_then_html_then_a_directory_index() {
         let dir = std::env::temp_dir().join(format!("einfachllm-docs-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(dir.join("handbuch")).unwrap();
-        std::fs::create_dir_all(dir.join("en/reference")).unwrap();
+        std::fs::create_dir_all(dir.join("handbook")).unwrap();
+        std::fs::create_dir_all(dir.join("reference")).unwrap();
         std::fs::write(dir.join("index.html"), "index").unwrap();
         std::fs::write(dir.join("vp-icons.css"), "css").unwrap();
-        std::fs::write(dir.join("handbuch/zugang.html"), "zugang").unwrap();
-        std::fs::write(dir.join("en/reference/index.html"), "reference").unwrap();
+        std::fs::write(dir.join("handbook/access.html"), "access").unwrap();
+        std::fs::write(dir.join("reference/index.html"), "reference").unwrap();
 
         assert_eq!(resolve(&dir, Path::new("")), Some(dir.join("index.html")));
         assert_eq!(
@@ -212,12 +212,12 @@ mod tests {
             Some(dir.join("vp-icons.css"))
         );
         assert_eq!(
-            resolve(&dir, Path::new("handbuch/zugang")),
-            Some(dir.join("handbuch/zugang.html"))
+            resolve(&dir, Path::new("handbook/access")),
+            Some(dir.join("handbook/access.html"))
         );
         assert_eq!(
-            resolve(&dir, Path::new("en/reference")),
-            Some(dir.join("en/reference/index.html"))
+            resolve(&dir, Path::new("reference")),
+            Some(dir.join("reference/index.html"))
         );
         assert_eq!(resolve(&dir, Path::new("missing")), None);
         std::fs::remove_dir_all(dir).unwrap();

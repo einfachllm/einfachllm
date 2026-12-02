@@ -1,8 +1,8 @@
 ---
 layout: page
-title: einfachllm – LLM- und Agent-Gateway zum Selbstbetrieb
+title: einfachllm – the self-hosted LLM and agent gateway
 titleTemplate: false
-description: einfachllm ist das Open-Source-LLM- und Agent-Gateway für OpenAI- und Anthropic-Clients, MCP und A2A — mit Rate-Limits, Budgets, Organisationshierarchie, Audit, SSO und Secret-Management in der freien Version. Selbst gehostet, EU-souverän, ohne Telemetrie.
+description: einfachllm is the open-source LLM and agent gateway for OpenAI and Anthropic clients, MCP and A2A — with rate limits, budgets, organizational hierarchy, audit, SSO and secret management in the free version. Self-hosted, EU-sovereign, no telemetry.
 ---
 
 <script setup>
@@ -12,329 +12,328 @@ import { withBase } from "vitepress";
 <div class="landing">
 
   <section class="landing-hero">
-    <p class="landing-kicker">Open-Source LLM- &amp; Agent-Gateway</p>
-    <h1>Ihre Agenten.<br>Ein Zugang.</h1>
+    <p class="landing-kicker">Open-source LLM &amp; agent gateway</p>
+    <h1>Your agents.<br>One door.</h1>
     <p class="landing-tagline">
-      Ein Endpunkt für OpenAI- und Anthropic-Clients, MCP-Tools und
-      A2A-Agenten — mit Rate-Limits, Budgets, Organisationshierarchie, Audit,
-      SSO und Secret-Management. <strong>Alles in der freien Version.</strong>
-      Selbst gehostet, EU-souverän, ohne Telemetrie.
+      One endpoint for OpenAI and Anthropic clients, MCP tools and A2A
+      agents — with rate limits, budgets, organizational hierarchy, audit,
+      SSO and secret management. <strong>All in the free version.</strong>
+      Self-hosted, EU-sovereign, no telemetry.
     </p>
     <div class="landing-actions">
-      <a class="landing-btn landing-btn-brand" href="en/reference/quickstart">In 5 Minuten starten</a>
-      <a class="landing-btn" href="en/reference/introduction">Was ist ein LLM-Gateway? (englisch)</a>
-      <a class="landing-btn" href="#architektur">Architektur ansehen</a>
+      <a class="landing-btn landing-btn-brand" href="reference/quickstart">Start in 5 minutes</a>
+      <a class="landing-btn" href="reference/introduction">New to gateways? Start here</a>
+      <a class="landing-btn" href="#architecture">See the architecture</a>
       <a class="landing-btn" href="https://github.com/einfachllm/einfachllm">GitHub</a>
     </div>
     <ul class="landing-badges">
-      <li>OpenAI-API</li>
-      <li>Anthropic-API</li>
+      <li>OpenAI API</li>
+      <li>Anthropic API</li>
       <li>MCP</li>
       <li>A2A</li>
-      <li>Selbst gehostet</li>
+      <li>Self-hosted</li>
       <li>AGPL-3.0</li>
     </ul>
   </section>
 
-  <UmbrellaViz lang="de" />
+  <UmbrellaViz lang="en" />
 
-  <nav class="landing-pills" aria-label="Abschnitte">
-    <a href="#formate">OpenAI &amp; Anthropic</a>
-    <a href="#kostenlos">Community Edition</a>
-    <a href="#architektur">Architektur</a>
-    <a href="#konsole">Die Konsole</a>
+  <nav class="landing-pills" aria-label="Sections">
+    <a href="#formats">OpenAI &amp; Anthropic</a>
+    <a href="#included">Community Edition</a>
+    <a href="#architecture">Architecture</a>
+    <a href="#console">The console</a>
     <a href="#deployment">Deployment</a>
   </nav>
 
-  <section class="landing-section" id="formate">
-    <p class="landing-kicker">Zwei Formate, ein Gateway</p>
-    <h2>Base-URL tauschen. Fertig.</h2>
+  <section class="landing-section" id="formats">
+    <p class="landing-kicker">Two formats, one gateway</p>
+    <h2>Swap the base URL. Done.</h2>
     <p class="landing-lede">
-      Anwendungen sprechen weiter die OpenAI-API, Claude Code und das
-      Anthropic-SDK die Messages-API. einfachllm übersetzt zwischen beiden —
-      welches Modell antwortet, entscheidet die Konfiguration, nicht der Code.
+      Applications keep speaking the OpenAI API, Claude Code and the
+      Anthropic SDK keep speaking the Messages API. einfachllm translates
+      between the two — which model answers is a configuration decision, not
+      a code change.
     </p>
     <div class="landing-code-grid">
       <div class="landing-code">
-        <div class="landing-code-head"><span>OpenAI-Format</span><code>/v1/chat/completions · /v1/responses</code></div>
+        <div class="landing-code-head"><span>OpenAI format</span><code>/v1/chat/completions · /v1/responses</code></div>
 <pre v-pre><code><span class="tok-k">from</span> openai <span class="tok-k">import</span> OpenAI
 client = OpenAI(
-    base_url=<span class="tok-s">"https://llm.ihre-firma.eu/v1"</span>,
+    base_url=<span class="tok-s">"https://llm.your-org.eu/v1"</span>,
     api_key=<span class="tok-s">"ein_…"</span>,
 )
 client.chat.completions.create(
     model=<span class="tok-s">"mistral-large"</span>, messages=[…])</code></pre>
       </div>
       <div class="landing-code">
-        <div class="landing-code-head"><span>Anthropic-Format</span><code>/v1/messages</code></div>
-<pre v-pre><code><span class="tok-c"># Claude Code, Anthropic-SDK, Agent-Frameworks</span>
-<span class="tok-k">export</span> ANTHROPIC_BASE_URL=<span class="tok-s">https://llm.ihre-firma.eu</span>
+        <div class="landing-code-head"><span>Anthropic format</span><code>/v1/messages</code></div>
+<pre v-pre><code><span class="tok-c"># Claude Code, Anthropic SDK, agent frameworks</span>
+<span class="tok-k">export</span> ANTHROPIC_BASE_URL=<span class="tok-s">https://llm.your-org.eu</span>
 <span class="tok-k">export</span> ANTHROPIC_AUTH_TOKEN=<span class="tok-s">ein_…</span>
 claude
-<span class="tok-c"># Antwort von Claude, Bedrock — oder per</span>
-<span class="tok-c"># Übersetzung von jedem OpenAI-kompatiblen Modell</span></code></pre>
+<span class="tok-c"># answered by Claude, Bedrock — or, translated,</span>
+<span class="tok-c"># by any OpenAI-compatible model</span></code></pre>
       </div>
     </div>
     <div class="landing-chips">
-      <span class="landing-chips-label">Dahinter:</span>
-      <span>OpenAI-kompatibel</span><span>Anthropic</span><span>Azure OpenAI</span>
+      <span class="landing-chips-label">Behind it:</span>
+      <span>OpenAI-compatible</span><span>Anthropic</span><span>Azure OpenAI</span>
       <span>AWS Bedrock</span><span>Google Vertex</span><span>Mistral</span>
-      <span>Ollama</span><span>vLLM</span><span>MCP-Server</span><span>A2A-Agenten</span>
+      <span>Ollama</span><span>vLLM</span><span>MCP servers</span><span>A2A agents</span>
     </div>
   </section>
 
-  <section class="landing-section" id="kostenlos">
+  <section class="landing-section" id="included">
     <p class="landing-kicker">Community Edition</p>
-    <h2>Governance ist frei.</h2>
+    <h2>Governance is free.</h2>
     <p class="landing-lede">
-      Rate-Limits, Budgets, Organisationshierarchie, Audit, SSO/SCIM und
-      Secret-Management sind Teil des freien AGPL-Kerns. Für
-      Unternehmen mit weitergehenden Anforderungen gibt es
-      <a href="editionen">Enterprise-Module, Support und SLA</a>.
+      Rate limits, budgets, organizational hierarchy, audit, SSO/SCIM and
+      secret management are part of the free AGPL core. For
+      companies with further requirements there are
+      <a href="editions">enterprise modules, support and SLAs</a>.
     </p>
     <div class="landing-features">
       <div class="landing-feature">
-        <h3>Rate-Limits</h3>
-        <p>RPM hart, TPM mit Vorab-Reservierung. Benannte Richtlinien pro Key, Mitglied, Team, Modell und Anbieter — exakt über alle Pods mit optionalem Redis.</p>
+        <h3>Rate limits</h3>
+        <p>Hard RPM, TPM with up-front reservation. Named policies per key, member, team, model and provider — exact across pods with optional Redis.</p>
       </div>
       <div class="landing-feature">
         <h3>Budgets</h3>
-        <p>Pro Key, Team und Organisation, mit Zeitfenstern und Reservierung vor dem Upstream-Aufruf. Warnungen per Webhook (Slack, Teams, Mattermost) oder E-Mail.</p>
+        <p>Per key, team and organization, with time windows and a reservation before the upstream call. Alerts via webhook (Slack, Teams, Mattermost) or email.</p>
       </div>
       <div class="landing-feature">
-        <h3>Organisationshierarchie</h3>
-        <p class="landing-hier"><span>Organisation</span><span>Team</span><span>Mitglied</span><span>API-Key</span></p>
-        <p>Rollen pro Team, delegierte Administration, Grenzen, die nach unten nur enger werden.</p>
+        <h3>Organizational hierarchy</h3>
+        <p class="landing-hier"><span>Organization</span><span>Team</span><span>Member</span><span>API key</span></p>
+        <p>Per-team roles, delegated administration, limits that only narrow on the way down.</p>
       </div>
       <div class="landing-feature">
         <h3>Audit</h3>
-        <p>Inhaltsfreies Audit-Log mit Hash-Kette zur Manipulationserkennung, Aufbewahrungsfrist, Export, S3-Archiv und SIEM-Anbindung.</p>
+        <p>Content-free audit log with a tamper-evident hash chain, retention, export, S3 archive and a SIEM feed.</p>
       </div>
       <div class="landing-feature">
         <h3>SSO &amp; SCIM</h3>
-        <p>OIDC (z. B. Entra ID, ADFS, Okta, Keycloak), IdP-Gruppen → Teams, SCIM-Provisionierung, Passkeys und TOTP für lokale Konten.</p>
+        <p>OIDC (e.g. Entra ID, ADFS, Okta, Keycloak), IdP groups → teams, SCIM provisioning, passkeys and TOTP for local accounts.</p>
       </div>
       <div class="landing-feature">
-        <h3>Secret-Management</h3>
-        <p>Nur Referenzen in der Konfiguration. Aufgelöst aus Umgebung, verschlüsseltem Speicher, HashiCorp Vault, AWS oder GCP Secret Manager oder Infisical.</p>
+        <h3>Secret management</h3>
+        <p>Only references in the configuration. Resolved from the environment, encrypted storage, HashiCorp Vault, AWS or GCP Secret Manager, or Infisical.</p>
       </div>
       <div class="landing-feature">
         <h3>Guardrails</h3>
-        <p>PII-Schwärzung, DLP und Inhaltsfilter on-prem — über Prompts, Tool-Aufrufe und Tool-Ergebnisse, pro Team als Richtlinie.</p>
+        <p>PII redaction, DLP and content filters on-prem — across prompts, tool calls and tool results, as a per-team policy.</p>
       </div>
       <div class="landing-feature">
-        <h3>Routing &amp; Fallback</h3>
-        <p>Aliase mit Round-Robin, Priorität, Gewichtung, Least-Busy, Kosten oder Latenz. Retries, Circuit-Breaker und Fallback über Protokolle hinweg.</p>
+        <h3>Routing &amp; fallback</h3>
+        <p>Aliases with round-robin, priority, weighted, least-busy, cost or latency strategies. Retries, circuit breakers and fallback across protocols.</p>
       </div>
       <div class="landing-feature">
-        <h3>EU-Souveränität</h3>
-        <p><code>allow_non_eu = false</code> ist ein Mechanismus, keine Empfehlung: Die Organisation setzt die Obergrenze, kein Key kann sie aufweiten.</p>
+        <h3>EU sovereignty</h3>
+        <p><code>allow_non_eu = false</code> is a mechanism, not a guideline: the organization sets the ceiling and no key can widen it.</p>
       </div>
       <div class="landing-feature">
-        <h3>MCP- &amp; A2A-Gateway</h3>
-        <p>Tool-Server und Agenten hinter denselben Keys, Allowlists pro Tool, Budgets und Audit — Argumente und Inhalte werden nie protokolliert.</p>
+        <h3>MCP &amp; A2A gateway</h3>
+        <p>Tool servers and agents behind the same keys, per-tool allowlists, budgets and audit — arguments and content are never logged.</p>
       </div>
       <div class="landing-feature">
         <h3>Observability</h3>
-        <p>Prometheus <code>/metrics</code>, OTLP-Traces, Langfuse-Export, Latenz aufgeteilt in Gateway und Upstream, Verbrauch pro Stunde.</p>
+        <p>Prometheus <code>/metrics</code>, OTLP traces, Langfuse export, latency split into gateway and upstream, hourly usage rollups.</p>
       </div>
       <div class="landing-feature">
-        <h3>Weboberfläche</h3>
-        <p>Keys, Modelle, Teams, Verbrauch und Audit im Browser — mit Playground zum Vergleichen von Modellen.</p>
+        <h3>Web UI</h3>
+        <p>Keys, models, teams, usage and audit in the browser — with a playground to compare models side by side.</p>
       </div>
     </div>
   </section>
 
-  <section class="landing-section" id="architektur">
-    <p class="landing-kicker">Architektur</p>
-    <h2>Ein Binary. Jede Anfrage durch dieselbe Prüfkette.</h2>
+  <section class="landing-section" id="architecture">
+    <p class="landing-kicker">Architecture</p>
+    <h2>One binary. Every request through the same checks.</h2>
     <p class="landing-lede">
-      einfachllm ist ein einzelnes Rust-Binary. Alle Eingänge — OpenAI,
-      Anthropic, MCP und A2A — laufen durch dieselbe Pipeline, bevor ein
-      Upstream angesprochen wird. Jede Sicherheitsentscheidung stammt aus
-      dem authentifizierten Key in der Datenbank, nie aus Client-Angaben.
+      einfachllm is a single Rust binary. Every ingress — OpenAI, Anthropic,
+      MCP and A2A — runs through the same pipeline before any upstream is
+      contacted. Every security decision comes from the authenticated key in
+      the database, never from client input.
     </p>
-    <div class="arch" role="figure" aria-label="Architektur: Clients, Eingänge, Prüfkette, Ziele und Datenbasis">
+    <div class="arch" role="figure" aria-label="Architecture: clients, ingress, policy pipeline, targets and data layer">
       <div class="arch-col">
         <p class="arch-title">Clients</p>
-        <div class="arch-box">Apps &amp; OpenAI-SDKs</div>
-        <div class="arch-box">Claude Code &amp; Anthropic-SDK</div>
-        <div class="arch-box">Agenten &amp; MCP-Clients</div>
-        <div class="arch-box">Menschen im Browser</div>
+        <div class="arch-box">Apps &amp; OpenAI SDKs</div>
+        <div class="arch-box">Claude Code &amp; Anthropic SDK</div>
+        <div class="arch-box">Agents &amp; MCP clients</div>
+        <div class="arch-box">People in the browser</div>
       </div>
       <div class="arch-col">
-        <p class="arch-title">Eingänge</p>
+        <p class="arch-title">Ingress</p>
         <div class="arch-box arch-mono">/v1 <small>OpenAI</small></div>
         <div class="arch-box arch-mono">/v1/messages <small>Anthropic</small></div>
-        <div class="arch-box arch-mono">/mcp · /a2a <small>Tools &amp; Agenten</small></div>
+        <div class="arch-box arch-mono">/mcp · /a2a <small>tools &amp; agents</small></div>
         <div class="arch-box arch-mono">/admin <small>SPA, SSO, SCIM</small></div>
       </div>
       <div class="arch-col arch-core">
-        <p class="arch-title">einfachllm-Prüfkette</p>
+        <p class="arch-title">einfachllm pipeline</p>
         <ol class="arch-pipe">
-          <li>Authentifizierung <small>Key · Session · SSO</small></li>
-          <li>Modell- &amp; Tool-Freigabe</li>
-          <li>Region-Obergrenze <small>allow_non_eu</small></li>
-          <li>Rate-Limits</li>
-          <li>Budgets &amp; Reservierung</li>
+          <li>Authentication <small>key · session · SSO</small></li>
+          <li>Model &amp; tool grants</li>
+          <li>Region ceiling <small>allow_non_eu</small></li>
+          <li>Rate limits</li>
+          <li>Budgets &amp; reservation</li>
           <li>Guardrails</li>
-          <li>Routing, Retry, Fallback</li>
-          <li>Streaming &amp; Metering</li>
+          <li>Routing, retry, fallback</li>
+          <li>Streaming &amp; metering</li>
         </ol>
       </div>
       <div class="arch-col">
-        <p class="arch-title">Ziele</p>
-        <div class="arch-box">Lokal <small>Ollama · vLLM</small></div>
-        <div class="arch-box">EU-Cloud <small>Mistral · Azure EU · Bedrock EU</small></div>
-        <div class="arch-box">Weitere Anbieter <small>nur mit Freigabe</small></div>
-        <div class="arch-box">MCP-Server · A2A-Agenten</div>
+        <p class="arch-title">Targets</p>
+        <div class="arch-box">Local <small>Ollama · vLLM</small></div>
+        <div class="arch-box">EU cloud <small>Mistral · Azure EU · Bedrock EU</small></div>
+        <div class="arch-box">Other providers <small>only when allowed</small></div>
+        <div class="arch-box">MCP servers · A2A agents</div>
       </div>
       <div class="arch-base">
-        <div><strong>Postgres</strong> oder SQLite <small>Keys (gehasht), Tenancy, Metadaten, Verbrauch, Audit</small></div>
-        <div><strong>Redis</strong> optional <small>exakte Limits über alle Pods</small></div>
-        <div><strong>Secrets</strong> <small>Env · Vault · AWS · GCP · Infisical</small></div>
-        <div><strong>Exporte</strong> optional <small>OTLP · Langfuse · SIEM · S3</small></div>
+        <div><strong>Postgres</strong> or SQLite <small>keys (hashed), tenancy, metadata, usage, audit</small></div>
+        <div><strong>Redis</strong> optional <small>exact limits across pods</small></div>
+        <div><strong>Secrets</strong> <small>env · Vault · AWS · GCP · Infisical</small></div>
+        <div><strong>Exports</strong> optional <small>OTLP · Langfuse · SIEM · S3</small></div>
       </div>
     </div>
     <div class="landing-steps">
       <div class="landing-step">
-        <h3>Abgelehnt, nicht umgeleitet</h3>
+        <h3>Refused, not rerouted</h3>
         <p>
-          Passt kein zulässiges Ziel, endet die Anfrage mit einer klaren
-          Fehlermeldung — vor jedem Upstream-Aufruf. Keine
-          stille Weiterleitung an einen anderen Anbieter.
+          If no eligible target remains, the request ends with a clear error
+          before any upstream call. No silent fallback to a provider it was
+          not allowed to reach.
         </p>
       </div>
       <div class="landing-step">
-        <h3>Antworten streamen ungepuffert</h3>
+        <h3>Responses stream unbuffered</h3>
         <p>
-          Verbrauch, Kosten und Zeit bis zum ersten Token werden im Stream
-          mitgelesen und asynchron geschrieben. Der Client wartet nie auf die
-          Datenbank.
+          Usage, cost and time to first token are read off the stream and
+          written asynchronously. The client never waits on the database.
         </p>
       </div>
       <div class="landing-step">
-        <h3>Änderungen ohne Neustart</h3>
+        <h3>Changes without a restart</h3>
         <p>
-          Anbieter, Modelle und Aliase sind Datenbank-Einträge mit Versionen.
-          Veröffentlichen lädt den Routing-Snapshot auf allen Pods neu —
-          per Postgres LISTEN/NOTIFY.
+          Providers, models and aliases are versioned database records.
+          Publishing reloads the routing snapshot on every pod — via Postgres
+          LISTEN/NOTIFY.
         </p>
       </div>
     </div>
     <p class="landing-followup">
-      Details: <a href="en/reference/architecture">Architektur</a>
-      · <a href="en/reference/budgets-and-rate-limits">Budgets und Rate-Limits</a>
-      · <a href="en/reference/secrets">Secrets</a>
-      · <a href="en/reference/compliance">Compliance</a>
+      Details: <a href="reference/architecture">Architecture</a>
+      · <a href="reference/budgets-and-rate-limits">Budgets and rate limits</a>
+      · <a href="reference/secrets">Secrets</a>
+      · <a href="reference/compliance">Compliance</a>
     </p>
   </section>
 
-  <section class="landing-section" id="konsole">
-    <p class="landing-kicker">Die Konsole</p>
-    <h2>Alles im Blick. Ohne Umwege.</h2>
+  <section class="landing-section" id="console">
+    <p class="landing-kicker">The console</p>
+    <h2>One pane of glass. No detours.</h2>
     <p class="landing-lede">
-      Schlüssel, Modelle, Verbrauch und Audit in einer Oberfläche — von der
-      eigenen Ausgabenübersicht bis zum Team-Budget.
+      Keys, models, spend and audit in one interface — from your personal
+      usage view down to the team budget.
     </p>
     <figure class="landing-frame landing-shot-wide">
-      <img :src="withBase('/img/ui-dashboard-de.png')"
-           alt="einfachllm-Dashboard: Provider-Status, Anfragen, Kosten, Latenz und Tokens mit Veränderung zum Vortag, Token-Trend nach Modell, Budgets und Anteil lokal vs. Cloud"
-           width="2880" height="1866" loading="lazy">
+      <img :src="withBase('/img/ui-dashboard-en.png')"
+           alt="einfachllm dashboard: provider health, requests, cost, latency and tokens with the change against the previous day, token trend by model, budgets and the local vs. cloud share"
+           width="2880" height="1826" loading="lazy">
       <figcaption>
-        Das Dashboard: Verkehr, Kosten und Zustand aller Teams auf einen Blick,
-        im Vergleich zum Vortag. Beispieldaten, Zahlen sind illustrativ.
+        The dashboard: traffic, cost and health of every team at a glance,
+        compared with the previous day. Example data, figures are illustrative.
       </figcaption>
     </figure>
     <div class="landing-grid landing-grid-shots">
       <figure class="landing-card">
         <div class="landing-frame">
-          <img :src="withBase('/img/ui-usage-de.png')"
-               alt="Verbrauchsansicht mit Kennzahlen für Ausgaben, Anfragen, Tokens und Latenz sowie Budget-Verbrauch"
+          <img :src="withBase('/img/ui-usage-en.png')"
+               alt="Usage view with figures for spend, requests, tokens and latency plus budget consumption"
                width="2360" height="1040" loading="lazy">
         </div>
-        <figcaption>Verbrauchsansicht mit Beispieldaten.</figcaption>
-        <h3>Verbrauch und Budgets</h3>
+        <figcaption>Usage view with example data.</figcaption>
+        <h3>Usage and budgets</h3>
         <p>
-          Ausgaben, Anfragen, Tokens und Latenz für den Zeitraum Ihrer Wahl.
-          Budgets greifen pro Schlüssel, Team und Organisation —
-          serverseitig durchgesetzt.
+          Spend, requests, tokens and latency for the window you choose.
+          Budgets apply per key, team and organization — enforced
+          server-side.
         </p>
       </figure>
       <figure class="landing-card">
         <div class="landing-frame">
-          <img :src="withBase('/img/ui-login-de.png')"
-               alt="Anmeldemaske der Weboberfläche mit Benutzername und Passwort"
+          <img :src="withBase('/img/ui-login-en.png')"
+               alt="Sign-in screen of the web UI with username and password"
                width="2360" height="1600" loading="lazy">
         </div>
-        <figcaption>Anmeldung mit dem eigenen Konto.</figcaption>
-        <h3>Mit dem eigenen Konto</h3>
+        <figcaption>Sign-in with your own account.</figcaption>
+        <h3>Sign in with your own account</h3>
         <p>
-          Anmeldung per Firmen-SSO, Passwort oder Passkey: jede Person sieht
-          ihre eigenen Ausgaben, ohne Zugriff auf die Konfiguration zu brauchen.
+          Members sign in with company SSO, a password or a passkey and see
+          their own spend — no access to the configuration required.
         </p>
       </figure>
     </div>
     <figure class="landing-card landing-strip">
       <div class="landing-frame">
-        <img :src="withBase('/img/ui-usage-models-de.png')"
-             alt="Tabelle Nach Modell mit Anfragen, Tokens und Kosten"
+        <img :src="withBase('/img/ui-usage-models-en.png')"
+             alt="By-model table with requests, tokens and cost"
              width="1772" height="380" loading="lazy">
       </div>
-      <h3>Nach Modell aufgeschlüsselt</h3>
+      <h3>Broken down by model</h3>
       <p>
-        Welches Modell wurde wie oft und zu welchem Kostenpunkt genutzt —
-        lokal oder EU-Cloud.
+        Which model was used how often and at what cost — local or EU cloud.
       </p>
     </figure>
   </section>
 
   <section class="landing-section" id="deployment">
     <p class="landing-kicker">Deployment</p>
-    <h2>Ihre Umgebung. Ihre Regeln.</h2>
+    <h2>Your environment. Your rules.</h2>
     <p class="landing-lede">
-      Vom Laptop mit SQLite bis Kubernetes mit Postgres und N Replikas —
-      dasselbe Binary. Keine SaaS-Abhängigkeit, keine Telemetrie, auch im
-      abgeschotteten Netz.
+      From a laptop on SQLite to Kubernetes with Postgres and N replicas —
+      the same binary. No SaaS dependency, no telemetry, air-gapped networks
+      included.
     </p>
     <div class="landing-grid">
       <div class="landing-card">
         <h3>Docker Compose</h3>
         <p>
-          Gateway und Postgres auf einem Host, in Minuten einsatzbereit.
+          Gateway and Postgres on one host, ready in minutes.
         </p>
-        <a class="landing-btn" href="en/reference/quickstart">Getting started</a>
+        <a class="landing-btn" href="reference/quickstart">Getting started</a>
       </div>
       <div class="landing-card">
-        <h3>Kubernetes per Helm</h3>
+        <h3>Kubernetes via Helm</h3>
         <p>
-          Helm-Chart mit Ingress, Autoscaling, externem Postgres und
-          Migrations-Job.
+          Helm chart with ingress, autoscaling, external Postgres and a
+          migration job.
         </p>
-        <a class="landing-btn" href="en/reference/deploy-kubernetes">Helm-Guide</a>
+        <a class="landing-btn" href="reference/deploy-kubernetes">Helm guide</a>
       </div>
       <div class="landing-card">
-        <h3>Betrieb &amp; Konfiguration</h3>
+        <h3>Operations &amp; configuration</h3>
         <p>
-          Reload ohne Neustart, Audit, Alerts, Secrets und Backup im
-          Betriebshandbuch.
+          Reload without restart, audit, alerts, secrets and backup in the
+          operations handbook.
         </p>
-        <a class="landing-btn" href="en/reference/operations">Betriebshandbuch</a>
+        <a class="landing-btn" href="reference/operations">Operations handbook</a>
       </div>
     </div>
   </section>
 
   <section class="landing-cta">
-    <h2>Bereit für die erste Anfrage.</h2>
+    <h2>Ready for the first request.</h2>
     <p>
-      Die Community Edition ist kostenlos unter AGPL-3.0. Wer das Gateway
-      betreibt, beginnt bei den ersten Schritten; wer einen Schlüssel
-      bekommen hat, im Handbuch. Kommerzielle Lizenz, Enterprise-Module und
-      Support: <a href="editionen">Editionen &amp; Support</a>.
+      The Community Edition is free under AGPL-3.0. If you run the gateway,
+      begin with getting started; if you were handed a key, the handbook is
+      waiting. Commercial license, enterprise modules and support:
+      <a href="editions">Editions &amp; support</a>.
     </p>
     <div class="landing-actions">
-      <a class="landing-btn landing-btn-brand" href="en/reference/quickstart">Erste Schritte für Betreiber</a>
-      <a class="landing-btn" href="handbuch/">Handbuch für Nutzer</a>
+      <a class="landing-btn landing-btn-brand" href="reference/quickstart">Getting started for operators</a>
+      <a class="landing-btn" href="handbook/">User handbook</a>
     </div>
   </section>
 

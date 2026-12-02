@@ -134,7 +134,7 @@ production HA & high-load deployments, see the
 | You want to… | Start here |
 | --- | --- |
 | **Understand what einfachllm is and whether you need it** | [Introduction](docs/introduction.md) |
-| **Use the gateway** (you received an `ein_…` key) | [Handbuch (DE)](site/handbuch/index.md) · [User handbook (EN)](site/en/handbook/index.md) |
+| **Use the gateway** (you received an `ein_…` key) | [User handbook](site/handbook/index.md) |
 | **Deploy locally or with Docker** | [Quickstart](docs/quickstart.md) |
 | **Deploy on Kubernetes** | [Kubernetes (Helm)](docs/deploy-kubernetes.md) |
 | **Configure providers, models & policies** | [Configuration](docs/configuration.md) · [Budgets & rate limits](docs/budgets-and-rate-limits.md) · [Secrets](docs/secrets.md) |

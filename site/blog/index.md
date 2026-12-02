@@ -1,6 +1,6 @@
 ---
 title: Blog
-description: Neuigkeiten, Releases und Hintergründe zu einfachllm.
+description: News, releases and background on einfachllm.
 aside: false
 outline: false
 editLink: false
@@ -10,6 +10,6 @@ next: false
 
 # Blog
 
-Neuigkeiten, Releases und Hintergründe zu einfachllm.
+News, releases and background on einfachllm.
 
-<BlogIndex lang="de" />
+<BlogIndex />

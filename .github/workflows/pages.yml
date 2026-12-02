@@ -5,7 +5,7 @@
 # run, set Settings -> Pages -> Source to "GitHub Actions". Pages needs a
 # public repository, or a paid plan for a private one.
 #
-# The build mirrors docs/ into en/reference/ (scripts/sync-reference.mjs), so
+# The build mirrors docs/ into reference/ (scripts/sync-reference.mjs), so
 # the published reference is the docs/ of the commit the run is started on.
 name: pages
 

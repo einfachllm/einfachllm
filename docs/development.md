@@ -126,7 +126,7 @@ cargo run --manifest-path rust/dataplane/Cargo.toml --bin einfachllm -- docs che
   `*_api.rs`), MCP/A2A gateways, CLI (`cli.rs`, `admin_cli.rs`), bootstrap,
   reload, integration tests.
 - `frontend/`: React + Vite + TS + Tailwind admin SPA.
-- `site/`: VitePress landing page and end-user handbook (`handbuch/`, `en/handbook/`).
+- `site/`: VitePress landing page and end-user handbook (`handbook/`), English only.
 - `config/`: Example first-start seed (`einfachllm.yaml.example`; a `teams/`
   subdirectory is an optional local seed — see
   [configuration.md](configuration.md#one-governance-file-per-team-teamsidyaml)).
