@@ -243,10 +243,13 @@ pub fn rfc3339_millis_z(ts: jiff::Timestamp) -> String {
 }
 
 /// Parse an RFC 3339 instant: `YYYY-MM-DD`, `T` (either case) or a space,
-/// `HH:MM:SS`, an optional fraction, then `Z` (either case) or `±HH:MM`.
-/// Stricter than jiff's own parser, which also takes ISO 8601 forms (no
-/// seconds, `±HH` offsets, basic format, `[zone]` annotations) that this
-/// gateway has never accepted.
+/// `HH:MM:SS`, an optional fraction, then `Z` (either case) or `±HH:MM`
+/// with an hour below 24. The rules earlier releases applied through
+/// chrono, kept exactly: jiff's own parser also takes ISO 8601 forms (no
+/// seconds, `±HH` offsets, basic format, `[zone]` annotations, offsets up
+/// to `±25:59`) and refuses fractions past nanoseconds, which chrono
+/// truncated. A leap second (`:60`) reads as `:59`; a real calendar time
+/// past jiff's range (`9999-12-31T23:59:59Z`) as the end of the range.
 pub fn parse_rfc3339(text: &str) -> Option<jiff::Timestamp> {
     let b = text.as_bytes();
     let digits = |range: std::ops::Range<usize>| {
@@ -280,16 +283,51 @@ pub fn parse_rfc3339(text: &str) -> Option<jiff::Timestamp> {
         }
     }
     let offset = &b[i..];
-    let offset_ok = matches!(offset, [b'Z' | b'z'])
-        || (offset.len() == 6
-            && matches!(offset[0], b'+' | b'-')
-            && offset[1..3].iter().all(u8::is_ascii_digit)
-            && offset[3] == b':'
-            && offset[4..6].iter().all(u8::is_ascii_digit));
-    if !offset_ok {
-        return None;
-    }
-    text.parse().ok()
+    let offset_seconds = match offset {
+        [b'Z' | b'z'] => 0,
+        [sign @ (b'+' | b'-'), h1, h2, b':', m1, m2]
+            if [h1, h2, m1, m2].iter().all(|d| d.is_ascii_digit()) =>
+        {
+            let hours = i32::from((h1 - b'0') * 10 + (h2 - b'0'));
+            let minutes = i32::from((m1 - b'0') * 10 + (m2 - b'0'));
+            if hours > 23 || minutes > 59 {
+                return None;
+            }
+            let seconds = hours * 3_600 + minutes * 60;
+            if *sign == b'-' {
+                -seconds
+            } else {
+                seconds
+            }
+        }
+        _ => return None,
+    };
+    let num = |range: std::ops::Range<usize>| {
+        b[range]
+            .iter()
+            .fold(0i32, |acc, d| acc * 10 + i32::from(d - b'0'))
+    };
+    // Nanoseconds from the first nine fraction digits; the rest truncate.
+    let nanos = if b[19] == b'.' {
+        let fraction = &b[20..i];
+        (0..9).fold(0i32, |acc, k| {
+            acc * 10 + fraction.get(k).map_or(0, |d| i32::from(d - b'0'))
+        })
+    } else {
+        0
+    };
+    let civil = jiff::civil::DateTime::new(
+        i16::try_from(num(0..4)).ok()?,
+        i8::try_from(num(5..7)).ok()?,
+        i8::try_from(num(8..10)).ok()?,
+        i8::try_from(num(11..13)).ok()?,
+        i8::try_from(num(14..16)).ok()?,
+        i8::try_from(num(17..19).min(59)).ok()?,
+        nanos,
+    )
+    .ok()?;
+    let offset = jiff::tz::Offset::from_seconds(offset_seconds).ok()?;
+    Some(crate::clock::at_offset(civil, offset))
 }
 
 /// A float as text: the shortest digits that read back exactly, integral
@@ -472,10 +510,41 @@ mod tests {
             "2026-09-02T10:00:00+0200",
             "2026-09-02T10:00:00 Z",
             "2026-13-02T10:00:00Z",
+            "2026-02-30T10:00:00Z",
+            "2026-09-02T24:00:00Z",
+            "2026-09-02T10:60:00Z",
+            "2026-09-02T10:00:00+24:00",
+            "2026-09-02T10:00:00+25:59",
+            "2026-09-02T10:00:00+05:60",
             "",
         ] {
             assert_eq!(parse_rfc3339(text), None, "{text}");
         }
+        // The widest offsets chrono took.
+        assert_eq!(
+            ok("2026-09-02T10:00:00+23:59").unwrap(),
+            "2026-09-01T10:01:00Z"
+        );
+        assert_eq!(
+            ok("2026-09-02T10:00:00-23:59").unwrap(),
+            "2026-09-03T09:59:00Z"
+        );
+        // Fraction digits past nanoseconds truncate, as chrono did.
+        assert_eq!(
+            ok("2026-09-02T10:00:00.1234567891Z").unwrap(),
+            "2026-09-02T10:00:00.123456789Z"
+        );
+        // A leap second reads as the second before it.
+        assert_eq!(ok("2026-12-31T23:59:60Z").unwrap(), "2026-12-31T23:59:59Z");
+        // "Never expires" past jiff's range reads as the end of the range.
+        assert_eq!(
+            parse_rfc3339("9999-12-31T23:59:59Z"),
+            Some(jiff::Timestamp::MAX)
+        );
+        assert_eq!(
+            parse_rfc3339("9999-12-31T00:00:00+00:00"),
+            Some(jiff::Timestamp::MAX)
+        );
     }
 
     #[test]

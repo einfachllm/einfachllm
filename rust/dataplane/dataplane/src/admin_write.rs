@@ -301,7 +301,9 @@ pub(crate) fn parse_client_datetime(raw: &str) -> Option<jiff::Timestamp> {
         }
     }
     let date = jiff::civil::Date::strptime("%Y-%m-%d", &text).ok()?;
-    clock::from_civil(date.to_datetime(jiff::civil::Time::midnight()))
+    Some(clock::from_civil(
+        date.to_datetime(jiff::civil::Time::midnight()),
+    ))
 }
 
 /// A field that may be absent, present-and-null, or present with a value —
@@ -2526,6 +2528,37 @@ mod tests {
         // A whole second stored without a fraction.
         let (ts, _) = parse_stored_ts("2026-09-02 10:00:00").unwrap();
         assert_eq!(utc_timestamp(ts), "2026-09-02T10:00:00Z");
+    }
+
+    #[test]
+    fn a_never_expires_date_past_the_range_still_reads_as_an_expiry() {
+        // Rows an earlier release stored with a "never expires" date beyond
+        // jiff's last instant (9999-12-30T22:00Z) keep an expiry, on both
+        // backends, rather than reading back as none.
+        for (raw, aware) in [
+            ("9999-12-31 00:00:00", false),
+            ("9999-12-31 23:59:59.999999", false),
+            ("9999-12-31T00:00:00.000000+00:00", true),
+        ] {
+            assert_eq!(
+                parse_stored_ts(raw),
+                Some((jiff::Timestamp::MAX, aware)),
+                "{raw}"
+            );
+        }
+        // And a client may still send one.
+        for raw in ["9999-12-31", "9999-12-31T23:59:59Z", "9999-12-31T00:00:00"] {
+            assert_eq!(
+                parse_client_datetime(raw),
+                Some(jiff::Timestamp::MAX),
+                "{raw}"
+            );
+        }
+        // Inside the range nothing is clamped.
+        assert_eq!(
+            parse_client_datetime("9999-12-30").map(|t| t.to_string()),
+            Some("9999-12-30T00:00:00Z".to_owned())
+        );
     }
 
     #[test]

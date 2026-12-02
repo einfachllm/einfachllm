@@ -614,7 +614,7 @@ pub async fn callback(
         .filter(|t| !t.is_empty())
         .map(str::to_owned);
     // `expires_in` is upstream-controlled: clamped so no absurd value can
-    // overflow the millisecond cast or the `DateTime + Duration` addition.
+    // overflow the millisecond cast or the `Timestamp + SignedDuration` addition.
     let expires_at = body
         .get("expires_in")
         .and_then(serde_json::Value::as_f64)

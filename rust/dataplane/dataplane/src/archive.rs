@@ -112,8 +112,12 @@ async fn run_once(
 ) -> Result<(), String> {
     // `lag_seconds` keeps the window clear of rows still being written, and
     // the truncation to whole seconds is what makes the key reproducible.
-    let lagged = jiff::Timestamp::now()
-        - jiff::SignedDuration::from_millis((task.cfg.lag_seconds * 1000.0) as i64);
+    // Saturating: `lag_seconds` has no upper bound, and jiff's `-` panics
+    // past the year -9999.
+    let lagged = einfachllm_core::clock::add_duration(
+        jiff::Timestamp::now(),
+        -jiff::SignedDuration::from_millis((task.cfg.lag_seconds * 1000.0) as i64),
+    );
     let upper = jiff::Timestamp::from_second(lagged.as_second()).unwrap_or(lagged);
 
     // Held until this cycle returns: the lock is transaction-scoped, so the

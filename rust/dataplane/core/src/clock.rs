@@ -6,17 +6,35 @@
 //! thousand years and up) are legal input; these helpers saturate at the
 //! ends of the range instead of panicking. Days and hours are fixed spans
 //! of 86 400 and 3 600 seconds: every instant here is UTC.
+//!
+//! The same range ends `Timestamp::MAX` at 9999-12-30T22:00Z, short of the
+//! "never expires" `9999-12-31` that clients send and earlier releases
+//! stored. Text naming a real calendar time past either end therefore reads
+//! as that end ([`from_civil`]) rather than failing to parse.
 
 use jiff::{SignedDuration, Timestamp};
 
+/// `ts` shifted by `span`, clamped to jiff's range.
+pub fn add_duration(ts: Timestamp, span: SignedDuration) -> Timestamp {
+    ts.checked_add(span).unwrap_or(if span.is_negative() {
+        Timestamp::MIN
+    } else {
+        Timestamp::MAX
+    })
+}
+
 /// `ts` shifted by `secs`, clamped to jiff's range.
 pub fn add_secs(ts: Timestamp, secs: i64) -> Timestamp {
-    ts.checked_add(SignedDuration::from_secs(secs))
-        .unwrap_or(if secs < 0 {
-            Timestamp::MIN
-        } else {
-            Timestamp::MAX
-        })
+    add_duration(ts, SignedDuration::from_secs(secs))
+}
+
+/// `ts` moved back by a configured lag, clamped to jiff's range. A lag too
+/// long for a `SignedDuration` reaches the start of the range.
+pub fn minus_std(ts: Timestamp, lag: std::time::Duration) -> Timestamp {
+    match SignedDuration::try_from(lag) {
+        Ok(lag) => add_duration(ts, -lag),
+        Err(_) => Timestamp::MIN,
+    }
 }
 
 /// `ts` shifted by `hours`, clamped to jiff's range.
@@ -50,10 +68,19 @@ pub fn civil(ts: Timestamp) -> jiff::civil::DateTime {
     jiff::tz::Offset::UTC.to_datetime(ts)
 }
 
-/// A naive (offset-free) date and time read as UTC; `None` only at the very
-/// ends of jiff's range.
-pub fn from_civil(naive: jiff::civil::DateTime) -> Option<Timestamp> {
-    jiff::tz::Offset::UTC.to_timestamp(naive).ok()
+/// A naive (offset-free) date and time read as UTC. One past an end of
+/// jiff's range (`9999-12-31`) reads as that end.
+pub fn from_civil(naive: jiff::civil::DateTime) -> Timestamp {
+    at_offset(naive, jiff::tz::Offset::UTC)
+}
+
+/// A civil date and time at a fixed offset, clamped like [`from_civil`].
+pub fn at_offset(naive: jiff::civil::DateTime, offset: jiff::tz::Offset) -> Timestamp {
+    offset.to_timestamp(naive).unwrap_or(if naive.year() > 0 {
+        Timestamp::MAX
+    } else {
+        Timestamp::MIN
+    })
 }
 
 /// The start of the UTC hour `ts` falls in (subseconds dropped).
@@ -65,7 +92,9 @@ pub fn floor_hour(ts: Timestamp) -> Timestamp {
 /// whole input must match: trailing text is a failure, as with chrono's
 /// `NaiveDateTime::parse_from_str`.
 pub fn parse_naive(text: &str, format: &str) -> Option<Timestamp> {
-    from_civil(jiff::civil::DateTime::strptime(format, text).ok()?)
+    Some(from_civil(
+        jiff::civil::DateTime::strptime(format, text).ok()?,
+    ))
 }
 
 #[cfg(test)]
@@ -102,7 +131,7 @@ mod tests {
         let at = utc(2026, 2, 28, 23, 59, 59).unwrap();
         assert_eq!(at.to_string(), "2026-02-28T23:59:59Z");
         assert_eq!(civil(at).month(), 2);
-        assert_eq!(from_civil(civil(at)), Some(at));
+        assert_eq!(from_civil(civil(at)), at);
         assert_eq!(utc(2026, 2, 29, 0, 0, 0), None);
         assert_eq!(utc(2026, 13, 1, 0, 0, 0), None);
         assert_eq!(utc(70_000, 1, 1, 0, 0, 0), None);
@@ -115,6 +144,33 @@ mod tests {
         assert_eq!(add_days(at, -1).to_string(), "2026-09-01T10:00:00Z");
         assert_eq!(add_hours(at, 25).to_string(), "2026-09-03T11:00:00Z");
         assert_eq!(add_secs(at, -60).to_string(), "2026-09-02T09:59:00Z");
+    }
+
+    #[test]
+    fn far_future_calendar_times_read_as_the_end_of_the_range() {
+        // "Never expires" as clients send it and earlier releases stored it.
+        assert_eq!(
+            parse_naive("9999-12-31 23:59:59", "%Y-%m-%d %H:%M:%S"),
+            Some(Timestamp::MAX)
+        );
+        let midnight = jiff::civil::date(9999, 12, 31).to_datetime(jiff::civil::Time::midnight());
+        assert_eq!(from_civil(midnight), Timestamp::MAX);
+        let ancient = jiff::civil::date(-9999, 1, 1).to_datetime(jiff::civil::Time::midnight());
+        assert_eq!(from_civil(ancient), Timestamp::MIN);
+    }
+
+    #[test]
+    fn lags_past_the_range_saturate() {
+        let at: Timestamp = "2026-09-02T10:00:00Z".parse().unwrap();
+        assert_eq!(
+            minus_std(at, std::time::Duration::from_secs(90)).to_string(),
+            "2026-09-02T09:58:30Z"
+        );
+        assert_eq!(
+            minus_std(at, std::time::Duration::from_secs(400_000_000_000)),
+            Timestamp::MIN
+        );
+        assert_eq!(minus_std(at, std::time::Duration::MAX), Timestamp::MIN);
     }
 
     #[test]

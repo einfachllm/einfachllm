@@ -114,6 +114,12 @@ pub fn spawn(db: std::sync::Arc<Db>, audit: std::sync::Arc<Audit>, policies: Vec
 /// One purge cycle. Returns the number of rows deleted.
 pub async fn purge_once(db: &Db, audit: &Audit, policy: &Policy) -> Result<i64, sqlx::Error> {
     let mut cutoff = crate::clock::add_days(jiff::Timestamp::now(), -policy.retention_days);
+    // A "keep forever" retention puts the cutoff before any row this binary
+    // can have written. Nothing is that old, and Postgres refuses a
+    // timestamptz literal before year 1, so the cycle has nothing to do.
+    if cutoff < jiff::Timestamp::UNIX_EPOCH {
+        return Ok(0);
+    }
     if let Some(name) = policy.archive_watermark {
         match archived_up_to(db, name).await? {
             // Fail closed: with no watermark the archive has shipped nothing,
@@ -431,6 +437,43 @@ mod tests {
         assert_eq!(rows.len(), 1, "{rows:?}");
         assert_eq!(rows[0].0, "a2a_tasks.pseudonymize");
         assert!(rows[0].1.starts_with("cleared=1 cutoff="), "{}", rows[0].1);
+    }
+
+    #[tokio::test]
+    async fn a_keep_forever_retention_purges_nothing_and_does_not_fail() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let db = std::sync::Arc::new(Db::Sqlite(pool.clone()));
+        crate::schema::migrate(&db).await.unwrap();
+        let old = (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * 400))
+            .strftime("%Y-%m-%d %H:%M:%S%.6f")
+            .to_string();
+        sqlx::query(
+            "INSERT INTO a2a_tasks (agent_id, task_id, api_key_id, team_id, org_id, \
+             context_id, created_at) VALUES ('agent', 't-old', 'key-1', 'team-a', 'org', 'ctx', ?1)",
+        )
+        .bind(&old)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let audit = crate::audit::start(db.clone());
+        // Ten million days: past jiff's range, and before year 1 even
+        // within it (a cutoff Postgres would refuse).
+        for days in [10_000_000, 800_000, i64::MAX] {
+            let policy = Policy {
+                retention_days: days,
+                ..a2a_policy()
+            };
+            assert_eq!(purge_once(&db, &audit, &policy).await.unwrap(), 0, "{days}");
+        }
+        let key: Option<String> = sqlx::query_scalar("SELECT api_key_id FROM a2a_tasks")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(key.as_deref(), Some("key-1"));
     }
 
     /// The values `zlib.crc32(...) & 0x7FFF_FFFF` produces for the four

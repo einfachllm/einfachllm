@@ -403,13 +403,22 @@ async fn migrate_command() -> Result<(), String> {
 /// `einfachllm rollup`: one aggregator cycle against `DATABASE_URL` — what
 /// the server runs every `rollup.interval_seconds`, runnable on its own
 /// (a cron).
+/// Configured seconds (the rollup's `interval_seconds` and `lag_seconds`)
+/// as a `Duration`. Neither has an upper bound, and
+/// `Duration::from_secs_f64` panics past `u64::MAX` seconds (or on a
+/// negative CLI lag): too long reads as the longest span, negative or NaN as
+/// none.
+fn seconds_duration(seconds: f64) -> Duration {
+    Duration::try_from_secs_f64(seconds.max(0.0)).unwrap_or(Duration::MAX)
+}
+
 async fn rollup_command(args: cli::RollupArgs) -> Result<u64, String> {
     let db = connect_db(&sqlx_database_url(&reload::database_url())?, false).await?;
     let lag = match args.lag_seconds {
         Some(seconds) => seconds,
         None => configured_rollup_lag(&db).await,
     };
-    einfachllm_core::stats::aggregator::run_once(&db, Duration::from_secs_f64(lag))
+    einfachllm_core::stats::aggregator::run_once(&db, seconds_duration(lag))
         .await
         .map_err(|err| format!("rollup: {err}"))
 }
@@ -921,8 +930,8 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
     if rollup.enabled {
         einfachllm_core::stats::aggregator::spawn(
             db.clone(),
-            Duration::from_secs_f64(rollup.interval_seconds),
-            Duration::from_secs_f64(rollup.lag_seconds),
+            seconds_duration(rollup.interval_seconds),
+            seconds_duration(rollup.lag_seconds),
         );
     }
     // Periodic S3 archives. One client for both, built from the first
@@ -1339,6 +1348,14 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn configured_seconds_never_panic() {
+        assert_eq!(seconds_duration(900.0), Duration::from_secs(900));
+        assert_eq!(seconds_duration(1e30), Duration::MAX);
+        assert_eq!(seconds_duration(-5.0), Duration::ZERO);
+        assert_eq!(seconds_duration(f64::NAN), Duration::ZERO);
+    }
 
     #[test]
     fn a_listen_host_may_be_a_name_or_an_address() {

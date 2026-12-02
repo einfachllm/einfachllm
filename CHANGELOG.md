@@ -88,10 +88,15 @@ under **Changed** with a migration note.
   whose modulus is outside 2048–8192 bits is now refused at login with
   "unsupported RSA key size".
 - `chrono`, unmaintained (RUSTSEC-2026-0543), is replaced by `jiff`. Stored
-  and returned timestamps keep their exact text, and RFC 3339 input is parsed
-  as strictly as before. A day count past jiff's range (years ±9999), such
-  as a "keep forever" `retention_days` or `max_key_lifetime_days`, now
-  saturates at that range instead of reaching further out.
+  and returned timestamps keep their exact text, and RFC 3339 input follows
+  the same rules as before (offsets below 24 hours, fraction digits past
+  nanoseconds truncated). jiff's range ends at 9999-12-30T22:00Z: a "never
+  expires" date past it, such as `9999-12-31`, still parses (sent or already
+  stored) and reads as that end, and a `max_key_lifetime_days` reaching past
+  it saturates there. A "keep forever" `retention_days` whose cutoff falls
+  before 1970 now skips the purge; before, on Postgres, a cutoff before year
+  1 failed every cycle. A rollup or archive `lag_seconds` (and rollup
+  `interval_seconds`) too large to represent saturates instead of panicking.
 
 ## [0.3.0] - 2026-11-29
 

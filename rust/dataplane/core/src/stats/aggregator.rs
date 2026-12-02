@@ -64,8 +64,8 @@ pub fn spawn(db: Arc<Db>, interval: Duration, lag: Duration) {
 
 /// Aggregate every closed hour up to `now - lag`; returns the hours advanced.
 pub async fn run_once(db: &Db, lag: Duration) -> Result<u64, sqlx::Error> {
-    let lag = jiff::SignedDuration::try_from(lag).unwrap_or_default();
-    let target = floor_hour(jiff::Timestamp::now() - lag);
+    // Saturating: the configured lag has no upper bound.
+    let target = floor_hour(crate::clock::minus_std(jiff::Timestamp::now(), lag));
     run_until(db, target).await
 }
 

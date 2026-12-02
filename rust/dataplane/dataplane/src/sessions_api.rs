@@ -622,7 +622,12 @@ pub async fn session_detail(
         turn["tools_requested"] = json!(requested_by_turn.remove(&rid).unwrap_or_default());
         turn["tool_results"] = json!(results_by_turn.remove(&rid).unwrap_or_default());
         if let Some(start) = start {
-            let end = start + jiff::SignedDuration::from_millis(latency);
+            // A stored latency, so saturating: one corrupt row must not
+            // panic the read.
+            let end = einfachllm_core::clock::add_duration(
+                start,
+                jiff::SignedDuration::from_millis(latency),
+            );
             first = Some(first.map_or(start, |f| f.min(start)));
             last_end = Some(last_end.map_or(end, |l| l.max(end)));
             prev_end = Some(prev_end.map_or(end, |p| p.max(end)));

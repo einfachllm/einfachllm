@@ -146,7 +146,7 @@ pub(crate) fn parse_dt(raw: Option<&String>) -> Result<Option<jiff::Timestamp>, 
         if let Some(naive) = einfachllm_core::clock::parse_naive(raw, fmt) {
             return Ok(Some(naive));
         }
-        if let Some(date) = jiff::civil::Date::strptime(fmt, raw).ok().and_then(|d| {
+        if let Some(date) = jiff::civil::Date::strptime(fmt, raw).ok().map(|d| {
             einfachllm_core::clock::from_civil(d.to_datetime(jiff::civil::Time::midnight()))
         }) {
             return Ok(Some(date));

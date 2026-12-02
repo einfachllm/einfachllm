@@ -1189,7 +1189,7 @@ fn token_ttl(body: &Value) -> f64 {
 
 /// When a token minted now expires, from an `expires_in` the upstream sent.
 /// Clamped like [`token_ttl`] so neither the float→integer cast nor the
-/// `DateTime + Duration` addition can overflow: a value that does not parse
+/// `Timestamp + SignedDuration` addition can overflow: a value that does not parse
 /// or is not finite leaves the expiry unknown.
 pub(crate) fn token_expiry_after(seconds: f64) -> jiff::Timestamp {
     let millis = (seconds.clamp(0.0, MAX_TOKEN_TTL_SECS) * 1000.0) as i64;
