@@ -343,7 +343,7 @@ async fn reload_publishes_on_postgres() {
     let base = std::env::var("POSTGRES_URL").expect("POSTGRES_URL must be set");
     let name = format!("reload_test_{}", uuid::Uuid::new_v4().simple());
     let admin = sqlx::PgPool::connect(&base).await.unwrap();
-    sqlx::query(&format!("CREATE DATABASE {name}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
         .execute(&admin)
         .await
         .unwrap();
@@ -364,7 +364,9 @@ async fn reload_publishes_on_postgres() {
         .iter()
         .any(|p| p["id"] == "new"));
     drop(gateway);
-    let _ = sqlx::query(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
-        .execute(&admin)
-        .await;
+    let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE IF EXISTS {name} WITH (FORCE)"
+    )))
+    .execute(&admin)
+    .await;
 }

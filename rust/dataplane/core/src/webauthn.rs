@@ -395,6 +395,11 @@ fn alg_label(map: &[(CborValue, CborValue)]) -> String {
 const ES256: i64 = -7;
 const RS256: i64 = -257;
 
+fn strip_leading_zeros(bytes: &[u8]) -> &[u8] {
+    let start = bytes.iter().position(|b| *b != 0).unwrap_or(bytes.len());
+    &bytes[start..]
+}
+
 /// Verify `signature` over `message` with a stored COSE public key.
 fn verify_cose_signature(
     cose_key: &[(CborValue, CborValue)],
@@ -432,17 +437,32 @@ fn verify_cose_signature(
             else {
                 return Err(deny("malformed RSA COSE key"));
             };
-            let key = rsa::RsaPublicKey::new(
-                rsa::BigUint::from_bytes_be(n),
-                rsa::BigUint::from_bytes_be(e),
-            )
-            .map_err(|_| CorruptError)?;
-            let verifying = rsa::pkcs1v15::VerifyingKey::<Sha256>::new(key);
-            let signature = rsa::pkcs1v15::Signature::try_from(signature)
-                .map_err(|_| deny("signature verification failed"))?;
-            use rsa::signature::Verifier;
-            verifying
-                .verify(message, &signature)
+            // ring wants minimal big-endian integers and answers every
+            // failure with one opaque error, so the key is checked here
+            // first: an exponent no RSA key can have is a corrupt stored key
+            // (a 500), a modulus outside ring's 2048–8192 bits is a denial.
+            let n = strip_leading_zeros(n);
+            let e = strip_leading_zeros(e);
+            let exponent = match e.len() {
+                1..=8 => e.iter().fold(0u64, |acc, b| (acc << 8) | u64::from(*b)),
+                _ => return Err(CorruptError.into()),
+            };
+            if !(3..1 << 33).contains(&exponent) || exponent & 1 == 0 {
+                return Err(CorruptError.into());
+            }
+            let n_bits = match n.first() {
+                Some(top) => (n.len() - 1) * 8 + (8 - top.leading_zeros() as usize),
+                None => return Err(CorruptError.into()),
+            };
+            if !(2048..=8192).contains(&n_bits) {
+                return Err(deny("unsupported RSA key size"));
+            }
+            ring::signature::RsaPublicKeyComponents { n, e }
+                .verify(
+                    &ring::signature::RSA_PKCS1_2048_8192_SHA256,
+                    message,
+                    signature,
+                )
                 .map_err(|_| deny("signature verification failed"))?;
             Ok(())
         }
@@ -1168,23 +1188,44 @@ mod tests {
             ),
             Ok(1)
         );
-        // RS256 with UV=1.
-        let mut rng = rsa::rand_core::OsRng;
-        let rsa_priv = rsa::RsaPrivateKey::new(&mut rng, 2048).unwrap();
-        let rsa_pub = rsa::RsaPublicKey::from(&rsa_priv);
-        use rsa::traits::PublicKeyParts;
-        let rsa_cose = b64url_encode(&cbor_encode(&CborValue::Map(vec![
-            (CborValue::Int(1), CborValue::Int(3)), // kty: RSA
-            (CborValue::Int(3), CborValue::Int(RS256)),
-            (
-                CborValue::Int(-1),
-                CborValue::Bytes(rsa_pub.n().to_bytes_be()),
-            ),
-            (
-                CborValue::Int(-2),
-                CborValue::Bytes(rsa_pub.e().to_bytes_be()),
-            ),
-        ])));
+        // RS256 with UV=1, signed by a fixed test-only key (PKCS#1 DER):
+        // ring verifies RSA but cannot generate keys.
+        const RSA_TEST_KEY: [&str; 21] = [
+            "MIIEowIBAAKCAQEA2voMbkenjzjR11NlRhl7xbxLL3IgwhjVcs9gKJtNtjUdTiUojIPECB77kFJ5",
+            "vc7AbDbpHhUgFoySPDUXc2bbk_dkHWLQ1LoY-fHcSY02Z2jMU75nBMU8FcVavjnfQ1dTqS0QbEVB",
+            "65ZSQnW9H26ZclbYGiyBy4qOFim4riKsq_-ZYpE1ii_loo-zJJzJQFtATCPZYCwPe2FF6rowqTcd",
+            "pFIK615CsPA5LWiSCSSBUd3qphSVpMyn_WLbFwZVz8DXJKpAd8_Dk-CEUsnPCSmpx9A2VW5geOW8",
+            "nmGs0itlf6_yC86fEjRqigQsYp20LflBvCw4ADLFPmzyAsO_vPXxwQIDAQABAoIBADRRTasDf6se",
+            "XjRd_nJTIFlL9YKud9kn6cd2eHj7MgP4iLnk8t0vliSCkoQW0HNi9GJmdCf10CbTCxVLcgDmcEvX",
+            "7Zl_xHkuxUziVklUbc0jIr5XXXGsVgC1mEqetRL3yEtBMw1LNsa8sYajbr4VxJ-m1Bbcz138CpqM",
+            "-UzRiAPHqoqhfzJ4JprBZQh0beIn5a1CMAmn8Ka69qetW6r9E4Uk3EHCwmXmX6MfnfMVZDHRhcqm",
+            "wIWEkmnANOrwRp1veO83ggpDSZIyEHLhquDHBczJ9i5YBBZXFtaQSEYMTlDlDasDsioB6MDGb8nW",
+            "1iodCwDHZPYhSdtXDEevJtRu_-ECgYEA8bsJC0x-49PHUcBZmaTx2lFedbXg973gkdcR6jCr45HC",
+            "f5eXMOCa3Fd4tzy-NjzzGfWZk7U8KwZKbbK-mNNIo2o7He1bkj2udkU6rbD0EDNgoYh-oQ6nsu9l",
+            "JBp3k-Z1UDw3M7mVo9_pl697J8tSQdUSJqdeIeQ2XCJWLulPJ80CgYEA5-cp1NT3puPO5Bd-fw5R",
+            "wn-paRiFlguYF90MxRNUFo7PewAVnB6aItYDt9Tx3TnnhNuRnbWJ4lOfj6Q4R2fRmEyGl5tWaB2q",
+            "PuPEmNG4YuCpNrAgIpXHMMwR-IrlOIxCA0kLtc53S8VKNsisX9V4pZ-2qs-WzftF_iygNT5qlcUC",
+            "gYAXMlyW0ftnP35kEPJINTTkP2SyJQb2nyj6tcnJUGxeRTGF7vUaQqN5u4chBlo2eDjX5-KZ8w1Y",
+            "D51602lI3xWcYOhVYd6ktPiV7uTHoDB7kYKXXbLRH8fl-uUYxtVswvPFBFJDy25ZsHYJEVTfJ7q4",
+            "CItaXDtDQ1QYGU9t5wOqjQKBgQDkK3vrHse0evx7S-p4VLx5JGapMyls4md5Q1NnLIdV0pmuKf0Z",
+            "KLr7f5sU6v42btyuyeLSS2YpO6IJEMkW6L0-njznOj2gH1_8lNpAikhjcSzM1CoqHThpeMBNzUuP",
+            "geEJnntZHJYgBTPqBzQi7sTQIP73vVxhutO5LGtNN-ZjCQKBgAv2xg2LHPjE_mtUwe7ctZMD9lc6",
+            "iSZtODB6yVBhnpYMmQRKmJLeN00tkRH0UIFSTffU5DPwrg6pJV8-8qCYGEOfEokVQxOkL3vUk5JX",
+            "hEJzhWTLwsPstN7ycUGO0Tutnk8h5zJi9PAYK25fHbiVa2kOpMassEUCLjoHEX3e4tAD",
+        ];
+        let rsa_der = b64url_decode(&RSA_TEST_KEY.concat()).unwrap();
+        let rsa_priv = ring::rsa::KeyPair::from_der(&rsa_der).unwrap();
+        let rsa_cose_for = |n: &[u8], e: &[u8]| {
+            b64url_encode(&cbor_encode(&CborValue::Map(vec![
+                (CborValue::Int(1), CborValue::Int(3)), // kty: RSA
+                (CborValue::Int(3), CborValue::Int(RS256)),
+                (CborValue::Int(-1), CborValue::Bytes(n.to_vec())),
+                (CborValue::Int(-2), CborValue::Bytes(e.to_vec())),
+            ])))
+        };
+        let ring::rsa::PublicKeyComponents::<Vec<u8>> { n: rsa_n, e: rsa_e } =
+            rsa_priv.public().into();
+        let rsa_cose = rsa_cose_for(&rsa_n, &rsa_e);
         let client_data = serde_json::json!({
             "type": "webauthn.get",
             "challenge": CHALLENGE,
@@ -1197,22 +1238,85 @@ mod tests {
         auth_data.extend_from_slice(&1u32.to_be_bytes());
         let mut msg = auth_data.clone();
         msg.extend_from_slice(Sha256::digest(client_data.as_bytes()).as_slice());
-        let signing = rsa::pkcs1v15::SigningKey::<Sha256>::new(rsa_priv);
-        use rsa::signature::{SignatureEncoding, Signer};
-        let sig = signing.sign(&msg);
-        let rsa_assert = serde_json::json!({
-            "id": REG_CREDENTIAL_ID,
-            "type": "public-key",
-            "response": {
-                "clientDataJSON": b64url_encode(client_data.as_bytes()),
-                "authenticatorData": b64url_encode(&auth_data),
-                "signature": b64url_encode(&sig.to_bytes()),
-            },
-        });
+        let mut sig = vec![0u8; rsa_priv.public().modulus_len()];
+        rsa_priv
+            .sign(
+                &ring::signature::RSA_PKCS1_SHA256,
+                &ring::rand::SystemRandom::new(),
+                &msg,
+                &mut sig,
+            )
+            .unwrap();
+        let rsa_assert_with = |sig: &[u8]| {
+            serde_json::json!({
+                "id": REG_CREDENTIAL_ID,
+                "type": "public-key",
+                "response": {
+                    "clientDataJSON": b64url_encode(client_data.as_bytes()),
+                    "authenticatorData": b64url_encode(&auth_data),
+                    "signature": b64url_encode(sig),
+                },
+            })
+        };
+        let rsa_assert = rsa_assert_with(&sig);
         assert_eq!(
             verify_assertion(&rsa_assert, CHALLENGE, ORIGIN, RP_ID, &rsa_cose, 0),
             Ok(1)
         );
+        // A modulus stored with a sign-padding zero byte is the same key.
+        let padded_n = [&[0u8][..], &rsa_n].concat();
+        assert_eq!(
+            verify_assertion(
+                &rsa_assert,
+                CHALLENGE,
+                ORIGIN,
+                RP_ID,
+                &rsa_cose_for(&padded_n, &rsa_e),
+                0
+            ),
+            Ok(1)
+        );
+        // A tampered signature is a denial.
+        let mut bad_sig = sig.clone();
+        bad_sig[10] ^= 0x01;
+        assert_eq!(
+            deny_message(verify_assertion(
+                &rsa_assert_with(&bad_sig),
+                CHALLENGE,
+                ORIGIN,
+                RP_ID,
+                &rsa_cose,
+                0
+            )),
+            "signature verification failed"
+        );
+        // A modulus under 2048 bits is refused before any verification.
+        assert_eq!(
+            deny_message(verify_assertion(
+                &rsa_assert,
+                CHALLENGE,
+                ORIGIN,
+                RP_ID,
+                &rsa_cose_for(&[0xC1; 128], &rsa_e),
+                0
+            )),
+            "unsupported RSA key size"
+        );
+        // An exponent no RSA key can have is a corrupt stored key.
+        for e in [&[0x02][..], &[0x01], &[], &[0x02, 0x00, 0x00, 0x00, 0x01]] {
+            assert_eq!(
+                verify_assertion(
+                    &rsa_assert,
+                    CHALLENGE,
+                    ORIGIN,
+                    RP_ID,
+                    &rsa_cose_for(&rsa_n, e),
+                    0
+                ),
+                Err(CeremonyFailure::Corrupt),
+                "exponent {e:?}"
+            );
+        }
     }
 
     #[test]
