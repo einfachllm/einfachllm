@@ -19,7 +19,7 @@ hex = "0.4"
 # event payloads and CRC32 framing of Bedrock's event stream, and the
 # percent-encoded model id in the invoke URL. Pinned to 0.12: 0.13 needs
 # digest 0.11 and this crate's sha2 is 0.10.
-hmac = "0.12"
+hmac = "0.13"
 base64 = "0.23"
 crc32fast = "1"
 percent-encoding = "2"
