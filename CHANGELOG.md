@@ -38,6 +38,13 @@ under **Changed** with a migration note.
   `crypto-bigint` 0.7.11 and `ctutils` 0.4.8 (timing side channels); yanked
   `wnaf` 0.14.0 replaced. With `lettre` 0.11.24 a mailed invitation no longer
   ends in a spurious empty line (the old SMTP client always added one).
+- The bundled SQLite is 3.54 (`libsqlite3-sys` 0.40 via `sqlx` 0.9), fixing
+  CVE-2026-119375 (RUSTSEC-2026-0459): a crafted database and `-wal` pair
+  could return uninitialized page-cache memory.
+- Passkey RS256 signatures are verified with `ring`; the `rsa` crate and its
+  unfixed Marvin timing advisory (RUSTSEC-2023-0071) are gone. An RSA passkey
+  whose modulus is outside 2048–8192 bits is now refused at login with
+  "unsupported RSA key size".
 
 ## [0.3.0] - 2026-11-29
 
