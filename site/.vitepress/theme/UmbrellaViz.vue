@@ -23,10 +23,13 @@ const cardEl = ref<HTMLElement | null>(null);
 let api: UmbrellaApi | null = null;
 let io: IntersectionObserver | null = null;
 let inView = true;
+// Keep in step with the `.uviz canvas { display: none }` breakpoint in custom.css.
+const NARROW = "(max-width: 720px)";
+let narrow: MediaQueryList | null = null;
 
 function syncRunning() {
   if (!api) return;
-  if (inView && !document.hidden) api.start();
+  if (inView && !document.hidden && !narrow?.matches) api.start();
   else api.stop();
 }
 
@@ -41,12 +44,16 @@ onMounted(() => {
     { threshold: 0.05 }
   );
   io.observe(rootEl.value);
+  narrow = window.matchMedia(NARROW);
+  narrow.addEventListener("change", syncRunning);
   document.addEventListener("visibilitychange", syncRunning);
   syncRunning();
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", syncRunning);
+  narrow?.removeEventListener("change", syncRunning);
+  narrow = null;
   io?.disconnect();
   api?.destroy();
   api = null;

@@ -960,9 +960,22 @@
   margin-top: -0.2rem;
 }
 
+/* On a phone the canvas is too narrow for the clients, gates and targets: they
+   squeeze into thin columns at the edges and read as noise. Below this width
+   only the umbrella and the card are shown, and UmbrellaViz.vue keeps the
+   animation stopped. Keep the width in step with NARROW there. */
 @media (max-width: 720px) {
   .uviz canvas {
-    height: clamp(400px, 105vw, 460px);
+    display: none;
+  }
+
+  .uviz-center {
+    position: static;
+    padding: 2.25rem 1rem 1.75rem;
+  }
+
+  .uviz-sim {
+    display: none;
   }
 }
 
