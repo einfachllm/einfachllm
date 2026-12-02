@@ -17,6 +17,7 @@ pub const LLMS_TXT: &str = r#"# einfachllm
 
 ## Docs
 - [Rendered documentation](docs): this gateway's handbook and operator reference, served at `/docs`
+- [Introduction](https://github.com/einfachllm/einfachllm/blob/main/docs/introduction.md): what einfachllm is, the problem it solves, fit, cost, adoption path, glossary
 - [Quickstart](https://github.com/einfachllm/einfachllm/blob/main/docs/quickstart.md): install (local, Docker Compose, standalone), browser setup, first request
 - [Kubernetes deploy](https://github.com/einfachllm/einfachllm/blob/main/docs/deploy-kubernetes.md): Helm chart, external Postgres, HPA, Redis, tenancy sync
 - [Configuration](https://github.com/einfachllm/einfachllm/blob/main/docs/configuration.md): every configuration field + sovereignty rules

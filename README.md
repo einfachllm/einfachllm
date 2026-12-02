@@ -9,17 +9,52 @@
 [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue?style=flat-square)](LICENSE)
 ![Language](https://img.shields.io/badge/Rust-stable-orange?style=flat-square)
 
-Self-hostable, OpenAI-compatible LLM and agent gateway built in Germany. SSO,
-budgets, rate limits, guardrails, audit logging, and secret management in a
-single binary — with **no external dependencies and no telemetry**.
+**einfachllm is one front door for all of your company's AI traffic.** You run
+it on your own server; your applications, scripts and tools such as Claude Code
+send their AI requests to it instead of straight to OpenAI, Anthropic, Mistral
+or a local model. In that one place you decide who may use which model, how
+much they may spend, and whether data may leave the EU — and you can see what
+everything costs.
 
-For teams that need to keep LLM traffic on their own infrastructure: every
-provider call, credential, budget and audit record stays on your servers, and
-a sovereignty ceiling keeps traffic inside the EU where your policy demands it.
+```text
+  your apps, scripts,          ┌──────────────┐          OpenAI, Anthropic,
+  Claude Code, agents  ──────▶ │  einfachllm  │ ──────▶  Mistral, Azure, Bedrock,
+  (each with an ein_… key)     │ your server  │          Vertex, Ollama, vLLM, …
+                               └──────────────┘
+                     keys · budgets · limits · audit · EU rules
+```
 
-**[Quickstart](docs/quickstart.md)** · **[Operator docs](docs/README.md)** ·
-**[API reference](docs/api.md)** · **[Changelog](CHANGELOG.md)** ·
-**[Security policy](SECURITY.md)**
+Your developers change two settings — the base URL and the key — and keep
+using the OpenAI or Anthropic SDKs they already have. Open source (AGPL-3.0),
+self-hosted, built in Germany, **no external dependencies and no telemetry**.
+
+**New here?** Read **[What is einfachllm?](docs/introduction.md)** — a
+ten-minute introduction for CTOs and team leads who have heard of AI gateways
+but never run one: the problem it solves, what it costs, whether it fits, and
+how to adopt it step by step.
+
+**[Introduction](docs/introduction.md)** · **[Quickstart](docs/quickstart.md)** ·
+**[Operator docs](docs/README.md)** · **[API reference](docs/api.md)** ·
+**[Changelog](CHANGELOG.md)** · **[Security policy](SECURITY.md)**
+
+## Is it for you?
+
+einfachllm pays off once AI use in your company is more than one developer and
+one provider. Typical signs:
+
+- provider API keys are scattered across `.env` files, CI secrets and laptops,
+  and nobody knows who has which;
+- the monthly AI bill is a surprise, and you cannot say which team caused it;
+- customers or your works council ask where prompts and data go, and you need
+  to prove they stay in the EU;
+- you want to switch providers, add a fallback or try a local model without
+  changing code in every application;
+- you want people to use Claude Code or other AI tools without handing out
+  provider keys, and to cut access off when someone leaves.
+
+You still need a model to talk to: a provider account (for example Mistral or
+OpenAI) or a local runtime such as Ollama. einfachllm routes to models; it does
+not host them.
 
 ## Why einfachllm
 
@@ -48,6 +83,11 @@ a sovereignty ceiling keeps traffic inside the EU where your policy demands it.
   on-prem models welcome.
 
 ## Quick start
+
+Try it on one machine in about 15 minutes. You need a Linux machine (or
+Docker) and either a provider API key or a local Ollama with one model pulled.
+The [Quickstart guide](docs/quickstart.md) walks through every step, including
+where to find the master key and what to click in the setup wizard.
 
 ### Local app (single machine, SQLite)
 
@@ -93,6 +133,7 @@ production HA & high-load deployments, see the
 
 | You want to… | Start here |
 | --- | --- |
+| **Understand what einfachllm is and whether you need it** | [Introduction](docs/introduction.md) |
 | **Use the gateway** (you received an `ein_…` key) | [Handbuch (DE)](site/handbuch/index.md) · [User handbook (EN)](site/en/handbook/index.md) |
 | **Deploy locally or with Docker** | [Quickstart](docs/quickstart.md) |
 | **Deploy on Kubernetes** | [Kubernetes (Helm)](docs/deploy-kubernetes.md) |
