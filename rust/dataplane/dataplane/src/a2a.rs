@@ -639,7 +639,7 @@ async fn ledger_ids(
                  AND {column} IN ({})",
                 placeholders("?")
             );
-            let mut query = sqlx::query_scalar::<_, String>(&sql)
+            let mut query = sqlx::query_scalar::<_, String>(einfachllm_core::dbx::audited(&sql))
                 .bind(agent_id)
                 .bind(team_id);
             for id in ids {
@@ -653,7 +653,7 @@ async fn ledger_ids(
                  AND {column} IN ({})",
                 placeholders("$")
             );
-            let mut query = sqlx::query_scalar::<_, String>(&sql)
+            let mut query = sqlx::query_scalar::<_, String>(einfachllm_core::dbx::audited(&sql))
                 .bind(agent_id)
                 .bind(team_id);
             for id in ids {

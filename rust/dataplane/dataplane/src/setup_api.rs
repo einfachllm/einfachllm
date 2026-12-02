@@ -227,8 +227,10 @@ mod tests {
         .unwrap();
         assert!(!successful_requests(&db).await.unwrap());
         let explain = format!("EXPLAIN QUERY PLAN {SUCCESSFUL_REQUESTS_SQL}");
-        let plan: Vec<(i64, i64, i64, String)> =
-            sqlx::query_as(&explain).fetch_all(&pool).await.unwrap();
+        let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(explain))
+            .fetch_all(&pool)
+            .await
+            .unwrap();
         for (table, index) in [
             ("usage_logs", "ix_usage_logs_setup_success"),
             (

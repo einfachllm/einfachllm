@@ -101,7 +101,7 @@ async fn sum_cost(
                 "SELECT coalesce(sum(cost), 0.0) AS spent FROM usage_logs \
                  WHERE {scope_sql} AND ts >= ? AND (shadow IS NULL OR shadow = 0)"
             );
-            let mut query = sqlx::query(&sql);
+            let mut query = sqlx::query(crate::dbx::audited(&sql));
             for bind in binds {
                 query = query.bind(*bind);
             }
@@ -127,7 +127,7 @@ async fn sum_cost(
             sql.push_str(&format!(
                 " AND ts >= ${n}::timestamptz AND shadow IS NOT TRUE"
             ));
-            let mut query = sqlx::query(&sql);
+            let mut query = sqlx::query(crate::dbx::audited(&sql));
             for bind in binds {
                 query = query.bind(*bind);
             }
@@ -497,7 +497,10 @@ mod tests {
         let crate::auth::Db::Sqlite(pool) = db else {
             unreachable!("sqlite")
         };
-        sqlx::query(sql).execute(pool).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(pool)
+            .await
+            .unwrap();
     }
 
     fn now() -> DateTime<Utc> {
