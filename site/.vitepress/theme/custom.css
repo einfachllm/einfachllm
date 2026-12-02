@@ -1,6 +1,6 @@
 /*
  * Landing page styles for the start pages (site/index.md and
- * site/en/index.md, layout: page). Everything is scoped under .landing so the
+ * layout: page). Everything is scoped under .landing so the
  * handbook and reference pages are unaffected. Colors ride on the default
  * theme's CSS variables so dark mode works without extra selectors.
  */
