@@ -394,7 +394,10 @@ meta = {
     "containers": [json.loads(l) for l in open("$dir/limits.jsonl") if l.strip()],
     "monitoring": $MONITORING == 1,
     "target_env": {
-        "hot": os.environ.get("LOADTEST_HOT") == "1",
+        "hot": (
+            os.environ.get("LOADTEST_HOT") == "1"
+            or os.environ.get("LOADTEST_TEAM", "loadtest") not in ("", "loadtest")
+        ),
         "team": os.environ.get("LOADTEST_TEAM", "loadtest"),
     },
 }

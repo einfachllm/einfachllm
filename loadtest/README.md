@@ -247,44 +247,53 @@ it to every key. A hot key also carries `max_budget: 10000`,
 `budget_duration: "1d"` and `rpm_limit: 100000`. The two presidio containers
 share `MON_CPUSET` and add ~1.25 GiB to the profile's memory total.
 
-Measured on `small` (one repetition per cell, scenario 10, streaming, ~2.3 s
-answers, prompt with an email and an IBAN):
+Measured on `small` (median over three fresh repetitions per cell, scenario
+10, streaming, ~2.3 s answers, prompt with an email and an IBAN). The full
+write-up, including the budget/database scaling and the suite regression, is
+[`docs/performance/v0.3.0-hot-path.md`](../docs/performance/v0.3.0-hot-path.md).
 
 At 20 req/s - a rate simplyllm holds comfortably and LiteLLM does not:
 
 | run | achieved | p50 | p99 | TTFT p99 | gateway CPU | memory | dropped |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| einfachllm, plain key | 20.0 req/s | 2,420 ms | 2,452 ms | 304 ms | 12.0% | 15 MiB | 0 |
-| einfachllm, hot team | 20.0 req/s | 2,423 ms | 2,436 ms | 309 ms | 13.2% | 15 MiB | 0 |
-| LiteLLM, plain key | 13.8 req/s | 44,995 ms | 78,595 ms | 41,919 ms | 99.3% | 1,379 MiB | 778 |
-| LiteLLM, hot key | 10.3 req/s | 38,914 ms | 64,197 ms | 64,197 ms | 95.1% | 1,175 MiB | 713 |
+| einfachllm, plain key | 20.0 req/s | 2,421 ms | 2,434 ms | 303 ms | 8.9% | 14 MiB | 0 |
+| einfachllm, hot team | 20.0 req/s | 2,422 ms | 2,435 ms | 307 ms | 11.1% | 14 MiB | 0 |
+| LiteLLM, plain key | 14.8 req/s | 30,781 ms | 57,423 ms | 9,198 ms | 99.8% | 1,393 MiB | 631 |
+| LiteLLM, hot key | 13.6 req/s | 30,178 ms | 46,159 ms | 46,159 ms | 92.8% | 1,078 MiB | 538 |
 
-At 5 req/s - the rate both hold, so the controls' own cost shows:
+At 5 req/s - the rate every measured target holds, so the controls' own cost
+shows. Bifrost's hot key carries a budget and a rate limit only (no OSS input
+guardrail); New API is the plain baseline.
 
 | run | achieved | p50 | p99 | TTFT p99 | gateway CPU | memory | dropped |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| einfachllm, plain key | 5.01 req/s | 2,424 ms | 2,438 ms | 303 ms | 3.9% | 8.8 MiB | 0 |
-| einfachllm, hot team | 5.01 req/s | 2,423 ms | 2,437 ms | 306 ms | 4.5% | 7.9 MiB | 0 |
-| LiteLLM, plain key | 5.01 req/s | 2,455 ms | 2,525 ms | 386 ms | 46.9% | 1,056 MiB | 0 |
-| LiteLLM, hot key | 5.01 req/s | 2,526 ms | 2,622 ms | 2,622 ms | 49.8% | 1,015 MiB | 0 |
+| einfachllm, plain key | 5.01 req/s | 2,425 ms | 2,438 ms | 304 ms | 3.9% | 7 MiB | 0 |
+| einfachllm, hot team | 5.01 req/s | 2,426 ms | 2,441 ms | 306 ms | 4.5% | 8 MiB | 0 |
+| LiteLLM, plain key | 5.01 req/s | 2,451 ms | 2,481 ms | 342 ms | 40.9% | 1,001 MiB | 0 |
+| LiteLLM, hot key | 5.01 req/s | 2,513 ms | 2,565 ms | 2,565 ms | 41.0% | 1,004 MiB | 0 |
+| Bifrost, plain key | 5.01 req/s | 2,428 ms | 2,439 ms | 325 ms | 7.9% | 220 MiB | 0 |
+| Bifrost, hot key | 5.01 req/s | 2,429 ms | 2,444 ms | 325 ms | 8.0% | 206 MiB | 0 |
+| New API, plain key | 5.01 req/s | 2,431 ms | 2,445 ms | 328 ms | 5.3% | 65 MiB | 0 |
 
 - **The controls are cheap where they belong**, on simplyllm: the full path
-  (guardrail, rpm, team and member budget) costs +0.6 points of CPU and
-  1.7-3.6 ms of the gateway's own share; the 2.3 s upstream dominates both
-  ends of the table, and nothing is dropped.
+  (guardrail, rpm, team and member budget) costs +0.6 points of CPU at 5 req/s
+  (+2.2 at 20) and 1.7-4.8 ms of the gateway's own share; the 2.3 s upstream
+  dominates both ends of the table, and nothing is dropped.
 - **LiteLLM's limit at this profile is its streaming path, not the
-  guardrail**: 100-chunk answers cost ~47% of one core at 5 req/s without any
-  policy, and at 20 req/s the proxy saturates and queues (13.8 of 20 req/s,
-  p50 45 s). Adding the controls raises p50 by 71 ms and cuts the saturated
-  rate from 13.8 to 10.3 req/s.
+  guardrail**: 100-chunk answers cost ~41% of one core at 5 req/s without any
+  policy, and at 20 req/s the proxy queues (14.8 of 20 req/s, p50 31 s). The
+  controls cut the saturated rate from 14.8 to 13.6 req/s and add 62.5 ms p50
+  at 5 req/s.
 - **The guardrail class differs and the numbers must be read that way**:
   simplyllm scans in-process (regex), LiteLLM calls presidio's analyzer and
   anonymizer over HTTP - ~47 ms of analyzer CPU per request, 785 MiB next to
   the proxy. That is LiteLLM's OSS-default PII path, not a rig artefact.
-- **Memory** follows the same split: 8-15 MiB against ~1 GiB (proxy alone),
-  before presidio's 785 MiB.
-- The tail (TTFT p99 2,622 ms for LiteLLM hot) is a stalled first byte from
-  the external detector, not the median: p50 moved by 71 ms.
+- **Bifrost's governance is in-memory**, so its hot key costs nothing
+  measurable; it simply has no OSS guardrail to pay for.
+- **Memory** follows the same split: 7-14 MiB against ~1 GiB (LiteLLM proxy
+  alone), before presidio's 785 MiB.
+- The tail (TTFT p99 2,565 ms for LiteLLM hot) is a stalled first byte from
+  the external detector, not the median: p50 moved by 62.5 ms.
 
 ### Reading the maximum (scenario 03)
 
