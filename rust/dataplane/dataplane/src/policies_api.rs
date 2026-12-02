@@ -40,7 +40,7 @@ use einfachllm_core::rbac::{self, Permission, Scope};
 use einfachllm_core::textfmt::{quote, utc_timestamp};
 
 use crate::admin_api::{all_rows, db_unavailable, json_response, opt_datetime, require, ts_column};
-use crate::admin_write::{invalid_body, open, WriteCtx};
+use crate::admin_write::{invalid_body, open, present, Patch, WriteCtx};
 use crate::proxy::AppState;
 use einfachllm_core::dbx::all_rows_with;
 
@@ -1424,17 +1424,23 @@ pub struct ImpactQuery {
 }
 
 /// `PUT /admin/api/policies/defaults`.
+///
+/// Every field is a [`Patch`]: absent keeps the stored default, an explicit
+/// `null` clears it. A client that edits one default therefore writes only
+/// that one — the page's three default controls each send their own field
+/// and nothing else, so saving the budget default can never rewrite the
+/// rate default (which is what the old all-fields-required body did).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DefaultsRequest {
     /// Retired: keys carry no limits (D4). A value is refused; `null` (what
     /// an older client sends) is accepted and ignored.
-    #[serde(default)]
-    key: Option<String>,
-    #[serde(default)]
-    member: Option<String>,
-    #[serde(default)]
-    member_budget: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    key: Patch<String>,
+    #[serde(default, deserialize_with = "present")]
+    member: Patch<String>,
+    #[serde(default, deserialize_with = "present")]
+    member_budget: Patch<String>,
 }
 
 /// `PUT /admin/api/policies/tool-access-default`.
@@ -1978,8 +1984,8 @@ fn metadata_references(config: &DpConfig, policy: &str) -> Vec<String> {
 }
 
 /// `PUT /admin/api/policies/defaults` — the policy every key and every team
-/// member without an attachment of its own inherits. Both fields are
-/// written; `null` clears one.
+/// member without an attachment of its own inherits. Each field is a patch:
+/// an absent field keeps the stored default, an explicit `null` clears it.
 pub async fn set_defaults(State(state): State<Arc<AppState>>, req: Request) -> Response {
     let ctx = match open(&state, req, Permission::PoliciesWrite).await {
         Ok(ctx) => ctx,
@@ -1988,30 +1994,26 @@ pub async fn set_defaults(State(state): State<Arc<AppState>>, req: Request) -> R
     let Ok(request) = ctx.parse::<DefaultsRequest>() else {
         return invalid_body(&ctx);
     };
-    if request.key.is_some() {
+    // An explicit `null` on the retired field stays accepted (what an older
+    // client sends); naming a policy there is still refused.
+    if matches!(request.key, Some(Some(_))) {
         return ctx.detail(
             StatusCode::UNPROCESSABLE_ENTITY,
             "the key default was removed: a key carries no limits — set the member \
              default instead",
         );
     }
-    // `member_budget` is newer than the endpoint: a client that does not send
-    // it keeps the stored one instead of clearing it.
-    let sends_budget = serde_json::from_slice::<Value>(&ctx.body)
-        .ok()
-        .and_then(|body| body.as_object().map(|o| o.contains_key("member_budget")))
-        .unwrap_or(false);
-    let member_budget = if sends_budget {
-        request.member_budget
-    } else {
-        match store::defaults(&state.db).await {
-            Ok(current) => current.member_budget,
-            Err(error) => return error_response(&ctx, error),
-        }
+    // Read the stored pair once and apply only the fields the request
+    // carried. Both are needed: `store::set_defaults` replaces the pair, so
+    // an absent field has to be filled from the current row or the write
+    // would clear it.
+    let current = match store::defaults(&state.db).await {
+        Ok(current) => current,
+        Err(error) => return error_response(&ctx, error),
     };
     let defaults = DefaultLimitPolicies {
-        member: request.member,
-        member_budget,
+        member: request.member.unwrap_or(current.member),
+        member_budget: request.member_budget.unwrap_or(current.member_budget),
     };
     match store::set_defaults(&state.db, &defaults).await {
         Ok(stored) => {

@@ -13111,6 +13111,44 @@ async fn golden(postgres: bool) {
             Auth::Bearer(MASTER_KEY.to_owned()),
             Some(json!({"key": "key-rpm-1", "member": null})),
         ),
+        // Each default field is a patch: an absent one keeps the stored value
+        // while an explicit `null` clears it. The page's three fallback
+        // controls each send only their own field, so saving one must never
+        // rewrite another. `golden-rate` is deactivated by now, so attaching
+        // it as the member default enforces nothing on the cases below.
+        case(
+            "policy-defaults-member-set",
+            "PUT",
+            "/admin/api/policies/defaults",
+            Auth::Bearer(MASTER_KEY.to_owned()),
+            Some(json!({"member": "golden-rate"})),
+        ),
+        // No `member` in the body: the rate default above survives, the
+        // budget default is written beside it.
+        case(
+            "policy-defaults-budget-set-keeps-rate",
+            "PUT",
+            "/admin/api/policies/defaults",
+            Auth::Bearer(MASTER_KEY.to_owned()),
+            Some(json!({"member_budget": "budget-tight"})),
+        ),
+        // And the mirror image: an explicit `null` clears the rate default
+        // while the budget default stays.
+        case(
+            "policy-defaults-rate-cleared-budget-kept",
+            "PUT",
+            "/admin/api/policies/defaults",
+            Auth::Bearer(MASTER_KEY.to_owned()),
+            Some(json!({"member": null})),
+        ),
+        // Leave both empty again so no later case inherits a default.
+        case(
+            "policy-defaults-cleared",
+            "PUT",
+            "/admin/api/policies/defaults",
+            Auth::Bearer(MASTER_KEY.to_owned()),
+            Some(json!({"member": null, "member_budget": null})),
+        ),
         // A team-scoped policies:read (lead-user is team_admin of gated-team)
         // sees the policy definitions but no version records, and is refused
         // the per-policy reads, which name other teams' keys and traffic.
