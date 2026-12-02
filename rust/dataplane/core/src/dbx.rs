@@ -119,7 +119,15 @@ fn pg_sql(sql: &str) -> String {
     out
 }
 
-type SqliteQuery<'q> = sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments<'q>>;
+/// Marks SQL text as audited for sqlx's injection guard. Every caller builds
+/// its text from compile-time constants only (table and column names,
+/// placeholder rewrites like [`pg_sql`]); every value travels as a bind
+/// parameter. Never pass text that carries request or stored data.
+pub fn audited(sql: &str) -> sqlx::AssertSqlSafe<&str> {
+    sqlx::AssertSqlSafe(sql)
+}
+
+type SqliteQuery<'q> = sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>;
 type PgQuery<'q> = sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>;
 
 fn bind_sqlite<'q>(query: SqliteQuery<'q>, value: &Val) -> SqliteQuery<'q> {
@@ -215,7 +223,7 @@ impl Tx {
     pub async fn execute(&mut self, sql: &str, params: &[Val]) -> Result<u64, sqlx::Error> {
         match self {
             Tx::Sqlite(tx) => {
-                let mut query = sqlx::query(sql);
+                let mut query = sqlx::query(audited(sql));
                 for param in params {
                     query = bind_sqlite(query, param);
                 }
@@ -227,7 +235,7 @@ impl Tx {
             }
             Tx::Postgres(tx) => {
                 let rewritten = pg_sql(sql);
-                let mut query = sqlx::query(&rewritten);
+                let mut query = sqlx::query(audited(&rewritten));
                 for param in params {
                     query = bind_pg(query, param);
                 }
@@ -257,7 +265,7 @@ impl Tx {
     ) -> Result<Vec<Box<dyn RowLike>>, sqlx::Error> {
         match self {
             Tx::Sqlite(tx) => {
-                let mut query = sqlx::query(sql);
+                let mut query = sqlx::query(audited(sql));
                 for param in params {
                     query = bind_sqlite(query, param);
                 }
@@ -271,7 +279,7 @@ impl Tx {
             }
             Tx::Postgres(tx) => {
                 let rewritten = pg_sql(sql);
-                let mut query = sqlx::query(&rewritten);
+                let mut query = sqlx::query(audited(&rewritten));
                 for param in params {
                     query = bind_pg(query, param);
                 }
@@ -496,7 +504,7 @@ pub async fn all_rows_with(
     };
     Ok(match db {
         Db::Sqlite(pool) => {
-            let mut query = sqlx::query(sql);
+            let mut query = sqlx::query(audited(sql));
             for param in params {
                 query = bind_sqlite(query, param);
             }
@@ -510,7 +518,7 @@ pub async fn all_rows_with(
         }
         Db::Postgres(pool) => {
             let rewritten = pg_sql(sql);
-            let mut query = sqlx::query(&rewritten);
+            let mut query = sqlx::query(audited(&rewritten));
             for param in params {
                 query = bind_pg(query, param);
             }

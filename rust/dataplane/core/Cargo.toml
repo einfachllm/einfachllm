@@ -38,7 +38,7 @@ http = "1"
 # Session affinity hashes the session id with BLAKE2b (digest 8), so a session
 # lands on the same target from every pod.
 blake2 = "0.11"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "sqlite", "postgres"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "sqlite", "postgres"] }
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 uuid = { version = "1.26.0", features = ["v4"] }
 # API key and operator token material: 32 CSPRNG bytes, url-safe base64.

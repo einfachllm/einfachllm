@@ -447,7 +447,7 @@ fn verify_cose_signature(
                 1..=8 => e.iter().fold(0u64, |acc, b| (acc << 8) | u64::from(*b)),
                 _ => return Err(CorruptError.into()),
             };
-            if exponent < 3 || exponent >= 1 << 33 || exponent & 1 == 0 {
+            if !(3..1 << 33).contains(&exponent) || exponent & 1 == 0 {
                 return Err(CorruptError.into());
             }
             let n_bits = match n.first() {

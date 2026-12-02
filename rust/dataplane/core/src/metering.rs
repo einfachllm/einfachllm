@@ -2690,7 +2690,7 @@ mod tests {
         let url = std::env::var("POSTGRES_URL").expect("POSTGRES_URL must be set");
         let name = format!("metering_bulk_{}", uuid::Uuid::new_v4().simple());
         let admin = sqlx::PgPool::connect(&url).await.expect("connect");
-        sqlx::query(&format!("CREATE DATABASE {name}"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
             .execute(&admin)
             .await
             .expect("create database");
@@ -2705,9 +2705,11 @@ mod tests {
         crate::schema::migrate(&db).await.expect("schema");
         a_batch_larger_than_one_statement_round_trips(&db).await;
         pool.close().await;
-        let _ = sqlx::query(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
-            .execute(&admin)
-            .await;
+        let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP DATABASE IF EXISTS {name} WITH (FORCE)"
+        )))
+        .execute(&admin)
+        .await;
     }
 
     /// The receipt survives the write: the prices, their currency and config

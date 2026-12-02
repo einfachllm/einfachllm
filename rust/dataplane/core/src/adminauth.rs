@@ -499,14 +499,14 @@ async fn user_rows(db: &Db, user_id: &str) -> Result<Vec<UserRow>, sqlx::Error> 
         ),
     };
     let rows: Vec<Box<dyn UserRowBox>> = match db {
-        Db::Sqlite(pool) => sqlx::query(&sql)
+        Db::Sqlite(pool) => sqlx::query(crate::dbx::audited(&sql))
             .bind(bind)
             .fetch_all(pool)
             .await?
             .into_iter()
             .map(|r| Box::new(r) as Box<dyn UserRowBox>)
             .collect(),
-        Db::Postgres(pool) => sqlx::query(&sql)
+        Db::Postgres(pool) => sqlx::query(crate::dbx::audited(&sql))
             .bind(bind)
             .fetch_all(pool)
             .await?
