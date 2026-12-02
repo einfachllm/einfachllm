@@ -54,6 +54,10 @@ function FallbackRow({
   // Re-seed when the server value changes (a peer pod, or our own save).
   useEffect(() => setSelected(value ?? ""), [value]);
   const dirty = selected !== (value ?? "");
+  // The stored fallback stays selectable even when it is no longer offered
+  // (its policy was deactivated), so the select shows the truth instead of
+  // silently reading "none".
+  const options = value && !names.includes(value) ? [value, ...names] : names;
   const submit = async () => {
     setBusy(true);
     setError(null);
@@ -76,9 +80,10 @@ function FallbackRow({
           className="mt-1 w-full max-w-xs"
         >
           <option value="">{t("policies.defaults.none")}</option>
-          {names.map((name) => (
+          {options.map((name) => (
             <option key={name} value={name}>
               {name}
+              {names.includes(name) ? "" : ` (${t("policies.status.inactive")})`}
             </option>
           ))}
         </Select>

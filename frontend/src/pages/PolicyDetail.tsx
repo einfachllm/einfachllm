@@ -11,7 +11,7 @@ import {
   type ToolAccessBody,
   type ToolAccessPolicy,
 } from "../api";
-import { ImpactPanel, StatusBadge } from "../components/VersionedPolicyPanel";
+import { formatTs, ImpactPanel, StatusBadge } from "../components/VersionedPolicyPanel";
 import { Card, Empty, rowStaticCls, Th, THead } from "../components/ui";
 import { num } from "../lib/format";
 import { useT, type MessageKey } from "../lib/i18n";
@@ -101,12 +101,19 @@ export function PolicyDetail() {
   const t = useT();
   const { id = "" } = useParams();
   const list = useQuery({ queryKey: ["policies"], queryFn: api.policies });
-  // The per-policy reads are all-scope only: a team-scoped reader gets a 403
-  // here and keeps the definition + attachments from the list above.
+  // The per-policy read is all-scope only. The list says whether this reader
+  // has it — version records come with a row for all-scope readers only — so
+  // a team-scoped reader never sends a read that can only be refused, and
+  // keeps the definition + attachments from the list above.
+  const listed = list.data
+    ? [...list.data.limit_policies, ...list.data.budget_policies, ...list.data.tool_access_policies].find(
+        (p) => p.id === id,
+      )
+    : undefined;
   const detail = useQuery({
     queryKey: ["policy", id],
     queryFn: () => api.policy(id),
-    enabled: !!id,
+    enabled: !!id && listed?.active !== undefined,
     retry: false,
   });
   const [impact, setImpact] = useState<PolicyImpact | null>(null);
@@ -262,8 +269,10 @@ export function PolicyDetail() {
                   <td className="py-1.5 pr-3">
                     <StatusBadge status={v.status} />
                   </td>
-                  <td className="py-1.5 pr-3 text-xs text-slate-500">{v.created_at}</td>
-                  <td className="py-1.5 text-xs text-slate-500">{v.activated_at ?? "—"}</td>
+                  <td className="py-1.5 pr-3 text-xs text-slate-500">{formatTs(v.created_at)}</td>
+                  <td className="py-1.5 text-xs text-slate-500">
+                    {v.activated_at ? formatTs(v.activated_at) : "—"}
+                  </td>
                 </tr>
               ))}
             </tbody>

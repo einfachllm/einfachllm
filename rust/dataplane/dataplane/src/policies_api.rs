@@ -28,7 +28,6 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use einfachllm_core::auth::RowLike;
-use einfachllm_core::config::schema::DefaultLimitPolicies;
 use einfachllm_core::config::{DpConfig, Protocol, ProviderCfg};
 use einfachllm_core::dbx::{self, Val};
 use einfachllm_core::errors::detail_response;
@@ -2003,19 +2002,20 @@ pub async fn set_defaults(State(state): State<Arc<AppState>>, req: Request) -> R
              default instead",
         );
     }
-    // Read the stored pair once and apply only the fields the request
-    // carried. Both are needed: `store::set_defaults` replaces the pair, so
-    // an absent field has to be filled from the current row or the write
-    // would clear it.
-    let current = match store::defaults(&state.db).await {
-        Ok(current) => current,
-        Err(error) => return error_response(&ctx, error),
-    };
-    let defaults = DefaultLimitPolicies {
-        member: request.member.unwrap_or(current.member),
-        member_budget: request.member_budget.unwrap_or(current.member_budget),
-    };
-    match store::set_defaults(&state.db, &defaults).await {
+    // A body that names neither field changes nothing: answer with the stored
+    // pair without a write, a revision bump, a reload or an audit row.
+    if request.member.is_none() && request.member_budget.is_none() {
+        return match store::defaults(&state.db).await {
+            Ok(stored) => {
+                ctx.json(json!({"member": stored.member, "member_budget": stored.member_budget}))
+            }
+            Err(error) => error_response(&ctx, error),
+        };
+    }
+    // Write only the fields the request carried, each scope as its own row:
+    // no read-then-replace of the pair, so two admins saving different
+    // defaults at once cannot overwrite each other.
+    match store::patch_defaults(&state.db, request.member, request.member_budget).await {
         Ok(stored) => {
             crate::reload::reload_from_database(&state, true, true).await;
             ctx.audit(&state, "policy.defaults", "defaults", None);

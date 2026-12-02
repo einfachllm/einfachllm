@@ -92,7 +92,7 @@ export function StatusBadge({ status }: { status: string }) {
 }
 
 /** A version timestamp in the viewer's locale; the raw value if unparsable. */
-function formatTs(raw: string): string {
+export function formatTs(raw: string): string {
   const d = new Date(raw);
   return Number.isNaN(d.getTime()) ? raw : d.toLocaleString();
 }

@@ -808,6 +808,67 @@ pub async fn set_defaults(
     Ok(stored)
 }
 
+/// Patch the rate scope defaults: `None` leaves a scope untouched,
+/// `Some(None)` clears it, `Some(Some(name))` sets it. Only the scopes named
+/// are written, each as its own row, so two concurrent patches of different
+/// scopes cannot overwrite each other (a read-then-replace of the pair could).
+/// Returns the stored pair after the write.
+pub async fn patch_defaults(
+    db: &Db,
+    member: Option<Option<String>>,
+    member_budget: Option<Option<String>>,
+) -> Result<DefaultLimitPolicies, PolicyError> {
+    let mut tx = dbx::begin(db).await?;
+    let names = names_in(&mut tx).await?;
+    let budget_names = budget_names_in(&mut tx).await?;
+    let scopes = [
+        ("member", member, &names, "limit_policy"),
+        (
+            "member_budget",
+            member_budget,
+            &budget_names,
+            "budget policy",
+        ),
+    ];
+    for (scope, value, known, kind) in &scopes {
+        if let Some(Some(name)) = value {
+            if name == UNLIMITED_POLICY {
+                return Err(PolicyError::Invalid(format!(
+                    "the {scope} default cannot be {UNLIMITED_POLICY:?}; leave it empty instead"
+                )));
+            }
+            if !known.contains(name) {
+                return Err(PolicyError::Invalid(format!(
+                    "the {scope} default references unknown {kind} {}",
+                    crate::textfmt::quote(name)
+                )));
+            }
+        }
+    }
+    // The retired key scope goes with any write, as `write_defaults` does.
+    tx.execute("DELETE FROM policy_defaults WHERE scope = 'key'", &[])
+        .await?;
+    for (scope, value, _, _) in scopes {
+        let Some(value) = value else { continue };
+        tx.execute(
+            "DELETE FROM policy_defaults WHERE scope = ?",
+            &[Val::str(scope)],
+        )
+        .await?;
+        if let Some(name) = value {
+            tx.execute(
+                "INSERT INTO policy_defaults (scope, policy) VALUES (?, ?)",
+                &[Val::str(scope), Val::str(name)],
+            )
+            .await?;
+        }
+    }
+    bump_revision(&mut tx).await?;
+    let (stored, _) = defaults_in(&mut tx).await?;
+    tx.commit().await?;
+    Ok(stored)
+}
+
 pub(crate) async fn write_defaults(
     tx: &mut dbx::Tx,
     defaults: &DefaultLimitPolicies,
@@ -1154,6 +1215,64 @@ mod tests {
             .expect_err("invalid");
         assert!(matches!(err, PolicyError::Invalid(_)), "{err}");
         assert!(list(&db).await.expect("list").is_empty());
+    }
+
+    #[tokio::test]
+    async fn patch_defaults_writes_only_the_scopes_it_names() {
+        let db = db().await;
+        create(&db, "p1", "house", 10).await;
+        let budget = PolicyBody::Budget(crate::policy::budget::BudgetBody {
+            windows: vec![crate::policy::budget::BudgetWindow {
+                amount: 100.0,
+                period: "calendar_month".to_owned(),
+            }],
+        });
+        let new = NewPolicy {
+            id: "b1",
+            name: "tight",
+            description: None,
+            body: &budget,
+            actor: "tester",
+        };
+        super::create(&db, new, Utc::now()).await.expect("budget");
+
+        let stored = patch_defaults(&db, Some(Some("house".to_owned())), None)
+            .await
+            .expect("set rate");
+        assert_eq!(stored.member.as_deref(), Some("house"));
+        assert!(stored.member_budget.is_none());
+
+        // Absent `member`: the rate default survives the budget write.
+        let stored = patch_defaults(&db, None, Some(Some("tight".to_owned())))
+            .await
+            .expect("set budget");
+        assert_eq!(stored.member.as_deref(), Some("house"));
+        assert_eq!(stored.member_budget.as_deref(), Some("tight"));
+
+        // Explicit clear of one leaves the other.
+        let stored = patch_defaults(&db, Some(None), None)
+            .await
+            .expect("clear rate");
+        assert!(stored.member.is_none());
+        assert_eq!(stored.member_budget.as_deref(), Some("tight"));
+
+        // A refused value writes nothing, including the scope that was valid.
+        let err = patch_defaults(
+            &db,
+            Some(Some("house".to_owned())),
+            Some(Some("ghost".to_owned())),
+        )
+        .await
+        .expect_err("unknown budget");
+        assert!(err.to_string().contains("ghost"), "{err}");
+        let current = defaults(&db).await.expect("defaults");
+        assert!(current.member.is_none());
+        assert_eq!(current.member_budget.as_deref(), Some("tight"));
+        assert!(
+            patch_defaults(&db, None, Some(Some("unlimited".to_owned())))
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]

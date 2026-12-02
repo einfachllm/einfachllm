@@ -160,7 +160,7 @@ async function fixture(t, permissions = adminPermissions) {
         budget_policies: [
           { id: "b1", name: "team-budget", windows: [{ amount: 100, period: "calendar_month" }], attachments: [] },
         ],
-        limit_policy_defaults: { key: null, member: null },
+        limit_policy_defaults: state.policyDefaults ?? { key: null, member: null },
         guardrail_policies: state.guardrails ?? [{ name: "default", is_default: true, steps: [], attachments: [] }],
         tool_access_policies: [
           { id: "t1", name: "mcp-readonly", description: null, attachments: [],
@@ -275,6 +275,48 @@ test("the limit policy list says which policies enforce nothing and flags a refe
   await f.page.locator("label", { hasText: "name" }).first().locator("input").fill("POL-ACTIVE");
   await f.page.getByText("A policy named “pol-active” already exists: this name differs only in upper/lower case.", { exact: true }).waitFor();
   await screenshot(f.page, "policies-list");
+  assert.deepEqual(f.errors, []);
+});
+
+test("each fallback saves only its own field and offers only active policies", { timeout: 30_000 }, async t => {
+  const f = await fixture(t, { ...adminPermissions, "policies:read": "all", "policies:write": "all" });
+  f.state.policyDefaults = { member: "pol-active", member_budget: null };
+  await f.open("/policies");
+  const rate = f.page.getByRole("combobox", { name: "Member rate fallback" });
+  const budget = f.page.getByRole("combobox", { name: "Member budget fallback" });
+  await rate.locator("option", { hasText: "pol-active" }).waitFor({ state: "attached" });
+  assert.equal(await rate.inputValue(), "pol-active");
+  // An inactive policy as a fallback would enforce nothing: not offered.
+  const offered = await rate.locator("option").evaluateAll(options => options.map(o => o.value));
+  assert.deepEqual(offered, ["", "pol-active"]);
+  // Saving the budget fallback sends that field alone — never the rate
+  // fallback it was rendered beside (the bug the patch semantics fix).
+  await budget.selectOption("team-budget");
+  await f.page.getByRole("button", { name: "Save", exact: true }).click();
+  const deadline = Date.now() + 5_000;
+  const defaultsWrites = () => f.state.writes.filter(w => w.path === "/admin/api/policies/defaults");
+  while (defaultsWrites().length === 0 && Date.now() < deadline) await new Promise(r => setTimeout(r, 50));
+  const writes = defaultsWrites();
+  assert.deepEqual(writes.map(w => w.body), [{ member_budget: "team-budget" }]);
+  assert.deepEqual(f.errors, []);
+});
+
+test("a stored fallback that is no longer active stays visible as not active", { timeout: 30_000 }, async t => {
+  const f = await fixture(t, { ...adminPermissions, "policies:read": "all", "policies:write": "all" });
+  f.state.policyDefaults = { member: "pol-idle", member_budget: null };
+  await f.open("/policies");
+  const rate = f.page.getByRole("combobox", { name: "Member rate fallback" });
+  await rate.locator("option", { hasText: "pol-idle (not active)" }).waitFor({ state: "attached" });
+  assert.equal(await rate.inputValue(), "pol-idle");
+  assert.deepEqual(f.errors, []);
+});
+
+test("a team-scoped reader's policy page sends no per-policy read", { timeout: 30_000 }, async t => {
+  const f = await fixture(t, { "policies:read": "team" });
+  await f.open("/policies/pol-active");
+  await f.page.getByRole("heading", { name: "pol-active" }).waitFor();
+  assert.ok((await f.page.getByText("versions", { exact: false }).count()) > 0);
+  assert.equal(f.state.reads.filter(p => p === "/admin/api/policies/pol-active").length, 0);
   assert.deepEqual(f.errors, []);
 });
 

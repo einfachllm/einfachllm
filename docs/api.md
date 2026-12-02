@@ -748,7 +748,8 @@ the list, all-scope `policies:read` for the version and impact reads,
 - `PUT /admin/api/policies/defaults` — `{member?, member_budget?}`: the member
   rate default and the member budget default. Both are patches: an absent
   field keeps the stored default, an explicit `null` clears it, so editing one
-  default never rewrites the other. A default names an existing policy of its
+  default never rewrites the other; a body naming neither changes nothing
+  (no write, no audit row). A default names an existing policy of its
   kind; `unlimited` is not a default; `key` is refused (keys carry no limits).
   422 otherwise.
 - `POST /admin/api/policies/budget-custom` — `{amount, period}`: a budget

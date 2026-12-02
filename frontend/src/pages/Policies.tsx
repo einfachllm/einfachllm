@@ -500,12 +500,15 @@ export function Policies() {
         <AccessMatrix />
       )}
       {/* The fallbacks belong to the policy tabs; the guardrail and access
-          tabs have no scope default of their own. */}
+          tabs have no scope default of their own. Each picker offers only
+          policies with an active version — an inactive one as a fallback
+          would enforce nothing. (`active` is undefined for a team-scoped
+          reader, who cannot write here anyway, so they still see the list.) */}
       {tab !== "guardrails" && tab !== "access" && (
         <PolicyFallbacks
-          limitNames={(list.data?.limit_policies ?? []).map((p) => p.name)}
-          budgetNames={(list.data?.budget_policies ?? []).map((p) => p.name)}
-          toolNames={(list.data?.tool_access_policies ?? []).map((p) => p.name)}
+          limitNames={(list.data?.limit_policies ?? []).filter((p) => p.active !== null).map((p) => p.name)}
+          budgetNames={(list.data?.budget_policies ?? []).filter((p) => p.windows != null).map((p) => p.name)}
+          toolNames={(list.data?.tool_access_policies ?? []).filter((p) => p.active !== null).map((p) => p.name)}
           defaults={list.data?.limit_policy_defaults ?? {}}
           toolDefault={list.data?.tool_access_default ?? null}
           canWrite={canWrite}

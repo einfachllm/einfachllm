@@ -1770,6 +1770,9 @@ export const de: Record<MessageKey, string> = {
     "Ein Team nimmt seine Mitglieder von den Mitglieder-Rückfallwerten aus, indem es \"unlimited\" als Mitglieder-Richtlinie benennt.",
   "policies.fallbacks.save": "Speichern",
   "policies.nameRequired": "ein Name ist erforderlich",
+  // Built at runtime from an impact preview's `default_for` scopes.
+  "policies.defaults.member": "Team-Mitglieder",
+  "policies.defaults.tool_access": "Tool-Zugriff",
   "policies.defaults.none": "— keine —",
   "policies.defaultFor": "Standard für {scopes}",
   "policies.keysTotal": "{n} Keys referenzieren diese Richtlinie",
