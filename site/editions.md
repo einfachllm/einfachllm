@@ -63,6 +63,56 @@ description: einfachllm Community Edition (AGPL-3.0, free), enterprise modules u
   </div>
 
   <section class="landing-section">
+    <p class="landing-kicker">Comparison</p>
+    <h2>Community versus commercial</h2>
+    <p class="landing-lede">
+      The upper rows are the same in both columns on purpose: the Community
+      Edition is the gateway companies run in production, not a trial of a
+      paid one. The commercial license changes the terms and adds support
+      and modules around that same core.
+    </p>
+    <div class="landing-compare-wrap">
+      <table class="landing-compare">
+        <thead>
+          <tr>
+            <th scope="col">Capability</th>
+            <th scope="col">Community<small>AGPL-3.0</small></th>
+            <th scope="col" class="landing-compare-featured">Commercial license</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">OpenAI and Anthropic APIs<small>providers, models, aliases</small></th><td>Included</td><td class="landing-compare-featured">Included</td></tr>
+          <tr><th scope="row">MCP and A2A gateway</th><td>Included</td><td class="landing-compare-featured">Included</td></tr>
+          <tr><th scope="row">Routing, fallback, guardrails</th><td>Included</td><td class="landing-compare-featured">Included</td></tr>
+          <tr><th scope="row">Rate limits and budgets</th><td>Included</td><td class="landing-compare-featured">Included</td></tr>
+          <tr><th scope="row">Organizational hierarchy, per-team roles</th><td>Included</td><td class="landing-compare-featured">Included</td></tr>
+          <tr><th scope="row">SSO (OIDC) and SCIM</th><td>Included</td><td class="landing-compare-featured">Included</td></tr>
+          <tr><th scope="row">Audit log with hash chain, export, SIEM</th><td>Included</td><td class="landing-compare-featured">Included</td></tr>
+          <tr><th scope="row">Secret management<small>Vault, AWS, GCP, Infisical</small></th><td>Included</td><td class="landing-compare-featured">Included</td></tr>
+          <tr><th scope="row">Web UI and playground</th><td>Included</td><td class="landing-compare-featured">Included</td></tr>
+          <tr><th scope="row">Signed releases and images with SBOM</th><td>Included</td><td class="landing-compare-featured">Included</td></tr>
+          <tr><th scope="row">Requests, users, teams, nodes</th><td>No limits</td><td class="landing-compare-featured">No limits</td></tr>
+          <tr class="landing-compare-group"><th scope="rowgroup" colspan="3">What the commercial license adds</th></tr>
+          <tr><th scope="row">Modified versions</th><td>Source goes to their users</td><td class="landing-compare-featured">Keep changes private</td></tr>
+          <tr><th scope="row">Branding</th><td>einfachllm attribution stays</td><td class="landing-compare-featured">White-label allowed</td></tr>
+          <tr><th scope="row">EU AI Act module</th><td>Not included</td><td class="landing-compare-featured">Inventory, risk classes, audit evidence<small>in development</small></td></tr>
+          <tr><th scope="row">Security module for agents</th><td>Not included</td><td class="landing-compare-featured">Included<small>in development</small></td></tr>
+          <tr><th scope="row">Releases</th><td>Latest release</td><td class="landing-compare-featured">LTS lines with security backports</td></tr>
+          <tr><th scope="row">Images</th><td>Standard signed image</td><td class="landing-compare-featured">Hardened, minimal, VEX-triaged</td></tr>
+          <tr><th scope="row">Security advisories</th><td>On publication</td><td class="landing-compare-featured">Early notice</td></tr>
+          <tr><th scope="row">Support</th><td>GitHub issues</td><td class="landing-compare-featured">SLA, prioritized fixes, integration help</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="landing-compare-note">
+      Both columns run the same code: einfachllm has no license key and no
+      feature switched off without one. Running it unmodified, internally
+      or for others, needs no commercial license. Details:
+      <a href="reference/licensing">Licensing</a>.
+    </p>
+  </section>
+
+  <section class="landing-section">
     <p class="landing-kicker">FAQ</p>
     <h2>Licensing and editions</h2>
     <div class="landing-faq">

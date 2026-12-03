@@ -761,6 +761,107 @@
   text-align: center;
 }
 
+/* Community vs commercial table. Scrolls inside its own box on narrow
+ * screens so the page never scrolls sideways. */
+.landing-compare-wrap {
+  margin-top: 2.5rem;
+  overflow-x: auto;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 14px;
+  background: var(--vp-c-bg-soft);
+}
+
+.landing-compare {
+  display: table;
+  width: 100%;
+  min-width: 34rem;
+  margin: 0;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.landing-compare tr {
+  background: transparent;
+  border: 0;
+}
+
+.landing-compare th,
+.landing-compare td {
+  padding: 0.7rem 1rem;
+  border: 0;
+  border-top: 1px solid var(--vp-c-divider);
+  text-align: left;
+  vertical-align: top;
+}
+
+.landing-compare thead th {
+  border-top: 0;
+  font-weight: 750;
+}
+
+.landing-compare tbody th {
+  font-weight: 600;
+}
+
+.landing-compare td {
+  color: var(--vp-c-text-2);
+}
+
+.landing-compare small {
+  display: block;
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--vp-c-text-3);
+}
+
+.landing-compare .landing-compare-featured {
+  background: color-mix(in srgb, var(--landing-accent) 8%, transparent);
+  color: var(--vp-c-text-1);
+}
+
+.landing-compare thead .landing-compare-featured {
+  color: var(--landing-accent);
+}
+
+@media (max-width: 640px) {
+  .landing-compare {
+    min-width: 0;
+    font-size: 0.8rem;
+  }
+
+  .landing-compare th,
+  .landing-compare td {
+    padding: 0.6rem 0.5rem;
+  }
+
+  .landing-compare small {
+    font-size: 0.72rem;
+  }
+}
+
+.landing-compare-group th {
+  padding-top: 1.4rem;
+  font-size: 0.78rem;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--landing-accent);
+}
+
+.landing-compare-note {
+  margin: 1rem 0 0;
+  max-width: 46rem;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--vp-c-text-2);
+}
+
+.landing-compare-note a {
+  color: var(--landing-accent-strong);
+  font-weight: 600;
+}
+
 .landing-faq {
   margin-top: 2.5rem;
   display: grid;
