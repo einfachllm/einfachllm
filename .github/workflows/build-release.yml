@@ -1,12 +1,17 @@
-# Linux release: native archives for install.sh plus the container image.
+# Release: native archives for Linux, macOS and Windows plus the container image.
 #
 #   git tag v0.2.1 && git push origin v0.2.1
 #
 # A pushed tag v<version> builds that commit on native runners (x86_64 and
-# aarch64), attaches einfachllm-<version>-linux-<arch>.tar.gz and SHA256SUMS to
-# the GitHub release for the tag, and pushes the image
-# ghcr.io/<owner>/<repo>:<version> and :latest (amd64 + arm64). The Cargo
-# workspace version must equal <version> (package-release.sh refuses otherwise).
+# aarch64 each), attaches einfachllm-<version>-{linux,macos}-<arch>.tar.gz,
+# einfachllm-<version>-windows-<arch>.zip and SHA256SUMS to the GitHub release
+# for the tag, and pushes the image ghcr.io/<owner>/<repo>:<version> and
+# :latest (amd64 + arm64). The Cargo workspace version must equal <version>
+# (package-release.sh refuses otherwise). The release notes are the commits
+# since the previous tag, grouped (scripts/release-notes.mjs).
+#
+# A pull request that touches the release machinery, and a manual run, build
+# and smoke-test every archive without publishing anything.
 #
 # Supply chain (verification commands: SECURITY.md, "Verifying a release"):
 # - Every job gets only the token scopes it needs. The jobs that run the
@@ -26,6 +31,13 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/build-release.yml
+      - scripts/package-release.sh
+      - scripts/smoke-release.mjs
+      - scripts/release-notes.mjs
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -35,16 +47,28 @@ env:
 
 jobs:
   archive:
-    name: archive linux-${{ matrix.arch }}
+    name: archive ${{ matrix.os }}-${{ matrix.arch }}
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - arch: x86_64
-            runs-on: ubuntu-24.04
-          - arch: aarch64
-            runs-on: ubuntu-24.04-arm
+          - { os: linux, arch: x86_64, runs-on: ubuntu-24.04 }
+          - { os: linux, arch: aarch64, runs-on: ubuntu-24.04-arm }
+          - { os: macos, arch: x86_64, runs-on: macos-15-intel }
+          - { os: macos, arch: aarch64, runs-on: macos-15 }
+          - { os: windows, arch: x86_64, runs-on: windows-2025 }
+          - { os: windows, arch: aarch64, runs-on: windows-11-arm }
     runs-on: ${{ matrix.runs-on }}
-    timeout-minutes: 90
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash # Git Bash on Windows
+    env:
+      # The oldest macOS the binary runs on.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      # A self-contained .exe: no Visual C++ redistributable on the user's machine.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -53,16 +77,51 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 # zizmor: ignore[cache-poisoning]
         with:
           node-version: 24
-      - run: sh scripts/package-release.sh --version "${VERSION#v}"
+      - name: Rust toolchain
+        run: |
+          set -eu
+          # Not every runner image ships Rust (the Windows arm64 one may not).
+          if ! command -v cargo >/dev/null 2>&1; then
+            if [ "$RUNNER_OS" = Windows ]; then
+              case "$RUNNER_ARCH" in
+                ARM64) triple=aarch64-pc-windows-msvc ;;
+                *) triple=x86_64-pc-windows-msvc ;;
+              esac
+              curl --proto '=https' --tlsv1.2 -sSf -o rustup-init.exe \
+                "https://static.rust-lang.org/rustup/dist/$triple/rustup-init.exe"
+              ./rustup-init.exe -y --profile minimal --default-toolchain stable
+              rm rustup-init.exe
+              echo "$USERPROFILE\\.cargo\\bin" >>"$GITHUB_PATH"
+            else
+              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o rustup-init.sh
+              sh rustup-init.sh -y --profile minimal --default-toolchain stable
+              rm rustup-init.sh
+              echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
+            fi
+          fi
+      - name: Package
+        run: |
+          set -eu
+          # A tag is the release version; a dry run packages the Cargo version.
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            set -- --version "${VERSION#v}"
+          else
+            set --
+          fi
+          rustc --version
+          sh scripts/package-release.sh "$@"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: archive-${{ matrix.arch }}
-          path: dist/einfachllm-*.tar.gz
+          name: archive-${{ matrix.os }}-${{ matrix.arch }}
+          path: |
+            dist/einfachllm-*.tar.gz
+            dist/einfachllm-*.zip
           if-no-files-found: error
 
   release:
     name: GitHub release
     needs: archive
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -75,6 +134,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0 # the release notes need the history and tags
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: archive-*
@@ -85,13 +145,14 @@ jobs:
           set -eu
           cd dist
           cp ../docker-compose.quickstart.yml.example docker-compose.quickstart.yml
-          sha256sum einfachllm-*.tar.gz docker-compose.quickstart.yml >SHA256SUMS
+          sha256sum einfachllm-*.tar.gz einfachllm-*.zip docker-compose.quickstart.yml >SHA256SUMS
           cat SHA256SUMS
       - name: Attest build provenance
         uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
         with:
           subject-path: |
             dist/einfachllm-*.tar.gz
+            dist/einfachllm-*.zip
             dist/docker-compose.quickstart.yml
             dist/SHA256SUMS
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
@@ -105,19 +166,23 @@ jobs:
             --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             SHA256SUMS
+      - name: Release notes
+        run: node scripts/release-notes.mjs "$VERSION" >release-notes.md && cat release-notes.md
       - name: Publish the release
         run: |
           set -eu
           cd dist
-          set -- einfachllm-*.tar.gz docker-compose.quickstart.yml SHA256SUMS SHA256SUMS.sigstore.json
+          set -- einfachllm-*.tar.gz einfachllm-*.zip docker-compose.quickstart.yml SHA256SUMS SHA256SUMS.sigstore.json
+          # A re-run replaces the assets but keeps notes a maintainer may have edited.
           if gh release view "$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$VERSION" -R "$GITHUB_REPOSITORY" --clobber "$@"
           else
-            gh release create "$VERSION" -R "$GITHUB_REPOSITORY" --title "$VERSION" --generate-notes "$@"
+            gh release create "$VERSION" -R "$GITHUB_REPOSITORY" --title "$VERSION" --notes-file ../release-notes.md "$@"
           fi
 
   image:
     name: image linux/${{ matrix.platform }}
+    if: github.event_name == 'push'
     strategy:
       matrix:
         include:

@@ -11,6 +11,19 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- Release archives for macOS (`einfachllm-<version>-macos-x86_64.tar.gz`,
+  `-macos-aarch64.tar.gz`, which `install.sh` already looks for) and Windows
+  (`einfachllm-<version>-windows-x86_64.zip`, `-windows-aarch64.zip`, a
+  self-contained `einfachllm.exe` with `static\`), built and smoke-tested on
+  native runners next to the Linux ones and listed in the signed `SHA256SUMS`.
+  On Windows the owner-only local secret store (`${local:…}`) is unavailable,
+  so pasted provider keys go to the encrypted store, and `SIGHUP`/`SIGTERM`
+  handling is replaced by Ctrl-C and `POST /admin/reload`.
+- Release notes are the commits since the previous tag, grouped into
+  Features, Bug Fixes, Security, Dependencies, Documentation and Other
+  Changes, each with its commit and pull request linked and a compare link
+  (`scripts/release-notes.mjs`). A pull request that changes the release
+  machinery builds and smoke-tests every archive without publishing.
 - Signed releases: the release workflow attests build provenance for the
   archives and `SHA256SUMS`, signs `SHA256SUMS` with cosign
   (`SHA256SUMS.sigstore.json`), and signs the image digest with cosign plus a
