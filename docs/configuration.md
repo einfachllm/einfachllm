@@ -300,6 +300,8 @@ Prices on an alias are inherited from whichever target serves the request.
 
 ### Routing strategies (`routing`)
 
+For a task-oriented guide with examples, see [routing.md](routing.md).
+
 `routing` decides how the region-eligible targets are ordered on each request;
 `policy.fallback` still decides whether targets beyond the first are tried on
 failure.
