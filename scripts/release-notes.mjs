@@ -38,7 +38,8 @@ export function classify(subject) {
     const [, type, scope = ""] = conventional;
     const kind = type.toLowerCase();
     if (scope.toLowerCase() === "deps") return "Dependencies";
-    if (CONVENTIONAL[kind]) return CONVENTIONAL[kind];
+    // Own keys only: `constructor: …` must not find Object's constructor.
+    if (Object.hasOwn(CONVENTIONAL, kind)) return CONVENTIONAL[kind];
     if (OTHER_TYPES.has(kind)) return "Other Changes";
     // An area prefix (`proxy:`, `site:`), not a conventional type.
     if (kind === "site") return "Documentation";

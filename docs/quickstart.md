@@ -66,9 +66,12 @@ Expand-Archive .\einfachllm-<version>-windows-x86_64.zip -DestinationPath $env:L
 ```
 
 Keep `einfachllm.exe` next to its `static\` folder: that is where it finds the
-admin console. On Windows, provider keys pasted into the console are stored
-encrypted in the database (the owner-only local secret directory is a unix
-feature), and a config reload is `POST /admin/reload` (there is no `SIGHUP`).
+admin console. On Windows the `master-key` file has no unix mode; the folder's
+ACL protects it, which for the default data directory under `%APPDATA%` is your
+own profile, so keep a custom `--data-dir` just as private. Provider keys pasted
+into the console are stored encrypted in the database (the owner-only local
+secret directory is a unix feature), and a config reload is
+`POST /admin/reload` (there is no `SIGHUP`).
 
 On first run, `einfachllm serve` creates a per-user data directory, generates a
 master key file (`master-key`, mode `0600`), migrates SQLite, detects local

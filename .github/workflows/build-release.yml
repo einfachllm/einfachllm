@@ -166,18 +166,18 @@ jobs:
             --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             SHA256SUMS
-      - name: Release notes
-        run: node scripts/release-notes.mjs "$VERSION" >release-notes.md && cat release-notes.md
       - name: Publish the release
         run: |
           set -eu
-          cd dist
           set -- einfachllm-*.tar.gz einfachllm-*.zip docker-compose.quickstart.yml SHA256SUMS SHA256SUMS.sigstore.json
-          # A re-run replaces the assets but keeps notes a maintainer may have edited.
+          # A re-run replaces the assets but keeps notes a maintainer may have
+          # edited, so the notes are generated (and can fail) only on create.
           if gh release view "$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$VERSION" -R "$GITHUB_REPOSITORY" --clobber "$@"
+            (cd dist && gh release upload "$VERSION" -R "$GITHUB_REPOSITORY" --clobber "$@")
           else
-            gh release create "$VERSION" -R "$GITHUB_REPOSITORY" --title "$VERSION" --notes-file ../release-notes.md "$@"
+            node scripts/release-notes.mjs "$VERSION" >release-notes.md
+            cat release-notes.md
+            (cd dist && gh release create "$VERSION" -R "$GITHUB_REPOSITORY" --title "$VERSION" --notes-file ../release-notes.md "$@")
           fi
 
   image:

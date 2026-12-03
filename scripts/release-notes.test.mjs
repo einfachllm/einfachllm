@@ -20,6 +20,8 @@ test("classifies conventional and area-prefixed subjects", () => {
     "Bump the frontend-minor-patch group in /frontend with 5 updates (#2)": "Dependencies",
     "Feature/release supply chain (#23)": "Other Changes",
     "Merge commit from fork": "Other Changes",
+    "constructor: initialize the client": "Features",
+    "toString: fix the output": "Bug Fixes",
   };
   for (const [subject, group] of Object.entries(cases)) assert.equal(classify(subject), group, subject);
 });

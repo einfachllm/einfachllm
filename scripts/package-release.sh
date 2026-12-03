@@ -179,6 +179,8 @@ if [ "$smoke" = 1 ]; then
             Linux-aarch64) [ "$os-$arch" = linux-aarch64 ] || host_runs=0 ;;
             Darwin-*) [ "$os" = macos ] || host_runs=0 ;; # Rosetta runs x86_64
             MINGW*-x86_64 | MSYS*-x86_64) [ "$os-$arch" = windows-x86_64 ] || host_runs=0 ;;
+            MINGW*-aarch64 | MSYS*-aarch64 | MINGW*-arm64 | MSYS*-arm64)
+                [ "$os-$arch" = windows-aarch64 ] || host_runs=0 ;;
             *) host_runs=0 ;;
         esac
     fi
