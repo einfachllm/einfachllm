@@ -1910,6 +1910,7 @@ export const de: Record<MessageKey, string> = {
   "dashboard.status.unreachable": "{n} nicht erreichbar",
   "dashboard.status.notProbed": "kein Probe-Ergebnis",
   "dashboard.status.notProbedDetail": "{n} nicht geprüft",
+  "dashboard.status.notProbeableDetail": "{n} nicht prüfbar",
   "dashboard.status.noGuardrails": "keine Richtlinien konfiguriert",
   "dashboard.status.guardrailDefault": "inkl. Standardrichtlinie",
   "dashboard.status.guardrailActive": "Richtlinien konfiguriert",

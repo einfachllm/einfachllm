@@ -1889,6 +1889,7 @@ export const en = {
   "dashboard.status.unreachable": "{n} not reachable",
   "dashboard.status.notProbed": "no probe result",
   "dashboard.status.notProbedDetail": "{n} not probed",
+  "dashboard.status.notProbeableDetail": "{n} cannot be probed",
   "dashboard.status.noGuardrails": "no policies configured",
   "dashboard.status.guardrailDefault": "incl. default policy",
   "dashboard.status.guardrailActive": "policies configured",

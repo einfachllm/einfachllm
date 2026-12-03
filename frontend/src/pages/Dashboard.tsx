@@ -7,6 +7,7 @@ import {
   type BudgetRow,
   type BudgetWindowStatus,
   type HealthStatus,
+  type McpServerRow,
   type RangeParams,
   type SeriesMetric,
   type TopRow,
@@ -280,10 +281,18 @@ function StatusTiles() {
   });
 
   const entries = Object.entries(health.data ?? {}).sort(([a], [b]) => a.localeCompare(b));
+  // `not_probeable` (Bedrock, Vertex) says nothing about health, so it must not
+  // be counted as a failure — the backend keeps such providers in routing.
   const providersOk = entries.filter(([, h]) => h.status === "ok").length;
+  const providersUnknown = entries.filter(([, h]) => h.status === "not_probeable").length;
+  const providersFailed = entries.length - providersOk - providersUnknown;
   // A failed or malformed probe read must not blank the page: degrade to no
-  // tile, the same way the existing health strip degrades.
-  const servers = Array.isArray(mcp.data) ? mcp.data : [];
+  // tile, the same way the existing health strip degrades. Filter non-object
+  // entries too — `Array.isArray` alone accepts `[null]`, which would throw on
+  // `s.reachable`.
+  const servers = Array.isArray(mcp.data)
+    ? mcp.data.filter((s): s is McpServerRow => s != null && typeof s === "object")
+    : [];
   const mcpOk = servers.filter((s) => s.reachable === true).length;
   const mcpProbed = servers.filter((s) => s.reachable != null).length;
   // Only probed servers count as reachable: a null probe is "unknown", not a
@@ -293,11 +302,13 @@ function StatusTiles() {
 
   // A tile's note is the honest name of what the number counts, not a trend.
   const providerNote =
-    providersOk === entries.length
-      ? t("dashboard.status.allReachable")
-      : entries.length - providersOk === 1
+    providersFailed === 0
+      ? providersUnknown > 0
+        ? t("dashboard.status.notProbeableDetail", { n: providersUnknown })
+        : t("dashboard.status.allReachable")
+      : providersFailed === 1
         ? t("dashboard.status.oneUnreachable")
-        : t("dashboard.status.unreachable", { n: entries.length - providersOk });
+        : t("dashboard.status.unreachable", { n: providersFailed });
   const mcpNote =
     mcpProbed === 0
       ? t("dashboard.status.notProbed")
@@ -311,20 +322,33 @@ function StatusTiles() {
         ? t("dashboard.status.guardrailDefault")
         : t("dashboard.status.guardrailActive");
 
+  // A forbidden refresh keeps React Query's last successful data; hide the
+  // tile in that case, like the existing health strip and the guardrail tile.
+  const providersForbidden = health.error instanceof ApiError && health.error.status === 403;
+  const mcpForbidden = mcp.error instanceof ApiError && mcp.error.status === 403;
   const tiles: ReactNode[] = [];
-  if (entries.length > 0)
+  if (!providersForbidden && entries.length > 0)
     tiles.push(
       <StatusCard
         key="providers"
         label={t("dashboard.status.providers")}
-        value={t("dashboard.kpiHealthy", { ok: providersOk, total: entries.length })}
+        value={
+          providersUnknown === 0
+            ? t("dashboard.kpiHealthy", { ok: providersOk, total: entries.length })
+            : t("dashboard.kpiHealthyPartial", {
+                ok: providersOk,
+                total: providersOk + providersFailed,
+                unknown: providersUnknown,
+              })
+        }
+        title={providersUnknown > 0 ? t("dashboard.status.notProbeableDetail", { n: providersUnknown }) : undefined}
         note={providerNote}
-        tone={providersOk === entries.length ? "good" : providersOk === 0 ? "bad" : "warn"}
+        tone={providersFailed === 0 ? (providersUnknown === 0 ? "good" : "neutral") : "warn"}
         okLabel={t("dashboard.status.ok")}
         attentionLabel={t("dashboard.status.attention")}
       />,
     );
-  if (servers.length > 0)
+  if (!mcpForbidden && servers.length > 0)
     tiles.push(
       <StatusCard
         key="mcp"
