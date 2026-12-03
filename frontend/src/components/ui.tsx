@@ -534,6 +534,50 @@ export function Kpi({
   );
 }
 
+/** Status tile: a label, a value and one short line underneath. Unlike `Kpi`
+ * there is no delta — a health or configuration count has no meaningful
+ * "previous period" — but a tone marks the state at a glance. */
+export function StatusCard({
+  label,
+  value,
+  note,
+  tone = "neutral",
+  title,
+  okLabel = "",
+  attentionLabel = "",
+}: {
+  label: string;
+  value: string;
+  note?: string;
+  tone?: "good" | "warn" | "bad" | "neutral";
+  title?: string;
+  /** Translated chip captions, passed in so the shared UI stays i18n-free. */
+  okLabel?: string;
+  attentionLabel?: string;
+}) {
+  return (
+    <Card className="@container">
+      <div className="kpi-label text-[10px] uppercase tracking-[0.1em] text-accent">{label}</div>
+      <div className="mt-1 flex items-baseline gap-2">
+        <span
+          title={title}
+          className="min-w-0 whitespace-nowrap text-[length:min(28px,13cqw)] font-semibold leading-none tabular-nums"
+        >
+          {value}
+        </span>
+        {/* A chip rather than a value colour: it survives every theme, and
+            keeps the figure itself in the standard ink. */}
+        {tone !== "neutral" && (
+          <Tag color={tone === "good" ? "accent" : "neutral"}>
+            {tone === "good" ? okLabel : attentionLabel}
+          </Tag>
+        )}
+      </div>
+      {note && <p className="mt-1.5 text-xs text-ink-60">{note}</p>}
+    </Card>
+  );
+}
+
 /** Press-ink label chip (broadsheet `.tag`): accent = cyan, accent2 = magenta,
  * neutral = ink-on-newsprint. */
 export function Tag({

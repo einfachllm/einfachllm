@@ -104,15 +104,26 @@ async function fixture(t, scope = "all", permissions) {
         }));
         return json({ scope, window: "24h", total: rows.length, items: rows });
       }
-      if (path === "/admin/api/providers/health") return json(state.panels ? { "cached-provider": { status: "ok", latency_ms: 42 } } : {});
+      if (path === "/admin/api/providers/health") {
+        if (state.statusCardsForbidden) return json({ error: { message: "Forbidden", request_id: "support-123" } }, 403);
+        return json(state.providersHealth ?? (state.panels ? { "cached-provider": { status: "ok", latency_ms: 42 } } : {}));
+      }
+      if (path === "/admin/api/mcp-servers") {
+        if (state.statusCardsForbidden) return json({ error: { message: "Forbidden", request_id: "support-123" } }, 403);
+        return json(state.mcpServers ?? []);
+      }
+
       // The budgets overview is windowed now: a row carries the `budget`
       // policy's windows with their spend, not one inline lifetime column.
-      if (path === "/admin/api/policies") return json({ budgets: state.panels ? [{
+      if (path === "/admin/api/policies") {
+        if (state.statusCardsForbidden) return json({ error: { message: "Forbidden", request_id: "support-123" } }, 403);
+        return json({ guardrail_policies: state.guardrails ?? [], budgets: state.panels ? [{
         level: "team", id: "team-1", name: "Budget team", policy: "team-budget", spend: 85,
         windows: [{ period: "calendar_month", amount: 100, spend: 85, spent_share: 0.85,
                     rolling: false, lifetime: false, starts_at: "2026-11-01T00:00:00Z",
                     resets_at: "2026-12-01T00:00:00Z" }],
       }] : [] });
+      }
       if (path === "/admin/api/stats/denials") return json(state.panels ? { total: 4, items: [{ action: "budget.exceeded", count: 4 }] } : { total: 0, items: [] });
       if (path.startsWith("/admin/api/stats/top/")) return json({ items: path.endsWith("/tools")
         ? [{ tool: "search-tool", calls: 3 }]
@@ -580,6 +591,50 @@ test("the dashboard has one refresh control, a provider health strip and a compa
     await page.waitForTimeout(100);
   assert.ok(state.seen.filter((u) => u.pathname === "/admin/api/stats/denials").length > before, "the global refresh refetches every card");
   await screenshot(page, "dashboard-layout");
+});
+
+test("dashboard status cards show provider, MCP and guardrail counts", { skip: baseline }, async (t) => {
+  const { state, page, goto } = await fixture(t);
+  state.panels = true;
+  state.mcpServers = [
+    { id: "docs", reachable: true },
+    { id: "search", reachable: false },
+    { id: "unprobed", reachable: null },
+    null, // a malformed entry must not break the render
+  ];
+  state.guardrails = [{ name: "default", is_default: true, steps: [], attachments: [] }];
+  await goto("");
+  const providers = page.getByText("Provider status", { exact: true }).locator("..");
+  await providers.getByText("1/1", { exact: true }).waitFor();
+  const mcp = page.getByText("MCP servers", { exact: true }).locator("..");
+  await mcp.getByText("1/2 +1?", { exact: true }).waitFor();
+  const guardrails = page.getByText("Guardrails", { exact: true }).locator("..");
+  await guardrails.getByText("1", { exact: true }).waitFor();
+  assert.equal(await mcp.getByText("1 not reachable", { exact: true }).count(), 1);
+  await screenshot(page, "dashboard-status-cards");
+});
+
+test("dashboard status tiles treat unprobeable providers as unknown and hide on 403", { skip: baseline }, async (t) => {
+  const { state, page, goto } = await fixture(t);
+  state.panels = true;
+  state.providersHealth = {
+    bedrock: { status: "not_probeable" },
+    mistral: { status: "ok", latency_ms: 10 },
+    broken: { status: "unreachable" },
+  };
+  state.mcpServers = [{ id: "docs", reachable: true }];
+  await goto("");
+  const providers = page.getByText("Provider status", { exact: true }).locator("..");
+  await providers.getByText("1/2 +1?", { exact: true }).waitFor();
+  assert.equal(await providers.getByText("1 not reachable", { exact: true }).count(), 1);
+  assert.equal(await page.getByText("Provider status", { exact: true }).count(), 1, "the page renders with malformed MCP data");
+  // Revoke access while the dashboard is open: cached counts must disappear.
+  state.statusCardsForbidden = true;
+  const refresh = page.getByRole("button", { name: /^Refresh · / });
+  await refresh.click();
+  await page.waitForFunction(() => !document.body.innerText.includes("Provider status") &&
+    !document.body.innerText.includes("MCP servers"));
+  assert.equal(await page.getByText("Guardrails", { exact: true }).count(), 0);
 });
 
 test("every monitoring page has one refresh control and no per-card refresh while healthy", { skip: baseline }, async (t) => {
