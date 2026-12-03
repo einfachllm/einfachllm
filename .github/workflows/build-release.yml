@@ -57,7 +57,8 @@ jobs:
           - { os: macos, arch: x86_64, runs-on: macos-15-intel }
           - { os: macos, arch: aarch64, runs-on: macos-15 }
           - { os: windows, arch: x86_64, runs-on: windows-2025 }
-          - { os: windows, arch: aarch64, runs-on: windows-11-arm }
+          # The image's Rust is the x64 toolchain (emulated): build arm64 explicitly.
+          - { os: windows, arch: aarch64, runs-on: windows-11-arm, target: aarch64-pc-windows-msvc }
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 120
     defaults:
@@ -69,6 +70,7 @@ jobs:
       # A self-contained .exe: no Visual C++ redistributable on the user's machine.
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
       CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -77,28 +79,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0 # zizmor: ignore[cache-poisoning]
         with:
           node-version: 24
-      - name: Rust toolchain
-        run: |
-          set -eu
-          # Not every runner image ships Rust (the Windows arm64 one may not).
-          if ! command -v cargo >/dev/null 2>&1; then
-            if [ "$RUNNER_OS" = Windows ]; then
-              case "$RUNNER_ARCH" in
-                ARM64) triple=aarch64-pc-windows-msvc ;;
-                *) triple=x86_64-pc-windows-msvc ;;
-              esac
-              curl --proto '=https' --tlsv1.2 -sSf -o rustup-init.exe \
-                "https://static.rust-lang.org/rustup/dist/$triple/rustup-init.exe"
-              ./rustup-init.exe -y --profile minimal --default-toolchain stable
-              rm rustup-init.exe
-              echo "$USERPROFILE\\.cargo\\bin" >>"$GITHUB_PATH"
-            else
-              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o rustup-init.sh
-              sh rustup-init.sh -y --profile minimal --default-toolchain stable
-              rm rustup-init.sh
-              echo "$HOME/.cargo/bin" >>"$GITHUB_PATH"
-            fi
-          fi
       - name: Package
         run: |
           set -eu
@@ -108,14 +88,21 @@ jobs:
           else
             set --
           fi
+          # The runner image's Rust toolchain; an explicit target gets its std.
+          if [ -n "$TARGET" ]; then
+            rustup target add "$TARGET"
+            set -- "$@" --target "$TARGET"
+          fi
           rustc --version
           sh scripts/package-release.sh "$@"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: archive-${{ matrix.os }}-${{ matrix.arch }}
+          # Only this job's platform: an archive built for the wrong one fails
+          # here instead of overwriting its namesake in the release.
           path: |
-            dist/einfachllm-*.tar.gz
-            dist/einfachllm-*.zip
+            dist/einfachllm-*-${{ matrix.os }}-${{ matrix.arch }}.tar.gz
+            dist/einfachllm-*-${{ matrix.os }}-${{ matrix.arch }}.zip
           if-no-files-found: error
 
   release:
@@ -169,15 +156,16 @@ jobs:
       - name: Publish the release
         run: |
           set -eu
+          cd dist
           set -- einfachllm-*.tar.gz einfachllm-*.zip docker-compose.quickstart.yml SHA256SUMS SHA256SUMS.sigstore.json
           # A re-run replaces the assets but keeps notes a maintainer may have
           # edited, so the notes are generated (and can fail) only on create.
           if gh release view "$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            (cd dist && gh release upload "$VERSION" -R "$GITHUB_REPOSITORY" --clobber "$@")
+            gh release upload "$VERSION" -R "$GITHUB_REPOSITORY" --clobber "$@"
           else
-            node scripts/release-notes.mjs "$VERSION" >release-notes.md
-            cat release-notes.md
-            (cd dist && gh release create "$VERSION" -R "$GITHUB_REPOSITORY" --title "$VERSION" --notes-file ../release-notes.md "$@")
+            node ../scripts/release-notes.mjs "$VERSION" >../release-notes.md
+            cat ../release-notes.md
+            gh release create "$VERSION" -R "$GITHUB_REPOSITORY" --title "$VERSION" --notes-file ../release-notes.md "$@"
           fi
 
   image:

@@ -74,7 +74,7 @@ secret directory is a unix feature), and a config reload is
 `POST /admin/reload` (there is no `SIGHUP`).
 
 On first run, `einfachllm serve` creates a per-user data directory, generates a
-master key file (`master-key`, mode `0600`), migrates SQLite, detects local
+master key file (`master-key`, mode `0600` on Linux and macOS), migrates SQLite, detects local
 Ollama models (or `MISTRAL_API_KEY` if set), mints one initial `ein_…` API key
 (printed once in the terminal), and opens the admin UI at
 `http://127.0.0.1:8000/admin/app`. Later starts leave existing files untouched.

@@ -178,9 +178,19 @@ if [ "$smoke" = 1 ]; then
             Linux-x86_64) [ "$os-$arch" = linux-x86_64 ] || host_runs=0 ;;
             Linux-aarch64) [ "$os-$arch" = linux-aarch64 ] || host_runs=0 ;;
             Darwin-*) [ "$os" = macos ] || host_runs=0 ;; # Rosetta runs x86_64
-            MINGW*-x86_64 | MSYS*-x86_64) [ "$os-$arch" = windows-x86_64 ] || host_runs=0 ;;
-            MINGW*-aarch64 | MSYS*-aarch64 | MINGW*-arm64 | MSYS*-arm64)
-                [ "$os-$arch" = windows-aarch64 ] || host_runs=0 ;;
+            # uname -m reports the emulated CPU in an x64 shell on ARM64
+            # Windows; the processor variables name the machine. ARM64
+            # Windows runs both, an x64 machine only x64.
+            MINGW* | MSYS*)
+                case "$os-$arch" in
+                    windows-x86_64) ;;
+                    windows-aarch64)
+                        case "${PROCESSOR_ARCHITEW6432:-} ${PROCESSOR_ARCHITECTURE:-} ${PROCESSOR_IDENTIFIER:-}" in
+                            *ARM64* | *ARMv8*) ;;
+                            *) host_runs=0 ;;
+                        esac ;;
+                    *) host_runs=0 ;;
+                esac ;;
             *) host_runs=0 ;;
         esac
     fi
