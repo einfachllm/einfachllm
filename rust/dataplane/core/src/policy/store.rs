@@ -1237,9 +1237,11 @@ mod tests {
             body: &budget,
             actor: "tester",
         };
-        super::create(&db, new, Utc::now()).await.expect("budget");
+        super::create(&db, new, jiff::Timestamp::now())
+            .await
+            .expect("budget");
         for id in ["p1", "b1"] {
-            activate(&db, id, None, "tester", Utc::now())
+            activate(&db, id, None, "tester", jiff::Timestamp::now())
                 .await
                 .expect("activated");
         }
@@ -1306,7 +1308,7 @@ mod tests {
         assert!(err.to_string().contains("no active version"), "{err}");
         assert!(defaults(&db).await.expect("defaults").member.is_none());
 
-        activate(&db, "p1", None, "tester", Utc::now())
+        activate(&db, "p1", None, "tester", jiff::Timestamp::now())
             .await
             .expect("activated");
         patch_defaults(&db, Some(Some("house".to_owned())), None)
@@ -1425,7 +1427,9 @@ mod tests {
             body: &ta_body,
             actor: "tester",
         };
-        super::create(&db, idle, Utc::now()).await.expect("idle");
+        super::create(&db, idle, jiff::Timestamp::now())
+            .await
+            .expect("idle");
         let err = set_tool_access_default(&db, Some("idle-tools"))
             .await
             .expect_err("draft only");
@@ -1435,7 +1439,7 @@ mod tests {
             .await
             .expect("set");
         // The rate defaults write does not clear it.
-        activate(&db, "p1", None, "tester", Utc::now())
+        activate(&db, "p1", None, "tester", jiff::Timestamp::now())
             .await
             .expect("rate activated");
         patch_defaults(&db, Some(Some("house".to_owned())), None)
