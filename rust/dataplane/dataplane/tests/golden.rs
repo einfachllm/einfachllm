@@ -13111,17 +13111,43 @@ async fn golden(postgres: bool) {
             Auth::Bearer(MASTER_KEY.to_owned()),
             Some(json!({"key": "key-rpm-1", "member": null})),
         ),
+        // A default must enforce something: `golden-rate` exists but was
+        // deactivated above, so naming it as a default is refused.
+        case(
+            "policy-defaults-inactive-refused",
+            "PUT",
+            "/admin/api/policies/defaults",
+            Auth::Bearer(MASTER_KEY.to_owned()),
+            Some(json!({"member": "golden-rate"})),
+        ),
+        // A body naming neither default changes nothing: the stored pair
+        // comes back without a write or an audit row. An explicit `null` on
+        // the retired `key` field is what an older client sends.
+        case(
+            "policy-defaults-empty-body-noop",
+            "PUT",
+            "/admin/api/policies/defaults",
+            Auth::Bearer(MASTER_KEY.to_owned()),
+            Some(json!({})),
+        ),
+        case(
+            "policy-defaults-key-null-noop",
+            "PUT",
+            "/admin/api/policies/defaults",
+            Auth::Bearer(MASTER_KEY.to_owned()),
+            Some(json!({"key": null})),
+        ),
         // Each default field is a patch: an absent one keeps the stored value
         // while an explicit `null` clears it. The page's three fallback
         // controls each send only their own field, so saving one must never
-        // rewrite another. `golden-rate` is deactivated by now, so attaching
-        // it as the member default enforces nothing on the cases below.
+        // rewrite another. `bench-policy` (seeded active, rpm 1000) is set and
+        // cleared again with no traffic in between.
         case(
             "policy-defaults-member-set",
             "PUT",
             "/admin/api/policies/defaults",
             Auth::Bearer(MASTER_KEY.to_owned()),
-            Some(json!({"member": "golden-rate"})),
+            Some(json!({"member": "bench-policy"})),
         ),
         // No `member` in the body: the rate default above survives, the
         // budget default is written beside it.

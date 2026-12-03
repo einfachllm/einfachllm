@@ -792,26 +792,59 @@ pub async fn snapshot(db: &Db) -> Result<PolicySnapshot, PolicyError> {
     })
 }
 
-/// Replace both rate scope defaults. A default names an existing policy; the
-/// reserved opt-out is not a default (no default means the same). The
-/// `tool_access` default is a separate scope ([`set_tool_access_default`])
-/// and is left untouched.
-pub async fn set_defaults(
-    db: &Db,
-    defaults: &DefaultLimitPolicies,
-) -> Result<DefaultLimitPolicies, PolicyError> {
-    let mut tx = dbx::begin(db).await?;
-    write_defaults(&mut tx, defaults).await?;
-    bump_revision(&mut tx).await?;
-    let (stored, _) = defaults_in(&mut tx).await?;
-    tx.commit().await?;
-    Ok(stored)
+/// Check one scope default before it is written: it names an existing
+/// policy of the scope's kind, never the reserved opt-out (no default means
+/// the same). With `require_active` the policy must also have an active
+/// version — an admin-set default that enforces nothing is refused, since it
+/// would read as protection while admitting everything. The one-time config
+/// import passes `false`: it writes the defaults in the same transaction that
+/// imports the policies, and those are imported active.
+async fn check_default(
+    tx: &mut dbx::Tx,
+    scope: &str,
+    kind: &str,
+    name: &str,
+    require_active: bool,
+) -> Result<(), PolicyError> {
+    if name == UNLIMITED_POLICY {
+        return Err(PolicyError::Invalid(format!(
+            "the {scope} default cannot be {UNLIMITED_POLICY:?}; leave it empty instead"
+        )));
+    }
+    let row = tx
+        .fetch_optional(
+            "SELECT p.id, (SELECT COUNT(*) FROM policy_versions v \
+             WHERE v.policy_id = p.id AND v.status = 'active') AS active_versions \
+             FROM policies p WHERE p.kind = ? AND p.name = ?",
+            &[Val::str(kind), Val::str(name)],
+        )
+        .await?;
+    let Some(row) = row else {
+        let label = match kind {
+            KIND_LIMIT => "limit_policy",
+            KIND_BUDGET => "budget policy",
+            _ => "tool_policy",
+        };
+        return Err(PolicyError::Invalid(format!(
+            "the {scope} default references unknown {label} {}",
+            crate::textfmt::quote(name)
+        )));
+    };
+    if require_active && row.opt_i64("active_versions").unwrap_or(0) == 0 {
+        return Err(PolicyError::Invalid(format!(
+            "the {scope} default {} has no active version, so it would enforce nothing \
+             — activate it first",
+            crate::textfmt::quote(name)
+        )));
+    }
+    Ok(())
 }
 
 /// Patch the rate scope defaults: `None` leaves a scope untouched,
 /// `Some(None)` clears it, `Some(Some(name))` sets it. Only the scopes named
 /// are written, each as its own row, so two concurrent patches of different
 /// scopes cannot overwrite each other (a read-then-replace of the pair could).
+/// Every named policy must have an active version ([`check_default`]).
 /// Returns the stored pair after the write.
 pub async fn patch_defaults(
     db: &Db,
@@ -819,36 +852,19 @@ pub async fn patch_defaults(
     member_budget: Option<Option<String>>,
 ) -> Result<DefaultLimitPolicies, PolicyError> {
     let mut tx = dbx::begin(db).await?;
-    let names = names_in(&mut tx).await?;
-    let budget_names = budget_names_in(&mut tx).await?;
     let scopes = [
-        ("member", member, &names, "limit_policy"),
-        (
-            "member_budget",
-            member_budget,
-            &budget_names,
-            "budget policy",
-        ),
+        ("member", member, KIND_LIMIT),
+        ("member_budget", member_budget, KIND_BUDGET),
     ];
-    for (scope, value, known, kind) in &scopes {
+    for (scope, value, kind) in &scopes {
         if let Some(Some(name)) = value {
-            if name == UNLIMITED_POLICY {
-                return Err(PolicyError::Invalid(format!(
-                    "the {scope} default cannot be {UNLIMITED_POLICY:?}; leave it empty instead"
-                )));
-            }
-            if !known.contains(name) {
-                return Err(PolicyError::Invalid(format!(
-                    "the {scope} default references unknown {kind} {}",
-                    crate::textfmt::quote(name)
-                )));
-            }
+            check_default(&mut tx, scope, kind, name, true).await?;
         }
     }
     // The retired key scope goes with any write, as `write_defaults` does.
     tx.execute("DELETE FROM policy_defaults WHERE scope = 'key'", &[])
         .await?;
-    for (scope, value, _, _) in scopes {
+    for (scope, value, _) in scopes {
         let Some(value) = value else { continue };
         tx.execute(
             "DELETE FROM policy_defaults WHERE scope = ?",
@@ -873,29 +889,12 @@ pub(crate) async fn write_defaults(
     tx: &mut dbx::Tx,
     defaults: &DefaultLimitPolicies,
 ) -> Result<(), PolicyError> {
-    let names = names_in(tx).await?;
-    let budget_names = budget_names_in(tx).await?;
-    for (scope, name, known, kind) in [
-        ("member", &defaults.member, &names, "limit_policy"),
-        (
-            "member_budget",
-            &defaults.member_budget,
-            &budget_names,
-            "budget policy",
-        ),
+    for (scope, name, kind) in [
+        ("member", &defaults.member, KIND_LIMIT),
+        ("member_budget", &defaults.member_budget, KIND_BUDGET),
     ] {
         if let Some(name) = name {
-            if name == UNLIMITED_POLICY {
-                return Err(PolicyError::Invalid(format!(
-                    "the {scope} default cannot be {UNLIMITED_POLICY:?}; leave it empty instead"
-                )));
-            }
-            if !known.contains(name) {
-                return Err(PolicyError::Invalid(format!(
-                    "the {scope} default references unknown {kind} {}",
-                    crate::textfmt::quote(name)
-                )));
-            }
+            check_default(tx, scope, kind, name, false).await?;
         }
     }
     tx.execute(
@@ -920,25 +919,15 @@ pub(crate) async fn write_defaults(
 
 /// Replace the `tool_access` scope default: the policy a caller without a
 /// key or user attachment inherits. `None` clears it. The name must be a
-/// tool-access policy; the reserved opt-out is not a default.
+/// tool-access policy with an active version; the reserved opt-out is not a
+/// default.
 pub async fn set_tool_access_default(
     db: &Db,
     name: Option<&str>,
 ) -> Result<Option<String>, PolicyError> {
     let mut tx = dbx::begin(db).await?;
     if let Some(name) = name {
-        if name == UNLIMITED_POLICY {
-            return Err(PolicyError::Invalid(format!(
-                "the tool_access default cannot be {UNLIMITED_POLICY:?}; leave it empty instead"
-            )));
-        }
-        let names = tool_access_names_in(&mut tx).await?;
-        if !names.iter().any(|n| n == name) {
-            return Err(PolicyError::Invalid(format!(
-                "the tool_access default references unknown tool_policy {}",
-                crate::textfmt::quote(name)
-            )));
-        }
+        check_default(&mut tx, "tool_access", KIND_TOOL_ACCESS, name, true).await?;
     }
     tx.execute(
         "DELETE FROM policy_defaults WHERE scope = 'tool_access'",
@@ -1235,6 +1224,11 @@ mod tests {
             actor: "tester",
         };
         super::create(&db, new, Utc::now()).await.expect("budget");
+        for id in ["p1", "b1"] {
+            activate(&db, id, None, "tester", Utc::now())
+                .await
+                .expect("activated");
+        }
 
         let stored = patch_defaults(&db, Some(Some("house".to_owned())), None)
             .await
@@ -1276,33 +1270,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn defaults_name_existing_policies_and_land_in_the_snapshot() {
+    async fn defaults_name_existing_active_policies_and_land_in_the_snapshot() {
         let db = db().await;
         create(&db, "p1", "house", 10).await;
-        let unknown = DefaultLimitPolicies {
-            member: Some("ghost".to_owned()),
-            member_budget: None,
-        };
-        let err = set_defaults(&db, &unknown).await.expect_err("unknown");
+        let err = patch_defaults(&db, Some(Some("ghost".to_owned())), None)
+            .await
+            .expect_err("unknown");
         assert!(err.to_string().contains("ghost"), "{err}");
-        let opt_out = DefaultLimitPolicies {
-            member: Some("unlimited".to_owned()),
-            member_budget: None,
-        };
-        assert!(set_defaults(&db, &opt_out).await.is_err());
+        assert!(
+            patch_defaults(&db, Some(Some("unlimited".to_owned())), None)
+                .await
+                .is_err()
+        );
 
-        let house = DefaultLimitPolicies {
-            member: Some("house".to_owned()),
-            member_budget: None,
-        };
-        set_defaults(&db, &house).await.expect("set");
+        // A draft-only policy is a known name but enforces nothing, so it is
+        // refused as a default until it is activated.
+        let err = patch_defaults(&db, Some(Some("house".to_owned())), None)
+            .await
+            .expect_err("draft only");
+        assert!(matches!(err, PolicyError::Invalid(_)), "{err}");
+        assert!(err.to_string().contains("no active version"), "{err}");
+        assert!(defaults(&db).await.expect("defaults").member.is_none());
+
+        activate(&db, "p1", None, "tester", Utc::now())
+            .await
+            .expect("activated");
+        patch_defaults(&db, Some(Some("house".to_owned())), None)
+            .await
+            .expect("set");
         let snapshot = snapshot(&db).await.expect("snapshot");
         assert_eq!(snapshot.defaults.member.as_deref(), Some("house"));
-        // A draft-only policy is a known name but enforces nothing.
         assert_eq!(snapshot.names, ["house"]);
-        assert!(snapshot.active.is_empty());
 
-        set_defaults(&db, &DefaultLimitPolicies::default())
+        patch_defaults(&db, Some(None), Some(None))
             .await
             .expect("cleared");
         assert!(defaults(&db).await.expect("defaults").member.is_none());
@@ -1393,20 +1393,30 @@ mod tests {
             .await
             .is_err());
         assert!(set_tool_access_default(&db, Some("ghost")).await.is_err());
+        // A tool_access policy with no active version would enforce nothing.
+        let idle = NewPolicy {
+            id: "ta2",
+            name: "idle-tools",
+            description: None,
+            body: &ta_body,
+            actor: "tester",
+        };
+        super::create(&db, idle, Utc::now()).await.expect("idle");
+        let err = set_tool_access_default(&db, Some("idle-tools"))
+            .await
+            .expect_err("draft only");
+        assert!(err.to_string().contains("no active version"), "{err}");
 
         set_tool_access_default(&db, Some("open-tools"))
             .await
             .expect("set");
         // The rate defaults write does not clear it.
-        set_defaults(
-            &db,
-            &DefaultLimitPolicies {
-                member: Some("house".to_owned()),
-                member_budget: None,
-            },
-        )
-        .await
-        .expect("rate defaults");
+        activate(&db, "p1", None, "tester", Utc::now())
+            .await
+            .expect("rate activated");
+        patch_defaults(&db, Some(Some("house".to_owned())), None)
+            .await
+            .expect("rate defaults");
         let snap = snapshot(&db).await.expect("snapshot");
         assert_eq!(snap.tool_access_default.as_deref(), Some("open-tools"));
         assert_eq!(snap.defaults.member.as_deref(), Some("house"));
@@ -1426,15 +1436,9 @@ mod tests {
         activate(&db, "p-del", None, "tester", Utc::now())
             .await
             .expect("activated");
-        set_defaults(
-            &db,
-            &DefaultLimitPolicies {
-                member: Some("doomed".to_owned()),
-                member_budget: None,
-            },
-        )
-        .await
-        .expect("default set");
+        patch_defaults(&db, Some(Some("doomed".to_owned())), None)
+            .await
+            .expect("default set");
         match delete(&db, "p-del").await {
             Err(PolicyError::Conflict(message)) => {
                 assert_eq!(
@@ -1444,7 +1448,7 @@ mod tests {
             }
             other => panic!("expected a conflict, got {other:?}"),
         }
-        set_defaults(&db, &DefaultLimitPolicies::default())
+        patch_defaults(&db, Some(None), None)
             .await
             .expect("default cleared");
         let before = revision(&db).await.expect("revision");

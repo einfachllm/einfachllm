@@ -41431,7 +41431,7 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
-      "member": "golden-rate",
+      "member": "bench-policy",
       "member_budget": "budget-tight"
     },
     "upstream_calls": 0
@@ -41441,6 +41441,51 @@
     "headers": {
       "content-type": "application/json",
       "x-request-id": "golden-policy-defaults-cleared",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "member": null,
+      "member_budget": null
+    },
+    "upstream_calls": 0
+  },
+  "policy-defaults-empty-body-noop": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-policy-defaults-empty-body-noop",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "member": null,
+      "member_budget": null
+    },
+    "upstream_calls": 0
+  },
+  "policy-defaults-inactive-refused": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-policy-defaults-inactive-refused",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "the member default 'golden-rate' has no active version, so it would enforce nothing — activate it first",
+        "type": "error",
+        "request_id": "golden-policy-defaults-inactive-refused"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "policy-defaults-key-null-noop": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-policy-defaults-key-null-noop",
       "x-content-type-options": "nosniff",
       "strict-transport-security": "max-age=31536000"
     },
@@ -41493,7 +41538,7 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
-      "member": "golden-rate",
+      "member": "bench-policy",
       "member_budget": null
     },
     "upstream_calls": 0
