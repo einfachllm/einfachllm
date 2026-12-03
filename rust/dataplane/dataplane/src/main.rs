@@ -335,14 +335,7 @@ fn spawn_config_reload(state: Arc<AppState>, reload_signal: Arc<Notify>) {
         // A pod that cannot register the signal handler still has to serve
         // the peer events: losing this task would leave it on its boot config
         // for the life of the process, with no TTL to fall back on.
-        let mut hangup = match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())
-        {
-            Ok(hangup) => Some(hangup),
-            Err(err) => {
-                eprintln!("SIGHUP handler unavailable ({err}); peer reloads still apply");
-                None
-            }
-        };
+        let mut hangup = hangup_signal();
         loop {
             // SIGHUP reloads the cluster, a peer's event only this pod.
             let (broadcast, force) = match hangup.as_mut() {
@@ -359,6 +352,24 @@ fn spawn_config_reload(state: Arc<AppState>, reload_signal: Arc<Notify>) {
             reload::reload_from_database(&state, broadcast, force).await;
         }
     });
+}
+
+#[cfg(unix)]
+fn hangup_signal() -> Option<tokio::signal::unix::Signal> {
+    match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup()) {
+        Ok(hangup) => Some(hangup),
+        Err(err) => {
+            eprintln!("SIGHUP handler unavailable ({err}); peer reloads still apply");
+            None
+        }
+    }
+}
+
+/// No SIGHUP off unix: `POST /admin/reload` and peer events still apply.
+/// The receiver type only lends the `recv` the reload loop selects on.
+#[cfg(not(unix))]
+fn hangup_signal() -> Option<tokio::sync::mpsc::UnboundedReceiver<()>> {
+    None
 }
 
 /// `einfachllm migrate`: bring `DATABASE_URL` to this binary's schema
@@ -1253,13 +1264,19 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
     let shutdown = {
         let state = state.clone();
         async move {
-            let mut term =
-                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-                    .expect("SIGTERM handler installs on unix");
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = term.recv() => {}
+            #[cfg(unix)]
+            {
+                let mut term =
+                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                        .expect("SIGTERM handler installs on unix");
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = term.recv() => {}
+                }
             }
+            // Windows has no SIGTERM: Ctrl-C (or Ctrl-Break) in the console.
+            #[cfg(not(unix))]
+            let _ = tokio::signal::ctrl_c().await;
             mcp::close_streams(&state);
             mcp::close_stdio_sessions(&state);
         }

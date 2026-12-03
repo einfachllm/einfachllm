@@ -1,17 +1,27 @@
 //! Owner-only local secrets, separate from the readable routing configuration.
 //! Locators are random identifiers, never filesystem paths. Directory-relative
 //! operations keep a renamed directory or symlink from redirecting access.
+//!
+//! The store relies on unix owner and mode bits and on descriptor-relative
+//! `openat`. Elsewhere (Windows) it is never available: a pasted credential
+//! goes to the encrypted store instead, and a `${local:…}` reference fails.
 
 use std::ffi::CString;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
+#[cfg(unix)]
+use std::fs::OpenOptions;
+#[cfg(unix)]
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use super::secrets::{SecretBackend, SecretResult};
 
 const ERROR: &str = "local secret storage is unavailable";
+#[cfg_attr(not(unix), allow(dead_code))]
 const MAX_SECRET_BYTES: usize = 16 * 1024;
 
 pub fn directory() -> Option<PathBuf> {
@@ -25,6 +35,12 @@ pub fn available() -> bool {
     directory().is_some_and(|dir| available_in(&dir))
 }
 
+#[cfg(not(unix))]
+fn available_in(_path: &Path) -> bool {
+    false
+}
+
+#[cfg(unix)]
 fn available_in(path: &Path) -> bool {
     let Ok(directory) = open_directory(path) else {
         return false;
@@ -41,6 +57,7 @@ fn available_in(path: &Path) -> bool {
     }
 }
 
+#[cfg(unix)]
 fn open_directory(path: &Path) -> Result<File, String> {
     // O_NOFOLLOW applies only to the final component. A trailing slash or
     // `/.` otherwise turns a root symlink into an intermediate component.
@@ -54,6 +71,7 @@ fn open_directory(path: &Path) -> Result<File, String> {
     Ok(file)
 }
 
+#[cfg(unix)]
 fn check_owner(file: &File, directory: bool) -> Result<(), String> {
     let meta = file.metadata().map_err(|_| ERROR.to_owned())?;
     // SAFETY: geteuid takes no arguments and only reads process identity.
@@ -71,6 +89,7 @@ fn check_owner(file: &File, directory: bool) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
 fn identifier(id: &str) -> Result<CString, String> {
     if id.len() != 32
         || !id
@@ -82,6 +101,7 @@ fn identifier(id: &str) -> Result<CString, String> {
     CString::new(id).map_err(|_| ERROR.to_owned())
 }
 
+#[cfg(unix)]
 fn open_secret(dir: &File, id: &str, create: bool) -> Result<File, String> {
     let id = identifier(id)?;
     let access = if create {
@@ -110,6 +130,7 @@ fn open_secret(dir: &File, id: &str, create: bool) -> Result<File, String> {
 
 /// A new secret is rolled back on drop until the corresponding YAML save
 /// succeeds. Neither Debug nor a plaintext accessor is intentionally exposed.
+#[cfg_attr(not(unix), allow(dead_code))]
 pub struct CreatedSecret {
     directory: File,
     id: String,
@@ -125,6 +146,7 @@ impl CreatedSecret {
     }
 }
 
+#[cfg(unix)]
 impl Drop for CreatedSecret {
     fn drop(&mut self) {
         if !self.persisted {
@@ -140,6 +162,13 @@ impl Drop for CreatedSecret {
 }
 
 /// The directory comes from trusted deployment configuration, never a request.
+#[cfg(not(unix))]
+pub fn store_in(_path: &Path, _secret: &str) -> Result<CreatedSecret, String> {
+    Err(ERROR.to_owned())
+}
+
+/// The directory comes from trusted deployment configuration, never a request.
+#[cfg(unix)]
 pub fn store_in(path: &Path, secret: &str) -> Result<CreatedSecret, String> {
     if secret.is_empty() || secret.len() > MAX_SECRET_BYTES || secret.contains(['\r', '\n', '\0']) {
         return Err(
@@ -167,6 +196,12 @@ pub fn store_in(path: &Path, secret: &str) -> Result<CreatedSecret, String> {
     Ok(created)
 }
 
+#[cfg(not(unix))]
+fn read_from(_path: &Path, _id: &str) -> SecretResult {
+    Err(ERROR.to_owned())
+}
+
+#[cfg(unix)]
 fn read_from(path: &Path, id: &str) -> SecretResult {
     let dir = open_directory(path)?;
     let mut secret = String::new();
@@ -194,7 +229,7 @@ impl SecretBackend for LocalBackend {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::{symlink, PermissionsExt};
