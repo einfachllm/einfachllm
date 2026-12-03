@@ -130,8 +130,17 @@ policy referenced by any entity returns `409`.
 
 ### Defaults & inspecting effective limits
 
-Global member defaults are configured on **Policies → Defaults**
-(`PUT /admin/api/policies/defaults` with `{"member": …, "member_budget": …}`).
+Global member defaults are configured in the **Fallbacks** card below the
+rate-limit, tool-access and budget tabs of the Policies page — one card for
+all three scope defaults (member rate, member budget, tool access), each
+saving only its own field: `PUT /admin/api/policies/defaults` with
+`{"member": …}` or `{"member_budget": …}`, where an absent field keeps the
+stored default and `null` clears it. The tool-access default has its own
+route, `PUT /admin/api/policies/tool-access-default`. A default must name a
+policy with an active version — the server refuses one that would enforce
+nothing (422), and each picker offers only active policies. Deactivating a
+policy that is already a default is not blocked: the picker then shows it
+as "not active" until it is replaced or cleared.
 Resolution at request time is:
 
 `team's member policy` → `global member default` → `none`

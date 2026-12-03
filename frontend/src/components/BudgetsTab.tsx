@@ -1,9 +1,11 @@
 // The Policies page's Budgets tab: the overview of every budgeted entity at
-// the top, the budget policies below (list, window editor, the member
-// budget default), with the content-addressed ones — imported or made by a
-// picker's "Custom amount…" — collapsed under "Custom amounts".
-import { useEffect, useState } from "react";
+// the top, the budget policies below (list and window editor), with the
+// content-addressed ones — imported or made by a picker's "Custom amount…" —
+// collapsed under "Custom amounts". The member budget fallback is not here:
+// all three scope fallbacks live in the page-level Fallbacks card.
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import {
   api,
   type BudgetPeriod,
@@ -337,7 +339,12 @@ function PolicyLine({
   return (
     <li className="border-t border-line-soft py-2" data-testid="budget-policy">
       <div className="flex flex-wrap items-baseline gap-2">
-        <span className="font-mono text-sm">{policy.name}</span>
+        <Link
+          to={`/policies/${encodeURIComponent(policy.id)}`}
+          className="font-mono text-sm hover:underline"
+        >
+          {policy.name}
+        </Link>
         <span className="text-xs text-slate-600">
           {policy.windows ? windowsText(policy.windows, money, t) : t("policies.budgetNoActive")}
         </span>
@@ -386,74 +393,7 @@ function PolicyLine({
   );
 }
 
-function MemberBudgetDefault({
-  names,
-  current,
-  memberDefault,
-  canWrite,
-}: {
-  names: string[];
-  current: string | null;
-  memberDefault: string | null;
-  canWrite: boolean;
-}) {
-  const t = useT();
-  const qc = useQueryClient();
-  const [value, setValue] = useState(current ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => setValue(current ?? ""), [current]);
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.setPolicyDefaults({ member: memberDefault, member_budget: value || null });
-      await qc.invalidateQueries({ queryKey: ["policies"] });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="mb-4">
-      <h3 className="text-xs font-semibold">{t("policies.budgetDefaultTitle")}</h3>
-      <p className="mb-2 text-xs text-slate-500">{t("policies.budgetDefaultIntro")}</p>
-      <div className="flex flex-wrap items-end gap-3">
-        <Select
-          aria-label={t("policies.budgetDefaultTitle")}
-          className="w-64"
-          value={value}
-          disabled={busy || !canWrite}
-          onChange={(e) => setValue(e.target.value)}
-        >
-          <option value="">{t("policies.defaults.none")}</option>
-          {names.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </Select>
-        {canWrite && (
-          <Button type="button" disabled={busy || value === (current ?? "")} onClick={() => void save()}>
-            {t("policies.saveDefaults")}
-          </Button>
-        )}
-      </div>
-      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
-    </div>
-  );
-}
-
-function BudgetPolicies({
-  policies,
-  memberBudgetDefault,
-  memberDefault,
-}: {
-  policies: BudgetPolicy[];
-  memberBudgetDefault: string | null;
-  memberDefault: string | null;
-}) {
+function BudgetPolicies({ policies }: { policies: BudgetPolicy[] }) {
   const t = useT();
   const session = useQuery({ queryKey: ["session"], queryFn: api.session });
   const canWrite = "policies:write" in (session.data?.permissions ?? {});
@@ -474,12 +414,6 @@ function BudgetPolicies({
     <Card>
       <h2 className="mb-1 text-sm font-semibold">{t("policies.budgetPoliciesTitle")}</h2>
       <p className="mb-3 text-xs text-slate-500">{t("policies.budgetPoliciesIntro")}</p>
-      <MemberBudgetDefault
-        names={policies.filter((p) => p.windows != null).map((p) => p.name).sort()}
-        current={memberBudgetDefault}
-        memberDefault={memberDefault}
-        canWrite={canWrite}
-      />
       <ul>{named.map(line)}</ul>
       {custom.length > 0 && (
         <details className="mt-3" data-testid="budget-custom-group">
@@ -511,11 +445,7 @@ export function BudgetsTab() {
     <div className="space-y-4">
       <QueryStatus query={q} />
       <Overview rows={q.data?.budgets ?? []} />
-      <BudgetPolicies
-        policies={q.data?.budget_policies ?? []}
-        memberBudgetDefault={q.data?.limit_policy_defaults.member_budget ?? null}
-        memberDefault={q.data?.limit_policy_defaults.member ?? null}
-      />
+      <BudgetPolicies policies={q.data?.budget_policies ?? []} />
     </div>
   );
 }

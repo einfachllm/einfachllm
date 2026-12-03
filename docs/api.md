@@ -745,11 +745,14 @@ the list, all-scope `policies:read` for the version and impact reads,
   its publish fails validation if it names a deleted policy. Audited as
   `policy.delete` (who and which policy, not the content). 404 for an
   unknown id.
-- `PUT /admin/api/policies/defaults` — `{member, member_budget}`: the member
-  rate default and the member budget default (`null` clears one; an absent
-  `member_budget` keeps it). A default names an existing policy of its kind;
-  `unlimited` is not a default; `key` is refused (keys carry no limits). 422
-  otherwise.
+- `PUT /admin/api/policies/defaults` — `{member?, member_budget?}`: the member
+  rate default and the member budget default. Both are patches: an absent
+  field keeps the stored default, an explicit `null` clears it, so editing one
+  default never rewrites the other; a body naming neither changes nothing
+  (no write, no audit row). A default names an existing policy of its
+  kind with an active version (a default that enforces nothing is refused);
+  `unlimited` is not a default; `key` is refused (keys carry no limits).
+  422 otherwise.
 - `POST /admin/api/policies/budget-custom` — `{amount, period}`: a budget
   picker's "Custom amount…". Finds or creates the content-addressed budget
   policy for that one window (`budget-250-calendar_month`, hash-suffixed when
@@ -816,7 +819,9 @@ Attachment is by name, through one route per scope — `PUT …/tool-policy` wit
   `limit_policy`. The personal layer is the FIRST of key → user → the
   `tool_access` scope default; the reserved name `unlimited` opts out.
 - `PUT /admin/api/policies/tool-access-default` — `{policy}` (`null` clears):
-  the scope default, a separate row from the rate defaults.
+  the scope default, a separate row from the rate defaults. Like the rate
+  defaults it must name a tool-access policy with an active version; 422
+  otherwise.
 
 An out-of-reach target answers the same generic 404 as an unknown one, before
 any message names the policy or owner. Effective permission for a tool is:
