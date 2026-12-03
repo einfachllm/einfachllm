@@ -142,6 +142,13 @@ async function fixture(t, permissions = adminPermissions) {
       return json({ policy: { id: policyId, kind: "rate", name: policyId, description: null, origin: null,
         created_by: "admin", created_at: "2026-01-01T00:00:00Z", active: null, draft: null }, versions: [] });
     }
+    const impactId = req.method === "GET" && pathname.match(/^\/admin\/api\/policies\/([^/]+)\/impact$/)?.[1];
+    if (impactId) {
+      return json({ policy_id: impactId, version: 1, body: {}, default_for: [],
+        keys_total: 0,
+        attachments: [{ scope: "team", id: `${impactId}-team`, name: null,
+          current: {}, requests_last_minute: 7 }] });
+    }
     if (pathname === "/admin/api/policies") {
       const withVersions = state.permissionReach["policies:read"]?.everything ?? false;
       const version = (n, status, body = {}) => ({ version: n, status, body, hash: `h${n}`, parent_version: null,
@@ -323,6 +330,31 @@ test("a team-scoped reader's policy page sends no per-policy read", { timeout: 3
   assert.equal(await f.page.getByTestId("policy-definition").textContent(), "60 req/min");
   assert.ok((await f.page.getByText("versions", { exact: false }).count()) > 0);
   assert.equal(f.state.reads.filter(p => p === "/admin/api/policies/pol-active").length, 0);
+  assert.deepEqual(f.errors, []);
+});
+
+test("the member-default attachment has a translated scope label", { timeout: 30_000 }, async t => {
+  const f = await fixture(t, { ...adminPermissions, "policies:read": "all" });
+  f.state.policyAttachments = { "pol-active": [{ scope: "default", id: "member" }] };
+  await f.open("/policies/pol-active");
+  await f.page.getByRole("heading", { name: "pol-active" }).waitFor();
+  assert.equal(await f.page.getByRole("cell", { name: "scope default", exact: true }).count(), 1);
+  assert.deepEqual(f.errors, []);
+});
+
+test("navigating between policies clears the previous impact preview", { timeout: 30_000 }, async t => {
+  const f = await fixture(t, { ...adminPermissions, "policies:read": "all" });
+  f.state.policyAttachments = { "pol-active": [{ scope: "team", id: "team-a" }] };
+  await f.open("/policies/pol-active");
+  await f.page.getByRole("heading", { name: "pol-active" }).waitFor();
+  await f.page.getByRole("button", { name: "Impact", exact: true }).click();
+  await f.page.getByText("pol-active-team", { exact: true }).waitFor();
+  await f.page.getByRole("link", { name: "← All policies" }).click();
+  await f.page.getByRole("link", { name: "pol-draft", exact: true }).click();
+  await f.page.getByRole("heading", { name: "pol-draft" }).waitFor();
+  assert.equal(await f.page.getByText("pol-active-team", { exact: true }).count(), 0);
+  await f.page.getByRole("button", { name: "Impact", exact: true }).click();
+  await f.page.getByText("pol-draft-team", { exact: true }).waitFor();
   assert.deepEqual(f.errors, []);
 });
 

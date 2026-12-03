@@ -1844,6 +1844,7 @@ export const de: Record<MessageKey, string> = {
   "policies.scope.a2a_agent": "A2A-Agent",
   "policies.scope.org": "Org",
   "policies.scope.user": "Benutzer",
+  "policies.scope.default": "Bereichs-Standard",
 
   // Tool access policies (who may use which approved MCP tools)
   "policies.tab.toolAccess": "Tool-Zugriff",

@@ -87,8 +87,15 @@ function ToolAccessBodyView({ body }: { body: ToolAccessBody }) {
 }
 
 export function PolicyDetail() {
-  const t = useT();
   const { id = "" } = useParams();
+  // React Router reuses this component across `/policies/:id` changes. The
+  // impact preview and its error belong to one policy, so key the view on the
+  // id: navigating to another policy starts with no preview from the old one.
+  return <PolicyDetailView key={id} id={id} />;
+}
+
+function PolicyDetailView({ id }: { id: string }) {
+  const t = useT();
   const list = useQuery({ queryKey: ["policies"], queryFn: api.policies });
   // The per-policy read is all-scope only. The list says whether this reader
   // has it — version records come with a row for all-scope readers only — so

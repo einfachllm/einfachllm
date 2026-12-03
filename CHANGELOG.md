@@ -29,6 +29,15 @@ under **Changed** with a migration note.
 - Contributor License Agreement 2.1: the license to the Maintainer is stated
   as perpetual, worldwide, irrevocable and sublicensable, and passes to a
   successor the project's rights are transferred to.
+- `PUT /admin/api/policies/defaults` now patches each field independently: an
+  absent field keeps its stored value and an explicit `null` clears it. A
+  client that cleared the member rate default by omitting `member` must now
+  send `{"member": null}`; a budget-only save no longer rewrites the rate
+  default, and two concurrent saves of different fields cannot overwrite one
+  another. Scope defaults must name a policy with an active version (422
+  otherwise). The Policies page edits all three scopes in one Fallbacks card
+  and links policy names to a detail page with versions, attachments and an
+  impact preview.
 
 ### Security
 - Updated dependencies with RustSec advisories: `lettre` 0.11.24 (SMTP

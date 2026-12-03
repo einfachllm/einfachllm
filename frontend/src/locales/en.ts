@@ -1820,6 +1820,7 @@ export const en = {
   "policies.scope.a2a_agent": "A2A agent",
   "policies.scope.org": "org",
   "policies.scope.user": "user",
+  "policies.scope.default": "scope default",
 
   // Tool access policies (who may use which approved MCP tools)
   "policies.tab.toolAccess": "Tool access",
