@@ -129,7 +129,8 @@ or scaling, see [Docker Compose overlays](operations.md#docker-compose-overlays)
 ## 2. Find your Master Key and sign in
 
 For security, `einfachllm serve` **never prints the master key to stdout** — it
-writes it to a private `0600` file and prints only the file path in the startup
+writes it to a file (mode `0600` on Linux and macOS; on Windows the data
+directory's ACL protects it) and prints only the file path in the startup
 banner.
 
 Where to read your master key:
@@ -140,6 +141,10 @@ Where to read your master key:
   cat ~/.local/share/einfachllm/master-key
   # macOS
   cat ~/Library/Application\ Support/einfachllm/master-key
+  ```
+  ```powershell
+  # Windows
+  Get-Content $env:APPDATA\einfachllm\master-key
   ```
 - **Standalone Docker container:** read the file inside the container (unless you passed `-e EINFACHLLM_MASTER_KEY=...`):
   ```bash
