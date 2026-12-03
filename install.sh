@@ -46,7 +46,7 @@ main() {
     case "$(uname -s)" in
         Linux) os=linux ;;
         Darwin) os=macos ;;
-        *) die "unsupported operating system: $(uname -s). This installer covers Linux and macOS; see https://github.com/$repo/blob/main/docs/quickstart.md for Docker and building from source." ;;
+        *) die "unsupported operating system: $(uname -s). This installer covers Linux and macOS; on Windows download the einfachllm-<version>-windows-<arch>.zip release asset, and see https://github.com/$repo/blob/main/docs/quickstart.md for Docker and building from source." ;;
     esac
     case "$(uname -m)" in
         x86_64 | amd64) arch=x86_64 ;;

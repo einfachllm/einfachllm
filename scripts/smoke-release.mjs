@@ -1,5 +1,5 @@
 // Verify an archive exactly as a user unpacks it, outside any source checkout.
-// Usage: node scripts/smoke-release.mjs /absolute/path/einfachllm-*.tar.gz
+// Usage: node scripts/smoke-release.mjs /absolute/path/einfachllm-*.tar.gz (or .zip on Windows)
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
@@ -27,10 +27,13 @@ try {
   const unrelated = join(scratch, "unrelated-working-directory");
   await mkdir(extracted);
   await mkdir(unrelated);
-  execFileSync("tar", ["-xzf", resolve(archive), "-C", extracted]);
+  // Windows' own bsdtar reads the .zip; a GNU tar earlier on PATH cannot.
+  const windows = process.platform === "win32";
+  const tar = windows ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+  execFileSync(tar, ["-xf", resolve(archive), "-C", extracted]);
   const entries = await readdir(extracted);
   assert.equal(entries.length, 1, "Archive must have one top-level directory");
-  const binary = join(extracted, entries[0], "einfachllm");
+  const binary = join(extracted, entries[0], windows ? "einfachllm.exe" : "einfachllm");
   const data = join(scratch, "data");
   const env = { ...process.env };
   for (const name of Object.keys(env)) {
