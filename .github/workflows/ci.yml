@@ -107,7 +107,7 @@ jobs:
           EOF
 
   install:
-    name: install.sh
+    name: install.sh and release notes
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -115,3 +115,4 @@ jobs:
         with:
           persist-credentials: false
       - run: sh scripts/test-install.sh
+      - run: node --test scripts/release-notes.test.mjs
