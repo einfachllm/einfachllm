@@ -32,6 +32,7 @@ import { Performance } from "./pages/Performance";
 import { Compliance } from "./pages/Compliance";
 import { Governance } from "./pages/Governance";
 import { Policies } from "./pages/Policies";
+import { PolicyDetail } from "./pages/PolicyDetail";
 import { ProviderDetail } from "./pages/ProviderDetail";
 import { Providers } from "./pages/Providers";
 import { Requests } from "./pages/Requests";
@@ -933,6 +934,7 @@ export function App() {
         <Route path="/keys" element={guarded("keys:read", <Keys />)} />
         <Route path="/keys/:id" element={guarded("keys:read", <KeyDetail />)} />
         <Route path="/policies" element={guarded("policies:read", <Policies />)} />
+        <Route path="/policies/:id" element={guarded("policies:read", <PolicyDetail />)} />
         <Route path="/audit" element={guarded("audit:read", <Audit />)} />
         <Route path="/teams" element={guarded("tenancy:read", <Teams />)} />
         <Route path="/teams/:id" element={guarded("tenancy:read", <TeamDetail />)} />

@@ -527,7 +527,7 @@
       "total": 2,
       "items": [
         {
-          "id": 534,
+          "id": 538,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -538,7 +538,7 @@
           "request_id": "golden-a2a-guard-tasks-get-egress-denied"
         },
         {
-          "id": 533,
+          "id": 537,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -564,7 +564,7 @@
       "total": 1,
       "items": [
         {
-          "id": 521,
+          "id": 525,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -19889,7 +19889,7 @@
     },
     "body": {
       "ok": true,
-      "checked": 275,
+      "checked": 279,
       "pre_chain": 0,
       "head": "v2:<hex64>",
       "first_break": null
@@ -19907,7 +19907,7 @@
     "body": {
       "ok": false,
       "checked": 0,
-      "pre_chain": 277,
+      "pre_chain": 281,
       "head": null,
       "first_break": null
     },
@@ -19923,7 +19923,7 @@
     },
     "body": {
       "ok": false,
-      "checked": 275,
+      "checked": 279,
       "pre_chain": 1,
       "head": "v2:<hex64>",
       "first_break": {
@@ -31143,7 +31143,7 @@
       "total": 18,
       "items": [
         {
-          "id": 304,
+          "id": 308,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -31169,7 +31169,7 @@
       "total": 7,
       "items": [
         {
-          "id": 311,
+          "id": 315,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -33031,7 +33031,7 @@
       "total": 7,
       "items": [
         {
-          "id": 379,
+          "id": 383,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -33042,7 +33042,7 @@
           "request_id": "golden-mcp-ta-team-deny-call"
         },
         {
-          "id": 376,
+          "id": 380,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -33053,7 +33053,7 @@
           "request_id": "golden-mcp-ta-org-deny-call"
         },
         {
-          "id": 371,
+          "id": 375,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -33064,7 +33064,7 @@
           "request_id": "golden-mcp-ta-servers-prompt-get"
         },
         {
-          "id": 370,
+          "id": 374,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -33075,7 +33075,7 @@
           "request_id": "golden-mcp-ta-servers-resource-read"
         },
         {
-          "id": 364,
+          "id": 368,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -33086,7 +33086,7 @@
           "request_id": "golden-mcp-ta-strict-call-progress"
         },
         {
-          "id": 361,
+          "id": 365,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -33097,7 +33097,7 @@
           "request_id": "golden-mcp-ta-default-call-progress"
         },
         {
-          "id": 332,
+          "id": 336,
           "ts": "<instant>",
           "actor": "legacy-mcp-key",
           "actor_kind": "key",
@@ -41422,6 +41422,79 @@
     },
     "upstream_calls": 0
   },
+  "policy-defaults-budget-set-keeps-rate": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-policy-defaults-budget-set-keeps-rate",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "member": "bench-policy",
+      "member_budget": "budget-tight"
+    },
+    "upstream_calls": 0
+  },
+  "policy-defaults-cleared": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-policy-defaults-cleared",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "member": null,
+      "member_budget": null
+    },
+    "upstream_calls": 0
+  },
+  "policy-defaults-empty-body-noop": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-policy-defaults-empty-body-noop",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "member": null,
+      "member_budget": null
+    },
+    "upstream_calls": 0
+  },
+  "policy-defaults-inactive-refused": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-policy-defaults-inactive-refused",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "the member default 'golden-rate' has no active version, so it would enforce nothing — activate it first",
+        "type": "error",
+        "request_id": "golden-policy-defaults-inactive-refused"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "policy-defaults-key-null-noop": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-policy-defaults-key-null-noop",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "member": null,
+      "member_budget": null
+    },
+    "upstream_calls": 0
+  },
   "policy-defaults-key-refused": {
     "status": 422,
     "headers": {
@@ -41453,6 +41526,34 @@
         "type": "error",
         "request_id": "golden-policy-defaults-member-budget-unknown"
       }
+    },
+    "upstream_calls": 0
+  },
+  "policy-defaults-member-set": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-policy-defaults-member-set",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "member": "bench-policy",
+      "member_budget": null
+    },
+    "upstream_calls": 0
+  },
+  "policy-defaults-rate-cleared-budget-kept": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-policy-defaults-rate-cleared-budget-kept",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "member": null,
+      "member_budget": "budget-tight"
     },
     "upstream_calls": 0
   },

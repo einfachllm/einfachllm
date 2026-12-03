@@ -898,9 +898,11 @@ export interface LimitPolicy {
 
 // The member defaults: the rate policy and the budget policy every team
 // member inherits when the team names none of its own. There is no key
-// default — a key carries no limits.
+// default — a key carries no limits. Both fields are patches on the wire: an
+// absent field keeps the stored default and an explicit `null` clears it, so
+// saving one default never disturbs the other.
 export interface LimitPolicyDefaults {
-  member: string | null;
+  member?: string | null;
   member_budget?: string | null;
 }
 
