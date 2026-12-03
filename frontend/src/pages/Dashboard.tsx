@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
@@ -11,7 +11,7 @@ import {
   type SeriesMetric,
   type TopRow,
 } from "../api";
-import { Card, Field, Kpi, rowCls, Seg, Select, Th, THead } from "../components/ui";
+import { Card, Field, Kpi, rowCls, Seg, Select, StatusCard, Th, THead } from "../components/ui";
 import { StackedBars, useAxisLabels } from "../components/Chart";
 import { RangeControls, rangeMinutes } from "../components/RangeControls";
 import { QueryStatus } from "../components/QueryStatus";
@@ -252,6 +252,109 @@ function ProviderHealthRow() {
       </Card>
     </section>
   );
+}
+
+/** Three configuration/health counts as tiles, mirroring the stats row above.
+ * All three use cached admin reads already on the dashboard; they need no new
+ * endpoint. Every tile hides itself when its read is forbidden (403) or empty,
+ * so a principal without the matching permission sees no misleading figures. */
+function StatusTiles() {
+  const t = useT();
+  const health = useQuery({
+    queryKey: ["providers-health"],
+    queryFn: api.providersHealth,
+    refetchInterval: 30_000,
+    retry: false,
+  });
+  const mcp = useQuery({
+    queryKey: ["mcp-servers", "probe"],
+    queryFn: () => api.mcpServers(true),
+    refetchInterval: 60_000,
+    retry: false,
+  });
+  const policies = useQuery({
+    queryKey: ["policies"],
+    queryFn: api.policies,
+    refetchInterval: 60_000,
+    retry: false,
+  });
+
+  const entries = Object.entries(health.data ?? {}).sort(([a], [b]) => a.localeCompare(b));
+  const providersOk = entries.filter(([, h]) => h.status === "ok").length;
+  // A failed or malformed probe read must not blank the page: degrade to no
+  // tile, the same way the existing health strip degrades.
+  const servers = Array.isArray(mcp.data) ? mcp.data : [];
+  const mcpOk = servers.filter((s) => s.reachable === true).length;
+  const mcpProbed = servers.filter((s) => s.reachable != null).length;
+  // Only probed servers count as reachable: a null probe is "unknown", not a
+  // failure, and must never be folded into the unreachable figure.
+  const mcpUnknown = servers.length - mcpProbed;
+  const guardrails = policies.data?.guardrail_policies ?? [];
+
+  // A tile's note is the honest name of what the number counts, not a trend.
+  const providerNote =
+    providersOk === entries.length
+      ? t("dashboard.status.allReachable")
+      : entries.length - providersOk === 1
+        ? t("dashboard.status.oneUnreachable")
+        : t("dashboard.status.unreachable", { n: entries.length - providersOk });
+  const mcpNote =
+    mcpProbed === 0
+      ? t("dashboard.status.notProbed")
+      : mcpOk === mcpProbed
+        ? t("dashboard.status.allReachable")
+        : t("dashboard.status.unreachable", { n: mcpProbed - mcpOk });
+  const guardrailNote =
+    guardrails.length === 0
+      ? t("dashboard.status.noGuardrails")
+      : guardrails.some((p) => p.is_default)
+        ? t("dashboard.status.guardrailDefault")
+        : t("dashboard.status.guardrailActive");
+
+  const tiles: ReactNode[] = [];
+  if (entries.length > 0)
+    tiles.push(
+      <StatusCard
+        key="providers"
+        label={t("dashboard.status.providers")}
+        value={t("dashboard.kpiHealthy", { ok: providersOk, total: entries.length })}
+        note={providerNote}
+        tone={providersOk === entries.length ? "good" : providersOk === 0 ? "bad" : "warn"}
+        okLabel={t("dashboard.status.ok")}
+        attentionLabel={t("dashboard.status.attention")}
+      />,
+    );
+  if (servers.length > 0)
+    tiles.push(
+      <StatusCard
+        key="mcp"
+        label={t("dashboard.status.mcpServers")}
+        value={
+          mcpProbed === servers.length
+            ? t("dashboard.kpiHealthy", { ok: mcpOk, total: servers.length })
+            : t("dashboard.kpiHealthyPartial", { ok: mcpOk, total: mcpProbed, unknown: mcpUnknown })
+        }
+        note={mcpNote}
+        title={mcpProbed === servers.length ? undefined : t("dashboard.status.notProbedDetail", { n: mcpUnknown })}
+        tone={mcpProbed === 0 ? "neutral" : mcpOk === mcpProbed ? "good" : mcpOk === 0 ? "bad" : "warn"}
+        okLabel={t("dashboard.status.ok")}
+        attentionLabel={t("dashboard.status.attention")}
+      />,
+    );
+  if (policies.data && !policies.isError)
+    tiles.push(
+      <StatusCard
+        key="guardrails"
+        label={t("dashboard.status.guardrails")}
+        value={num.format(guardrails.length)}
+        note={guardrailNote}
+        tone={guardrails.length === 0 ? "neutral" : "good"}
+        okLabel={t("dashboard.status.ok")}
+        attentionLabel={t("dashboard.status.attention")}
+      />,
+    );
+  if (tiles.length === 0) return null;
+  return <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">{tiles}</div>;
 }
 
 function BudgetsAtRisk({ money, team }: { money: (n: number) => string; team: string }) {
@@ -523,6 +626,7 @@ export function Dashboard() {
         <RefreshAll />
       </div>
       <ProviderHealthRow />
+      <StatusTiles />
 
       <QueryStatus query={cur} quiet />
       {s && !cur.isError && !team && s.requests === 0 && s.errors === 0 && <GettingStarted />}

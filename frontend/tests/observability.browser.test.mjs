@@ -105,9 +105,11 @@ async function fixture(t, scope = "all", permissions) {
         return json({ scope, window: "24h", total: rows.length, items: rows });
       }
       if (path === "/admin/api/providers/health") return json(state.panels ? { "cached-provider": { status: "ok", latency_ms: 42 } } : {});
+      if (path === "/admin/api/mcp-servers") return json(state.mcpServers ?? []);
+
       // The budgets overview is windowed now: a row carries the `budget`
       // policy's windows with their spend, not one inline lifetime column.
-      if (path === "/admin/api/policies") return json({ budgets: state.panels ? [{
+      if (path === "/admin/api/policies") return json({ guardrail_policies: state.guardrails ?? [], budgets: state.panels ? [{
         level: "team", id: "team-1", name: "Budget team", policy: "team-budget", spend: 85,
         windows: [{ period: "calendar_month", amount: 100, spend: 85, spent_share: 0.85,
                     rolling: false, lifetime: false, starts_at: "2026-11-01T00:00:00Z",
@@ -580,6 +582,26 @@ test("the dashboard has one refresh control, a provider health strip and a compa
     await page.waitForTimeout(100);
   assert.ok(state.seen.filter((u) => u.pathname === "/admin/api/stats/denials").length > before, "the global refresh refetches every card");
   await screenshot(page, "dashboard-layout");
+});
+
+test("dashboard status cards show provider, MCP and guardrail counts", { skip: baseline }, async (t) => {
+  const { state, page, goto } = await fixture(t);
+  state.panels = true;
+  state.mcpServers = [
+    { id: "docs", reachable: true },
+    { id: "search", reachable: false },
+    { id: "unprobed", reachable: null },
+  ];
+  state.guardrails = [{ name: "default", is_default: true, steps: [], attachments: [] }];
+  await goto("");
+  const providers = page.getByText("Provider status", { exact: true }).locator("..");
+  await providers.getByText("1/1", { exact: true }).waitFor();
+  const mcp = page.getByText("MCP servers", { exact: true }).locator("..");
+  await mcp.getByText("1/2 +1?", { exact: true }).waitFor();
+  const guardrails = page.getByText("Guardrails", { exact: true }).locator("..");
+  await guardrails.getByText("1", { exact: true }).waitFor();
+  assert.equal(await mcp.getByText("1 not reachable", { exact: true }).count(), 1);
+  await screenshot(page, "dashboard-status-cards");
 });
 
 test("every monitoring page has one refresh control and no per-card refresh while healthy", { skip: baseline }, async (t) => {
