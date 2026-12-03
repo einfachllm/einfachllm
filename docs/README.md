@@ -22,6 +22,7 @@ one front door, on your own server, for all of your organization's AI traffic.
 | [configuration.md](configuration.md) | Configuration reference (`runtime`, `routing`, `governance`, `access`, `observability`, `upstreams`, `tenancy`) and sovereignty rules |
 | [database-metadata.md](database-metadata.md) | How live metadata lives in the DB (draft/publish/reload) and why YAML is cold-start seed only |
 | [secrets.md](secrets.md) | Supplying secrets via `${ENV_VAR}`, encrypted DB credentials, local store, or external secret managers |
+| [routing.md](routing.md) | Aliases, routing strategies, fallback, session affinity and local-first overflow |
 | [budgets-and-rate-limits.md](budgets-and-rate-limits.md) | Budget policies, RPM/TPM limit policies, enforcement semantics, and optional Redis sharing |
 | [guardrails.md](guardrails.md) | On-prem PII redaction/DLP, MCP tool-call guardrails, and gated SaaS moderation |
 
