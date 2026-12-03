@@ -1769,6 +1769,7 @@ export const de: Record<MessageKey, string> = {
   "policies.fallbacks.optOut":
     "Ein Team nimmt seine Mitglieder von den Mitglieder-Rückfallwerten aus, indem es \"unlimited\" als Mitglieder-Richtlinie benennt.",
   "policies.fallbacks.save": "Speichern",
+  "policies.fallbacks.pickActive": "Diese Richtlinie ist nicht mehr aktiv — wähle eine aktive oder keine.",
   "policies.nameRequired": "ein Name ist erforderlich",
   // Built at runtime from an impact preview's `default_for` scopes.
   "policies.defaults.member": "Team-Mitglieder",

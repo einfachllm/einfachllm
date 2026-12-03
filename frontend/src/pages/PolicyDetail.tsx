@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import {
   api,
   type BudgetPolicy,
+  type BudgetWindow,
   type LimitPolicy,
   type LimitPolicyBody,
   type PolicyAttachment,
@@ -11,9 +12,14 @@ import {
   type ToolAccessBody,
   type ToolAccessPolicy,
 } from "../api";
-import { formatTs, ImpactPanel, StatusBadge } from "../components/VersionedPolicyPanel";
+import {
+  attachmentHref,
+  formatTs,
+  ImpactPanel,
+  StatusBadge,
+} from "../components/VersionedPolicyPanel";
 import { Card, Empty, rowStaticCls, Th, THead } from "../components/ui";
-import { num } from "../lib/format";
+import { PolicyDims } from "./Policies";
 import { useT, type MessageKey } from "../lib/i18n";
 
 // One policy, whole: its definition, its versions, where it is attached and
@@ -30,27 +36,9 @@ import { useT, type MessageKey } from "../lib/i18n";
 // preview. No new backend route.
 type Kind = "limit" | "budget" | "tool_access";
 
-/** The scope an attachment renders with: its label and the page it links to. */
-function attachmentTarget(scope: string, id: string): { href: string | null } {
-  switch (scope) {
-    case "team":
-      return { href: `/teams/${encodeURIComponent(id)}` };
-    case "org":
-      return { href: `/orgs/${encodeURIComponent(id)}` };
-    case "model":
-      return { href: `/models/${encodeURIComponent(id)}` };
-    case "provider":
-      return { href: `/providers/${encodeURIComponent(id)}` };
-    default:
-      // member / alias / mcp_server / a2a_agent / key / default have no page
-      // of their own; the id is still the answer.
-      return { href: null };
-  }
-}
-
 function AttachmentRow({ a }: { a: PolicyAttachment }) {
   const t = useT();
-  const { href } = attachmentTarget(a.scope, a.id);
+  const href = attachmentHref(a.scope, a.id);
   return (
     <tr className={rowStaticCls}>
       <td className="py-1.5 pr-3 text-slate-500">{t(`policies.scope.${a.scope}` as MessageKey)}</td>
@@ -67,14 +55,15 @@ function AttachmentRow({ a }: { a: PolicyAttachment }) {
   );
 }
 
-function LimitBody({ body }: { body: LimitPolicyBody }) {
+function BudgetWindows({ windows }: { windows: BudgetWindow[] }) {
   const t = useT();
-  const parts: string[] = [];
-  if (body.rpm != null) parts.push(t("policies.dimRpm", { n: num.format(body.rpm) }));
-  if (body.tpm != null) parts.push(t("policies.dimTpm", { n: num.format(body.tpm) }));
-  if (body.successful_rpm != null)
-    parts.push(t("policies.dimSuccessfulRpm", { n: num.format(body.successful_rpm) }));
-  return <span className="tabular-nums">{parts.join(" · ") || t("policies.emptyNoLimit")}</span>;
+  return (
+    <span>
+      {windows
+        .map((w) => `${w.amount} / ${t(`policies.period.${w.period}` as MessageKey)}`)
+        .join(" · ")}
+    </span>
+  );
 }
 
 function ToolAccessBodyView({ body }: { body: ToolAccessBody }) {
@@ -147,10 +136,33 @@ export function PolicyDetail() {
   const kindLabel: MessageKey =
     kind === "limit" ? "policyDetail.kind.limit" : kind === "budget" ? "policyDetail.kind.budget" : "policyDetail.kind.toolAccess";
   // `active` is absent (undefined) for a narrow reader, null for an
-  // inactive policy: the two must read differently.
+  // inactive policy: the two must read differently. Only the version
+  // records are withheld from a narrow reader; the definition is not.
   const canSeeVersions = policy.active !== undefined;
   const active = policy.active ?? null;
   const draft = policy.draft ?? null;
+  // The row-level values are the active version's for every reader, so they
+  // are what the definition renders from; null throughout means no active
+  // version, i.e. the policy enforces nothing.
+  const definition =
+    kind === "limit" ? (
+      [limit?.rpm, limit?.tpm, limit?.successful_rpm].some((v) => v != null) ? (
+        <PolicyDims p={limit as LimitPolicy} />
+      ) : null
+    ) : kind === "budget" ? (
+      budget?.windows ? <BudgetWindows windows={budget.windows} /> : null
+    ) : tool?.body ? (
+      <ToolAccessBodyView body={tool.body} />
+    ) : null;
+  const draftDefinition = !draft
+    ? null
+    : kind === "limit" ? (
+        <PolicyDims p={draft.body as LimitPolicyBody} />
+      ) : kind === "budget" ? (
+        <BudgetWindows windows={budget?.draft_windows ?? []} />
+      ) : (
+        <ToolAccessBodyView body={draft.body as ToolAccessBody} />
+      );
   const versions = detail.data?.versions ?? [];
 
   const loadImpact = async () => {
@@ -186,27 +198,25 @@ export function PolicyDetail() {
         <h3 className="mb-1 text-xs font-semibold uppercase tracking-[0.08em] text-ink-60">
           {t("policyDetail.definition")}
         </h3>
-        {!canSeeVersions ? (
-          <p className="text-sm text-slate-500">{t("policyDetail.versionsRestricted")}</p>
-        ) : active ? (
-          <div className="text-sm">
-            {kind === "limit" ? (
-              <LimitBody body={(active.body as LimitPolicyBody)} />
-            ) : kind === "budget" ? (
-              <span>
-                {(budget?.windows ?? [])
-                  .map((w) => `${w.amount} / ${t(`policies.period.${w.period}` as MessageKey)}`)
-                  .join(" · ") || t("policies.enforcesNothing")}
-              </span>
-            ) : (
-              <ToolAccessBodyView body={(active.body as ToolAccessBody)} />
+        {definition ? (
+          <div className="text-sm" data-testid="policy-definition">
+            {definition}
+            {active && (
+              <p className="mt-1 text-xs text-slate-400">
+                {t("policyDetail.versionActive", { n: active.version })}
+              </p>
             )}
-            <p className="mt-1 text-xs text-slate-400">
-              {t("policyDetail.versionActive", { n: active.version })}
-            </p>
           </div>
-        ) : (
+        ) : policy.attachments.length > 0 ? (
           <p className="text-sm text-amber-700">{t("policies.inertWarning")}</p>
+        ) : (
+          <p className="text-sm text-slate-500">{t("policies.enforcesNothing")}</p>
+        )}
+        {draftDefinition && draft && (
+          <div className="mt-2 text-sm text-amber-700" data-testid="policy-draft">
+            {t("policies.draftValues")} {draftDefinition}
+            <p className="mt-1 text-xs text-slate-400">v{draft.version}</p>
+          </div>
         )}
       </Card>
 

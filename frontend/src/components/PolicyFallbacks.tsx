@@ -54,10 +54,19 @@ function FallbackRow({
   // Re-seed when the server value changes (a peer pod, or our own save).
   useEffect(() => setSelected(value ?? ""), [value]);
   const dirty = selected !== (value ?? "");
+  // A pending choice whose policy was deactivated meanwhile (the list
+  // refetched and no longer offers it) must not be saved: it would store a
+  // fallback that enforces nothing. The server refuses it too; this keeps
+  // the button from offering a save that can only fail. Clearing ("") and an
+  // untouched stored value stay as they are.
+  const stale = dirty && selected !== "" && !names.includes(selected);
   // The stored fallback stays selectable even when it is no longer offered
   // (its policy was deactivated), so the select shows the truth instead of
   // silently reading "none".
-  const options = value && !names.includes(value) ? [value, ...names] : names;
+  const kept = [value, stale ? selected : null].filter(
+    (name): name is string => !!name && !names.includes(name),
+  );
+  const options = [...new Set([...kept, ...names])];
   const submit = async () => {
     setBusy(true);
     setError(null);
@@ -89,7 +98,12 @@ function FallbackRow({
         </Select>
       </label>
       <p className="mt-1 text-xs text-slate-400">{hint}</p>
-      {canWrite && dirty && (
+      {canWrite && stale && (
+        <p className="mt-1 text-xs text-amber-700" role="note">
+          {t("policies.fallbacks.pickActive")}
+        </p>
+      )}
+      {canWrite && dirty && !stale && (
         <Button type="button" disabled={busy} onClick={() => void submit()} className="mt-2">
           {busy ? t("common.loading") : t("policies.fallbacks.save")}
         </Button>

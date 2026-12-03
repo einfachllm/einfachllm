@@ -156,8 +156,9 @@ function CaseTwinWarning({ name, names }: { name: string; names: readonly string
 }
 
 /** The page an attachment scope links to, or null when it has none (a key,
- * member, alias, MCP server or A2A agent has no detail page of its own yet). */
-function attachmentHref(scope: string, id: string): string | null {
+ * member, alias, MCP server or A2A agent has no detail page of its own yet).
+ * Shared with the policy detail page. */
+export function attachmentHref(scope: string, id: string): string | null {
   switch (scope) {
     case "team":
       return `/teams/${encodeURIComponent(id)}`;
@@ -203,6 +204,7 @@ export function VersionedPolicyPanel<TBody, TRow extends PanelRow<TBody>>({
   dimsHeader,
   intro,
   dims,
+  bodyDims,
   emptyBody,
   renderEditor,
   renderDiff,
@@ -223,6 +225,10 @@ export function VersionedPolicyPanel<TBody, TRow extends PanelRow<TBody>>({
    * values are what a team-scoped reader gets (the version records are
    * omitted for them), so the cell must not read `active`. */
   dims: (row: TRow) => ReactNode;
+  /** The same cell for one version body: the draft line under a row. The
+   * row-level values above are always the active version's, so the draft
+   * must be rendered from its own body. */
+  bodyDims: (body: TBody) => ReactNode;
   emptyBody: () => TBody;
   renderEditor: (body: TBody, onChange: (body: TBody) => void, disabled: boolean) => ReactNode;
   renderDiff: (active: TBody | undefined, draft: TBody | undefined) => ReactNode;
@@ -408,7 +414,7 @@ export function VersionedPolicyPanel<TBody, TRow extends PanelRow<TBody>>({
                         {row.draft && (
                           <div className="mt-1 text-xs text-amber-700">
                             {t("policies.draftValues")}{" "}
-                            {dims({ ...row, active: row.draft, draft: null })}
+                            {bodyDims(row.draft.body)}
                           </div>
                         )}
                       </td>

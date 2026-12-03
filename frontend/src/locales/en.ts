@@ -1745,6 +1745,7 @@ export const en = {
   "policies.fallbacks.optOut":
     "A team opts its members out of the member fallbacks by naming \"unlimited\" as its member policy.",
   "policies.fallbacks.save": "Save",
+  "policies.fallbacks.pickActive": "This policy is no longer active — pick an active one or none.",
   "policies.nameRequired": "a name is required",
   // Built at runtime from an impact preview's `default_for` scopes.
   "policies.defaults.member": "team members",

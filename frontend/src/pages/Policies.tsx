@@ -189,7 +189,7 @@ function AccessMatrix() {
 /** A blank body: every rate dimension null. */
 const EMPTY_BODY: LimitPolicyBody = { ...emptyRateDims() };
 
-function PolicyDims({ p }: { p: Pick<LimitPolicyBody, "rpm" | "tpm" | "successful_rpm"> }) {
+export function PolicyDims({ p }: { p: Pick<LimitPolicyBody, "rpm" | "tpm" | "successful_rpm"> }) {
   const t = useT();
   const parts: string[] = [];
   if (p.rpm != null) parts.push(t("policies.dimRpm", { n: num.format(p.rpm) }));
@@ -318,7 +318,7 @@ function ToolDiffTable({
 
 // The active body as the list shows it: the sections' pattern counts, with
 // the deny lists called out — they are the point of the kind.
-function ToolDims({ body }: { body: ToolAccessBody | null }) {
+export function ToolDims({ body }: { body: ToolAccessBody | null }) {
   const t = useT();
   if (!body) return <span className="text-xs text-slate-400">{t("policies.enforcesNothing")}</span>;
   const parts: string[] = [];
@@ -389,6 +389,7 @@ function LimitPolicies() {
         </>
       }
       dims={(row) => <PolicyDims p={row} />}
+      bodyDims={(body) => <PolicyDims p={body} />}
       emptyBody={() => ({ ...EMPTY_BODY })}
       renderEditor={(body, onChange, disabled) => (
         <BodyForm body={body} onChange={onChange} disabled={disabled} />
@@ -428,6 +429,7 @@ function ToolAccessPolicies() {
       dimsHeader={t("policies.th.rules")}
       intro={<p>{t("policies.toolIntro")}</p>}
       dims={(row) => <ToolDims body={row.body} />}
+      bodyDims={(body) => <ToolDims body={body} />}
       emptyBody={() => ({})}
       renderEditor={(body, onChange, disabled) => (
         <ToolAccessEditor body={body} onChange={onChange} disabled={disabled} />

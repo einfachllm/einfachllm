@@ -144,7 +144,7 @@ async function fixture(t, permissions = adminPermissions) {
     }
     if (pathname === "/admin/api/policies") {
       const withVersions = state.permissionReach["policies:read"]?.everything ?? false;
-      const version = (n, status) => ({ version: n, status, body: {}, hash: `h${n}`, parent_version: null,
+      const version = (n, status, body = {}) => ({ version: n, status, body, hash: `h${n}`, parent_version: null,
         created_by: "admin", created_at: "2026-01-01T00:00:00Z", activated_by: status === "active" ? "admin" : null,
         activated_at: status === "active" ? "2026-01-01T00:00:00Z" : null });
       const record = (id, active, draft) => ({ id, name: id, description: null, rpm: 60, tpm: null, cost: null,
@@ -154,7 +154,7 @@ async function fixture(t, permissions = adminPermissions) {
         roles: { member: {} }, rate_limits: [], budgets: state.budgets ?? [],
         limit_policies: [
           record("pol-active", version(1, "active"), null),
-          record("pol-draft", null, version(1, "draft")),
+          record("pol-draft", null, version(1, "draft", { rpm: 5 })),
           record("pol-idle", null, null),
         ],
         budget_policies: [
@@ -257,8 +257,11 @@ test("the limit policy list says which policies enforce nothing and flags a refe
   await row("pol-idle").getByText("Referenced, but enforces nothing: no active version.", { exact: true }).waitFor();
   assert.equal(await row("pol-active").getByText("not active", { exact: true }).count(), 0);
   assert.equal(await row("pol-active").getByRole("note").count(), 0);
-  // A pending draft shows next to the live values.
-  await row("pol-draft").getByText("draft:").waitFor();
+  // A pending draft shows next to the live values — its own values, not a
+  // second copy of the active ones (the row's top-level rpm is 60).
+  const draftLine = row("pol-draft").getByText("draft:");
+  await draftLine.waitFor();
+  assert.match(await draftLine.textContent(), /draft:\s*5 req\/min/);
   // The selected policy is marked in the list.
   await row("pol-idle").locator("div.font-mono").click();
   assert.equal(await row("pol-idle").getAttribute("aria-selected"), "true");
@@ -315,6 +318,9 @@ test("a team-scoped reader's policy page sends no per-policy read", { timeout: 3
   const f = await fixture(t, { "policies:read": "team" });
   await f.open("/policies/pol-active");
   await f.page.getByRole("heading", { name: "pol-active" }).waitFor();
+  // The definition is not withheld: it comes from the list row, which a
+  // team-scoped reader gets in full. Only the version records are withheld.
+  assert.equal(await f.page.getByTestId("policy-definition").textContent(), "60 req/min");
   assert.ok((await f.page.getByText("versions", { exact: false }).count()) > 0);
   assert.equal(f.state.reads.filter(p => p === "/admin/api/policies/pol-active").length, 0);
   assert.deepEqual(f.errors, []);
