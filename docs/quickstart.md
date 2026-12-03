@@ -16,9 +16,8 @@ key — the gateway routes to LLMs, it does not host weights itself.
 
 You need two things:
 
-1. **A machine to run the gateway on.** Linux for the one-command install, or
-   any machine with Docker (the release archives are built for Linux; on macOS
-   and Windows use Docker).
+1. **A machine to run the gateway on.** Linux or macOS for the one-command
+   install, Windows with the release `.zip`, or any machine with Docker.
 2. **A model to talk to** — one of:
    - a local [Ollama](https://ollama.com) with at least one model pulled
      (`ollama pull llama3.2`), or
@@ -39,7 +38,7 @@ Pick the option that matches your environment:
 
 | Option | Choose it when | Database |
 | --- | --- | --- |
-| [A: Local app](#option-a-local-app-fastest-single-machine-sqlite) | You want to try it on your own Linux machine | SQLite (a file) |
+| [A: Local app](#option-a-local-app-fastest-single-machine-sqlite) | You want to try it on your own Linux, macOS or Windows machine | SQLite (a file) |
 | [B: Standalone Docker container](#option-b-standalone-docker-container-fastest-with-docker-no-repo-checkout) | You have Docker (also on macOS/Windows) and want to try it | SQLite (a file) |
 | [C: Docker Compose](#option-c-docker-compose-recommended-for-teams-postgres) | You are setting up a pilot for a team | Postgres |
 
@@ -47,16 +46,35 @@ If unsure, start with A or B; you can move to C or Kubernetes later.
 
 ### Option A: Local app (fastest, single machine, SQLite)
 
-On Linux, install the checksum-verified release archive (no root, into
-`~/.local`) and start:
+On Linux or macOS, install the checksum-verified release archive (no root,
+into `~/.local`) and start:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/einfachllm/einfachllm/main/install.sh | sh
 einfachllm serve
 ```
 
+On Windows, download `einfachllm-<version>-windows-x86_64.zip` (or
+`-aarch64.zip`) and `SHA256SUMS` from the
+[latest release](https://github.com/einfachllm/einfachllm/releases/latest),
+check the hash, unpack the zip and start the gateway from its folder:
+
+```powershell
+(Get-FileHash .\einfachllm-<version>-windows-x86_64.zip -Algorithm SHA256).Hash  # compare with SHA256SUMS
+Expand-Archive .\einfachllm-<version>-windows-x86_64.zip -DestinationPath $env:LOCALAPPDATA\einfachllm
+& "$env:LOCALAPPDATA\einfachllm\einfachllm-<version>-windows-x86_64\einfachllm.exe" serve
+```
+
+Keep `einfachllm.exe` next to its `static\` folder: that is where it finds the
+admin console. On Windows the `master-key` file has no unix mode; the folder's
+ACL protects it, which for the default data directory under `%APPDATA%` is your
+own profile, so keep a custom `--data-dir` just as private. Provider keys pasted
+into the console are stored encrypted in the database (the owner-only local
+secret directory is a unix feature), and a config reload is
+`POST /admin/reload` (there is no `SIGHUP`).
+
 On first run, `einfachllm serve` creates a per-user data directory, generates a
-master key file (`master-key`, mode `0600`), migrates SQLite, detects local
+master key file (`master-key`, mode `0600` on Linux and macOS), migrates SQLite, detects local
 Ollama models (or `MISTRAL_API_KEY` if set), mints one initial `ein_…` API key
 (printed once in the terminal), and opens the admin UI at
 `http://127.0.0.1:8000/admin/app`. Later starts leave existing files untouched.
@@ -111,7 +129,8 @@ or scaling, see [Docker Compose overlays](operations.md#docker-compose-overlays)
 ## 2. Find your Master Key and sign in
 
 For security, `einfachllm serve` **never prints the master key to stdout** — it
-writes it to a private `0600` file and prints only the file path in the startup
+writes it to a file (mode `0600` on Linux and macOS; on Windows the data
+directory's ACL protects it) and prints only the file path in the startup
 banner.
 
 Where to read your master key:
@@ -122,6 +141,10 @@ Where to read your master key:
   cat ~/.local/share/einfachllm/master-key
   # macOS
   cat ~/Library/Application\ Support/einfachllm/master-key
+  ```
+  ```powershell
+  # Windows
+  Get-Content $env:APPDATA\einfachllm\master-key
   ```
 - **Standalone Docker container:** read the file inside the container (unless you passed `-e EINFACHLLM_MASTER_KEY=...`):
   ```bash
