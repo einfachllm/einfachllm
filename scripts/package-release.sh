@@ -18,6 +18,7 @@
 #                  when the host cannot run it)
 #   --out-dir D    default: dist
 #   --skip-smoke   do not start the packaged gateway (scripts/smoke-release.mjs)
+#   --require-smoke  fail instead of warning when this host cannot run the build
 #   --sums-only    skip the build, rewrite SHA256SUMS for the archives in out-dir
 #
 # Needs: cargo, node + npm (Node 22+), tar, sha256sum or shasum; on Windows
@@ -30,6 +31,7 @@ out_dir="$root/dist"
 version=
 target=
 smoke=1
+require_smoke=0
 sums_only=0
 allow_mismatch=0
 
@@ -43,9 +45,10 @@ while [ $# -gt 0 ]; do
         --target) need_arg "$@"; target="$2"; shift 2 ;;
         --out-dir) need_arg "$@"; out_dir="$2"; shift 2 ;;
         --skip-smoke) smoke=0; shift ;;
+        --require-smoke) require_smoke=1; shift ;;
         --sums-only) sums_only=1; shift ;;
         --allow-version-mismatch) allow_mismatch=1; shift ;;
-        -h | --help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h | --help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown option: $1 (see --help)" ;;
     esac
 done
@@ -197,6 +200,8 @@ if [ "$smoke" = 1 ]; then
     if [ "$host_runs" = 1 ]; then
         say "Smoke test (scripts/smoke-release.mjs)"
         node "$root/scripts/smoke-release.mjs" "$out_dir/$archive"
+    elif [ "$require_smoke" = 1 ]; then
+        die "this host cannot run $os-$arch, and --require-smoke forbids skipping the smoke test"
     else
         printf 'package-release: warning: this host cannot run %s; smoke test skipped\n' "$os-$arch" >&2
     fi
