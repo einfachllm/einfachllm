@@ -97,6 +97,9 @@ under **Changed** with a migration note.
   before 1970 now skips the purge; before, on Postgres, a cutoff before year
   1 failed every cycle. A rollup or archive `lag_seconds` (and rollup
   `interval_seconds`) too large to represent saturates instead of panicking.
+  A `Retry-After` HTTP date keeps chrono's accepted zone forms: jiff's
+  extra abbreviations and offsets of 24 hours or more are refused. A stats
+  query bounded at the range end no longer panics while rounding the hour.
 
 ## [0.3.0] - 2026-11-29
 

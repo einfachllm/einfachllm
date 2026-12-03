@@ -12686,6 +12686,24 @@ async fn golden(postgres: bool) {
             master.clone(),
             None,
         ),
+        // Timestamp text at jiff's range end and beyond it: chrono accepted
+        // these; the strict parsers must too, and the text must not move a
+        // byte between backends. A shape jiff alone would take (+24:00) is
+        // still refused.
+        case(
+            "stats-summary-far-future-since",
+            "GET",
+            "/admin/api/stats/summary?since=9999-12-31T23:59:59Z",
+            master.clone(),
+            None,
+        ),
+        case(
+            "stats-summary-offset-past-a-day-refused",
+            "GET",
+            "/admin/api/stats/summary?since=2026-09-02T10:00:00%2B24:00",
+            master.clone(),
+            None,
+        ),
         // Every model group the cases produced, not the ten busiest.
         case(
             "stats-top-models",

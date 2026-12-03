@@ -49,7 +49,9 @@ fn ceil_hour(at: jiff::Timestamp) -> jiff::Timestamp {
     if floored == at {
         floored
     } else {
-        floored + jiff::SignedDuration::from_hours(1)
+        // A client may ask for `since=9999-12-31`, which reads as
+        // `Timestamp::MAX`; `+` would panic there, as chrono never did.
+        crate::clock::add_hours(floored, 1)
     }
 }
 
@@ -1000,6 +1002,16 @@ mod tests {
 
     fn at(s: &str) -> jiff::Timestamp {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn a_bound_at_the_last_instant_does_not_overflow_the_next_hour() {
+        // A client can send `since=9999-12-31`, which reads as the range end
+        // rather than a parse failure. Ceil must not panic there.
+        assert_eq!(ceil_hour(jiff::Timestamp::MAX), jiff::Timestamp::MAX);
+        let s = split(Some(jiff::Timestamp::MAX), None, at("2026-03-02T12:00:00Z"));
+        assert_eq!(s.rollup_hi, None);
+        assert_eq!(s.raw_ranges, vec![(Some(jiff::Timestamp::MAX), None)]);
     }
 
     #[test]

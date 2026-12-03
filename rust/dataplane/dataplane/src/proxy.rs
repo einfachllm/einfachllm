@@ -1312,11 +1312,71 @@ fn parse_retry_after(value: &str) -> Option<Duration> {
     if let Ok(secs) = value.trim().parse::<u64>() {
         return Some(Duration::from_secs(secs));
     }
-    let at = jiff::fmt::rfc2822::DateTimeParser::new()
-        .parse_timestamp(value.trim())
-        .ok()?;
+    let at = parse_http_date(value.trim())?;
     let delta = at.duration_since(jiff::Timestamp::now());
     Some(Duration::from_secs(delta.as_secs().max(0) as u64))
+}
+
+/// RFC 2822 date as chrono accepted it. jiff's `rfc2822` parser is more
+/// permissive: it accepts zone abbreviations chrono rejected (`UTC`, `JST`,
+/// `CET`, arbitrary names — any unknown abbreviation reads as UTC), and
+/// numeric offsets up to `±25:59` where chrono stopped at `±23:59`.
+/// `Retry-After` is client-controlled: keep the old contract by checking
+/// the zone against chrono's set, then build the instant from jiff's parsed
+/// civil fields and that offset — jiff otherwise silently reads offsets of
+/// 24 hours or more and unknown zone names as UTC.
+fn parse_http_date(value: &str) -> Option<jiff::Timestamp> {
+    const NAMED_ZONES: &[(&str, i32)] = &[
+        ("GMT", 0),
+        ("UT", 0),
+        ("Z", 0),
+        ("EST", -5),
+        ("EDT", -4),
+        ("CST", -6),
+        ("CDT", -5),
+        ("MST", -7),
+        ("MDT", -6),
+        ("PST", -8),
+        ("PDT", -7),
+    ];
+    let zone = value.rsplit_once(' ').map(|(_, zone)| zone)?;
+    let offset_seconds = if zone.starts_with('+') || zone.starts_with('-') {
+        // RFC 2822's numeric zone is `±HHMM`, without a colon — a form
+        // chrono accepted; jiff's colon-bearing `±HH:MM` was refused there.
+        let hours = zone.get(1..3)?.parse::<i32>().ok()?;
+        let minutes = zone.get(3..5)?.parse::<i32>().ok()?;
+        if zone.len() != 5 || hours > 23 || minutes > 59 {
+            return None;
+        }
+        let seconds = hours * 3_600 + minutes * 60;
+        if zone.starts_with('-') {
+            -seconds
+        } else {
+            seconds
+        }
+    } else if zone.len() == 1 {
+        // RFC 2822's military zones: any single letter but `J` is a
+        // zero offset; chrono rejected `J`.
+        if !zone.as_bytes()[0].is_ascii_alphabetic() || zone.eq_ignore_ascii_case("j") {
+            return None;
+        }
+        0
+    } else {
+        NAMED_ZONES
+            .iter()
+            .find(|(name, _)| zone.eq_ignore_ascii_case(name))
+            .map(|(_, hours)| *hours * 3_600)?
+    };
+    // jiff's own parser gives us the date and clock fields; only its zone
+    // handling is stricter here. The shape check above keeps every offset
+    // within chrono's ±23:59 range.
+    let parsed = jiff::fmt::rfc2822::DateTimeParser::new()
+        .parse_zoned_datetime(value)
+        .ok()?;
+    jiff::tz::Offset::from_seconds(offset_seconds)
+        .ok()?
+        .to_timestamp(parsed.datetime())
+        .ok()
 }
 
 /// Exponential backoff with equal jitter: a random wait between half and all
@@ -7667,6 +7727,38 @@ pub(crate) mod tests {
         );
         let ahead = parse_retry_after("Thu, 31 Dec 2099 23:59:59 GMT").unwrap();
         assert!(ahead > Duration::from_secs(365 * 24 * 3600));
+    }
+
+    #[test]
+    fn retry_after_http_dates_keep_chronos_zone_contract() {
+        // Every form chrono accepted still parses: named North American and
+        // UTC zones, single-letter military zones, and numeric offsets up to
+        // ±23:59 (a past date means no wait).
+        let past = |zone: &str| {
+            let value = format!("Tue, 15 Nov 1994 12:45:26 {zone}");
+            parse_retry_after(&value)
+        };
+        for zone in [
+            "GMT", "gmt", "UT", "Z", "EST", "EDT", "CST", "CDT", "MST", "MDT", "PST", "PDT", "A",
+            "I", "K", "Y", "+2359", "-2359", "+0000",
+        ] {
+            assert_eq!(past(zone), Some(Duration::ZERO), "{zone}");
+        }
+        // jiff extras: zone names chrono did not know (read as UTC), an
+        // `UTC` alias, and numeric offsets past ±23:59.
+        for zone in [
+            "UTC", "JST", "CET", "MEST", "abc", "J", "+2400", "+2500", "-2400", "+9959",
+        ] {
+            assert_eq!(past(zone), None, "{zone}");
+        }
+        assert_eq!(
+            parse_retry_after("Tue, 15 Nov 94 12:45:26 GMT"),
+            Some(Duration::ZERO)
+        );
+        assert_eq!(
+            parse_retry_after("Tue, 15 Nov 1994 12:45 GMT"),
+            Some(Duration::ZERO)
+        );
     }
 
     #[test]

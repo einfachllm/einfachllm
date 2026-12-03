@@ -48548,6 +48548,51 @@
     },
     "upstream_calls": 0
   },
+  "stats-summary-far-future-since": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-stats-summary-far-future-since",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "requests": 0,
+      "tokens": 0,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cached_tokens": 0,
+      "cache_write_tokens": 0,
+      "reasoning_tokens": 0,
+      "cost": 0.0,
+      "tool_calls": 0,
+      "avg_latency_ms": "<volatile>",
+      "avg_ttft_ms": "<volatile>",
+      "local_savings": 0.0,
+      "tokens_local": 0,
+      "tokens_cloud": 0,
+      "errors": 0,
+      "error_rate": 0.0
+    },
+    "upstream_calls": 0
+  },
+  "stats-summary-offset-past-a-day-refused": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-stats-summary-offset-past-a-day-refused",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "invalid datetime",
+        "type": "error",
+        "request_id": "golden-stats-summary-offset-past-a-day-refused"
+      }
+    },
+    "upstream_calls": 0
+  },
   "stats-summary-team": {
     "status": 200,
     "headers": {
