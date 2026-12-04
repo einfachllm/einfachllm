@@ -151,6 +151,9 @@ pub struct Sums {
     pub tokens_local: i64,
     pub tokens_cloud: i64,
     pub errors: i64,
+    pub response_cache_hits: i64,
+    pub response_cache_saved_tokens: i64,
+    pub response_cache_saved_cost: f64,
 }
 
 impl Sums {
@@ -171,6 +174,9 @@ impl Sums {
         self.tokens_local += other.tokens_local;
         self.tokens_cloud += other.tokens_cloud;
         self.errors += other.errors;
+        self.response_cache_hits += other.response_cache_hits;
+        self.response_cache_saved_tokens += other.response_cache_saved_tokens;
+        self.response_cache_saved_cost += other.response_cache_saved_cost;
     }
 
     fn from_row(row: &dyn RowLike) -> Sums {
@@ -191,10 +197,13 @@ impl Sums {
             tokens_local: row.opt_i64("tokens_local").unwrap_or(0),
             tokens_cloud: row.opt_i64("tokens_cloud").unwrap_or(0),
             errors: row.opt_i64("errors").unwrap_or(0),
+            response_cache_hits: row.opt_i64("response_cache_hits").unwrap_or(0),
+            response_cache_saved_tokens: row.opt_i64("response_cache_saved_tokens").unwrap_or(0),
+            response_cache_saved_cost: row.opt_f64("response_cache_saved_cost").unwrap_or(0.0),
         }
     }
 
-    /// The summary's sixteen fields, averaged last: `avg_latency_ms` over the
+    /// The summary's nineteen fields, averaged last: `avg_latency_ms` over the
     /// success count, `avg_ttft_ms` over the rows that carried a TTFT.
     pub fn to_json(&self) -> serde_json::Value {
         serde_json::json!({
@@ -222,6 +231,9 @@ impl Sums {
             "tokens_cloud": self.tokens_cloud,
             "errors": self.errors,
             "error_rate": super::error_rate(self.requests, self.errors),
+            "response_cache_hits": self.response_cache_hits,
+            "response_cache_saved_tokens": self.response_cache_saved_tokens,
+            "response_cache_saved_cost": self.response_cache_saved_cost,
         })
     }
 }
@@ -290,9 +302,13 @@ fn raw_summary_sql(db: &Db, filters: &[String]) -> String {
            THEN usage_logs.tokens_in + usage_logs.tokens_out ELSE 0 END), 0) AS tokens_local, \
          coalesce(sum(CASE WHEN usage_logs.provider_type = 'cloud' \
            THEN usage_logs.tokens_in + usage_logs.tokens_out ELSE 0 END), 0) AS tokens_cloud, \
-         coalesce(sum(CASE WHEN usage_logs.status = 'error' THEN 1 ELSE 0 END), 0) AS errors \
+         coalesce(sum(CASE WHEN usage_logs.status = 'error' THEN 1 ELSE 0 END), 0) AS errors, \
+         coalesce(sum({hits}), 0) AS response_cache_hits, \
+         coalesce(sum(usage_logs.response_cache_saved_tokens), 0) AS response_cache_saved_tokens, \
+         coalesce(sum(usage_logs.response_cache_saved_cost), 0.0) AS response_cache_saved_cost \
          FROM usage_logs WHERE {}",
-        where_clause(&parts)
+        where_clause(&parts),
+        hits = super::cache_hit_count(db, "usage_logs.response_cache_hit"),
     )
 }
 
@@ -316,7 +332,10 @@ fn rollup_summary_sql(filters: &[String]) -> String {
          coalesce(sum(r.local_savings), 0.0) AS local_savings, \
          coalesce(sum(r.tokens_local), 0) AS tokens_local, \
          coalesce(sum(r.tokens_cloud), 0) AS tokens_cloud, \
-         coalesce(sum(CASE WHEN r.status = 'error' THEN r.requests ELSE 0 END), 0) AS errors \
+         coalesce(sum(CASE WHEN r.status = 'error' THEN r.requests ELSE 0 END), 0) AS errors, \
+         coalesce(sum(r.response_cache_hits), 0) AS response_cache_hits, \
+         coalesce(sum(r.response_cache_saved_tokens), 0) AS response_cache_saved_tokens, \
+         coalesce(sum(r.response_cache_saved_cost), 0.0) AS response_cache_saved_cost \
          FROM usage_rollup_hourly r WHERE {}",
         where_clause(filters)
     )
@@ -362,7 +381,7 @@ impl Scope {
     }
 }
 
-/// `rollup.summary`: the sixteen-field summary, rollup-merged.
+/// `rollup.summary`: the nineteen-field summary, rollup-merged.
 pub async fn summary(
     db: &Db,
     since: Option<DateTime<Utc>>,

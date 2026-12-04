@@ -146,6 +146,13 @@ export interface StatsSummary {
   // `requests` above counts successes only; `errors` is separate.
   errors: number;
   error_rate: number;
+  // Requests the gateway's response cache answered itself (they count in
+  // `requests` above, with no tokens and no cost), and what the replayed
+  // answers cost when a provider first produced them. Absent on older
+  // gateways.
+  response_cache_hits?: number;
+  response_cache_saved_tokens?: number;
+  response_cache_saved_cost?: number;
 }
 
 export interface TimeseriesPoint {

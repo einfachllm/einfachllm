@@ -32,6 +32,15 @@ pub fn is_served(db: &Db) -> &'static str {
     }
 }
 
+/// A row answered from the response cache, as a 0/1 for `sum`: the flag is
+/// a BOOLEAN, which Postgres will not add up.
+pub fn cache_hit_count(db: &Db, column: &str) -> String {
+    match db {
+        Db::Sqlite(_) => format!("CASE WHEN {column} IS 1 THEN 1 ELSE 0 END"),
+        Db::Postgres(_) => format!("CASE WHEN {column} IS true THEN 1 ELSE 0 END"),
+    }
+}
+
 /// `_HAS_DECODE`: a row that streamed and spent measurable time decoding.
 pub const HAS_DECODE: &str =
     "usage_logs.ttft_ms IS NOT NULL AND usage_logs.latency_ms > usage_logs.ttft_ms";
@@ -87,7 +96,8 @@ pub fn bucket_expr(db: &Db, bucket: &str) -> String {
     }
 }
 
-/// The 16-field summary, in the gateway's order.
+/// The summary: sixteen fields in the gateway's order, then the three
+/// response-cache figures.
 pub fn summary_json(row: &dyn RowLike) -> serde_json::Value {
     let requests = row.opt_i64("requests").unwrap_or(0);
     let errors = row.opt_i64("errors").unwrap_or(0);
@@ -108,10 +118,13 @@ pub fn summary_json(row: &dyn RowLike) -> serde_json::Value {
         "tokens_cloud": row.opt_i64("tokens_cloud").unwrap_or(0),
         "errors": errors,
         "error_rate": error_rate(requests, errors),
+        "response_cache_hits": row.opt_i64("response_cache_hits").unwrap_or(0),
+        "response_cache_saved_tokens": row.opt_i64("response_cache_saved_tokens").unwrap_or(0),
+        "response_cache_saved_cost": row.opt_f64("response_cache_saved_cost").unwrap_or(0.0),
     })
 }
 
-/// `queries.summary`: one row of sixteen aggregates over the served rows the
+/// `queries.summary`: one row of nineteen aggregates over the served rows the
 /// caller can see.
 pub fn summary_sql(db: &Db, filters: &[String]) -> String {
     let served = is_served(db);
@@ -138,9 +151,13 @@ pub fn summary_sql(db: &Db, filters: &[String]) -> String {
            THEN usage_logs.tokens_in + usage_logs.tokens_out ELSE 0 END), 0) AS tokens_local, \
          coalesce(sum(CASE WHEN usage_logs.provider_type = 'cloud' \
            THEN usage_logs.tokens_in + usage_logs.tokens_out ELSE 0 END), 0) AS tokens_cloud, \
-         coalesce(sum(CASE WHEN usage_logs.status = 'error' THEN 1 ELSE 0 END), 0) AS errors \
+         coalesce(sum(CASE WHEN usage_logs.status = 'error' THEN 1 ELSE 0 END), 0) AS errors, \
+         coalesce(sum({hits}), 0) AS response_cache_hits, \
+         coalesce(sum(usage_logs.response_cache_saved_tokens), 0) AS response_cache_saved_tokens, \
+         coalesce(sum(usage_logs.response_cache_saved_cost), 0.0) AS response_cache_saved_cost \
          FROM usage_logs WHERE {}",
-        where_parts.join(" AND ")
+        where_parts.join(" AND "),
+        hits = cache_hit_count(db, "usage_logs.response_cache_hit"),
     )
 }
 

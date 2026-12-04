@@ -1241,6 +1241,9 @@ impl RequestCtx {
             // Set by the finalizer that fills the tokens in, when it had to
             // fall back to the request estimate.
             estimated: false,
+            response_cache_hit: false,
+            response_cache_saved_tokens: 0,
+            response_cache_saved_cost: 0.0,
             ts: self.ts,
         }
     }
@@ -4298,6 +4301,16 @@ async fn serve_cached(
         "hit",
         Some((stored.tokens_in + stored.tokens_out, stored.cost)),
     );
+    // A hit is a served request: its usage row has no provider, no tokens
+    // and no cost, and carries what the replayed answer cost when it was
+    // first served — the dashboard's "saved by the response cache".
+    let mut event = ctx.event(None, "success", Some(200), stream);
+    event.latency_ms = ctx.started.elapsed().as_millis() as i64;
+    event.finish_reason = Some("stop".to_owned());
+    event.response_cache_hit = true;
+    event.response_cache_saved_tokens = stored.tokens_in + stored.tokens_out;
+    event.response_cache_saved_cost = stored.cost;
+    state.meter.record(event);
     // A key or team that opted in to content audit keeps a record of every
     // covered request, a hit included: the prompt and the answer served from
     // storage. No provider was asked, so no upstream model, protocol or
