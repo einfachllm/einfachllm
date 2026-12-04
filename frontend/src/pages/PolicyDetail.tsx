@@ -5,6 +5,8 @@ import {
   api,
   type BudgetPolicy,
   type BudgetWindow,
+  type CacheBody,
+  type CachePolicy,
   type LimitPolicy,
   type LimitPolicyBody,
   type PolicyAttachment,
@@ -20,6 +22,7 @@ import {
 } from "../components/VersionedPolicyPanel";
 import { Card, Empty, rowStaticCls, Th, THead } from "../components/ui";
 import { PolicyDims } from "./Policies";
+import { useCacheSummary } from "../components/CachePolicySelect";
 import { useT, type MessageKey } from "../lib/i18n";
 
 // One policy, whole: its definition, its versions, where it is attached and
@@ -34,7 +37,7 @@ import { useT, type MessageKey } from "../lib/i18n";
 // carries each policy's attachments, and — for all-scope readers — the
 // version records), the per-policy read (the full history) and the impact
 // preview. No new backend route.
-type Kind = "limit" | "budget" | "tool_access";
+type Kind = "limit" | "budget" | "tool_access" | "cache";
 
 function AttachmentRow({ a }: { a: PolicyAttachment }) {
   const t = useT();
@@ -102,9 +105,12 @@ function PolicyDetailView({ id }: { id: string }) {
   // a team-scoped reader never sends a read that can only be refused, and
   // keeps the definition + attachments from the list above.
   const listed = list.data
-    ? [...list.data.limit_policies, ...list.data.budget_policies, ...list.data.tool_access_policies].find(
-        (p) => p.id === id,
-      )
+    ? [
+        ...list.data.limit_policies,
+        ...list.data.budget_policies,
+        ...list.data.tool_access_policies,
+        ...(list.data.cache_policies ?? []),
+      ].find((p) => p.id === id)
     : undefined;
   const detail = useQuery({
     queryKey: ["policy", id],
@@ -115,6 +121,7 @@ function PolicyDetailView({ id }: { id: string }) {
   const [impact, setImpact] = useState<PolicyImpact | null>(null);
   const [impactError, setImpactError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const cacheSummary = useCacheSummary();
 
   if (list.isLoading) return <p className="text-sm text-slate-500">{t("common.loading")}</p>;
   if (list.isError)
@@ -124,10 +131,12 @@ function PolicyDetailView({ id }: { id: string }) {
   const limit = data?.limit_policies.find((p) => p.id === id);
   const budget = data?.budget_policies.find((p) => p.id === id);
   const tool = data?.tool_access_policies.find((p) => p.id === id);
-  const policy = (limit ?? budget ?? tool) as
+  const cache = data?.cache_policies?.find((p) => p.id === id);
+  const policy = (limit ?? budget ?? tool ?? cache) as
     | LimitPolicy
     | BudgetPolicy
     | ToolAccessPolicy
+    | CachePolicy
     | undefined;
   if (!policy) {
     return (
@@ -139,9 +148,15 @@ function PolicyDetailView({ id }: { id: string }) {
       </div>
     );
   }
-  const kind: Kind = limit ? "limit" : budget ? "budget" : "tool_access";
+  const kind: Kind = limit ? "limit" : budget ? "budget" : tool ? "tool_access" : "cache";
   const kindLabel: MessageKey =
-    kind === "limit" ? "policyDetail.kind.limit" : kind === "budget" ? "policyDetail.kind.budget" : "policyDetail.kind.toolAccess";
+    kind === "limit"
+      ? "policyDetail.kind.limit"
+      : kind === "budget"
+        ? "policyDetail.kind.budget"
+        : kind === "cache"
+          ? "policyDetail.kind.cache"
+          : "policyDetail.kind.toolAccess";
   // `active` is absent (undefined) for a narrow reader, null for an
   // inactive policy: the two must read differently. Only the version
   // records are withheld from a narrow reader; the definition is not.
@@ -158,6 +173,8 @@ function PolicyDetailView({ id }: { id: string }) {
       ) : null
     ) : kind === "budget" ? (
       budget?.windows ? <BudgetWindows windows={budget.windows} /> : null
+    ) : kind === "cache" ? (
+      cache?.body ? <span>{cacheSummary(cache.body)}</span> : null
     ) : tool?.body ? (
       <ToolAccessBodyView body={tool.body} />
     ) : null;
@@ -167,6 +184,8 @@ function PolicyDetailView({ id }: { id: string }) {
         <PolicyDims p={draft.body as LimitPolicyBody} />
       ) : kind === "budget" ? (
         <BudgetWindows windows={budget?.draft_windows ?? []} />
+      ) : kind === "cache" ? (
+        <span>{cacheSummary(draft.body as CacheBody)}</span>
       ) : (
         <ToolAccessBodyView body={draft.body as ToolAccessBody} />
       );

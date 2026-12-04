@@ -1784,6 +1784,7 @@ export const de: Record<MessageKey, string> = {
   "policyDetail.kind.limit": "Rate-Richtlinie",
   "policyDetail.kind.budget": "Budget-Richtlinie",
   "policyDetail.kind.toolAccess": "Tool-Zugriffsrichtlinie",
+  "policyDetail.kind.cache": "Antwort-Cache-Richtlinie",
   "policyDetail.definition": "Definition",
   "policyDetail.versionActive": "aktive Version v{n}",
   "policyDetail.versionsRestricted":
@@ -1848,6 +1849,30 @@ export const de: Record<MessageKey, string> = {
 
   // Tool access policies (who may use which approved MCP tools)
   "policies.tab.toolAccess": "Tool-Zugriff",
+  "policies.tab.cache": "Antwort-Cache",
+  "policies.noCachePolicies": "Noch keine Cache-Richtlinien.",
+  "policies.th.cache": "Caching",
+  "policies.cacheIntroShort":
+    "Liefert eine gespeicherte Antwort, wenn ein Team oder Key exakt dieselbe Chat-Anfrage erneut sendet – ohne Aufruf beim Provider. Gecacht wird erst, wenn eine Richtlinie einem Team oder Key zugewiesen ist.",
+  "policies.cacheIntro":
+    "Gespeichert werden nur nicht gestreamte Einzelantworten, die regulär endeten (ohne Tool-Aufrufe), verschlüsselt in der Datenbank. Der Schlüssel umfasst Modell, Nachrichten (Leerraum und Groß-/Kleinschreibung im Benutzertext ignoriert) und Generierungseinstellungen. Antworten gelten pro Key oder für alle Keys des Teams, nie teamübergreifend. Cache-Control: no-cache überspringt das Nachschlagen, no-store zusätzlich das Speichern. Ein Key mit \"off\" nimmt sich von der Team-Richtlinie aus.",
+  "cache.label": "Antwort-Cache",
+  "cache.none": "— kein Caching —",
+  "cache.inheritNone": "— Team-Einstellung: kein Caching —",
+  "cache.inheritTeam": "— Team-Einstellung: {name} —",
+  "cache.off": "aus (Team-Richtlinie abwählen)",
+  "cache.summary": "{ttl} gültig, bis zu {max} Antworten, pro {share}",
+  "cache.shareKey": "Key",
+  "cache.shareTeam": "Team",
+  "cache.ttl": "Antworten behalten (Sekunden)",
+  "cache.maxEntries": "Max. Antworten",
+  "cache.share": "Geteilt von",
+  "cache.purgeKey": "Gespeicherte Antworten dieses Keys löschen",
+  "cache.purgeTeam": "Gespeicherte Antworten des Teams löschen",
+  "cache.purged": "{n} gespeicherte Antworten entfernt.",
+  "keyDetail.cache": "Antwort-Cache",
+  "keyDetail.cacheHint":
+    "Ohne Zuweisung gilt die Cache-Richtlinie des Teams. Wählen Sie \"aus\" für Anwendungen, deren Prompts personenbezogene Daten enthalten.",
   "policies.toolIntro":
     "Benannte, versionierte Regeln dafür, wer welche freigegebenen MCP-Tools aufrufen darf. Org- und Team-Zuweisungen sind Obergrenzen — jede muss einen Aufruf erlauben; Key, Benutzer oder der Bereichs-Standard liefern die persönliche Ebene (erste Übereinstimmung gewinnt). Deny schlägt Allow; ein fehlender Abschnitt schränkt nichts ein, eine leere Allow-Liste erlaubt nichts. Speichern schreibt einen Entwurf; Aktivieren tauscht die ausgelieferte Version.",
   "policies.noToolPolicies": "Noch keine Tool-Zugriffsrichtlinien.",

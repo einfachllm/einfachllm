@@ -526,6 +526,9 @@ export interface ApiKeyRow {
   // The tool-access policy attached to the key (personal layer); null = the
   // user attachment or the tool_access scope default applies.
   tool_policy: string | null;
+  // The key's response-cache attachment: a cache policy name, "off" (opt out
+  // of the team's policy), or null (the team's setting applies).
+  cache_policy?: string | null;
   spend: number;
   allow_non_eu: boolean;
   ip_allowlist: string[];
@@ -707,6 +710,8 @@ export interface Team {
   guardrail_policy: string | null;
   // The team-wide tool-access ceiling; null = no ceiling of its own.
   tool_policy: string | null;
+  // The team's response-cache policy; null = nothing is cached.
+  cache_policy?: string | null;
   allowed_models: string[];
   // The money windows: `budget` policy references, one for the team and one
   // for its members.
@@ -966,6 +971,46 @@ export interface ToolAccessPolicy {
   created_at?: string;
 }
 
+// The `cache` policy kind: exact-match response caching for a team or a key.
+// `share: "key"` keeps answers per application key; `"team"` shares them
+// across the team's keys. Answers never cross teams.
+export type CacheShare = "key" | "team";
+
+export interface CacheBody {
+  ttl_seconds: number;
+  max_entries: number;
+  share: CacheShare;
+}
+
+export interface CacheVersion extends Omit<ToolAccessVersion, "body"> {
+  body: CacheBody;
+}
+
+export interface CacheRecord extends Omit<ToolAccessRecord, "active" | "draft"> {
+  active: CacheVersion | null;
+  draft: CacheVersion | null;
+}
+
+export interface CacheDetail {
+  policy: CacheRecord;
+  versions: CacheVersion[];
+}
+
+export interface CachePolicy {
+  id: string;
+  name: string;
+  description: string | null;
+  body: CacheBody | null;
+  attachments: PolicyAttachment[];
+  active?: CacheVersion | null;
+  draft?: CacheVersion | null;
+  created_by?: string;
+  created_at?: string;
+}
+
+// The reserved key attachment that opts a key out of its team's cache policy.
+export const CACHE_OFF = "off";
+
 // The effective-access view: which attachment won each layer, and every
 // catalog tool with the layer that decided it.
 export interface ToolAccessLayer {
@@ -1048,6 +1093,9 @@ export interface PoliciesResponse {
   // a caller without a key or user attachment inherits.
   tool_access_policies: ToolAccessPolicy[];
   tool_access_default: string | null;
+  // The response-cache policies with the teams and keys that attach them
+  // (absent from servers older than the cache policy kind).
+  cache_policies?: CachePolicy[];
   guardrail_policies: GuardrailPolicy[];
   // Effective access matrix: role -> {permission: scope} (builtin + custom).
   roles: Record<string, Record<string, string>>;
@@ -1977,7 +2025,7 @@ export const api = {
     request<PolicyDetail>(`/admin/api/policies/${encodeURIComponent(id)}`),
   createPolicy: (
     body: { name: string; description?: string | null; kind?: string } & Partial<LimitPolicyBody> &
-      ToolAccessBody & { windows?: BudgetWindow[] },
+      ToolAccessBody & { windows?: BudgetWindow[] } & Partial<CacheBody>,
   ) =>
     request<LimitPolicyRecord & { warnings?: string[] }>("/admin/api/policies", {
       method: "POST",
@@ -1988,7 +2036,8 @@ export const api = {
     body:
       | LimitPolicyBody
       | ({ kind: "tool_access" } & ToolAccessBody)
-      | { kind: "budget"; windows: BudgetWindow[] },
+      | { kind: "budget"; windows: BudgetWindow[] }
+      | ({ kind: "cache" } & CacheBody),
   ) =>
     request<{ policy_id: string; version: LimitPolicyVersion; warnings?: string[] }>(
       `/admin/api/policies/${encodeURIComponent(id)}/draft`,
@@ -2045,6 +2094,22 @@ export const api = {
     request<{ id: string; tool_policy: string | null }>(
       `/admin/api/${scope}/${encodeURIComponent(id)}/tool-policy`,
       { method: "PUT", body: JSON.stringify({ policy }) },
+    ),
+  cachePolicy: (id: string) =>
+    request<CacheDetail>(`/admin/api/policies/${encodeURIComponent(id)}`),
+  // Attach (or detach with null) a cache policy. Teams need policies:write
+  // with reach on the team; keys need team-wide keys:write and also accept
+  // CACHE_OFF.
+  attachCachePolicy: (scope: "teams" | "keys", id: string, policy: string | null) =>
+    request<{ id: string; cache_policy: string | null }>(
+      `/admin/api/${scope}/${encodeURIComponent(id)}/cache-policy`,
+      { method: "PUT", body: JSON.stringify({ policy }) },
+    ),
+  // Drop stored answers: a team's all, or the ones a key keeps on its own.
+  purgeResponseCache: (scope: "teams" | "keys", id: string) =>
+    request<{ id: string; removed: number }>(
+      `/admin/api/${scope}/${encodeURIComponent(id)}/response-cache`,
+      { method: "DELETE" },
     ),
   keyMcpAccess: (id: string) =>
     request<McpAccessResponse>(`/admin/api/keys/${encodeURIComponent(id)}/mcp-access`),

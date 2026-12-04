@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import {
   api,
+  type CacheBody,
+  type CachePolicy,
   type GuardrailPolicy,
   type GuardrailStepView,
   type LimitPolicy,
@@ -10,10 +12,11 @@ import {
   type ToolAccessPolicy,
 } from "../api";
 import { BudgetsTab } from "../components/BudgetsTab";
+import { ttlText, useCacheSummary } from "../components/CachePolicySelect";
 import { ToolAccessEditor } from "../components/ToolAccessEditor";
 import { PolicyFallbacks } from "../components/PolicyFallbacks";
 import { AttachmentBadge, VersionedPolicyPanel } from "../components/VersionedPolicyPanel";
-import { Card, Input, rowCls, Th, THead } from "../components/ui";
+import { Card, Field, Input, rowCls, Select, Th, THead } from "../components/ui";
 import { num } from "../lib/format";
 import { useT, type MessageKey } from "../lib/i18n";
 import { diffRows, emptyRateDims, RATE_DIM_ROWS } from "../lib/policyDimRows";
@@ -343,13 +346,16 @@ export function ToolDims({ body }: { body: ToolAccessBody | null }) {
 // the dims cell and the diff rows differ here.
 // ---------------------------------------------------------------------------
 
-/** Every policy name across the three kinds, for the case-twin warning. Names
- * are unique across kinds, so all three lists are candidates. */
+/** Every policy name across the kinds, for the case-twin warning. Names are
+ * unique across kinds, so every list is a candidate. */
 function allPolicyNames(data: Awaited<ReturnType<typeof api.policies>> | undefined): string[] {
   if (!data) return [];
-  return [...data.limit_policies, ...data.budget_policies, ...data.tool_access_policies].map(
-    (p) => p.name,
-  );
+  return [
+    ...data.limit_policies,
+    ...data.budget_policies,
+    ...data.tool_access_policies,
+    ...(data.cache_policies ?? []),
+  ].map((p) => p.name);
 }
 
 function LimitPolicies() {
@@ -449,7 +455,142 @@ function ToolAccessPolicies() {
   );
 }
 
-const TABS = ["limits", "toolAccess", "budget", "guardrails", "access"] as const;
+// The cache body editor: TTL in seconds, the per-scope entry cap, and who
+// shares the stored answers. The server enforces the bounds and says which.
+function CacheBodyForm({
+  body,
+  onChange,
+  disabled,
+}: {
+  body: CacheBody;
+  onChange: (body: CacheBody) => void;
+  disabled: boolean;
+}) {
+  const t = useT();
+  const int = (v: string) => (v === "" ? 0 : Math.trunc(Number(v)));
+  return (
+    <div className="grid max-w-xl grid-cols-1 gap-3 sm:grid-cols-3">
+      <Field label={t("cache.ttl")}>
+        <Input
+          type="number"
+          min={60}
+          value={body.ttl_seconds}
+          disabled={disabled}
+          onChange={(e) => onChange({ ...body, ttl_seconds: int(e.target.value) })}
+        />
+      </Field>
+      <Field label={t("cache.maxEntries")}>
+        <Input
+          type="number"
+          min={1}
+          value={body.max_entries}
+          disabled={disabled}
+          onChange={(e) => onChange({ ...body, max_entries: int(e.target.value) })}
+        />
+      </Field>
+      <Field label={t("cache.share")}>
+        <Select
+          value={body.share}
+          disabled={disabled}
+          onChange={(e) => onChange({ ...body, share: e.target.value === "team" ? "team" : "key" })}
+        >
+          <option value="key">{t("cache.shareKey")}</option>
+          <option value="team">{t("cache.shareTeam")}</option>
+        </Select>
+      </Field>
+    </div>
+  );
+}
+
+function CacheDiffTable({
+  active,
+  draft,
+}: {
+  active: CacheBody | undefined;
+  draft: CacheBody | undefined;
+}) {
+  const t = useT();
+  const rows: { label: string; text: (b: CacheBody | undefined) => string }[] = [
+    { label: t("cache.ttl"), text: (b) => (b ? ttlText(b.ttl_seconds) : "—") },
+    { label: t("cache.maxEntries"), text: (b) => (b ? num.format(b.max_entries) : "—") },
+    {
+      label: t("cache.share"),
+      text: (b) => (b ? (b.share === "team" ? t("cache.shareTeam") : t("cache.shareKey")) : "—"),
+    },
+  ];
+  return (
+    <div className="mt-3">
+      <p className="mb-1 text-xs font-medium text-slate-500">{t("policies.diffTitle")}</p>
+      <table className="w-full text-xs">
+        <thead className="text-left text-[11px] uppercase tracking-[0.08em] text-ink-60">
+          <tr>
+            <th className="py-1 pr-3 font-normal"> </th>
+            <th className="py-1 pr-3 font-normal">{t("policies.diffActive")}</th>
+            <th className="py-1 font-normal">{t("policies.diffDraft")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.label} className="border-t border-line-soft">
+              <td className="py-1 pr-3 text-slate-500">{row.label}</td>
+              <td className="py-1 pr-3 font-mono">{row.text(active)}</td>
+              <td className="py-1 font-mono">{row.text(draft)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function CachePolicies() {
+  const t = useT();
+  const session = useQuery({ queryKey: ["session"], queryFn: api.session });
+  const canWrite = "policies:write" in (session.data?.permissions ?? {});
+  const list = useQuery({ queryKey: ["policies"], queryFn: api.policies });
+  const policies = list.data?.cache_policies ?? [];
+  const canManage = policies.some((p) => p.active !== undefined);
+  const names = allPolicyNames(list.data);
+  const summary = useCacheSummary();
+
+  return (
+    <VersionedPolicyPanel<CacheBody, CachePolicy>
+      rows={policies}
+      ops={{
+        fetchDetail: api.cachePolicy,
+        create: (name, description, body) =>
+          api.createPolicy({ name, description, kind: "cache", ...body }),
+        saveDraft: (id, body) => api.savePolicyDraft(id, { kind: "cache", ...body }),
+        activate: api.activatePolicy,
+        deactivate: api.deactivatePolicy,
+        impact: (id) => api.policyImpact(id),
+        names: () => names,
+      }}
+      canManage={canManage}
+      canWrite={canWrite}
+      emptyText={t("policies.noCachePolicies")}
+      dimsHeader={t("policies.th.cache")}
+      intro={
+        <>
+          <p>{t("policies.cacheIntroShort")}</p>
+          <details className="mt-1">
+            <summary className="cursor-pointer text-accent">{t("policies.more")}</summary>
+            <p className="mt-1">{t("policies.cacheIntro")}</p>
+          </details>
+        </>
+      }
+      dims={(row) => <span className="text-xs">{summary(row.body)}</span>}
+      bodyDims={(body) => <span className="text-xs">{summary(body)}</span>}
+      emptyBody={() => ({ ttl_seconds: 3600, max_entries: 1000, share: "key" })}
+      renderEditor={(body, onChange, disabled) => (
+        <CacheBodyForm body={body} onChange={onChange} disabled={disabled} />
+      )}
+      renderDiff={(active, draft) => <CacheDiffTable active={active} draft={draft} />}
+    />
+  );
+}
+
+const TABS = ["limits", "toolAccess", "cache", "budget", "guardrails", "access"] as const;
 type Tab = (typeof TABS)[number];
 
 export function Policies() {
@@ -480,6 +621,9 @@ export function Policies() {
         <button className={tabCls(tab === "toolAccess")} onClick={() => setTab("toolAccess")}>
           {t("policies.tab.toolAccess")}
         </button>
+        <button className={tabCls(tab === "cache")} onClick={() => setTab("cache")}>
+          {t("policies.tab.cache")}
+        </button>
         <button className={tabCls(tab === "budget")} onClick={() => setTab("budget")}>
           {t("policies.tab.budget")}
         </button>
@@ -494,6 +638,8 @@ export function Policies() {
         <LimitPolicies />
       ) : tab === "toolAccess" ? (
         <ToolAccessPolicies />
+      ) : tab === "cache" ? (
+        <CachePolicies />
       ) : tab === "budget" ? (
         <BudgetsTab />
       ) : tab === "guardrails" ? (
@@ -501,12 +647,12 @@ export function Policies() {
       ) : (
         <AccessMatrix />
       )}
-      {/* The fallbacks belong to the policy tabs; the guardrail and access
-          tabs have no scope default of their own. Each picker offers only
+      {/* The fallbacks belong to the policy tabs; the guardrail, access and
+          cache tabs have no scope default of their own (caching is opt-in). Each picker offers only
           policies with an active version — an inactive one as a fallback
           would enforce nothing. (`active` is undefined for a team-scoped
           reader, who cannot write here anyway, so they still see the list.) */}
-      {tab !== "guardrails" && tab !== "access" && (
+      {tab !== "guardrails" && tab !== "access" && tab !== "cache" && (
         <PolicyFallbacks
           limitNames={(list.data?.limit_policies ?? []).filter((p) => p.active !== null).map((p) => p.name)}
           budgetNames={(list.data?.budget_policies ?? []).filter((p) => p.windows != null).map((p) => p.name)}

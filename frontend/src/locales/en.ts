@@ -1760,6 +1760,7 @@ export const en = {
   "policyDetail.kind.limit": "limit policy",
   "policyDetail.kind.budget": "budget policy",
   "policyDetail.kind.toolAccess": "tool access policy",
+  "policyDetail.kind.cache": "response cache policy",
   "policyDetail.definition": "Definition",
   "policyDetail.versionActive": "active version v{n}",
   "policyDetail.versionsRestricted":
@@ -1824,6 +1825,30 @@ export const en = {
 
   // Tool access policies (who may use which approved MCP tools)
   "policies.tab.toolAccess": "Tool access",
+  "policies.tab.cache": "Response cache",
+  "policies.noCachePolicies": "No cache policies yet.",
+  "policies.th.cache": "caching",
+  "policies.cacheIntroShort":
+    "Replays a stored answer when a team or key sends exactly the same chat request again, without calling the provider. Nothing is cached until a policy is attached to a team or key.",
+  "policies.cacheIntro":
+    "Only non-streamed single answers that finished normally (no tool calls) are stored, encrypted in the database. The key covers the model, the messages (whitespace and case of user text ignored) and the generation settings. Answers are kept per key or shared across the team's keys, never across teams. Send Cache-Control: no-cache to skip the lookup, no-store to skip storing too. A key set to \"off\" opts out of its team's policy.",
+  "cache.label": "Response cache",
+  "cache.none": "— no caching —",
+  "cache.inheritNone": "— team setting: no caching —",
+  "cache.inheritTeam": "— team setting: {name} —",
+  "cache.off": "off (opt out of the team's policy)",
+  "cache.summary": "kept {ttl}, up to {max} answers, per {share}",
+  "cache.shareKey": "key",
+  "cache.shareTeam": "team",
+  "cache.ttl": "Keep answers (seconds)",
+  "cache.maxEntries": "Max. answers",
+  "cache.share": "Shared by",
+  "cache.purgeKey": "Clear this key's stored answers",
+  "cache.purgeTeam": "Clear the team's stored answers",
+  "cache.purged": "{n} stored answers removed.",
+  "keyDetail.cache": "Response cache",
+  "keyDetail.cacheHint":
+    "Unset, the team's cache policy applies. Choose \"off\" for an application whose prompts carry personal data.",
   "policies.toolIntro":
     "Named, versioned rules for who may call which approved MCP tools. Org and team attachments are ceilings — every one must permit a call; the key, the user or the scope default supplies the personal layer (first match wins). Deny beats allow; an absent section restricts nothing, an empty allow list permits nothing. Saving writes a draft; activating swaps the served version.",
   "policies.noToolPolicies": "No tool access policies yet.",

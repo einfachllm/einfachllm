@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError, api, currencySymbol, hasTeamReach, type Team } from "../api";
 import { usePolicySummaries } from "../components/PolicyPickers";
+import { CachePolicySelect, canChangeCache } from "../components/CachePolicySelect";
 import { ToolPolicySelect } from "../components/ToolPolicySelect";
 import { Card, Empty, Kpi, rowCls, Seg, Tag, Th, THead } from "../components/ui";
 import { num, useMoney } from "../lib/format";
@@ -348,6 +349,16 @@ export function TeamDetail() {
                   />
                 </div>
               )}
+              {/* Response caching is opt-in per team: its own attach route
+                  (policies:write with reach on the team), applied at once. */}
+              <div className="mt-3 max-w-sm">
+                <CachePolicySelect
+                  scope="teams"
+                  id={tm.id}
+                  value={tm.cache_policy}
+                  canWrite={canChangeCache(session.data, "teams", tm.id)}
+                />
+              </div>
             </Card>
             <Card>
               <div className="mb-2 flex items-center justify-between">
