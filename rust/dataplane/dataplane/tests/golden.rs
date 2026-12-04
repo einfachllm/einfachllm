@@ -1597,6 +1597,17 @@ async fn observe_guided_setup(
             master(),
             None,
         ),
+        // `enduser` is no longer a role name: only `member` is.
+        case(
+            "user-create-enduser-role-refused",
+            "POST",
+            "/admin/api/users",
+            master(),
+            Some(
+                json!({"id": "enduser-role", "org": "login-case", "type": "human",
+                        "email": "enduser-role@login-case.example", "role": "enduser"}),
+            ),
+        ),
         case(
             "login-case-user-mixed",
             "POST",
@@ -1669,6 +1680,7 @@ async fn observe_guided_setup(
     assert_eq!(observed["sso-team-create"]["status"], 201);
     assert_eq!(observed["sso-team-duplicate-group"]["status"], 409);
     assert_eq!(observed["sso-team-bad-role"]["status"], 422);
+    assert_eq!(observed["user-create-enduser-role-refused"]["status"], 422);
     assert_eq!(observed["sso-team-replace"]["status"], 200);
     // SSO-only for people: with access.login.password off (which needs an
     // sso block), password, passkey and invite are refused before any
@@ -6514,7 +6526,7 @@ async fn observe_high_risk_audit(
             "org": "golden",
             "type": "human",
             "email": "h56@golden.example",
-            "role": "enduser",
+            "role": "member",
         }))
         .send()
         .await
@@ -6947,7 +6959,7 @@ async fn observe_low_risk_audit(
                     "org": "golden",
                     "type": "human",
                     "email": "deployment@golden.example",
-                    "role": "enduser",
+                    "role": "member",
                 })),
             ),
         )
@@ -6962,7 +6974,7 @@ async fn observe_low_risk_audit(
             "org": "golden",
             "type": "human",
             "email": "l10-user@golden.example",
-            "role": "enduser",
+            "role": "member",
         }))
         .send()
         .await
@@ -7181,7 +7193,7 @@ async fn observe_medium_risk_audit(
             })
     };
 
-    // Provision a dedicated self-service enduser (`m5-user`) in `gated-team`
+    // Provision a dedicated self-service member (`m5-user`) in `gated-team`
     // for M-4, M-5, M-11, and M-12 checks.
     let resp = client
         .post(format!("{base}/admin/api/users"))
@@ -7191,7 +7203,7 @@ async fn observe_medium_risk_audit(
             "org": "golden",
             "type": "human",
             "email": "m5-user@golden.example",
-            "role": "enduser",
+            "role": "member",
         }))
         .send()
         .await

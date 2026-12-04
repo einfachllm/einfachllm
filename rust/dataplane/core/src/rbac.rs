@@ -15,7 +15,7 @@
 //!
 //! A role is a `permission -> scope` map: the built-in matrix below is the
 //! single source of truth for `admin`, `finops`, `team_admin`, `auditor`,
-//! `enduser` (+ the `member` alias); `settings.custom_roles` adds config
+//! `member`; `settings.custom_roles` adds config
 //! defined roles, validated by [`validate_custom_roles`] against the scope
 //! table. A user carries one base role plus optional **per-team** roles;
 //! [`Principal::reach`] answers the only question endpoints need — *which
@@ -210,7 +210,7 @@ fn retired_permission(permission: &str) -> Option<&'static str> {
 }
 
 /// Grants of the built-in roles (all read-only unless noted), keyed by the
-/// `Role` config value. `member` is the historical alias of `enduser`.
+/// `Role` config value.
 /// `master` (the master key) is NOT here — it is granted every permission at
 /// `all` in code (see [`Principal::base_grants`]).
 fn builtin_grants(role: &str) -> Option<Grants> {
@@ -274,7 +274,7 @@ fn builtin_grants(role: &str) -> Option<Grants> {
             // "Who spent what" is an audit question; read-only, like the rest.
             set(Permission::CostsRead, Scope::All);
         }
-        "enduser" | "member" => {
+        "member" => {
             set(Permission::KeysRead, Scope::Own);
             set(Permission::KeysWrite, Scope::Own);
             set(Permission::CostsRead, Scope::Own);
@@ -1000,8 +1000,8 @@ mod tests {
     }
 
     #[test]
-    fn enduser_is_own_scoped() {
-        let p = user("enduser", &["t"]);
+    fn member_is_own_scoped() {
+        let p = user("member", &["t"]);
         assert_eq!(p.scope_for(Permission::KeysWrite), Some(Scope::Own));
         assert_eq!(p.scope_for(Permission::CostsRead), Some(Scope::Own));
         assert_eq!(p.scope_for(Permission::CatalogRead), Some(Scope::All));
@@ -1010,11 +1010,9 @@ mod tests {
     }
 
     #[test]
-    fn member_is_treated_as_enduser() {
-        assert_eq!(
-            user("member", &["t"]).grants(),
-            user("enduser", &["t"]).grants()
-        );
+    fn enduser_is_not_a_builtin_role() {
+        assert!(!is_builtin_role("enduser"));
+        assert!(grants_for_role("enduser", &Vec::new()).is_none());
     }
 
     #[test]
@@ -1141,7 +1139,7 @@ mod tests {
             "model_manager".to_string(),
             vec![("config:write".to_string(), "all".to_string())],
         )];
-        assert!(grants_for_role("enduser", &custom_roles).is_some());
+        assert!(grants_for_role("member", &custom_roles).is_some());
         let compiled = grants_for_role("model_manager", &custom_roles).unwrap();
         assert_eq!(compiled, grants(&[(Permission::ConfigWrite, Scope::All)]));
         assert!(grants_for_role("ghost", &custom_roles).is_none());
@@ -1175,14 +1173,7 @@ mod tests {
     #[test]
     fn builtin_matrix_obeys_the_scope_table() {
         // The static roles must satisfy the same rule custom roles are held to.
-        for role in [
-            "admin",
-            "finops",
-            "team_admin",
-            "auditor",
-            "enduser",
-            "member",
-        ] {
+        for role in ["admin", "finops", "team_admin", "auditor", "member"] {
             for (permission, scope) in builtin_grants(role).unwrap() {
                 assert!(
                     permission_scopes(permission).contains(&scope),
@@ -1248,11 +1239,11 @@ mod tests {
 
     #[test]
     fn own_base_plus_team_override_is_a_union() {
-        // enduser everywhere, team_admin in `a`: all of `a`, plus own keys in `b`.
+        // member everywhere, team_admin in `a`: all of `a`, plus own keys in `b`.
         let p = Principal {
             kind: PrincipalKind::User,
             user_id: Some("u".into()),
-            role: Some("enduser".into()),
+            role: Some("member".into()),
             teams: vec!["a".into(), "b".into()],
             team_grants: [(
                 "a".to_string(),
@@ -1278,7 +1269,7 @@ mod tests {
         let p = Principal {
             kind: PrincipalKind::User,
             user_id: Some("u".into()),
-            role: Some("enduser".into()),
+            role: Some("member".into()),
             teams: vec!["a".into()],
             team_grants: [("a".to_string(), compiled)].into(),
             ..Principal::default()
@@ -1309,7 +1300,7 @@ mod tests {
             p.reach(Permission::KeysRead).teams,
             BTreeSet::from(["platform".into()])
         );
-        assert!(p.reach(Permission::KeysRead).own); // base enduser grant still applies
+        assert!(p.reach(Permission::KeysRead).own); // base member grant still applies
     }
 
     #[test]
@@ -1533,11 +1524,10 @@ mod tests {
 
     #[test]
     fn own_scoped_roles_are_assignable_per_team() {
-        // `member`/`enduser` carry `own` grants (personal key rights) and the
+        // `member` carries `own` grants (personal key rights) and the
         // two global read-only exceptions — no team-wide authority, so they can
         // ride on a membership and demote a broader base role.
         validate_team_role("member", &builtin_grants("member").unwrap()).unwrap();
-        validate_team_role("enduser", &builtin_grants("enduser").unwrap()).unwrap();
     }
 
     #[test]

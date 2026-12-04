@@ -5842,14 +5842,7 @@ pub struct Config {
     pub a2a: A2aConfig,
 }
 
-pub const ROLE_VALUES: &[&str] = &[
-    "admin",
-    "member",
-    "enduser",
-    "finops",
-    "team_admin",
-    "auditor",
-];
+pub const ROLE_VALUES: &[&str] = &["admin", "member", "finops", "team_admin", "auditor"];
 
 /// `Config._cross_file_refs`, over already-validated sections.
 pub fn cross_file_refs(config: &Config, input: &Value) -> Result<(), VErrs> {
