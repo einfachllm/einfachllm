@@ -304,7 +304,8 @@ fn raw_summary_sql(db: &Db, filters: &[String]) -> String {
            THEN usage_logs.tokens_in + usage_logs.tokens_out ELSE 0 END), 0) AS tokens_cloud, \
          coalesce(sum(CASE WHEN usage_logs.status = 'error' THEN 1 ELSE 0 END), 0) AS errors, \
          coalesce(sum({hits}), 0) AS response_cache_hits, \
-         coalesce(sum(usage_logs.response_cache_saved_tokens), 0) AS response_cache_saved_tokens, \
+         CAST(coalesce(sum(usage_logs.response_cache_saved_tokens), 0) AS BIGINT) \
+           AS response_cache_saved_tokens, \
          coalesce(sum(usage_logs.response_cache_saved_cost), 0.0) AS response_cache_saved_cost \
          FROM usage_logs WHERE {}",
         where_clause(&parts),
@@ -333,8 +334,9 @@ fn rollup_summary_sql(filters: &[String]) -> String {
          coalesce(sum(r.tokens_local), 0) AS tokens_local, \
          coalesce(sum(r.tokens_cloud), 0) AS tokens_cloud, \
          coalesce(sum(CASE WHEN r.status = 'error' THEN r.requests ELSE 0 END), 0) AS errors, \
-         coalesce(sum(r.response_cache_hits), 0) AS response_cache_hits, \
-         coalesce(sum(r.response_cache_saved_tokens), 0) AS response_cache_saved_tokens, \
+         CAST(coalesce(sum(r.response_cache_hits), 0) AS BIGINT) AS response_cache_hits, \
+         CAST(coalesce(sum(r.response_cache_saved_tokens), 0) AS BIGINT) \
+           AS response_cache_saved_tokens, \
          coalesce(sum(r.response_cache_saved_cost), 0.0) AS response_cache_saved_cost \
          FROM usage_rollup_hourly r WHERE {}",
         where_clause(filters)

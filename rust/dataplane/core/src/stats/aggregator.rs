@@ -204,7 +204,8 @@ async fn aggregate(
          coalesce(sum(CASE WHEN usage_logs.provider_type = 'cloud' \
            THEN usage_logs.tokens_in + usage_logs.tokens_out ELSE 0 END), 0) AS tokens_cloud, \
          coalesce(sum({hits}), 0) AS response_cache_hits, \
-         coalesce(sum(usage_logs.response_cache_saved_tokens), 0) AS response_cache_saved_tokens, \
+         CAST(coalesce(sum(usage_logs.response_cache_saved_tokens), 0) AS BIGINT) \
+           AS response_cache_saved_tokens, \
          coalesce(sum(usage_logs.response_cache_saved_cost), 0.0) AS response_cache_saved_cost \
          FROM usage_logs \
          WHERE {served} AND usage_logs.ts >= {ts} AND usage_logs.ts < {ts} \

@@ -842,7 +842,12 @@ impl Meter {
     /// than `TURN_GAP_MAX_MS` measures nothing and stays `None`. In-process
     /// only: on another pod the previous turn is unknown and nothing is set.
     fn stamp_turn(&self, event: &mut UsageEvent) {
-        let (Some(session), Some(_)) = (&event.session_id, event.protocol) else {
+        // A served turn: a provider answered, or the response cache did.
+        let Some(session) = event
+            .session_id
+            .as_ref()
+            .filter(|_| event.protocol.is_some() || event.response_cache_hit)
+        else {
             return;
         };
         let key = (event.key_id.clone(), session.clone());
@@ -2500,6 +2505,19 @@ mod tests {
         mcp.tool_results = vec![outcome("srv__t", false, 1)];
         meter.stamp_turn(&mut mcp);
         assert_eq!(mcp.tool_results[0].duration_ms, None);
+
+        // A response-cache hit (no protocol either) is a served turn: its
+        // outcomes are timed, and the next turn is timed from its end.
+        let mut hit = turn(t0 + chrono::Duration::seconds(50), 100);
+        hit.protocol = None;
+        hit.response_cache_hit = true;
+        hit.tool_results = vec![outcome("read", false, 1)];
+        meter.stamp_turn(&mut hit);
+        assert_eq!(hit.tool_results[0].duration_ms, Some(50_000 - 30_000));
+        let mut after_hit = turn(t0 + chrono::Duration::milliseconds(50_600), 0);
+        after_hit.tool_results = vec![outcome("bash", false, 1)];
+        meter.stamp_turn(&mut after_hit);
+        assert_eq!(after_hit.tool_results[0].duration_ms, Some(500));
     }
 
     /// Outcomes land one `tool_results` row each, and an outcome-only event

@@ -153,7 +153,8 @@ pub fn summary_sql(db: &Db, filters: &[String]) -> String {
            THEN usage_logs.tokens_in + usage_logs.tokens_out ELSE 0 END), 0) AS tokens_cloud, \
          coalesce(sum(CASE WHEN usage_logs.status = 'error' THEN 1 ELSE 0 END), 0) AS errors, \
          coalesce(sum({hits}), 0) AS response_cache_hits, \
-         coalesce(sum(usage_logs.response_cache_saved_tokens), 0) AS response_cache_saved_tokens, \
+         CAST(coalesce(sum(usage_logs.response_cache_saved_tokens), 0) AS BIGINT) \
+           AS response_cache_saved_tokens, \
          coalesce(sum(usage_logs.response_cache_saved_cost), 0.0) AS response_cache_saved_cost \
          FROM usage_logs WHERE {}",
         where_parts.join(" AND "),
