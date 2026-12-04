@@ -24,6 +24,7 @@ one front door, on your own server, for all of your organization's AI traffic.
 | [secrets.md](secrets.md) | Supplying secrets via `${ENV_VAR}`, encrypted DB credentials, local store, or external secret managers |
 | [budgets-and-rate-limits.md](budgets-and-rate-limits.md) | Budget policies, RPM/TPM limit policies, enforcement semantics, and optional Redis sharing |
 | [guardrails.md](guardrails.md) | On-prem PII redaction/DLP, MCP tool-call guardrails, and gated SaaS moderation |
+| [response-cache.md](response-cache.md) | Opt-in exact-match response cache per team or key: cache policies, storage, purge, metrics |
 
 ## Access & identity
 

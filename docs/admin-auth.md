@@ -120,7 +120,11 @@ Selection data for writes does not depend on `tenancy:read`:
 - `GET /admin/api/key-options` requires `keys:write` and returns only selectable
   team IDs/names. With `?team_id=…`, it also returns eligible owner IDs for that
   team, excluding disabled users and users above the caller's credential-grant
-  ceiling. Own-scoped callers see only themselves as an owner.
+  ceiling. Own-scoped callers see only themselves as an owner. A caller with
+  team- or org-wide `keys:write` also gets `cache_policies` (`{name, body}`,
+  the cache policies a key can attach) and, with `?team_id=…` on a team in
+  that reach, `team_cache_policy` (the team's attachment, which a key
+  without one inherits) — the key's cache selector needs no `policies:read`.
 - `GET /admin/api/users/{id}/membership-options` requires `users:write` and
   returns writable teams in the selected user's organization. Existing
   memberships remain removable within reach; new memberships are offered when

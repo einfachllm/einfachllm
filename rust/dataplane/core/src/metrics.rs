@@ -135,6 +135,14 @@ struct Inner {
     /// `einfachllm_mcp_denied_total{reason}`: the MCP gateway's policy
     /// denials, by the audit action's reason slug.
     mcp_denied: BTreeMap<Vec<String>, u64>,
+    /// `einfachllm_response_cache_total{model,result}`: lookups that hit or
+    /// missed, and answers stored (`crate::response_cache`).
+    response_cache: BTreeMap<Vec<String>, u64>,
+    /// `einfachllm_response_cache_saved_tokens_total{model}` and
+    /// `…_saved_cost_total{model}`: what the stored answers cost when they
+    /// were first served, counted again on every hit that replayed them.
+    response_cache_saved_tokens: BTreeMap<Vec<String>, f64>,
+    response_cache_saved_cost: BTreeMap<Vec<String>, f64>,
     /// `einfachllm_mcp_catalog_tools{status}`: catalog rows by approval
     /// state, `[pending, approved, blocked]`, set on every catalog swap.
     mcp_catalog_tools: [i64; 3],
@@ -292,6 +300,26 @@ impl Metrics {
     pub fn record_mcp_denied(&self, reason: &str) {
         let mut inner = self.inner.lock().expect("metrics lock");
         *inner.mcp_denied.entry(vec![reason.to_owned()]).or_default() += 1;
+    }
+
+    /// One response-cache outcome for `model`: `hit`, `miss` or `stored`.
+    /// A hit also adds the tokens and cost the provider was not asked for.
+    pub fn record_response_cache(&self, model: &str, result: &str, saved: Option<(i64, f64)>) {
+        let mut inner = self.inner.lock().expect("metrics lock");
+        *inner
+            .response_cache
+            .entry(vec![model.to_owned(), result.to_owned()])
+            .or_default() += 1;
+        if let Some((tokens, cost)) = saved {
+            *inner
+                .response_cache_saved_tokens
+                .entry(vec![model.to_owned()])
+                .or_default() += tokens as f64;
+            *inner
+                .response_cache_saved_cost
+                .entry(vec![model.to_owned()])
+                .or_default() += cost;
+        }
     }
 
     /// The catalog's tool counts by status (`[pending, approved, blocked]`),
@@ -465,6 +493,42 @@ impl Metrics {
                 out,
                 "einfachllm_mcp_denied_total{{{}}} {count}",
                 labels_tag(key, &["reason"])
+            );
+        }
+        let _ = writeln!(
+            out,
+            "# HELP einfachllm_response_cache_total Response cache lookups (hit, miss) and stored answers.\n\
+             # TYPE einfachllm_response_cache_total counter"
+        );
+        for (key, count) in &inner.response_cache {
+            let _ = writeln!(
+                out,
+                "einfachllm_response_cache_total{{{}}} {count}",
+                labels_tag(key, &["model", "result"])
+            );
+        }
+        let _ = writeln!(
+            out,
+            "# HELP einfachllm_response_cache_saved_tokens_total Tokens served from the response cache instead of a provider.\n\
+             # TYPE einfachllm_response_cache_saved_tokens_total counter"
+        );
+        for (key, tokens) in &inner.response_cache_saved_tokens {
+            let _ = writeln!(
+                out,
+                "einfachllm_response_cache_saved_tokens_total{{{}}} {tokens}",
+                labels_tag(key, &["model"])
+            );
+        }
+        let _ = writeln!(
+            out,
+            "# HELP einfachllm_response_cache_saved_cost_total Provider cost avoided by response cache hits.\n\
+             # TYPE einfachllm_response_cache_saved_cost_total counter"
+        );
+        for (key, cost) in &inner.response_cache_saved_cost {
+            let _ = writeln!(
+                out,
+                "einfachllm_response_cache_saved_cost_total{{{}}} {cost}",
+                labels_tag(key, &["model"])
             );
         }
         // The catalog gauge renders unconditionally: zero is the meaningful

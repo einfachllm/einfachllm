@@ -377,11 +377,14 @@ budget / metering path as chat; failure statuses match
 
 ### Caching
 
-The gateway has no response cache, exact-match or semantic: every admitted
-request reaches a provider, and no answer is replayed from an earlier one. A
-response cache would have to store prompt and response content and share it
-between callers, which is at odds with the content-free default
-([compliance.md](compliance.md)).
+By default every admitted request reaches a provider. A team or key with a
+`cache` policy attached opts in to the **response cache**: an exact repeat of
+an earlier non-streamed `/v1/chat/completions` answer is replayed from the
+gateway's database, encrypted at rest, without calling the provider
+(`x-einfachllm-cache: hit|miss|bypass`; `Cache-Control: no-cache` /
+`no-store` opt out per request). Stored answers are content, a deliberate
+exception to the content-free default ([compliance.md](compliance.md)) that
+exists only where it was attached. See [response-cache.md](response-cache.md).
 
 Prompt caching is the provider's and works through the gateway:
 
@@ -679,8 +682,10 @@ service principal is settable from the admin UI. The same body parameter
 exists on `POST /admin/api/setup/provider`.
 
 ### Limit policies
-Versioned, database-backed policies of three kinds: `rate` (the default
-`kind`), `budget` and `tool_access`. A **rate** policy attaches by name from
+Versioned, database-backed policies of four kinds: `rate` (the default
+`kind`), `budget`, `tool_access` and `cache` (the response cache:
+`{ttl_seconds, max_entries, share: key|team}`, attached as `cache_policy` on a
+team or key — see [response-cache.md](response-cache.md)). A **rate** policy attaches by name from
 the entity (`limit_policy` on a team, org, model, alias, provider, MCP server
 or A2A agent; `member_limit_policy` on a team); its version body is
 `{rpm?, tpm?, successful_rpm?}` (`successful_rpm`: a soft per-minute ceiling
@@ -701,7 +706,7 @@ the list, all-scope `policies:read` for the version and impact reads,
 
 - `GET /admin/api/policies` — `{budgets, limit_policies, budget_policies,
   limit_policy_defaults: {member, member_budget}, tool_access_policies,
-  tool_access_default, guardrail_policies, roles}`: the
+  tool_access_default, cache_policies, guardrail_policies, roles}`: the
   budgets, the named policies and the RBAC matrix. (The former `rate_limits`
   list is gone: the per-model ceilings it showed are limit policies now.)
   Each policy carries its `id`,
@@ -715,7 +720,12 @@ the list, all-scope `policies:read` for the version and impact reads,
   definitions without the version records. Each `budget_policies` entry
   carries `origin` (`null`, `import`, `custom`), the active and draft
   `windows`, `is_default` (the member budget default) and its attachments —
-  org, model and provider attachments for all-scope readers only. `budgets` is
+  org, model and provider attachments for all-scope readers only. Each
+  `cache_policies` entry carries `id`, `name`, `description`, `body` (the
+  active `{ttl_seconds, max_entries, share}`, `null` without an active
+  version) and `attachments` with scope `team` or `key` — no `key_count`:
+  key attachments are listed one by one; all-scope readers also get
+  `active`, `draft`, `created_by` and `created_at`. `budgets` is
   the overview: one row per budgeted entity (`level` `org` / `team` / `member`
   / `model` / `provider`; a member row's `id` is `<team>/<user>` and carries
   `team_id`, `team_name`, `user_id`, `service_user`) with `policy`, `source`

@@ -74,6 +74,8 @@ Metrics (attributes: `model`, `provider`, `protocol`, `team`, `status`):
 | `einfachllm_errors_total` | counter (no `status` label — it would be the constant `error`) |
 | `einfachllm_tokens_total` (`direction`: `in`/`out`) | counter |
 | `einfachllm_cached_tokens_total` | counter |
+| `einfachllm_response_cache_total` (`model`, `result`: `hit`/`miss`/`stored`) | counter — the gateway's own response cache ([response-cache.md](response-cache.md)) |
+| `einfachllm_response_cache_saved_tokens_total` / `einfachllm_response_cache_saved_cost_total` (`model`) | counter — tokens and cost not spent again thanks to cache hits |
 | `einfachllm_cost_total` | counter (billed cost, in `runtime.currency` — default EUR) |
 | `einfachllm_request_duration_seconds` | histogram (buckets up to 600 s — sized for LLM latencies) |
 | `einfachllm_ttft_seconds` | histogram (streaming only: time to first token; buckets up to 60 s) |
@@ -84,8 +86,9 @@ Metrics (attributes: `model`, `provider`, `protocol`, `team`, `status`):
 | `einfachllm_sink_dropped_total` (`sink`) | counter — items this sink lost: rejected by a full or closed queue, abandoned by a flush that exhausted its retries, or rejected by an exporter delivery. Shutdown-drain timeouts are logged but are not added to this counter |
 | `einfachllm_stranded_spend` | gauge — billed cost (in `runtime.currency`, default EUR) counted against the lifetime budgets that no `usage_logs` row will ever carry: a flush that failed permanently, or an event a full or closed queue dropped before any flush saw it. Non-zero means the ledger and the budgets have diverged on this pod. These causes also bump `einfachllm_sink_dropped_total{sink="usage"}` (which does not tell them apart); queue failures additionally log at every power of two |
 
-The last three rows are **Prometheus-only**: the OTLP exporter defines ten
-instruments (`dataplane/src/otel.rs`) and neither sink series nor
+The two response-cache rows and the last three rows are **Prometheus-only**:
+the OTLP exporter defines ten instruments (`dataplane/src/otel.rs`) and
+neither the response-cache counters, the sink series nor
 `einfachllm_stranded_spend` is among them, so an OTLP-only deployment cannot
 alert on any of them.
 

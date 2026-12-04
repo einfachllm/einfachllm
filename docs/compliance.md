@@ -34,6 +34,13 @@ tokens. Audit events are content-free by construction — the payload the audit
 sink receives does not contain request/response bodies (see `AGENTS.md`:
 "Logging prompt or response content by default" is forbidden).
 
+The one place the gateway stores response content is the opt-in response
+cache ([response-cache.md](response-cache.md)): only for a team or key an
+admin attached a `cache` policy to, encrypted at rest, kept for the policy's
+TTL (an expired answer is no longer served and is deleted by the next
+successful ten-minute sweep while the gateway is running), and purgeable on
+demand. Nothing is stored without that attachment.
+
 ## Retention (`observability.audit.retention_days`)
 
 ```yaml
