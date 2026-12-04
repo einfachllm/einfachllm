@@ -4304,7 +4304,7 @@ async fn serve_cached(
     // A hit is a served request: its usage row has no provider, no tokens
     // and no cost, and carries what the replayed answer cost when it was
     // first served — the dashboard's "saved by the response cache".
-    let mut event = ctx.event(None, "success", Some(200), stream);
+    let mut event = ctx.event(None, "success", None, stream);
     event.latency_ms = ctx.started.elapsed().as_millis() as i64;
     event.finish_reason = Some("stop".to_owned());
     event.response_cache_hit = true;
