@@ -89,7 +89,8 @@ cache never lets a request skip a check. Then:
   fresh `created`, zero `usage` and the header `x-einfachllm-cache: hit`.
 - Output guardrails run on the replay.
 - No provider is called and no cost is booked: the budget hold is released
-  and no usage row is written. The request still counts toward `rpm` (and
+  and the usage row has no provider, no tokens and no cost, only what the
+  hit saved ([Metrics](#metrics)). The request still counts toward `rpm` (and
   keeps its pre-request prompt `tpm` reservation; completion tokens are not
   charged).
 - For a key or team with `audit_content`, the hit writes its inference-audit
