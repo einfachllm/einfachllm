@@ -628,7 +628,7 @@
       "total": 1,
       "items": [
         {
-          "id": 264,
+          "id": 269,
           "ts": "<instant>",
           "request_id": "golden-a2a-guard-result-block",
           "api_key_id": "<hex32>",
@@ -670,7 +670,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         }
       ]
     },
@@ -6336,7 +6339,10 @@
         "tokens_local": 384,
         "tokens_cloud": 1089523,
         "errors": 23,
-        "error_rate": 0.13450292397660818
+        "error_rate": 0.13450292397660818,
+        "response_cache_hits": 0,
+        "response_cache_saved_tokens": 0,
+        "response_cache_saved_cost": 0.0
       }
     },
     "upstream_calls": 0
@@ -13594,8 +13600,8 @@
       "db_ok": true,
       "db_dialect": "sqlite",
       "schema_status": "ok",
-      "db_revision": "a3c8e5f1d27b",
-      "head_revision": "a3c8e5f1d27b",
+      "db_revision": "b6d2f8a4c913",
+      "head_revision": "b6d2f8a4c913",
       "config_ok": true,
       "config_error": null,
       "master_key_configured": true,
@@ -22382,7 +22388,10 @@
         "tokens_local": 384,
         "tokens_cloud": 1093747,
         "errors": 24,
-        "error_rate": 0.11594202898550723
+        "error_rate": 0.11594202898550723,
+        "response_cache_hits": 0,
+        "response_cache_saved_tokens": 0,
+        "response_cache_saved_cost": 0.0
       },
       "budgets": [
         {
@@ -23067,7 +23076,7 @@
       "created_at": "<instant>",
       "last_used": "<instant>",
       "usage": {
-        "requests": 4,
+        "requests": 6,
         "tokens": 768,
         "tokens_in": 256,
         "tokens_out": 512,
@@ -23082,7 +23091,10 @@
         "tokens_local": 0,
         "tokens_cloud": 768,
         "errors": 0,
-        "error_rate": 0.0
+        "error_rate": 0.0,
+        "response_cache_hits": 2,
+        "response_cache_saved_tokens": 384,
+        "response_cache_saved_cost": 0.0
       }
     },
     "upstream_calls": 0
@@ -24974,21 +24986,21 @@
           "id": "<hex32>",
           "name": "cache-app",
           "current": {},
-          "requests_last_minute": 4
+          "requests_last_minute": 6
         },
         {
           "scope": "key",
           "id": "<hex32>",
           "name": "cache-audited",
           "current": {},
-          "requests_last_minute": 1
+          "requests_last_minute": 2
         },
         {
           "scope": "key",
           "id": "<hex32>",
           "name": "cache-other",
           "current": {},
-          "requests_last_minute": 1
+          "requests_last_minute": 2
         }
       ]
     },
@@ -25136,6 +25148,310 @@
       }
     },
     "upstream_calls": 1
+  },
+  "cache-usage-logs": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-usage-logs",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "scope": "all",
+      "total": 6,
+      "items": [
+        {
+          "id": 237,
+          "ts": "<instant>",
+          "request_id": "golden-cache-chat-other-question",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "bench-model",
+          "provider_id": "fake",
+          "upstream_model": "bench-model",
+          "protocol": "openai",
+          "provider_type": "cloud",
+          "status": "success",
+          "status_code": null,
+          "stream": false,
+          "tokens_in": 64,
+          "tokens_out": 128,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": false,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": 1.0,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": "<measured>",
+          "upstream_ttfb_ms": "<measured>",
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 232,
+          "ts": "<instant>",
+          "request_id": "golden-cache-chat-no-cache",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "bench-model",
+          "provider_id": "fake",
+          "upstream_model": "bench-model",
+          "protocol": "openai",
+          "provider_type": "cloud",
+          "status": "success",
+          "status_code": null,
+          "stream": false,
+          "tokens_in": 64,
+          "tokens_out": 128,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": false,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": 1.0,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": "<measured>",
+          "upstream_ttfb_ms": "<measured>",
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 231,
+          "ts": "<instant>",
+          "request_id": "golden-cache-chat-hit-stream",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "bench-model",
+          "provider_id": null,
+          "upstream_model": null,
+          "protocol": null,
+          "provider_type": null,
+          "status": "success",
+          "status_code": null,
+          "stream": true,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": false,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": null,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": null,
+          "upstream_ttfb_ms": null,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": true,
+          "response_cache_saved_tokens": 192,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 230,
+          "ts": "<instant>",
+          "request_id": "golden-cache-chat-case-differs",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "bench-model",
+          "provider_id": "fake",
+          "upstream_model": "bench-model",
+          "protocol": "openai",
+          "provider_type": "cloud",
+          "status": "success",
+          "status_code": null,
+          "stream": false,
+          "tokens_in": 64,
+          "tokens_out": 128,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": false,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": 1.0,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": "<measured>",
+          "upstream_ttfb_ms": "<measured>",
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 229,
+          "ts": "<instant>",
+          "request_id": "golden-cache-chat-hit",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "bench-model",
+          "provider_id": null,
+          "upstream_model": null,
+          "protocol": null,
+          "provider_type": null,
+          "status": "success",
+          "status_code": null,
+          "stream": false,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": false,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": null,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": null,
+          "upstream_ttfb_ms": null,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": true,
+          "response_cache_saved_tokens": 192,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 228,
+          "ts": "<instant>",
+          "request_id": "golden-cache-chat-miss",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "bench-model",
+          "provider_id": "fake",
+          "upstream_model": "bench-model",
+          "protocol": "openai",
+          "provider_type": "cloud",
+          "status": "success",
+          "status_code": null,
+          "stream": false,
+          "tokens_in": 64,
+          "tokens_out": 128,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": false,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": 1.0,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": "<measured>",
+          "upstream_ttfb_ms": "<measured>",
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
+        }
+      ]
+    },
+    "upstream_calls": 0
   },
   "ch-a-with-b-handle": {
     "status": 403,
@@ -25428,7 +25744,7 @@
       "total": 1,
       "items": [
         {
-          "id": 245,
+          "id": 250,
           "ts": "<instant>",
           "request_id": "golden-ch-b-chat",
           "api_key_id": "<hex32>",
@@ -25470,7 +25786,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": "<hex32>",
-          "chain_depth": 1
+          "chain_depth": 1,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         }
       ]
     },
@@ -25489,7 +25808,7 @@
       "total": 1,
       "items": [
         {
-          "id": 246,
+          "id": 251,
           "ts": "<instant>",
           "request_id": "golden-ch-b-send-next-hop",
           "api_key_id": "<hex32>",
@@ -25531,7 +25850,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": "<hex32>",
-          "chain_depth": 1
+          "chain_depth": 1,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         }
       ]
     },
@@ -28190,7 +28512,7 @@
       "total": 1,
       "items": [
         {
-          "id": 250,
+          "id": 255,
           "ts": "<instant>",
           "request_id": "golden-chat-tool-resp-guard-block",
           "api_key_id": "<hex32>",
@@ -28232,7 +28554,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         }
       ]
     },
@@ -29717,7 +30042,7 @@
       "total": 1,
       "items": [
         {
-          "id": 240,
+          "id": 245,
           "ts": "<instant>",
           "request_id": "golden-dg-chat-delegated",
           "api_key_id": "<hex32>",
@@ -29759,7 +30084,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         }
       ]
     },
@@ -30915,7 +31243,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         }
       ]
     },
@@ -34062,7 +34393,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         }
       ]
     },
@@ -47982,7 +48316,10 @@
         "tool_errors": 2,
         "tool_error_rate": 0.5,
         "peak_context": 64,
-        "fallbacks": 0
+        "fallbacks": 0,
+        "response_cache_hits": 0,
+        "response_cache_saved_tokens": 0,
+        "response_cache_saved_cost": 0.0
       },
       "models": [
         {
@@ -48059,6 +48396,9 @@
           "finish_reason": "stop",
           "tool_call_count": 0,
           "fallbacks": 0,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "client_ms": null,
           "tools_requested": [],
           "tool_results": []
@@ -48082,6 +48422,9 @@
           "finish_reason": "stop",
           "tool_call_count": 0,
           "fallbacks": 0,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "client_ms": "<measured>",
           "tools_requested": [],
           "tool_results": [
@@ -48120,6 +48463,9 @@
           "finish_reason": "stop",
           "tool_call_count": 0,
           "fallbacks": 0,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "client_ms": "<measured>",
           "tools_requested": [],
           "tool_results": [
@@ -48151,6 +48497,9 @@
           "finish_reason": "stop",
           "tool_call_count": 0,
           "fallbacks": 0,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "client_ms": "<measured>",
           "tools_requested": [],
           "tool_results": [
@@ -48200,7 +48549,10 @@
         "tool_errors": 0,
         "tool_error_rate": 0.0,
         "peak_context": 0,
-        "fallbacks": 0
+        "fallbacks": 0,
+        "response_cache_hits": 0,
+        "response_cache_saved_tokens": 0,
+        "response_cache_saved_cost": 0.0
       },
       "models": [
         {
@@ -48243,6 +48595,9 @@
           "finish_reason": null,
           "tool_call_count": 1,
           "fallbacks": 0,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "client_ms": null,
           "tools_requested": [
             {
@@ -48291,7 +48646,10 @@
         "tool_errors": 0,
         "tool_error_rate": 0.0,
         "peak_context": 0,
-        "fallbacks": 0
+        "fallbacks": 0,
+        "response_cache_hits": 0,
+        "response_cache_saved_tokens": 0,
+        "response_cache_saved_cost": 0.0
       },
       "models": [
         {
@@ -48334,6 +48692,9 @@
           "finish_reason": null,
           "tool_call_count": 1,
           "fallbacks": 0,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "client_ms": null,
           "tools_requested": [
             {
@@ -48407,7 +48768,10 @@
         "tool_errors": 2,
         "tool_error_rate": 0.5,
         "peak_context": 64,
-        "fallbacks": 0
+        "fallbacks": 0,
+        "response_cache_hits": 0,
+        "response_cache_saved_tokens": 0,
+        "response_cache_saved_cost": 0.0
       },
       "models": [
         {
@@ -48484,6 +48848,9 @@
           "finish_reason": "stop",
           "tool_call_count": 0,
           "fallbacks": 0,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "client_ms": null,
           "tools_requested": [],
           "tool_results": []
@@ -48507,6 +48874,9 @@
           "finish_reason": "stop",
           "tool_call_count": 0,
           "fallbacks": 0,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "client_ms": "<measured>",
           "tools_requested": [],
           "tool_results": [
@@ -48545,6 +48915,9 @@
           "finish_reason": "stop",
           "tool_call_count": 0,
           "fallbacks": 0,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "client_ms": "<measured>",
           "tools_requested": [],
           "tool_results": [
@@ -48576,6 +48949,9 @@
           "finish_reason": "stop",
           "tool_call_count": 0,
           "fallbacks": 0,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "client_ms": "<measured>",
           "tools_requested": [],
           "tool_results": [
@@ -48662,6 +49038,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 3,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 4,
           "tool_errors": 2
@@ -48688,6 +49067,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 2,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -48714,6 +49096,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -48740,6 +49125,9 @@
           "tool_calls": 1,
           "peak_context": 0,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -48766,6 +49154,9 @@
           "tool_calls": 1,
           "peak_context": 0,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -48792,6 +49183,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -48818,6 +49212,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -48844,6 +49241,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -48870,6 +49270,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -48896,6 +49299,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -48922,6 +49328,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -48948,6 +49357,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -48974,6 +49386,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49000,6 +49415,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49026,6 +49444,9 @@
           "tool_calls": 1,
           "peak_context": 0,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49052,6 +49473,9 @@
           "tool_calls": 1,
           "peak_context": 0,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 1,
           "tool_errors": 0
@@ -49078,6 +49502,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": true,
           "tool_results": 0,
           "tool_errors": 0
@@ -49104,6 +49531,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": true,
           "tool_results": 0,
           "tool_errors": 0
@@ -49130,6 +49560,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": true,
           "tool_results": 0,
           "tool_errors": 0
@@ -49156,6 +49589,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": true,
           "tool_results": 0,
           "tool_errors": 0
@@ -49199,6 +49635,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 3,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 4,
           "tool_errors": 2
@@ -49259,6 +49698,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 3,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 4,
           "tool_errors": 2
@@ -49285,6 +49727,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 2,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49311,6 +49756,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49337,6 +49785,9 @@
           "tool_calls": 1,
           "peak_context": 0,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49363,6 +49814,9 @@
           "tool_calls": 1,
           "peak_context": 0,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49389,6 +49843,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49415,6 +49872,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49441,6 +49901,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49467,6 +49930,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49493,6 +49959,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49519,6 +49988,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49545,6 +50017,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49571,6 +50046,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49597,6 +50075,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49623,6 +50104,9 @@
           "tool_calls": 1,
           "peak_context": 0,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 0,
           "tool_errors": 0
@@ -49649,6 +50133,9 @@
           "tool_calls": 1,
           "peak_context": 0,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": false,
           "tool_results": 1,
           "tool_errors": 0
@@ -49675,6 +50162,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": true,
           "tool_results": 0,
           "tool_errors": 0
@@ -49701,6 +50191,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": true,
           "tool_results": 0,
           "tool_errors": 0
@@ -49727,6 +50220,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": true,
           "tool_results": 0,
           "tool_errors": 0
@@ -49753,6 +50249,9 @@
           "tool_calls": 0,
           "peak_context": 64,
           "models": 1,
+          "response_cache_hits": 0,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0,
           "untagged": true,
           "tool_results": 0,
           "tool_errors": 0
@@ -51256,7 +51755,10 @@
       "tokens_local": 384,
       "tokens_cloud": 1093363,
       "errors": 24,
-      "error_rate": 0.11707317073170732
+      "error_rate": 0.11707317073170732,
+      "response_cache_hits": 0,
+      "response_cache_saved_tokens": 0,
+      "response_cache_saved_cost": 0.0
     },
     "upstream_calls": 0
   },
@@ -51284,7 +51786,10 @@
       "tokens_local": 384,
       "tokens_cloud": 1093363,
       "errors": 24,
-      "error_rate": 0.11707317073170732
+      "error_rate": 0.11707317073170732,
+      "response_cache_hits": 0,
+      "response_cache_saved_tokens": 0,
+      "response_cache_saved_cost": 0.0
     },
     "upstream_calls": 0
   },
@@ -51312,7 +51817,10 @@
       "tokens_local": 384,
       "tokens_cloud": 1089715,
       "errors": 23,
-      "error_rate": 0.1329479768786127
+      "error_rate": 0.1329479768786127,
+      "response_cache_hits": 0,
+      "response_cache_saved_tokens": 0,
+      "response_cache_saved_cost": 0.0
     },
     "upstream_calls": 0
   },
@@ -51340,7 +51848,10 @@
       "tokens_local": 0,
       "tokens_cloud": 0,
       "errors": 0,
-      "error_rate": 0.0
+      "error_rate": 0.0,
+      "response_cache_hits": 0,
+      "response_cache_saved_tokens": 0,
+      "response_cache_saved_cost": 0.0
     },
     "upstream_calls": 0
   },
@@ -54327,7 +54838,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         }
       ]
     },
@@ -54388,7 +54902,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 204,
@@ -54433,7 +54950,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 203,
@@ -54478,7 +54998,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 202,
@@ -54523,7 +55046,10 @@
           "agent": null,
           "session_id": "ctx-brand-new",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 201,
@@ -54568,7 +55094,10 @@
           "agent": null,
           "session_id": "golden-run-context",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 200,
@@ -54613,7 +55142,10 @@
           "agent": null,
           "session_id": "ctx-hello",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 199,
@@ -54658,7 +55190,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 198,
@@ -54703,7 +55238,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 197,
@@ -54748,7 +55286,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 196,
@@ -54793,7 +55334,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 195,
@@ -54838,7 +55382,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 194,
@@ -54883,7 +55430,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 193,
@@ -54928,7 +55478,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 192,
@@ -54973,7 +55526,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 191,
@@ -55018,7 +55574,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 190,
@@ -55063,7 +55622,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 189,
@@ -55108,7 +55670,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 188,
@@ -55153,7 +55718,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 187,
@@ -55198,7 +55766,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 186,
@@ -55243,7 +55814,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 185,
@@ -55288,7 +55862,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 184,
@@ -55333,7 +55910,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 183,
@@ -55378,7 +55958,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 182,
@@ -55423,7 +56006,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 181,
@@ -55468,7 +56054,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 180,
@@ -55513,7 +56102,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 179,
@@ -55558,7 +56150,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 178,
@@ -55603,7 +56198,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 177,
@@ -55648,7 +56246,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 176,
@@ -55693,7 +56294,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 175,
@@ -55738,7 +56342,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 174,
@@ -55783,7 +56390,10 @@
           "agent": "golden-run-agent",
           "session_id": "golden-run-session",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 173,
@@ -55828,7 +56438,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 172,
@@ -55873,7 +56486,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 171,
@@ -55918,7 +56534,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 170,
@@ -55963,7 +56582,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 169,
@@ -56008,7 +56630,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 168,
@@ -56064,7 +56689,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 167,
@@ -56115,7 +56743,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 166,
@@ -56166,7 +56797,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 165,
@@ -56211,7 +56845,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 164,
@@ -56256,7 +56893,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 163,
@@ -56301,7 +56941,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 162,
@@ -56346,7 +56989,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 161,
@@ -56391,7 +57037,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 160,
@@ -56436,7 +57085,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 159,
@@ -56481,7 +57133,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 158,
@@ -56526,7 +57181,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 157,
@@ -56571,7 +57229,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 156,
@@ -56616,7 +57277,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 155,
@@ -56661,7 +57325,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 154,
@@ -56706,7 +57373,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 153,
@@ -56751,7 +57421,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 152,
@@ -56796,7 +57469,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 151,
@@ -56841,7 +57517,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 150,
@@ -56886,7 +57565,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 149,
@@ -56931,7 +57613,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 148,
@@ -56976,7 +57661,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 147,
@@ -57021,7 +57709,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 146,
@@ -57066,7 +57757,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 145,
@@ -57111,7 +57805,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 144,
@@ -57156,7 +57853,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 143,
@@ -57201,7 +57901,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 142,
@@ -57246,7 +57949,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 141,
@@ -57291,7 +57997,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 140,
@@ -57336,7 +58045,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 139,
@@ -57381,7 +58093,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 138,
@@ -57426,7 +58141,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 137,
@@ -57471,7 +58189,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 136,
@@ -57516,7 +58237,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 135,
@@ -57561,7 +58285,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 134,
@@ -57606,7 +58333,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 133,
@@ -57651,7 +58381,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 132,
@@ -57696,7 +58429,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 131,
@@ -57741,7 +58477,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 130,
@@ -57786,7 +58525,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 129,
@@ -57831,7 +58573,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 128,
@@ -57876,7 +58621,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 127,
@@ -57921,7 +58669,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 126,
@@ -57966,7 +58717,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 125,
@@ -58011,7 +58765,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 124,
@@ -58056,7 +58813,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 123,
@@ -58101,7 +58861,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 122,
@@ -58146,7 +58909,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 121,
@@ -58191,7 +58957,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 120,
@@ -58236,7 +59005,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 119,
@@ -58281,7 +59053,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 118,
@@ -58326,7 +59101,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 117,
@@ -58371,7 +59149,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 116,
@@ -58416,7 +59197,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 115,
@@ -58461,7 +59245,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 114,
@@ -58506,7 +59293,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 113,
@@ -58551,7 +59341,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 112,
@@ -58602,7 +59395,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 111,
@@ -58647,7 +59443,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 110,
@@ -58698,7 +59497,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 109,
@@ -58749,7 +59551,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 108,
@@ -58794,7 +59599,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 107,
@@ -58845,7 +59653,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 106,
@@ -58896,7 +59707,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 105,
@@ -58947,7 +59761,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 104,
@@ -58998,7 +59815,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 103,
@@ -59049,7 +59869,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 102,
@@ -59094,7 +59917,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 101,
@@ -59139,7 +59965,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 100,
@@ -59184,7 +60013,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 99,
@@ -59235,7 +60067,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 98,
@@ -59280,7 +60115,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 97,
@@ -59325,7 +60163,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 96,
@@ -59370,7 +60211,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 95,
@@ -59415,7 +60259,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 94,
@@ -59460,7 +60307,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 93,
@@ -59505,7 +60355,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 92,
@@ -59550,7 +60403,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 91,
@@ -59595,7 +60451,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 90,
@@ -59640,7 +60499,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 89,
@@ -59685,7 +60547,10 @@
           "agent": "claude-cli",
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 88,
@@ -59730,7 +60595,10 @@
           "agent": "my-agent",
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 87,
@@ -59775,7 +60643,10 @@
           "agent": null,
           "session_id": "golden-explicit-session",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 86,
@@ -59820,7 +60691,10 @@
           "agent": "golden-agent",
           "session_id": "golden-tools-session",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 85,
@@ -59865,7 +60739,10 @@
           "agent": "golden-agent",
           "session_id": "golden-tools-session",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 84,
@@ -59910,7 +60787,10 @@
           "agent": "golden-agent",
           "session_id": "golden-tools-session",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 83,
@@ -59955,7 +60835,10 @@
           "agent": "golden-agent",
           "session_id": "golden-tools-session",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 82,
@@ -60000,7 +60883,10 @@
           "agent": null,
           "session_id": "golden-cache-key-session",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 81,
@@ -60045,7 +60931,10 @@
           "agent": "opencode",
           "session_id": "golden-opencode-session-id",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 80,
@@ -60090,7 +60979,10 @@
           "agent": "kilo-code",
           "session_id": "golden-kilo-code-session",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 79,
@@ -60135,7 +61027,10 @@
           "agent": "kilo-code",
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 78,
@@ -60180,7 +61075,10 @@
           "agent": "deepseek-harness",
           "session_id": "golden-dsh-session",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 77,
@@ -60225,7 +61123,10 @@
           "agent": "deepseek-harness",
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 76,
@@ -60270,7 +61171,10 @@
           "agent": null,
           "session_id": "golden-kilo-session",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 75,
@@ -60315,7 +61219,10 @@
           "agent": null,
           "session_id": "golden-opencode-session",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 74,
@@ -60360,7 +61267,10 @@
           "agent": "codex_cli_rs",
           "session_id": "golden-codex-session",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 73,
@@ -60405,7 +61315,10 @@
           "agent": "claude-cli",
           "session_id": "golden-claude-session",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 72,
@@ -60450,7 +61363,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 71,
@@ -60495,7 +61411,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 70,
@@ -60540,7 +61459,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 69,
@@ -60585,7 +61507,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 68,
@@ -60630,7 +61555,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 67,
@@ -60675,7 +61603,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 66,
@@ -60720,7 +61651,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 65,
@@ -60765,7 +61699,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 64,
@@ -60810,7 +61747,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 63,
@@ -60855,7 +61795,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 62,
@@ -60900,7 +61843,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 61,
@@ -60945,7 +61891,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 60,
@@ -60990,7 +61939,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 59,
@@ -61035,7 +61987,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 58,
@@ -61080,7 +62035,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 57,
@@ -61125,7 +62083,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 56,
@@ -61170,7 +62131,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 55,
@@ -61215,7 +62179,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 54,
@@ -61260,7 +62227,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 53,
@@ -61305,7 +62275,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 52,
@@ -61350,7 +62323,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 51,
@@ -61395,7 +62371,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 50,
@@ -61440,7 +62419,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 49,
@@ -61485,7 +62467,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 48,
@@ -61530,7 +62515,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 47,
@@ -61575,7 +62563,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 46,
@@ -61620,7 +62611,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 45,
@@ -61665,7 +62659,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 44,
@@ -61710,7 +62707,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 43,
@@ -61755,7 +62755,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 42,
@@ -61800,7 +62803,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 41,
@@ -61845,7 +62851,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 40,
@@ -61890,7 +62899,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 39,
@@ -61935,7 +62947,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 38,
@@ -61980,7 +62995,10 @@
           "agent": null,
           "session_id": "conv-a",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 37,
@@ -62025,7 +63043,10 @@
           "agent": null,
           "session_id": "conv-a",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 36,
@@ -62070,7 +63091,10 @@
           "agent": null,
           "session_id": "conv-b",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 35,
@@ -62115,7 +63139,10 @@
           "agent": null,
           "session_id": "conv-a",
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 34,
@@ -62160,7 +63187,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 33,
@@ -62205,7 +63235,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 32,
@@ -62250,7 +63283,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 31,
@@ -62295,7 +63331,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 30,
@@ -62340,7 +63379,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 29,
@@ -62385,7 +63427,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 28,
@@ -62430,7 +63475,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 27,
@@ -62475,7 +63523,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 26,
@@ -62526,7 +63577,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 25,
@@ -62577,7 +63631,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 24,
@@ -62622,7 +63679,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 23,
@@ -62667,7 +63727,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 22,
@@ -62712,7 +63775,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 21,
@@ -62757,7 +63823,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 20,
@@ -62802,7 +63871,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 19,
@@ -62847,7 +63919,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 18,
@@ -62892,7 +63967,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 17,
@@ -62937,7 +64015,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 16,
@@ -62982,7 +64063,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 15,
@@ -63027,7 +64111,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 14,
@@ -63072,7 +64159,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 13,
@@ -63117,7 +64207,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 12,
@@ -63162,7 +64255,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 11,
@@ -63207,7 +64303,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 10,
@@ -63252,7 +64351,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 9,
@@ -63297,7 +64399,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 8,
@@ -63342,7 +64447,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 7,
@@ -63387,7 +64495,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         },
         {
           "id": 6,
@@ -63432,7 +64543,10 @@
           "agent": null,
           "session_id": null,
           "chain_id": null,
-          "chain_depth": null
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
         }
       ]
     },
@@ -64650,7 +65764,10 @@
         "tokens_local": 384,
         "tokens_cloud": 1093363,
         "errors": 24,
-        "error_rate": 0.11707317073170732
+        "error_rate": 0.11707317073170732,
+        "response_cache_hits": 0,
+        "response_cache_saved_tokens": 0,
+        "response_cache_saved_cost": 0.0
       },
       "budgets": []
     },
@@ -65069,7 +66186,10 @@
         "tokens_local": 0,
         "tokens_cloud": 192,
         "errors": 0,
-        "error_rate": 0.0
+        "error_rate": 0.0,
+        "response_cache_hits": 0,
+        "response_cache_saved_tokens": 0,
+        "response_cache_saved_cost": 0.0
       }
     },
     "upstream_calls": 0
