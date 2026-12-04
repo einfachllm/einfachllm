@@ -295,6 +295,15 @@ function Detail({
         [t("requests.f.endUser"), row.end_user ?? "—"],
         [t("requests.f.agent"), row.agent ?? "—"],
         [t("requests.f.session"), row.session_id ?? "—"],
+        [
+          t("requests.f.responseCache"),
+          row.response_cache_hit
+            ? t("requests.f.responseCacheHit", {
+                n: num.format(row.response_cache_saved_tokens ?? 0),
+                cost: money(row.response_cache_saved_cost ?? 0),
+              })
+            : "—",
+        ],
       ]
     : [];
 
@@ -670,7 +679,7 @@ export function Requests() {
                         }}>{r.model || "—"}</button>
                     ) : <span className="whitespace-nowrap font-medium">{r.model || "—"}</span>}
                     <span className="block whitespace-nowrap text-[11px] leading-tight text-slate-500">
-                      {providerHint(r)}
+                      {r.response_cache_hit ? t("requests.localCacheHint") : providerHint(r)}
                     </span>
                   </td>
                   <td className="py-1.5">
@@ -689,7 +698,12 @@ export function Requests() {
                     <span className={"inline-flex items-center whitespace-nowrap rounded-sm px-1.5 py-px text-[10px] uppercase tracking-wide " + (r.stream ? "bg-accent-100 text-accent-600" : "bg-hover text-slate-500")}>
                       {r.stream ? t("requests.streamBadge") : t("requests.nonStreamBadge")}
                     </span>
-                    {tps != null && (
+                    {r.response_cache_hit && (
+                      <span className="ml-1.5 inline-flex items-center whitespace-nowrap rounded-sm bg-violet-100 px-1.5 py-px text-[10px] uppercase tracking-wide text-violet-700">
+                        {t("requests.localCacheBadge")}
+                      </span>
+                    )}
+                    {tps != null && !r.response_cache_hit && (
                       <span className="ml-1.5 whitespace-nowrap text-[11px] tabular-nums text-slate-500">
                         {t("requests.tps", { n: num.format(tps) })}
                       </span>
@@ -714,12 +728,22 @@ export function Requests() {
                         {t("requests.tokens.reasoning")} ◆{num.format(r.reasoning_tokens)}
                       </span>
                     )}
+                    {r.response_cache_hit && (r.response_cache_saved_tokens ?? 0) > 0 && (
+                      <span className="ml-1.5 text-[11px] text-violet-700">
+                        {t("requests.tokens.saved", { n: num.format(r.response_cache_saved_tokens ?? 0) })}
+                      </span>
+                    )}
                   </td>
                   <td className="whitespace-nowrap py-1.5 text-right tabular-nums">
                     <DurationCell row={r} maxLatency={maxLatency} />
                   </td>
                   <td className="whitespace-nowrap py-1.5 text-right tabular-nums">
                     <span className={r.cost === 0 ? "text-slate-400" : ""}>{money(r.cost)}</span>
+                    {r.response_cache_hit && (r.response_cache_saved_cost ?? 0) > 0 && (
+                      <span className="ml-1 text-[11px] text-violet-700">
+                        {t("requests.costSaved", { cost: money(r.response_cache_saved_cost ?? 0) })}
+                      </span>
+                    )}
                     {r.estimated === true && (
                       <span className="ml-1 text-[10px] text-amber-600" title={t("requests.f.estimated")}>
                         {t("requests.costEstimated")}

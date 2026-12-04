@@ -146,6 +146,11 @@ function TurnRow({ turn, index }: { turn: SessionTurn; index: number }) {
         {turn.fallbacks > 0 && (
           <span className="ml-1 text-xs text-slate-500">{t("sessions.fallbacks", { n: turn.fallbacks })}</span>
         )}
+        {turn.response_cache_hit && (
+          <span className="ml-1 rounded-sm bg-violet-100 px-1.5 py-px text-[10px] uppercase tracking-wide text-violet-700">
+            {t("requests.localCacheBadge")}
+          </span>
+        )}
       </td>
       <td className="py-1.5 text-right tabular-nums">{num.format(turn.tokens_in)}</td>
       <td className="py-1.5 text-right tabular-nums text-slate-500">{pct(turn.cache_hit_ratio)}</td>
@@ -209,6 +214,15 @@ function SessionDetail({ sessionId, team, onClose }: { sessionId: string; team: 
               fallbacks: num.format(d.summary.fallbacks),
             })}
           </p>
+          {(d.summary.response_cache_hits ?? 0) > 0 && (
+            <p className="text-xs text-violet-700">
+              {t("sessions.responseCache", {
+                n: num.format(d.summary.response_cache_hits ?? 0),
+                tokens: num.format(d.summary.response_cache_saved_tokens ?? 0),
+                cost: money(d.summary.response_cache_saved_cost ?? 0),
+              })}
+            </p>
+          )}
           {d.turns.length > 1 && (
             <Card>
               <h4 className="mb-2 text-sm font-semibold">{t("sessions.contextTitle")}</h4>
@@ -378,7 +392,15 @@ function SessionsTab({ range, team }: { range: { window: string; since?: string;
                       <td className={"py-1.5 text-right tabular-nums " + ((s.tool_errors ?? 0) > 0 ? "text-accent2-700" : "")}>
                         {s.tool_results ? `${num.format(s.tool_errors ?? 0)} / ${num.format(s.tool_results)}` : "—"}
                       </td>
-                      <td className="py-1.5 text-right tabular-nums">{money(s.cost)}</td>
+                      <td className="py-1.5 text-right tabular-nums">
+                        {money(s.cost)}
+                        {(s.response_cache_hits ?? 0) > 0 && (
+                          <span className="block text-[11px] text-violet-700"
+                            title={t("sessions.responseCacheHits", { n: num.format(s.response_cache_hits ?? 0) })}>
+                            {t("requests.costSaved", { cost: money(s.response_cache_saved_cost ?? 0) })}
+                          </span>
+                        )}
+                      </td>
                     </tr>
                   ) : (
                     <tr onClick={() => setSelected(open ? null : s.session_id!)} aria-selected={open || undefined}
@@ -407,7 +429,15 @@ function SessionsTab({ range, team }: { range: { window: string; since?: string;
                       <td className={"py-1.5 text-right tabular-nums " + ((s.tool_errors ?? 0) > 0 ? "text-accent2-700" : "")}>
                         {s.tool_results ? `${num.format(s.tool_errors ?? 0)} / ${num.format(s.tool_results)}` : "—"}
                       </td>
-                      <td className="py-1.5 text-right tabular-nums">{money(s.cost)}</td>
+                      <td className="py-1.5 text-right tabular-nums">
+                        {money(s.cost)}
+                        {(s.response_cache_hits ?? 0) > 0 && (
+                          <span className="block text-[11px] text-violet-700"
+                            title={t("sessions.responseCacheHits", { n: num.format(s.response_cache_hits ?? 0) })}>
+                            {t("requests.costSaved", { cost: money(s.response_cache_saved_cost ?? 0) })}
+                          </span>
+                        )}
+                      </td>
                     </tr>
                   )}
                   {open && (

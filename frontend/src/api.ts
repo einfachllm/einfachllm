@@ -1199,6 +1199,10 @@ export interface SessionRow {
   models: number;
   tool_results?: number;
   tool_errors?: number;
+  // Turns the gateway's response cache answered, and what they saved.
+  response_cache_hits?: number;
+  response_cache_saved_tokens?: number;
+  response_cache_saved_cost?: number;
 }
 
 export interface SessionListResponse {
@@ -1250,6 +1254,12 @@ export interface SessionTurn {
   client_ms: number | null;
   tools_requested: { tool_name: string; calls: number }[];
   tool_results: ToolOutcomeRow[];
+  // Answered by the gateway's own response cache: no provider, no tokens,
+  // no cost. The saved figures are what the replayed answer cost when a
+  // provider first produced it.
+  response_cache_hit?: boolean;
+  response_cache_saved_tokens?: number;
+  response_cache_saved_cost?: number;
 }
 
 export interface ToolStatRow {
@@ -1290,6 +1300,10 @@ export interface SessionDetailResponse {
     tool_error_rate: number;
     peak_context: number;
     fallbacks: number;
+    // Turns the gateway's response cache answered, and what they saved.
+    response_cache_hits?: number;
+    response_cache_saved_tokens?: number;
+    response_cache_saved_cost?: number;
   };
   models: { model: string; requests: number; tokens: number; cost: number }[];
   tools: ToolStatRow[];
@@ -1455,6 +1469,12 @@ export interface RequestLogRow {
   end_user: string | null;
   agent: string | null;
   session_id: string | null;
+  // Answered by the gateway's own response cache: no provider, no tokens,
+  // no cost. The saved figures are what the replayed answer cost when a
+  // provider first produced it.
+  response_cache_hit?: boolean;
+  response_cache_saved_tokens?: number;
+  response_cache_saved_cost?: number;
 }
 
 export interface RequestLogListResponse {
