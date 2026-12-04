@@ -62,15 +62,21 @@ gateway behaves exactly as before: every admitted request reaches a provider.
   request can still be **served** from an answer stored by an earlier
   non-streamed one: the replay is sent as server-sent events.
 - The key is the team, the sharing scope, the model name the client asked
-  for, the model's routing (each target's provider, base URL, upstream
-  model, protocol and parameter drops/overrides), and the request body
-  without `stream`, `stream_options`, `user` and `store`. The match is
-  exact: only the order of JSON object keys is ignored — every string,
-  including its case and whitespace, must be the same. So `How do I reset
-  my password?` and `how do i reset my password?` are two entries. A routing
-  change (another upstream model, a parameter override …) starts a new set
-  of entries; answers stored under the old routing are no longer served and
-  age out.
+  for, the model's routing, and the request body without `stream`,
+  `stream_options`, `user` and `store`. The routing part covers how a target
+  is chosen — `fallback`, `routing` strategy, `local_first`,
+  `session_affinity`, the alias's and the caller's region ceiling — and every
+  target's provider, base URL, region, kind, upstream model, protocol,
+  parameter drops/overrides, weight, prices, context window and
+  capabilities. The match is exact: only the order of JSON object keys is
+  ignored — every string, including its case and whitespace, must be the
+  same. So `How do I reset my password?` and `how do i reset my password?`
+  are two entries. A routing change (`local_first` switched on, another
+  upstream model, a parameter override …) starts a new set of entries;
+  answers stored under the old routing are no longer served and age out.
+  Live signals are not part of the key: with several eligible targets
+  (fallback, load balancing, health demotion), a hit replays whichever of
+  them answered first.
 - Delegated (on-behalf-of) and agent-chain calls are never cached.
 
 ## What a hit does

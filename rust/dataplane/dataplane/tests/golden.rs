@@ -3983,6 +3983,129 @@ async fn observe_response_cache(
     assert_eq!(observed["cache-chat-key-off-again"]["upstream_calls"], 1);
     assert_eq!(observed["cache-policy-delete-in-use"]["status"], 409);
 
+    // A routing change starts new entries: an alias with a cloud leader, a
+    // local second target and no fallback stores the cloud answer; once
+    // `local_first` is published the local target would answer, so the
+    // same request misses instead of replaying the cloud answer.
+    let auth = format!("Bearer {MASTER_KEY}");
+    let routed = mint(
+        client,
+        base,
+        json!({"name": "cache-routed", "team_id": "golden-team", "user_id": "golden-user"}),
+    )
+    .await;
+    let routed_key = routed["key"].as_str().expect("key").to_owned();
+    let routed_id = routed["id"].as_str().expect("id").to_owned();
+    // An earlier section leaves `guard-gone-team` naming a deleted guardrail
+    // on purpose, which refuses every publication: clear it for these
+    // reloads and put it back afterwards, so later sections see it as before.
+    let dangling = pool
+        .scalar(
+            "SELECT guardrail_policy FROM teams WHERE id = ?",
+            &["guard-gone-team"],
+        )
+        .await;
+    pool.exec(
+        "UPDATE teams SET guardrail_policy = NULL WHERE id = ?",
+        &["guard-gone-team"],
+    )
+    .await;
+    let publish = |label: &'static str| {
+        let auth = auth.clone();
+        async move {
+            let reload = client
+                .post(format!("{base}/admin/reload"))
+                .header("Authorization", &auth)
+                .send()
+                .await
+                .expect("reload");
+            let status = reload.status();
+            let text = reload.text().await.unwrap_or_default();
+            assert_eq!(status, 200, "reload {label}: {text}");
+        }
+    };
+    let alias = client
+        .post(format!("{base}/admin/api/config/items/aliases"))
+        .header("Authorization", &auth)
+        .json(&json!({"entry": {"name": "cache-route-alias",
+                                "targets": ["bench-model", "local-model"],
+                                "policy": {"fallback": false}}}))
+        .send()
+        .await
+        .expect("create alias");
+    assert_eq!(alias.status(), 200, "create cache-route-alias");
+    publish("cache-route-alias").await;
+    let attach = client
+        .put(format!("{base}/admin/api/keys/{routed_id}/cache-policy"))
+        .header("Authorization", &auth)
+        .json(&json!({"policy": "golden-cache"}))
+        .send()
+        .await
+        .expect("attach");
+    assert_eq!(attach.status(), 200);
+    let ask_routed = |name: &'static str| {
+        case(
+            name,
+            "POST",
+            "/v1/chat/completions",
+            Auth::Bearer(routed_key.clone()),
+            Some(chat("cache-route-alias", question)),
+        )
+    };
+    for name in ["cache-route-cloud-miss", "cache-route-cloud-hit"] {
+        observed.insert(
+            name.into(),
+            observe(client, base, upstream, config_dir, &ask_routed(name)).await,
+        );
+    }
+    let local_first = client
+        .patch(format!(
+            "{base}/admin/api/config/items/aliases/cache-route-alias"
+        ))
+        .header("Authorization", &auth)
+        .json(&json!({"entry": {"policy": {"fallback": false, "local_first": true}}}))
+        .send()
+        .await
+        .expect("local_first");
+    assert_eq!(local_first.status(), 200, "enable local_first");
+    publish("local_first").await;
+    observed.insert(
+        "cache-route-local-first-miss".into(),
+        observe(
+            client,
+            base,
+            upstream,
+            config_dir,
+            &ask_routed("cache-route-local-first-miss"),
+        )
+        .await,
+    );
+    let removed = client
+        .delete(format!(
+            "{base}/admin/api/config/items/aliases/cache-route-alias"
+        ))
+        .header("Authorization", &auth)
+        .send()
+        .await
+        .expect("delete alias");
+    assert_eq!(removed.status(), 200, "delete cache-route-alias");
+    publish("cache-route-alias removed").await;
+    pool.exec(
+        "UPDATE teams SET guardrail_policy = ? WHERE id = ?",
+        &[&dangling, "guard-gone-team"],
+    )
+    .await;
+    assert_eq!(observed["cache-route-cloud-miss"]["upstream_calls"], 1);
+    assert_eq!(observed["cache-route-cloud-hit"]["upstream_calls"], 0);
+    assert_eq!(
+        observed["cache-route-local-first-miss"]["upstream_calls"],
+        1
+    );
+    assert_eq!(
+        observed["cache-route-local-first-miss"]["headers"]["x-einfachllm-cache"],
+        "miss"
+    );
+
     // The audit sink writes behind the request: wait for the hit's row.
     let mut audit_rows = String::new();
     for _ in 0..100 {
@@ -4008,7 +4131,6 @@ async fn observe_response_cache(
     )
     .await;
     let rotating_id = rotating["id"].as_str().expect("id").to_owned();
-    let auth = format!("Bearer {MASTER_KEY}");
     let put = client
         .put(format!("{base}/admin/api/keys/{rotating_id}/cache-policy"))
         .header("Authorization", &auth)

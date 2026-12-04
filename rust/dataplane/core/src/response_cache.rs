@@ -15,9 +15,11 @@
 //!   would receive it (after guardrail redaction) in canonical JSON — object
 //!   keys sorted, every string exact — minus the fields that do not change
 //!   the answer (`stream`, `stream_options`, `user`, `store`), plus the
-//!   routing the model resolves to in the serving snapshot, so a changed
-//!   target, upstream model or parameter override never replays an answer
-//!   another configuration produced. No similarity matching.
+//!   routing the model resolves to in the serving snapshot and the caller's
+//!   region ceiling, so a changed target, selection policy (`local_first`,
+//!   `fallback`, `strategy` …), upstream model or parameter override never
+//!   replays an answer another configuration produced. No similarity
+//!   matching.
 //! - **Content at rest.** The stored answer is AES-256-GCM ciphertext under a
 //!   key derived from `EINFACHLLM_MASTER_KEY`, bound to its cache key, so a
 //!   row cannot be replayed under another key. The request text is not

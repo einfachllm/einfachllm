@@ -527,7 +527,7 @@
       "total": 2,
       "items": [
         {
-          "id": 557,
+          "id": 565,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -538,7 +538,7 @@
           "request_id": "golden-a2a-guard-tasks-get-egress-denied"
         },
         {
-          "id": 556,
+          "id": 564,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -564,7 +564,7 @@
       "total": 1,
       "items": [
         {
-          "id": 544,
+          "id": 552,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -628,7 +628,7 @@
       "total": 1,
       "items": [
         {
-          "id": 262,
+          "id": 264,
           "ts": "<instant>",
           "request_id": "golden-a2a-guard-result-block",
           "api_key_id": "<hex32>",
@@ -25039,6 +25039,104 @@
     },
     "upstream_calls": 0
   },
+  "cache-route-cloud-hit": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-route-cloud-hit",
+      "x-einfachllm-cache": "hit",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-cache-golden-cache-route-cloud-hit",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-route-cloud-miss": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-route-cloud-miss",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-einfachllm-cache": "miss",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-bench",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 64,
+        "completion_tokens": 128,
+        "total_tokens": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "cache-route-local-first-miss": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-route-local-first-miss",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-einfachllm-cache": "miss",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-bench",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 64,
+        "completion_tokens": 128,
+        "total_tokens": 192
+      }
+    },
+    "upstream_calls": 1
+  },
   "ch-a-with-b-handle": {
     "status": 403,
     "headers": {
@@ -25330,7 +25428,7 @@
       "total": 1,
       "items": [
         {
-          "id": 243,
+          "id": 245,
           "ts": "<instant>",
           "request_id": "golden-ch-b-chat",
           "api_key_id": "<hex32>",
@@ -25391,7 +25489,7 @@
       "total": 1,
       "items": [
         {
-          "id": 244,
+          "id": 246,
           "ts": "<instant>",
           "request_id": "golden-ch-b-send-next-hop",
           "api_key_id": "<hex32>",
@@ -28092,7 +28190,7 @@
       "total": 1,
       "items": [
         {
-          "id": 248,
+          "id": 250,
           "ts": "<instant>",
           "request_id": "golden-chat-tool-resp-guard-block",
           "api_key_id": "<hex32>",
@@ -29619,7 +29717,7 @@
       "total": 1,
       "items": [
         {
-          "id": 238,
+          "id": 240,
           "ts": "<instant>",
           "request_id": "golden-dg-chat-delegated",
           "api_key_id": "<hex32>",

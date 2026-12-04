@@ -4186,7 +4186,7 @@ fn cache_plan(
 ) -> Option<CachePlan> {
     state.response_cache.as_ref()?;
     let scope = einfachllm_core::response_cache::resolve(principal, &config.cache_policies)?;
-    let routing = config.route_fingerprint(model);
+    let routing = config.route_fingerprint(model, principal.allow_non_eu);
     let key = einfachllm_core::response_cache::cache_key(&scope, model, &routing, payload)?;
     let directives: Vec<String> = headers
         .get_all(header::CACHE_CONTROL)
