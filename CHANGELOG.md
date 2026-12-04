@@ -11,6 +11,17 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- Response cache (#38): an opt-in, exact-match cache for
+  `/v1/chat/completions`. A new `cache` policy kind (`ttl_seconds`,
+  `max_entries`, `share: key|team`) is attached as `cache_policy` to a team or
+  key (`PUT /admin/api/{teams,keys}/{id}/cache-policy`; `"off"` opts a key out
+  of its team's policy). A repeated request is answered from the gateway's own
+  database, encrypted at rest, without calling the provider
+  (`x-einfachllm-cache: hit|miss|bypass`); `Cache-Control: no-cache` /
+  `no-store` opt out per request. Stored answers can be cleared per team or key
+  (`DELETE …/response-cache`), and Prometheus counts hits and the tokens and
+  cost saved. Nothing is cached without an attachment. See
+  `docs/response-cache.md`.
 - Release archives for macOS (`einfachllm-<version>-macos-x86_64.tar.gz`,
   `-macos-aarch64.tar.gz`, which `install.sh` already looks for) and Windows
   (`einfachllm-<version>-windows-x86_64.zip`, `-windows-aarch64.zip`, a
