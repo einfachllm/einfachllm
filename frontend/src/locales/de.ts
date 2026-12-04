@@ -1989,7 +1989,7 @@ export const de: Record<MessageKey, string> = {
   "dashboard.cloudShare": "Cloud {n} ({pct}%)",
   "dashboard.responseCache": "Response-Cache vs. Provider-Tokens",
   "dashboard.responseCacheSaved": "{cost} gespart · {hits} Treffer",
-  "dashboard.responseCacheShare": "aus dem Cache {n} ({pct}%)",
+  "dashboard.responseCacheShare": "aus lokalem Cache {n} ({pct}%)",
   "dashboard.providerShare": "von Providern {n} ({pct}%)",
   "dashboard.noData": "Noch keine Daten.",
   "dashboard.top.models": "Top-Modelle",

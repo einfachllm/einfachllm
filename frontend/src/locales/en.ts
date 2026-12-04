@@ -1964,7 +1964,7 @@ export const en = {
   "dashboard.cloudShare": "cloud {n} ({pct}%)",
   "dashboard.responseCache": "Response cache vs. provider tokens",
   "dashboard.responseCacheSaved": "{cost} saved · {hits} hits",
-  "dashboard.responseCacheShare": "from cache {n} ({pct}%)",
+  "dashboard.responseCacheShare": "from local cache {n} ({pct}%)",
   "dashboard.providerShare": "from providers {n} ({pct}%)",
   "dashboard.noData": "No data yet.",
   "dashboard.top.models": "Top models",
