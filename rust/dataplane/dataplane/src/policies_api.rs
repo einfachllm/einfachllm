@@ -2528,7 +2528,7 @@ async fn cache_impact_rows(
         .fetch_all(
             &format!(
                 "SELECT id, name FROM api_keys \
-                 WHERE cache_policy = ? AND revoked = ? ORDER BY id LIMIT {IMPACT_KEY_LIMIT}"
+                 WHERE cache_policy = ? AND revoked = ? ORDER BY name, id LIMIT {IMPACT_KEY_LIMIT}"
             ),
             &[Val::str(policy), Val::Bool(false)],
         )
@@ -2542,19 +2542,21 @@ async fn cache_impact_rows(
         .await?
         .map(|row| row.string_("n").parse().unwrap_or(0))
         .unwrap_or(0);
+    let team_ids: Vec<String> = teams.iter().map(|row| row.string_("id")).collect();
     let key_ids: Vec<String> = keys.iter().map(|row| row.string_("id")).collect();
     let minute_ago = Utc::now() - chrono::Duration::seconds(60);
-    let usage = usage_last_minute(&mut tx, &[], &key_ids, minute_ago).await?;
+    let usage = usage_last_minute(&mut tx, &team_ids, &key_ids, minute_ago).await?;
     tx.rollback().await;
 
     let mut rows = Vec::new();
     for team in &teams {
+        let id = team.string_("id");
         rows.push(AttachmentImpact {
             scope: "team",
-            id: team.string_("id"),
             name: Some(team.string_("name")),
             current: json!({}),
-            requests_last_minute: None,
+            requests_last_minute: usage.teams.get(&id).copied(),
+            id,
         });
     }
     for key in &keys {

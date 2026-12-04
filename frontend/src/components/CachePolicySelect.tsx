@@ -57,27 +57,43 @@ export function CachePolicySelect({
 }) {
   const t = useT();
   const qc = useQueryClient();
-  const list = useQuery({ queryKey: ["policies"], queryFn: api.policies, retry: false });
-  const policies = list.data?.cache_policies ?? [];
+  // A team's selector reads the policy list (policies:write callers read
+  // policies). A key's reads key-options, served under keys:write alone: the
+  // attachable cache policies and, for its team, the inherited one.
+  const list = useQuery({
+    queryKey: ["policies"],
+    queryFn: api.policies,
+    retry: false,
+    enabled: scope === "teams",
+  });
+  const keyOptions = useQuery({
+    queryKey: ["key-options", teamId ?? ""],
+    queryFn: () => api.keyOptions(teamId ?? ""),
+    retry: false,
+    enabled: scope === "keys",
+  });
+  const policies: { name: string; body: CacheBody | null }[] =
+    (scope === "keys" ? keyOptions.data?.cache_policies : list.data?.cache_policies) ?? [];
   const summary = useCacheSummary();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const current = value ?? "";
-  const teamPolicy =
-    teamId == null
-      ? null
-      : (policies.find((p) => p.attachments.some((a) => a.scope === "team" && a.id === teamId))
-          ?.name ?? null);
+  // undefined while the team's setting is not known (loading, refused):
+  // "no caching" is shown only when the server said so.
+  const teamPolicy: string | null | undefined =
+    scope === "keys" && teamId != null ? keyOptions.data?.team_cache_policy : null;
   const names = policies.map((p) => p.name).sort();
   // A dangling name stays visible: hiding it would hide what is attached.
   const options =
     current && current !== CACHE_OFF && !names.includes(current) ? [...names, current] : names;
   const noneLabel =
     scope === "keys"
-      ? teamPolicy
-        ? t("cache.inheritTeam", { name: teamPolicy })
-        : t("cache.inheritNone")
+      ? teamPolicy === undefined
+        ? t("cache.inheritUnknown")
+        : teamPolicy
+          ? t("cache.inheritTeam", { name: teamPolicy })
+          : t("cache.inheritNone")
       : t("cache.none");
 
   const run = async (action: () => Promise<void>) => {
@@ -97,6 +113,7 @@ export function CachePolicySelect({
       await api.attachCachePolicy(scope, id, next || null);
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["policies"] }),
+        qc.invalidateQueries({ queryKey: ["key-options"] }),
         qc.invalidateQueries({ queryKey: ["keys"] }),
         qc.invalidateQueries({ queryKey: ["key", id] }),
         qc.invalidateQueries({ queryKey: ["teams"] }),

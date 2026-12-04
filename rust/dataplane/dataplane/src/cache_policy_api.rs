@@ -24,11 +24,11 @@ use axum::extract::{Path, Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use einfachllm_core::dbx::{self, Val};
 use einfachllm_core::events;
-use einfachllm_core::policy::cache::validate_attachment;
+use einfachllm_core::policy::cache::{validate_attachment, CACHE_OFF, KIND_CACHE};
 use einfachllm_core::rbac::Permission;
 use einfachllm_core::response_cache;
 
@@ -37,11 +37,43 @@ use crate::admin_write::{invalid_body, open, WriteCtx};
 use crate::proxy::AppState;
 
 /// The attach body: a policy name, or null to detach. The field is required
-/// — an empty body is a 422, not a silent detach.
+/// — an empty body is a 422, not a silent detach (which would switch a key's
+/// `off` back to its team's policy). A `serde_json::Value` field, unlike an
+/// `Option`, is an error when missing.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AttachRequest {
-    policy: Option<String>,
+    policy: Value,
+}
+
+impl AttachRequest {
+    /// `Some(None)` detaches, `Some(Some(name))` attaches; `None` is neither
+    /// a string nor null.
+    fn policy(&self) -> Option<Option<String>> {
+        match &self.policy {
+            Value::Null => Some(None),
+            Value::String(name) => Some(Some(name.clone())),
+            _ => None,
+        }
+    }
+}
+
+/// Whether the named cache policy still has its row, read inside the attach
+/// transaction. On PostgreSQL the row is held `FOR SHARE` until commit, so a
+/// concurrent policy delete (which locks it `FOR UPDATE` before its
+/// reference check) either waits for this attachment and then sees it, or
+/// commits first and this read finds no row. SQLite serializes writers.
+/// Detach and `off` name no row.
+async fn policy_row_held(tx: &mut dbx::Tx, name: Option<&str>) -> Result<bool, sqlx::Error> {
+    let Some(name) = name.filter(|n| *n != CACHE_OFF) else {
+        return Ok(true);
+    };
+    let lock = if tx.is_postgres() { " FOR SHARE" } else { "" };
+    tx.exists(
+        &format!("SELECT id FROM policies WHERE name = ? AND kind = ?{lock}"),
+        &[Val::str(name), Val::str(KIND_CACHE)],
+    )
+    .await
 }
 
 async fn abort(tx: dbx::Tx, resp: Response) -> Response {
@@ -66,7 +98,7 @@ pub async fn attach_team_cache_policy(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    let Ok(body) = ctx.parse::<AttachRequest>() else {
+    let Some(policy) = ctx.parse::<AttachRequest>().ok().and_then(|b| b.policy()) else {
         return invalid_body(&ctx);
     };
     let mut tx = match dbx::begin(&state.db).await {
@@ -84,15 +116,23 @@ pub async fn attach_team_cache_policy(
         return abort(tx, unknown("team", &team_id, &ctx.request_id)).await;
     }
     let config = state.current_config();
-    if let Err(detail) =
-        validate_attachment(&config.cache_policy_order, body.policy.as_deref(), false)
-    {
+    if let Err(detail) = validate_attachment(&config.cache_policy_order, policy.as_deref(), false) {
         return abort(tx, ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, &detail)).await;
+    }
+    match policy_row_held(&mut tx, policy.as_deref()).await {
+        Ok(true) => {}
+        Ok(false) => {
+            let detail = validate_attachment(&[], policy.as_deref(), false)
+                .err()
+                .unwrap_or_default();
+            return abort(tx, ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, &detail)).await;
+        }
+        Err(_) => return abort(tx, ctx.db_error()).await,
     }
     if tx
         .execute(
             "UPDATE teams SET cache_policy = ? WHERE id = ?",
-            &[Val::opt_str(body.policy.clone()), Val::str(&team_id)],
+            &[Val::opt_str(policy.clone()), Val::str(&team_id)],
         )
         .await
         .is_err()
@@ -111,7 +151,7 @@ pub async fn attach_team_cache_policy(
     // Every key of the team resolves the attachment on its next request.
     state.cache.clear().await;
     ctx.audit(&state, "team.cache_policy", &team_id, Some(&team_id));
-    ctx.json(json!({"id": team_id, "cache_policy": body.policy}))
+    ctx.json(json!({"id": team_id, "cache_policy": policy}))
 }
 
 /// The key row a key route acts on, after reach: `(team_id, hashed_key,
@@ -161,7 +201,7 @@ pub async fn attach_key_cache_policy(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    let Ok(body) = ctx.parse::<AttachRequest>() else {
+    let Some(policy) = ctx.parse::<AttachRequest>().ok().and_then(|b| b.policy()) else {
         return invalid_body(&ctx);
     };
     let mut tx = match dbx::begin(&state.db).await {
@@ -173,15 +213,23 @@ pub async fn attach_key_cache_policy(
         Err(resp) => return abort(tx, resp).await,
     };
     let config = state.current_config();
-    if let Err(detail) =
-        validate_attachment(&config.cache_policy_order, body.policy.as_deref(), true)
-    {
+    if let Err(detail) = validate_attachment(&config.cache_policy_order, policy.as_deref(), true) {
         return abort(tx, ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, &detail)).await;
+    }
+    match policy_row_held(&mut tx, policy.as_deref()).await {
+        Ok(true) => {}
+        Ok(false) => {
+            let detail = validate_attachment(&[], policy.as_deref(), true)
+                .err()
+                .unwrap_or_default();
+            return abort(tx, ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, &detail)).await;
+        }
+        Err(_) => return abort(tx, ctx.db_error()).await,
     }
     if tx
         .execute(
             "UPDATE api_keys SET cache_policy = ? WHERE id = ?",
-            &[Val::opt_str(body.policy.clone()), Val::str(&key_id)],
+            &[Val::opt_str(policy.clone()), Val::str(&key_id)],
         )
         .await
         .is_err()
@@ -199,7 +247,7 @@ pub async fn attach_key_cache_policy(
     }
     state.cache.invalidate(&hashed).await;
     ctx.audit(&state, "key.cache_policy", &key_id, Some(&team_id));
-    ctx.json(json!({"id": key_id, "cache_policy": body.policy}))
+    ctx.json(json!({"id": key_id, "cache_policy": policy}))
 }
 
 /// `DELETE /admin/api/teams/{team_id}/response-cache`.

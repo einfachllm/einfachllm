@@ -4107,12 +4107,7 @@ pub async fn chat_completions(
         hold,
         parsed.as_ref().map(|p| buffered_chat(p, target.protocol)),
     );
-    if let (Some(plan), Some(answer)) = (cache.filter(|plan| plan.write), parsed.as_ref()) {
-        if status.is_success() && einfachllm_core::response_cache::cacheable_response(answer) {
-            store_cached(&state, &plan, &model, answer, tokens_in, tokens_out, cost).await;
-        }
-    }
-    let body = if let Some(parsed) = parsed {
+    let (body, released) = if let Some(parsed) = parsed {
         match crate::response_guard::guard_buffered(
             &state,
             &config,
@@ -4124,13 +4119,23 @@ pub async fn chat_completions(
         )
         .await
         {
-            Ok(guarded) if guarded == parsed => Body::from(bytes),
-            Ok(guarded) => Body::from(serde_json::to_vec(&guarded).expect("serializable")),
+            Ok(guarded) if guarded == parsed => (Body::from(bytes), Some(guarded)),
+            Ok(guarded) => (
+                Body::from(serde_json::to_vec(&guarded).expect("serializable")),
+                Some(guarded),
+            ),
             Err(refusal) => return refusal,
         }
     } else {
-        Body::from(bytes)
+        (Body::from(bytes), None)
     };
+    // Only what the response guardrails released is kept: an answer they
+    // refuse is never stored, and a redacted one is stored redacted.
+    if let (Some(plan), Some(answer)) = (cache.filter(|plan| plan.write), released.as_ref()) {
+        if status.is_success() && einfachllm_core::response_cache::cacheable_response(answer) {
+            store_cached(&state, &plan, &model, answer, tokens_in, tokens_out, cost).await;
+        }
+    }
     with_cache_header(
         passthrough(
             status,
@@ -4181,7 +4186,8 @@ fn cache_plan(
 ) -> Option<CachePlan> {
     state.response_cache.as_ref()?;
     let scope = einfachllm_core::response_cache::resolve(principal, &config.cache_policies)?;
-    let key = einfachllm_core::response_cache::cache_key(&scope, model, payload)?;
+    let routing = config.route_fingerprint(model);
+    let key = einfachllm_core::response_cache::cache_key(&scope, model, &routing, payload)?;
     let directives: Vec<String> = headers
         .get_all(header::CACHE_CONTROL)
         .iter()
@@ -4270,6 +4276,19 @@ async fn serve_cached(
     let created = chrono::Utc::now().timestamp();
     let zero_usage =
         serde_json::json!({"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0});
+    // A key or team that opted in to content audit keeps a record of every
+    // covered request, a hit included: the prompt and the answer served from
+    // storage. No provider was asked, so no upstream model, protocol or
+    // tokens; the finish reason is the stored answer's (always `stop`).
+    if let Some(row) = ctx.audit_row(
+        None,
+        Some(einfachllm_core::response_cache::answer_text(&stored.body).to_owned()),
+        Some("stop".to_owned()),
+        0,
+        0,
+    ) {
+        state.inference_audit.record(row);
+    }
     let mut body = stored.body;
     body["id"] = serde_json::json!(id);
     body["created"] = serde_json::json!(created);

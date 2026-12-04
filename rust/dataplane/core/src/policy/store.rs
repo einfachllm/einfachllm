@@ -664,8 +664,13 @@ pub async fn delete(db: &Db, id: &str) -> Result<PolicyRecord, PolicyError> {
         .fetch_optional(
             &format!(
                 "SELECT id, kind, name, description, created_by, origin, {} \
-                 FROM policies WHERE id = ?",
-                ts_select(is_pg, "created_at", "created_at")
+                 FROM policies WHERE id = ?{}",
+                ts_select(is_pg, "created_at", "created_at"),
+                // On PostgreSQL an attachment holds the row FOR SHARE until
+                // it commits: lock it before the reference check, so the
+                // check sees every attachment that committed first and a
+                // later one finds the row gone. SQLite serializes writers.
+                if is_pg { " FOR UPDATE" } else { "" }
             ),
             &[Val::str(id)],
         )

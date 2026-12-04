@@ -856,6 +856,35 @@ pub struct DpConfig {
 }
 
 impl DpConfig {
+    /// What `model` resolves to, as far as it can change an answer: every
+    /// target's provider, endpoint, upstream model, protocol and parameter
+    /// rewrites, in config order. The response cache keys on it, so a
+    /// published routing change never replays an answer another target or
+    /// override produced. Prices, weights and timeouts are left out: they do
+    /// not change what a provider answers. An unknown model has an empty
+    /// fingerprint.
+    pub fn route_fingerprint(&self, model: &str) -> String {
+        use sha2::{Digest, Sha256};
+        let Some(cfg) = self.models.get(model) else {
+            return String::new();
+        };
+        let mut hasher = Sha256::new();
+        for target in &cfg.targets {
+            let parts = serde_json::json!([
+                target.provider_id,
+                target.base_url,
+                target.upstream_model,
+                format!("{:?}", target.protocol),
+                target.parameter_drop,
+                target.parameter_override,
+            ]);
+            let bytes = parts.to_string();
+            hasher.update((bytes.len() as u64).to_be_bytes());
+            hasher.update(bytes.as_bytes());
+        }
+        hex::encode(hasher.finalize())
+    }
+
     pub fn from_json(text: &str) -> Result<Self, String> {
         let config: DpConfig =
             serde_json::from_str(text).map_err(|e| format!("cannot parse snapshot: {e}"))?;

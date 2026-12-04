@@ -330,8 +330,11 @@ export function VersionedPolicyPanel({
     .flatMap((spec) => spec.rows.map((row: PanelRow<unknown>) => ({ spec, row })));
   const policy = detail.data?.policy;
   const versions = detail.data?.versions ?? [];
+  // From the selected policy's own kind, not the filtered list: the editor
+  // stays open when the filter changes to another kind.
   const attachmentCount = (id: string) =>
-    shown.find(({ row }) => row.id === id)?.row.attachments.length ?? 0;
+    (selectedSpec?.rows as PanelRow<unknown>[] | undefined)?.find((row) => row.id === id)
+      ?.attachments.length ?? 0;
   const isSelected = (kind: string, id: string) =>
     selected?.kind === kind && selected.id === id;
 

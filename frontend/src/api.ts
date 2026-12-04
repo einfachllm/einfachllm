@@ -634,6 +634,11 @@ export interface TeamMemberLimits {
 export interface KeyCreationOptions {
   teams: { id: string; name: string }[];
   users: { id: string }[];
+  // For a caller who may set a key's cache policy (team- or org-wide
+  // keys:write): the attachable cache policies, and with `team_id` the
+  // team's own attachment, which a key without one inherits.
+  cache_policies?: { name: string; body: CacheBody | null }[];
+  team_cache_policy?: string | null;
 }
 
 export interface CreateKeyInput {
@@ -1011,6 +1016,19 @@ export interface CachePolicy {
 // The reserved key attachment that opts a key out of its team's cache policy.
 export const CACHE_OFF = "off";
 
+export interface BudgetVersion extends Omit<ToolAccessVersion, "body"> {
+  body: BudgetPolicyBody;
+}
+
+// A version or record of any policy kind, as the shared create, draft and
+// activate endpoints answer: the body is the kind's own.
+export type AnyPolicyVersion = LimitPolicyVersion | BudgetVersion | ToolAccessVersion | CacheVersion;
+
+export interface AnyPolicyRecord extends Omit<LimitPolicyRecord, "active" | "draft"> {
+  active: AnyPolicyVersion | null;
+  draft: AnyPolicyVersion | null;
+}
+
 // The effective-access view: which attachment won each layer, and every
 // catalog tool with the layer that decided it.
 export interface ToolAccessLayer {
@@ -1052,7 +1070,7 @@ export interface PolicyImpactRow {
 export interface PolicyImpact {
   policy_id: string;
   version: number;
-  body: LimitPolicyBody;
+  body: LimitPolicyBody | BudgetPolicyBody | ToolAccessBody | CacheBody;
   default_for: string[]; // "key" | "member"
   keys_total: number;
   attachments: PolicyImpactRow[];
@@ -2027,7 +2045,7 @@ export const api = {
     body: { name: string; description?: string | null; kind?: string } & Partial<LimitPolicyBody> &
       ToolAccessBody & { windows?: BudgetWindow[] } & Partial<CacheBody>,
   ) =>
-    request<LimitPolicyRecord & { warnings?: string[] }>("/admin/api/policies", {
+    request<AnyPolicyRecord & { warnings?: string[] }>("/admin/api/policies", {
       method: "POST",
       body: JSON.stringify(body),
     }),
@@ -2039,14 +2057,14 @@ export const api = {
       | { kind: "budget"; windows: BudgetWindow[] }
       | ({ kind: "cache" } & CacheBody),
   ) =>
-    request<{ policy_id: string; version: LimitPolicyVersion; warnings?: string[] }>(
+    request<{ policy_id: string; version: AnyPolicyVersion; warnings?: string[] }>(
       `/admin/api/policies/${encodeURIComponent(id)}/draft`,
       { method: "PUT", body: JSON.stringify(body) },
     ),
   toolAccessPolicy: (id: string) =>
     request<ToolAccessDetail>(`/admin/api/policies/${encodeURIComponent(id)}`),
   activatePolicy: (id: string, version?: number) =>
-    request<{ policy_id: string; activated: LimitPolicyVersion; warnings?: string[] }>(
+    request<{ policy_id: string; activated: AnyPolicyVersion; warnings?: string[] }>(
       `/admin/api/policies/${encodeURIComponent(id)}/activate`,
       { method: "POST", body: JSON.stringify(version == null ? {} : { version }) },
     ),

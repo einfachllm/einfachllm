@@ -720,7 +720,12 @@ the list, all-scope `policies:read` for the version and impact reads,
   definitions without the version records. Each `budget_policies` entry
   carries `origin` (`null`, `import`, `custom`), the active and draft
   `windows`, `is_default` (the member budget default) and its attachments —
-  org, model and provider attachments for all-scope readers only. `budgets` is
+  org, model and provider attachments for all-scope readers only. Each
+  `cache_policies` entry carries `id`, `name`, `description`, `body` (the
+  active `{ttl_seconds, max_entries, share}`, `null` without an active
+  version) and `attachments` with scope `team` or `key` — no `key_count`:
+  key attachments are listed one by one; all-scope readers also get
+  `active`, `draft`, `created_by` and `created_at`. `budgets` is
   the overview: one row per budgeted entity (`level` `org` / `team` / `member`
   / `model` / `provider`; a member row's `id` is `<team>/<user>` and carries
   `team_id`, `team_name`, `user_id`, `service_user`) with `policy`, `source`

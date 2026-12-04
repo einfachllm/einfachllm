@@ -1852,6 +1852,7 @@ export const de: Record<MessageKey, string> = {
   "cache.label": "Antwort-Cache",
   "cache.none": "— kein Caching —",
   "cache.inheritNone": "— Team-Einstellung: kein Caching —",
+  "cache.inheritUnknown": "— Team-Einstellung —",
   "cache.inheritTeam": "— Team-Einstellung: {name} —",
   "cache.off": "aus (Team-Richtlinie abwählen)",
   "cache.summary": "{ttl} gültig, bis zu {max} Antworten, pro {share}",

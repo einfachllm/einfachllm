@@ -42,22 +42,35 @@ gateway behaves exactly as before: every admitted request reaches a provider.
      prompts carry personal data. Team- or org-wide `keys:write` with reach on
      the key; an own-scoped (self-service) caller is refused with 403.
 
-   `{"policy": null}` detaches. The name `off` is reserved and cannot name a
-   policy. A policy that is still attached cannot be deleted (409).
+   `{"policy": null}` detaches; a body without `policy` is refused with 422
+   rather than read as a detach. The name `off` is reserved and cannot name a
+   policy. A policy that is still attached cannot be deleted (409); an attach
+   and a delete of the same policy are serialized on the policy row, so one
+   of them always sees the other.
+
+   A key's selector in the SPA reads its choices from
+   `GET /admin/api/key-options` (`cache_policies`, `team_cache_policy`), so
+   `keys:write` alone is enough to set a key's cache policy there.
 
 ## What is cached
 
 - Only `/v1/chat/completions`, with `n` absent or 1.
 - Only answers that were **not streamed**, finished with `finish_reason:
-  "stop"`, carry no tool calls and have plain text content. A streamed
+  "stop"`, carry no tool calls (nor a legacy `function_call`) and have plain
+  text content. What is stored is the answer after the output guardrails: an
+  answer they refuse is not stored, one they redact is stored redacted. A streamed
   request can still be **served** from an answer stored by an earlier
   non-streamed one: the replay is sent as server-sent events.
 - The key is the team, the sharing scope, the model name the client asked
-  for, and the request body without `stream`, `stream_options`, `user` and
-  `store`. In user messages, runs of whitespace are collapsed and case is
-  ignored, so `How do I  reset my password?` and `how do i reset my
-  password?` hit the same entry. Everything else — system prompt, earlier
-  turns, `temperature`, `tools`, `response_format` … — must match exactly.
+  for, the model's routing (each target's provider, base URL, upstream
+  model, protocol and parameter drops/overrides), and the request body
+  without `stream`, `stream_options`, `user` and `store`. The match is
+  exact: only the order of JSON object keys is ignored — every string,
+  including its case and whitespace, must be the same. So `How do I reset
+  my password?` and `how do i reset my password?` are two entries. A routing
+  change (another upstream model, a parameter override …) starts a new set
+  of entries; answers stored under the old routing are no longer served and
+  age out.
 - Delegated (on-behalf-of) and agent-chain calls are never cached.
 
 ## What a hit does
@@ -71,6 +84,8 @@ cache never lets a request skip a check. Then:
 - Output guardrails run on the replay.
 - No provider is called and no cost is booked: the budget hold is released
   and no usage row is written. The request still counts toward `rpm`.
+- For a key or team with `audit_content`, the hit writes its inference-audit
+  row like a miss does: the prompt, the replayed answer, zero tokens.
 
 A request the cache applies to but that is not answered from it carries
 `x-einfachllm-cache: miss` (or `bypass` when the client opted out, below).
@@ -95,12 +110,15 @@ stored: the cache key is a SHA-256 hash. Rotating the master key makes every
 stored answer unreadable; they are treated as misses and age out.
 
 Stored answers are content. Enabling a cache policy means the gateway keeps
-model output for up to `ttl_seconds`, which is a deliberate exception to the
-content-free default ([compliance.md](compliance.md)). Use `share: key` and
-the per-key `off` switch to keep that exception narrow.
+model output, which is a deliberate exception to the content-free default
+([compliance.md](compliance.md)). Use `share: key` and the per-key `off`
+switch to keep that exception narrow.
 
-Expired answers are swept every ten minutes, and each write trims its scope
-to `max_entries`.
+`ttl_seconds` is how long an answer is **served**. Expired answers are
+deleted by a sweep every ten minutes, so one can stay stored (unreadable to
+requests) for up to `ttl_seconds` plus ten minutes. Each write trims its
+scope to `max_entries`, keeping the answer it just wrote. Deleting a team
+deletes its stored answers.
 
 ## Clearing the cache
 
@@ -111,7 +129,10 @@ to `max_entries`.
   team's (`keys:write`, team reach).
 
 Both return `{"id": …, "removed": <n>}` and are audited as
-`response_cache.purge`. The team and key detail pages in the SPA have a
+`response_cache.purge`. A purge removes what is stored when it runs: a
+request that was already waiting on its provider can still store its answer
+afterwards (in the same scope). Detach the policy first, then purge, to be
+sure nothing new is written. The team and key detail pages in the SPA have a
 button for each. Attachment changes are audited as `team.cache_policy` and
 `key.cache_policy`.
 

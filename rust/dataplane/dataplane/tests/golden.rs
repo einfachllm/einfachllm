@@ -3733,19 +3733,22 @@ async fn observe_workload_tokens(
 
 /// Response caching (`einfachllm_core::response_cache`): a `cache` policy
 /// attached to one application key. The first question goes to the
-/// provider and is stored; the same question again — whitespace and case
-/// aside — is answered from storage without an upstream call (pinned by
-/// `upstream_calls`), streamed or not. `Cache-Control: no-cache` bypasses
-/// the lookup, another key of the same team never sees the answer, a purge
-/// empties the key's entries, and `off` on the key opts it out of its
-/// team's policy. The team attachment is removed again at the end, so the
-/// later sections see the team as they always did.
+/// provider and is stored; exactly the same question again is answered from
+/// storage without an upstream call (pinned by `upstream_calls`), streamed
+/// or not, while a different case or spacing is another entry.
+/// `Cache-Control: no-cache` bypasses the lookup, another opted-in key of
+/// the same team keeps its own answers (`share: key`), a purge empties the
+/// key's entries, and `off` on the key opts it out of its team's policy. A
+/// hit on an `audit_content` key writes its inference-audit row, and a
+/// rotation keeps the key's attachment. The team attachment is removed
+/// again at the end, so the later sections see the team as they always did.
 async fn observe_response_cache(
     observed: &mut BTreeMap<String, Value>,
     client: &reqwest::Client,
     base: &str,
     upstream: &str,
     config_dir: &str,
+    pool: &GoldenPool,
 ) {
     let master = || Auth::Bearer(MASTER_KEY.to_owned());
     let app = mint(
@@ -3763,6 +3766,16 @@ async fn observe_response_cache(
     )
     .await;
     let other_key = other["key"].as_str().expect("key").to_owned();
+    let other_id = other["id"].as_str().expect("id").to_owned();
+    let audited = mint(
+        client,
+        base,
+        json!({"name": "cache-audited", "team_id": "golden-team", "user_id": "golden-user",
+               "audit_content": true}),
+    )
+    .await;
+    let audited_key = audited["key"].as_str().expect("key").to_owned();
+    let audited_id = audited["id"].as_str().expect("id").to_owned();
     let policy_id = einfachllm_core::policy::cache_policy_id("golden-cache");
     let question = "How do I reset my password?";
     let ask = |name: &'static str, key: &str, text: &str| {
@@ -3779,6 +3792,15 @@ async fn observe_response_cache(
             name,
             "PUT",
             &format!("/admin/api/keys/{app_id}/cache-policy"),
+            master(),
+            Some(json!({"policy": policy})),
+        )
+    };
+    let attach_other = |name: &'static str, id: &str, policy: Value| {
+        case(
+            name,
+            "PUT",
+            &format!("/admin/api/keys/{id}/cache-policy"),
             master(),
             Some(json!({"policy": policy})),
         )
@@ -3839,17 +3861,38 @@ async fn observe_response_cache(
         ),
         attach_key("cache-attach-key-unknown", json!("no-such-cache")),
         attach_team("cache-attach-team-off-refused", json!("off")),
+        // A body without `policy` is not a detach.
+        case(
+            "cache-attach-key-no-policy",
+            "PUT",
+            &format!("/admin/api/keys/{app_id}/cache-policy"),
+            master(),
+            Some(json!({})),
+        ),
         attach_key("cache-attach-key", json!("golden-cache")),
         ask("cache-chat-miss", &app_key, question),
+        ask("cache-chat-hit", &app_key, question),
+        // Exact match: case and spacing are part of the question.
         ask(
-            "cache-chat-hit",
+            "cache-chat-case-differs",
             &app_key,
             "  how do I   RESET my password? ",
         ),
         streamed,
         bypass,
-        // Shared per key: the team's other key asks the provider.
+        // Shared per key: the team's other opted-in key asks the provider
+        // once, then answers from its own entry.
+        attach_other("cache-attach-other-key", &other_id, json!("golden-cache")),
         ask("cache-chat-other-key", &other_key, question),
+        ask("cache-chat-other-key-hit", &other_key, question),
+        // A hit on an audited key leaves its inference-audit row.
+        attach_other(
+            "cache-attach-audited-key",
+            &audited_id,
+            json!("golden-cache"),
+        ),
+        ask("cache-chat-audited-miss", &audited_key, question),
+        ask("cache-chat-audited-hit", &audited_key, question),
         // A different question is a different entry.
         ask(
             "cache-chat-other-question",
@@ -3863,13 +3906,15 @@ async fn observe_response_cache(
             master(),
             None,
         ),
-        case(
+        // Settled: the usage the detail and the impact count is written
+        // behind the requests.
+        settled(case(
             "cache-key-detail",
             "GET",
             &format!("/admin/api/keys/{app_id}"),
             master(),
             None,
-        ),
+        )),
         case(
             "cache-policy-impact",
             "GET",
@@ -3913,6 +3958,8 @@ async fn observe_response_cache(
         ),
         attach_team("cache-detach-team", Value::Null),
         attach_key("cache-detach-key", Value::Null),
+        attach_other("cache-detach-other-key", &other_id, Value::Null),
+        attach_other("cache-detach-audited-key", &audited_id, Value::Null),
     ];
     for trip in trips {
         if trip.settle_before {
@@ -3925,12 +3972,72 @@ async fn observe_response_cache(
     }
     assert_eq!(observed["cache-chat-miss"]["upstream_calls"], 1);
     assert_eq!(observed["cache-chat-hit"]["upstream_calls"], 0);
+    assert_eq!(observed["cache-chat-case-differs"]["upstream_calls"], 1);
     assert_eq!(observed["cache-chat-hit-stream"]["upstream_calls"], 0);
     assert_eq!(observed["cache-chat-no-cache"]["upstream_calls"], 1);
+    assert_eq!(observed["cache-attach-key-no-policy"]["status"], 422);
     assert_eq!(observed["cache-chat-other-key"]["upstream_calls"], 1);
+    assert_eq!(observed["cache-chat-other-key-hit"]["upstream_calls"], 0);
+    assert_eq!(observed["cache-chat-audited-hit"]["upstream_calls"], 0);
     assert_eq!(observed["cache-chat-after-purge"]["upstream_calls"], 1);
     assert_eq!(observed["cache-chat-key-off-again"]["upstream_calls"], 1);
     assert_eq!(observed["cache-policy-delete-in-use"]["status"], 409);
+
+    // The audit sink writes behind the request: wait for the hit's row.
+    let mut audit_rows = String::new();
+    for _ in 0..100 {
+        audit_rows = pool
+            .scalar(
+                "SELECT CAST(count(*) AS TEXT) FROM inference_audit \
+                 WHERE request_id = ? AND response IS NOT NULL",
+                &["golden-cache-chat-audited-hit"],
+            )
+            .await;
+        if audit_rows == "1" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(audit_rows, "1", "a cache hit on an audited key is audited");
+
+    // A rotation keeps the key's cache attachment, `off` included.
+    let rotating = mint(
+        client,
+        base,
+        json!({"name": "cache-rotating", "team_id": "golden-team", "user_id": "golden-user"}),
+    )
+    .await;
+    let rotating_id = rotating["id"].as_str().expect("id").to_owned();
+    let auth = format!("Bearer {MASTER_KEY}");
+    let put = client
+        .put(format!("{base}/admin/api/keys/{rotating_id}/cache-policy"))
+        .header("Authorization", &auth)
+        .json(&json!({"policy": "off"}))
+        .send()
+        .await
+        .expect("attach off");
+    assert_eq!(put.status(), 200);
+    let rotated: Value = client
+        .post(format!("{base}/admin/keys/{rotating_id}/rotate"))
+        .header("Authorization", &auth)
+        .json(&json!({}))
+        .send()
+        .await
+        .expect("rotate")
+        .json()
+        .await
+        .expect("rotate body");
+    let new_id = rotated["id"].as_str().expect("rotated id");
+    let detail: Value = client
+        .get(format!("{base}/admin/api/keys/{new_id}"))
+        .header("Authorization", &auth)
+        .send()
+        .await
+        .expect("detail")
+        .json()
+        .await
+        .expect("detail body");
+    assert_eq!(detail["cache_policy"], "off", "rotation keeps cache_policy");
 }
 
 /// A human's access token from the fake IdP (`{upstream}/idp`), valid for
@@ -15016,6 +15123,7 @@ async fn golden(postgres: bool) {
         &server.base,
         &upstream,
         &config_dir_text,
+        &pool,
     )
     .await;
     observe_delegation(

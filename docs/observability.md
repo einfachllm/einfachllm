@@ -86,8 +86,9 @@ Metrics (attributes: `model`, `provider`, `protocol`, `team`, `status`):
 | `einfachllm_sink_dropped_total` (`sink`) | counter — items this sink lost: rejected by a full or closed queue, abandoned by a flush that exhausted its retries, or rejected by an exporter delivery. Shutdown-drain timeouts are logged but are not added to this counter |
 | `einfachllm_stranded_spend` | gauge — billed cost (in `runtime.currency`, default EUR) counted against the lifetime budgets that no `usage_logs` row will ever carry: a flush that failed permanently, or an event a full or closed queue dropped before any flush saw it. Non-zero means the ledger and the budgets have diverged on this pod. These causes also bump `einfachllm_sink_dropped_total{sink="usage"}` (which does not tell them apart); queue failures additionally log at every power of two |
 
-The last three rows are **Prometheus-only**: the OTLP exporter defines ten
-instruments (`dataplane/src/otel.rs`) and neither sink series nor
+The two response-cache rows and the last three rows are **Prometheus-only**:
+the OTLP exporter defines ten instruments (`dataplane/src/otel.rs`) and
+neither the response-cache counters, the sink series nor
 `einfachllm_stranded_spend` is among them, so an OTLP-only deployment cannot
 alert on any of them.
 

@@ -527,7 +527,7 @@
       "total": 2,
       "items": [
         {
-          "id": 549,
+          "id": 557,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -538,7 +538,7 @@
           "request_id": "golden-a2a-guard-tasks-get-egress-denied"
         },
         {
-          "id": 548,
+          "id": 556,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -564,7 +564,7 @@
       "total": 1,
       "items": [
         {
-          "id": 536,
+          "id": 544,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -628,7 +628,7 @@
       "total": 1,
       "items": [
         {
-          "id": 260,
+          "id": 262,
           "ts": "<instant>",
           "request_id": "golden-a2a-guard-result-block",
           "api_key_id": "<hex32>",
@@ -22451,6 +22451,20 @@
     },
     "upstream_calls": 0
   },
+  "cache-attach-audited-key": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-attach-audited-key",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "<hex32>",
+      "cache_policy": "golden-cache"
+    },
+    "upstream_calls": 0
+  },
   "cache-attach-key": {
     "status": 200,
     "headers": {
@@ -22462,6 +22476,23 @@
     "body": {
       "id": "<hex32>",
       "cache_policy": "golden-cache"
+    },
+    "upstream_calls": 0
+  },
+  "cache-attach-key-no-policy": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-attach-key-no-policy",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "invalid request body",
+        "type": "error",
+        "request_id": "golden-cache-attach-key-no-policy"
+      }
     },
     "upstream_calls": 0
   },
@@ -22493,6 +22524,20 @@
         "type": "error",
         "request_id": "golden-cache-attach-key-unknown"
       }
+    },
+    "upstream_calls": 0
+  },
+  "cache-attach-other-key": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-attach-other-key",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "<hex32>",
+      "cache_policy": "golden-cache"
     },
     "upstream_calls": 0
   },
@@ -22532,6 +22577,104 @@
     "headers": {
       "content-type": "application/json",
       "x-request-id": "golden-cache-chat-after-purge",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-einfachllm-cache": "miss",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-bench",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 64,
+        "completion_tokens": 128,
+        "total_tokens": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "cache-chat-audited-hit": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-audited-hit",
+      "x-einfachllm-cache": "hit",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-cache-golden-cache-chat-audited-hit",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-chat-audited-miss": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-audited-miss",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-einfachllm-cache": "miss",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-bench",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 64,
+        "completion_tokens": 128,
+        "total_tokens": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "cache-chat-case-differs": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-case-differs",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-einfachllm-cache": "miss",
       "x-content-type-options": "nosniff",
@@ -22740,6 +22883,7 @@
       "content-type": "application/json",
       "x-request-id": "golden-cache-chat-other-key",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-einfachllm-cache": "miss",
       "x-content-type-options": "nosniff",
       "strict-transport-security": "max-age=31536000"
     },
@@ -22765,6 +22909,38 @@
       }
     },
     "upstream_calls": 1
+  },
+  "cache-chat-other-key-hit": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-other-key-hit",
+      "x-einfachllm-cache": "hit",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-cache-golden-cache-chat-other-key-hit",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      }
+    },
+    "upstream_calls": 0
   },
   "cache-chat-other-question": {
     "status": 200,
@@ -22799,11 +22975,39 @@
     },
     "upstream_calls": 1
   },
+  "cache-detach-audited-key": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-detach-audited-key",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "<hex32>",
+      "cache_policy": null
+    },
+    "upstream_calls": 0
+  },
   "cache-detach-key": {
     "status": 200,
     "headers": {
       "content-type": "application/json",
       "x-request-id": "golden-cache-detach-key",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "<hex32>",
+      "cache_policy": null
+    },
+    "upstream_calls": 0
+  },
+  "cache-detach-other-key": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-detach-other-key",
       "x-content-type-options": "nosniff",
       "strict-transport-security": "max-age=31536000"
     },
@@ -22861,12 +23065,12 @@
       "workload": null,
       "delegation_client": null,
       "created_at": "<instant>",
-      "last_used": null,
+      "last_used": "<instant>",
       "usage": {
-        "requests": 0,
-        "tokens": 0,
-        "tokens_in": 0,
-        "tokens_out": 0,
+        "requests": 4,
+        "tokens": 768,
+        "tokens_in": 256,
+        "tokens_out": 512,
         "cached_tokens": 0,
         "cache_write_tokens": 0,
         "reasoning_tokens": 0,
@@ -22876,7 +23080,7 @@
         "avg_ttft_ms": "<volatile>",
         "local_savings": 0.0,
         "tokens_local": 0,
-        "tokens_cloud": 0,
+        "tokens_cloud": 768,
         "errors": 0,
         "error_rate": 0.0
       }
@@ -24332,6 +24536,14 @@
             {
               "scope": "key",
               "id": "<hex32>"
+            },
+            {
+              "scope": "key",
+              "id": "<hex32>"
+            },
+            {
+              "scope": "key",
+              "id": "<hex32>"
             }
           ],
           "active": {
@@ -24731,7 +24943,7 @@
     },
     "body": {
       "error": {
-        "message": "policy golden-cache is still used by 1 key(s) (cache_policy) — detach it there first",
+        "message": "policy golden-cache is still used by 3 key(s) (cache_policy) — detach it there first",
         "type": "error",
         "request_id": "golden-cache-policy-delete-in-use"
       }
@@ -24755,14 +24967,28 @@
         "share": "key"
       },
       "default_for": [],
-      "keys_total": 1,
+      "keys_total": 3,
       "attachments": [
         {
           "scope": "key",
           "id": "<hex32>",
           "name": "cache-app",
           "current": {},
-          "requests_last_minute": null
+          "requests_last_minute": 4
+        },
+        {
+          "scope": "key",
+          "id": "<hex32>",
+          "name": "cache-audited",
+          "current": {},
+          "requests_last_minute": 1
+        },
+        {
+          "scope": "key",
+          "id": "<hex32>",
+          "name": "cache-other",
+          "current": {},
+          "requests_last_minute": 1
         }
       ]
     },
@@ -24778,7 +25004,7 @@
     },
     "body": {
       "id": "<hex32>",
-      "removed": 2
+      "removed": 3
     },
     "upstream_calls": 0
   },
@@ -24792,7 +25018,7 @@
     },
     "body": {
       "id": "golden-team",
-      "removed": 1
+      "removed": 3
     },
     "upstream_calls": 0
   },
@@ -25104,7 +25330,7 @@
       "total": 1,
       "items": [
         {
-          "id": 241,
+          "id": 243,
           "ts": "<instant>",
           "request_id": "golden-ch-b-chat",
           "api_key_id": "<hex32>",
@@ -25165,7 +25391,7 @@
       "total": 1,
       "items": [
         {
-          "id": 242,
+          "id": 244,
           "ts": "<instant>",
           "request_id": "golden-ch-b-send-next-hop",
           "api_key_id": "<hex32>",
@@ -27866,7 +28092,7 @@
       "total": 1,
       "items": [
         {
-          "id": 246,
+          "id": 248,
           "ts": "<instant>",
           "request_id": "golden-chat-tool-resp-guard-block",
           "api_key_id": "<hex32>",
@@ -29393,7 +29619,7 @@
       "total": 1,
       "items": [
         {
-          "id": 236,
+          "id": 238,
           "ts": "<instant>",
           "request_id": "golden-dg-chat-delegated",
           "api_key_id": "<hex32>",
@@ -31064,6 +31290,8 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
+      "cache_policies": [],
+      "team_cache_policy": null,
       "teams": [
         {
           "id": "gated-team",
@@ -31093,6 +31321,7 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
+      "cache_policies": [],
       "teams": [
         {
           "id": "gated-team",
@@ -31129,6 +31358,7 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
+      "cache_policies": [],
       "teams": [
         {
           "id": "gated-team",
@@ -31207,6 +31437,8 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
+      "cache_policies": [],
+      "team_cache_policy": null,
       "teams": [
         {
           "id": "gated-team",
@@ -53799,6 +54031,7 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
+      "cache_policies": [],
       "teams": [
         {
           "id": "gated-team",
@@ -53822,6 +54055,7 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
+      "cache_policies": [],
       "teams": [
         {
           "id": "gated-team",

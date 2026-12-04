@@ -1828,6 +1828,7 @@ export const en = {
   "cache.label": "Response cache",
   "cache.none": "— no caching —",
   "cache.inheritNone": "— team setting: no caching —",
+  "cache.inheritUnknown": "— team setting —",
   "cache.inheritTeam": "— team setting: {name} —",
   "cache.off": "off (opt out of the team's policy)",
   "cache.summary": "kept {ttl}, up to {max} answers, per {share}",

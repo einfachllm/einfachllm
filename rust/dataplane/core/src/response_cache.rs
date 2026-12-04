@@ -12,10 +12,12 @@
 //!   request. Delegated and chained calls are never cached: their rights are
 //!   narrowed per call, which a shared answer cannot reflect.
 //! - **Exact match.** The rest of the key is the request as the provider
-//!   would receive it (after guardrail redaction) in canonical JSON, minus
-//!   the fields that do not change the answer (`stream`, `stream_options`,
-//!   `user`, `store`); user-message text is compared with its whitespace
-//!   collapsed and case folded. No similarity matching.
+//!   would receive it (after guardrail redaction) in canonical JSON — object
+//!   keys sorted, every string exact — minus the fields that do not change
+//!   the answer (`stream`, `stream_options`, `user`, `store`), plus the
+//!   routing the model resolves to in the serving snapshot, so a changed
+//!   target, upstream model or parameter override never replays an answer
+//!   another configuration produced. No similarity matching.
 //! - **Content at rest.** The stored answer is AES-256-GCM ciphertext under a
 //!   key derived from `EINFACHLLM_MASTER_KEY`, bound to its cache key, so a
 //!   row cannot be replayed under another key. The request text is not
@@ -89,8 +91,9 @@ pub fn resolve(principal: &Principal, policies: &HashMap<String, CacheBody>) -> 
 
 /// The cache key of a chat request, or `None` when the request is not one
 /// a stored answer may stand in for: more than one choice (`n > 1`), or no
-/// `messages` list.
-pub fn cache_key(scope: &Scope, model: &str, payload: &Value) -> Option<String> {
+/// `messages` list. `routing` is a fingerprint of what the model resolves to
+/// in the serving snapshot (`DpConfig::route_fingerprint`).
+pub fn cache_key(scope: &Scope, model: &str, routing: &str, payload: &Value) -> Option<String> {
     let object = payload.as_object()?;
     if object
         .get("n")
@@ -99,18 +102,10 @@ pub fn cache_key(scope: &Scope, model: &str, payload: &Value) -> Option<String> 
     {
         return None;
     }
-    let messages = object.get("messages")?.as_array()?;
+    object.get("messages")?.as_array()?;
     let mut normalized = serde_json::Map::new();
     for (field, value) in object {
-        if IGNORED_FIELDS.contains(&field.as_str()) {
-            continue;
-        }
-        if field == "messages" {
-            normalized.insert(
-                field.clone(),
-                Value::Array(messages.iter().map(normalize_message).collect()),
-            );
-        } else {
+        if !IGNORED_FIELDS.contains(&field.as_str()) {
             normalized.insert(field.clone(), value.clone());
         }
     }
@@ -123,6 +118,7 @@ pub fn cache_key(scope: &Scope, model: &str, payload: &Value) -> Option<String> 
         scope.share.as_str(),
         &scope.scope_id,
         model,
+        routing,
         &canonical,
     ] {
         // Length-prefixed, so no choice of ids makes two scopes hash alike.
@@ -130,36 +126,6 @@ pub fn cache_key(scope: &Scope, model: &str, payload: &Value) -> Option<String> 
         hasher.update(part.as_bytes());
     }
     Some(hex::encode(hasher.finalize()))
-}
-
-/// A user message with its text compared loosely: whitespace collapsed and
-/// case folded. Every other role is compared exactly.
-fn normalize_message(message: &Value) -> Value {
-    let mut message = message.clone();
-    if message.get("role").and_then(Value::as_str) != Some("user") {
-        return message;
-    }
-    match message.get_mut("content") {
-        Some(Value::String(text)) => *text = normalize_text(text),
-        Some(Value::Array(parts)) => {
-            for part in parts {
-                if part.get("type").and_then(Value::as_str) == Some("text") {
-                    if let Some(Value::String(text)) = part.get_mut("text") {
-                        *text = normalize_text(text);
-                    }
-                }
-            }
-        }
-        _ => {}
-    }
-    message
-}
-
-fn normalize_text(text: &str) -> String {
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
 }
 
 /// JSON with object keys sorted at every level: the crate keeps insertion
@@ -214,7 +180,9 @@ pub fn cacheable_response(parsed: &Value) -> bool {
     let no_tools = message
         .get("tool_calls")
         .is_none_or(|calls| calls.is_null() || calls.as_array().is_some_and(Vec::is_empty));
-    no_tools && message.get("content").is_some_and(Value::is_string)
+    // The legacy single `function_call` is a tool call too.
+    let no_function = message.get("function_call").is_none_or(Value::is_null);
+    no_tools && no_function && message.get("content").is_some_and(Value::is_string)
 }
 
 /// The text of a stored answer's single message.
@@ -287,7 +255,7 @@ impl From<sqlx::Error> for StoreError {
 
 /// Store an answer under `key`, then drop the scope's expired rows and its
 /// oldest beyond `max_entries` — in one transaction, so the scope never
-/// stays over its bound.
+/// holds more than `max_entries` rows after a write.
 #[allow(clippy::too_many_arguments)]
 pub async fn store(
     db: &Db,
@@ -341,22 +309,52 @@ pub async fn store(
         ],
     )
     .await?;
-    // Everything older than the `max_entries`-th newest row. Rows written in
-    // the same second as that one are kept, so a scope can sit a few rows
-    // over its bound until the next write.
-    tx.execute(
-        "DELETE FROM response_cache WHERE scope_kind = ? AND scope_id = ? AND created_at < \
-         (SELECT created_at FROM response_cache WHERE scope_kind = ? AND scope_id = ? \
-          ORDER BY created_at DESC LIMIT 1 OFFSET ?)",
-        &[
+    // Keep exactly the `max_entries` newest rows. Newest is `created_at`
+    // descending, the row just written first among equal timestamps (so a
+    // write never evicts itself), then `cache_key` descending — a total
+    // order, so rows written in the same second cannot leave the scope over
+    // its bound. The cutoff is the last row kept; everything after it goes.
+    let cutoff = tx
+        .fetch_optional(
+            "SELECT created_at, cache_key FROM response_cache \
+             WHERE scope_kind = ? AND scope_id = ? \
+             ORDER BY created_at DESC, CASE WHEN cache_key = ? THEN 0 ELSE 1 END, \
+             cache_key DESC LIMIT 1 OFFSET ?",
+            &[
+                Val::str(kind),
+                Val::str(&scope.scope_id),
+                Val::str(key),
+                Val::OptI64(Some(scope.body.max_entries.saturating_sub(1))),
+            ],
+        )
+        .await?;
+    if let Some(cutoff) = cutoff {
+        let at = cutoff.opt_i64("created_at").unwrap_or(now);
+        let last = cutoff.string_("cache_key");
+        // Rows after the cutoff: older, or as old and ranked behind it. The
+        // row just written ranks before every row of its second, so when it
+        // is the cutoff every other row of that second goes.
+        let same_second = if last == key {
+            "created_at = ?"
+        } else {
+            "created_at = ? AND cache_key < ?"
+        };
+        let sql = format!(
+            "DELETE FROM response_cache WHERE scope_kind = ? AND scope_id = ? \
+             AND cache_key <> ? AND (created_at < ? OR ({same_second}))"
+        );
+        let mut params = vec![
             Val::str(kind),
             Val::str(&scope.scope_id),
-            Val::str(kind),
-            Val::str(&scope.scope_id),
-            Val::OptI64(Some(scope.body.max_entries.saturating_sub(1))),
-        ],
-    )
-    .await?;
+            Val::str(key),
+            Val::OptI64(Some(at)),
+            Val::OptI64(Some(at)),
+        ];
+        if last != key {
+            params.push(Val::str(&last));
+        }
+        tx.execute(&sql, &params).await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -519,56 +517,82 @@ mod tests {
     }
 
     #[test]
-    fn whitespace_case_and_transport_fields_do_not_change_the_key() {
+    fn transport_fields_and_key_order_do_not_change_the_key() {
         let s = scope(Share::Key, "k1");
-        let base = cache_key(&s, "m", &chat("How do I reset my password?")).unwrap();
-        assert_eq!(
-            cache_key(&s, "m", &chat("  how do i   RESET my password? ")).unwrap(),
-            base
-        );
+        let base = cache_key(&s, "m", "route", &chat("How do I reset my password?")).unwrap();
         let mut streamed = chat("How do I reset my password?");
         streamed["stream"] = json!(true);
         streamed["stream_options"] = json!({"include_usage": true});
         streamed["user"] = json!("end-user-42");
-        assert_eq!(cache_key(&s, "m", &streamed).unwrap(), base);
+        assert_eq!(cache_key(&s, "m", "route", &streamed).unwrap(), base);
         // Key order is not part of the identity.
         let reordered: Value = serde_json::from_str(
             r#"{"messages":[{"content":"Answer briefly.","role":"system"},
                 {"content":"How do I reset my password?","role":"user"}],"model":"m"}"#,
         )
         .unwrap();
-        assert_eq!(cache_key(&s, "m", &reordered).unwrap(), base);
+        assert_eq!(cache_key(&s, "m", "route", &reordered).unwrap(), base);
     }
 
     #[test]
     fn anything_else_changes_the_key() {
         let s = scope(Share::Key, "k1");
-        let base = cache_key(&s, "m", &chat("reset password")).unwrap();
-        assert_ne!(cache_key(&s, "m", &chat("reset passwords")).unwrap(), base);
+        let base = cache_key(&s, "m", "route", &chat("reset password")).unwrap();
         assert_ne!(
-            cache_key(&s, "other", &chat("reset password")).unwrap(),
+            cache_key(&s, "m", "route", &chat("reset passwords")).unwrap(),
+            base
+        );
+        // Strings are compared exactly: case and whitespace can change the
+        // answer ("Return exactly \"ABC\"", indented code).
+        assert_ne!(
+            cache_key(&s, "m", "route", &chat("Reset password")).unwrap(),
+            base
+        );
+        assert_ne!(
+            cache_key(&s, "m", "route", &chat("reset  password")).unwrap(),
+            base
+        );
+        // So does the routing the model resolves to.
+        assert_ne!(
+            cache_key(&s, "m", "other-route", &chat("reset password")).unwrap(),
+            base
+        );
+        assert_ne!(
+            cache_key(&s, "other", "route", &chat("reset password")).unwrap(),
             base
         );
         let mut warmer = chat("reset password");
         warmer["temperature"] = json!(0.9);
-        assert_ne!(cache_key(&s, "m", &warmer).unwrap(), base);
+        assert_ne!(cache_key(&s, "m", "route", &warmer).unwrap(), base);
         // The system prompt is compared exactly, case included.
         let mut system = chat("reset password");
         system["messages"][0]["content"] = json!("answer briefly.");
-        assert_ne!(cache_key(&s, "m", &system).unwrap(), base);
+        assert_ne!(cache_key(&s, "m", "route", &system).unwrap(), base);
         // Another key, another team, or the team scope: another entry.
         assert_ne!(
-            cache_key(&scope(Share::Key, "k2"), "m", &chat("reset password")).unwrap(),
+            cache_key(
+                &scope(Share::Key, "k2"),
+                "m",
+                "route",
+                &chat("reset password")
+            )
+            .unwrap(),
             base
         );
         assert_ne!(
-            cache_key(&scope(Share::Team, "k1"), "m", &chat("reset password")).unwrap(),
+            cache_key(
+                &scope(Share::Team, "k1"),
+                "m",
+                "route",
+                &chat("reset password")
+            )
+            .unwrap(),
             base
         );
         let mut other_team = scope(Share::Key, "k1");
         other_team.team_id = "team-b".to_owned();
         assert_ne!(
-            cache_key(&other_team, "m", &chat("reset password")).unwrap(),
+            cache_key(&other_team, "m", "route", &chat("reset password")).unwrap(),
             base
         );
     }
@@ -578,11 +602,11 @@ mod tests {
         let s = scope(Share::Key, "k1");
         let mut several = chat("hi");
         several["n"] = json!(2);
-        assert!(cache_key(&s, "m", &several).is_none());
+        assert!(cache_key(&s, "m", "route", &several).is_none());
         let mut one = chat("hi");
         one["n"] = json!(1);
-        assert!(cache_key(&s, "m", &one).is_some());
-        assert!(cache_key(&s, "m", &json!({"model": "m", "input": "hi"})).is_none());
+        assert!(cache_key(&s, "m", "route", &one).is_some());
+        assert!(cache_key(&s, "m", "route", &json!({"model": "m", "input": "hi"})).is_none());
     }
 
     #[test]
@@ -596,6 +620,11 @@ mod tests {
             "stop",
             json!({"role": "assistant", "content": null,
                    "tool_calls": [{"id": "c", "type": "function"}]})
+        )));
+        assert!(!cacheable_response(&answer(
+            "stop",
+            json!({"role": "assistant", "content": "",
+                   "function_call": {"name": "f", "arguments": "{}"}})
         )));
         assert!(cacheable_response(&answer(
             "stop",
@@ -725,5 +754,49 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(sweep_expired(&db, 2000 + 3600).await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn writes_in_one_second_keep_the_scope_at_its_bound() {
+        let c = Cipher::from_master("response-cache-test-master").unwrap();
+        let db = sqlite().await;
+        let s = scope(Share::Key, "k1"); // max_entries = 2
+        let answer = json!({"choices": [{"finish_reason": "stop",
+            "message": {"role": "assistant", "content": "x"}}]});
+        // Keys in both orders around the one written last, all at t = 1000.
+        for key in ["key-b", "key-d", "key-a", "key-c"] {
+            store(&db, &c, &s, "m", key, &answer, 1, 1, 0.0, 1000)
+                .await
+                .unwrap();
+            // The answer just written is always kept.
+            assert!(lookup(&db, &c, &s, key, 1001).await.unwrap().is_some());
+        }
+        let rows = dbx::all_rows_with(
+            &db,
+            "SELECT cache_key FROM response_cache WHERE scope_id = ?",
+            &[Val::str("k1")],
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            rows.len(),
+            2,
+            "never over max_entries, even within one second"
+        );
+        // A bound of one keeps exactly the newest write.
+        let mut one = s.clone();
+        one.body.max_entries = 1;
+        store(&db, &c, &one, "m", "key-e", &answer, 1, 1, 0.0, 1000)
+            .await
+            .unwrap();
+        let rows = dbx::all_rows_with(
+            &db,
+            "SELECT cache_key FROM response_cache WHERE scope_id = ?",
+            &[Val::str("k1")],
+        )
+        .await
+        .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].string_("cache_key"), "key-e");
     }
 }
