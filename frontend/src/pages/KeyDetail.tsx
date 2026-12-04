@@ -14,7 +14,7 @@ import { useUrlParam } from "../lib/urlState";
 
 // Per-key detail: usage totals, a spend/requests trend, and metadata for
 // one key. Gated by keys:read with the same own/team/all scope as the list — an
-// enduser opens their own key here without org-wide analytics.
+// member opens their own key here without org-wide analytics.
 
 const WINDOWS = ["1h", "24h", "7d", "30d", "all"];
 type Metric = "requests" | "cost" | "tokens";

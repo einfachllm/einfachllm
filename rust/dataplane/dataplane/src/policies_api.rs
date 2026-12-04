@@ -1253,14 +1253,7 @@ fn guardrail_policies(config: &DpConfig, teams: &[Box<dyn RowLike>]) -> Vec<Valu
 /// override a builtin of the same name.
 fn role_matrix(config: &DpConfig) -> Value {
     let mut matrix = serde_json::Map::new();
-    for role in [
-        "admin",
-        "finops",
-        "team_admin",
-        "auditor",
-        "enduser",
-        "member",
-    ] {
+    for role in ["admin", "finops", "team_admin", "auditor", "member"] {
         let Some(grants) = rbac::grants_for_role(role, &Vec::new()) else {
             continue;
         };

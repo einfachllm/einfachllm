@@ -1299,7 +1299,7 @@ mod tests {
         assert!(!p.can(Permission::ConfigWrite));
         assert!(!p.can(Permission::TenancyWrite));
         assert!(!p.can(Permission::ReloadWrite));
-        // The base enduser grant still applies.
+        // The base member grant still applies.
         assert_eq!(p.scope_for(Permission::KeysWrite), Some(Scope::Team));
     }
 
@@ -1434,7 +1434,7 @@ mod tests {
         let _ = cache;
         let cache = PrincipalCache::new();
 
-        // The enduser base role holds catalog:read at `all` and keys:write at
+        // The member base role holds catalog:read at `all` and keys:write at
         // `own`, but not users:write.
         let p = require_permission(
             &Db::Sqlite(pool.clone()),

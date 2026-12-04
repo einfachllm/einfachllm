@@ -3419,10 +3419,12 @@ mod tests {
         // per-team assignment would confer it gateway-wide.
         assert!(validate_assignable_role(&config, "admin", true).is_err());
         assert!(validate_assignable_role(&config, "admin", false).is_ok());
-        // `enduser` is `own`-scoped only: personal key rights, which can ride
+        // `member` is `own`-scoped only: personal key rights, which can ride
         // on a membership (that is how a base `team_admin` is demoted to
         // `member` in one team).
-        assert!(validate_assignable_role(&config, "enduser", true).is_ok());
+        assert!(validate_assignable_role(&config, "member", true).is_ok());
+        // `enduser` is no longer a role.
+        assert!(validate_assignable_role(&config, "enduser", true).is_err());
         // A custom role resolves through the snapshot.
         config.custom_roles.insert(
             "reviewer".to_owned(),
@@ -3577,7 +3579,7 @@ mod tests {
         let expected = vec![serde_json::json!({
             "id": "write-b",
             "name": "write-b",
-            "roles": ["enduser", "member"],
+            "roles": ["member"],
             "default_allowed": true,
         })];
         assert_eq!(
@@ -3595,14 +3597,14 @@ mod tests {
                 .await
                 .unwrap(),
             vec![
-                serde_json::json!({"id": "read-a", "name": "read-a", "roles": ["enduser", "member"], "default_allowed": true}),
-                serde_json::json!({"id": "write-b", "name": "write-b", "roles": ["enduser", "member"], "default_allowed": true}),
+                serde_json::json!({"id": "read-a", "name": "read-a", "roles": ["member"], "default_allowed": true}),
+                serde_json::json!({"id": "write-b", "name": "write-b", "roles": ["member"], "default_allowed": true}),
             ]
         );
         // A caller who holds everything may hand out every per-team
         // assignable builtin: `admin` cannot ride on a membership
         // (global-only); `auditor`, `finops`, `team_admin` and the
-        // `own`-scoped `member`/`enduser` can.
+        // `own`-scoped `member` can.
         let master_like = ctx_for(Principal {
             custom_grants: Some(Permission::ALL.iter().map(|p| (*p, Scope::All)).collect()),
             ..ctx.principal.clone()
@@ -3612,8 +3614,8 @@ mod tests {
                 .await
                 .unwrap(),
             vec![
-                serde_json::json!({"id": "read-a", "name": "read-a", "roles": ["auditor", "enduser", "finops", "member", "team_admin"], "default_allowed": true}),
-                serde_json::json!({"id": "write-b", "name": "write-b", "roles": ["auditor", "enduser", "finops", "member", "team_admin"], "default_allowed": true}),
+                serde_json::json!({"id": "read-a", "name": "read-a", "roles": ["auditor", "finops", "member", "team_admin"], "default_allowed": true}),
+                serde_json::json!({"id": "write-b", "name": "write-b", "roles": ["auditor", "finops", "member", "team_admin"], "default_allowed": true}),
             ]
         );
         // A newly conferred team-admin base role exceeds a membership-only
@@ -3627,7 +3629,7 @@ mod tests {
         let expected = vec![serde_json::json!({
             "id": "write-b",
             "name": "write-b",
-            "roles": ["enduser", "member"],
+            "roles": ["member"],
             "default_allowed": false,
         })];
         assert_eq!(
@@ -3971,22 +3973,6 @@ mod tests {
         )
         .await
         .expect("a teamless member reaches nothing beyond a tenancy:write caller");
-        tx.rollback().await;
-
-        // The other own-scoped builtin behaves the same.
-        insert_user_row(&pool, "enduser-target", "enduser", false).await;
-        let mut tx = dbx::begin(&db).await.unwrap();
-        check_user_grant_ceiling_in_tx(
-            &mut tx,
-            &config,
-            &caller,
-            "enduser-target",
-            "edit",
-            TargetCeiling::Lifecycle,
-            "req-3",
-        )
-        .await
-        .expect("a teamless enduser reaches nothing beyond a tenancy:write caller");
         tx.rollback().await;
     }
 
