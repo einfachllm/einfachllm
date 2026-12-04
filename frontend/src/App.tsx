@@ -876,7 +876,7 @@ export function App() {
   }
 
   const perms = session.data.permissions ?? {};
-  // Land on the first area this principal may see (an enduser has no Dashboard).
+  // Land on the first area this principal may see (a member has no Dashboard).
   // The governance overview is reachable, never a landing page: a key-only
   // member still lands on Keys as before.
   const home = ALL_NAV.find((n) => n.to !== "/governance" && allowed(perms, n.perm))?.to;

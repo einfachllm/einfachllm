@@ -743,7 +743,7 @@ The org → team → user structure, imported into Postgres on first boot. Keys
 | `id` | str | required | Unique. |
 | `org` | str | required | An `organizations[].id`. |
 | `type` | `human` \| `service` | `human` | A `service` user models an app/agent. |
-| `role` | role name | `member` | The user's **base** role: builtin (`admin`, `member`/`enduser`, `team_admin`, `finops`, `auditor`) or a `access.custom_roles` name (see below). Applies in every team that names no role of its own. |
+| `role` | role name | `member` | The user's **base** role: builtin (`admin`, `member`, `team_admin`, `finops`, `auditor`) or a `access.custom_roles` name (see below). Applies in every team that names no role of its own. |
 | `email` | email \| null | `null` | Required for `human` users; optional for `service`. |
 | `teams` | list[str \| {id, role}] | `[]` | Team ids (multi-team membership; must belong to the user's org). A `{id, role}` entry gives the user a different role inside that one team — see below. |
 | `agent` | object \| null | `null` | Marks a `service` user as an [agent](api.md#agents); see below. |
@@ -802,7 +802,7 @@ users:
     org: acme
     type: human
     email: ivan@acme.example
-    role: enduser              # base role: applies everywhere below
+    role: member               # base role: applies everywhere below
     teams:
       - id: platform
         role: team_admin       # …except here, where he runs the team
@@ -823,7 +823,7 @@ as before, so existing memberships are unchanged.
 Three rules govern a per-team role, enforced at config load (and, for roles
 assigned through the admin API, at write time):
 
-- A role granting an `own`-scoped permission (e.g. `enduser`, `member`) **can**
+- A role granting an `own`-scoped permission (e.g. `member`) **can**
   be used per team: `own` means "your own rows" — personal authority that
   leaks nothing about other members, and the only way a demoted team lead keeps
   their own keys. Carried by a per-team role it covers your own rows **in that
@@ -1025,7 +1025,7 @@ routing, or budget decision.
 
 ### Custom roles (`access.custom_roles`)
 
-The builtin roles (`admin`, `member`/`enduser`, `team_admin`, `finops`,
+The builtin roles (`admin`, `member`, `team_admin`, `finops`,
 `auditor`) are fixed in code (`rust/dataplane/core/src/rbac.rs`). `access.custom_roles` adds named roles
 as config — for example a "model manager" who may edit and apply the routing
 YAML but sees nothing else:

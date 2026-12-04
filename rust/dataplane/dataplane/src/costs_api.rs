@@ -1,7 +1,7 @@
 //! The self-service cost views.
 //!
 //! Every route is gated by `costs:read` and scoped by the grant: `own` (an
-//! enduser: only their own keys' rows), `team` (a team_admin: their teams'
+//! member: only their own keys' rows), `team` (a team_admin: their teams'
 //! rows), `all` (finops/admin/master). The scope is derived server-side from
 //! the authenticated session — an `own` grant resolves to the user's key ids
 //! **looked up in the DB**, never taken from the request — and the two
