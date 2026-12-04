@@ -3915,6 +3915,15 @@ async fn observe_response_cache(
             master(),
             None,
         )),
+        // A hit is a served usage row: no provider, no tokens, no cost, and
+        // the replayed answer's original tokens and cost as what it saved.
+        settled(case(
+            "cache-usage-logs",
+            "GET",
+            &format!("/admin/api/usage/logs?window=all&api_key_id={app_id}"),
+            master(),
+            None,
+        )),
         case(
             "cache-policy-impact",
             "GET",
