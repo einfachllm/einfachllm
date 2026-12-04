@@ -682,6 +682,13 @@ pub struct DpConfig {
     /// references are validated against.
     #[serde(default)]
     pub budget_policy_order: Vec<String>,
+    /// The active `cache` policies, by name (`crate::response_cache`), and
+    /// every cache-policy name, active or not: the set a `cache_policy`
+    /// attachment is validated against.
+    #[serde(default)]
+    pub cache_policies: std::collections::HashMap<String, crate::policy::cache::CacheBody>,
+    #[serde(default)]
+    pub cache_policy_order: Vec<String>,
     /// The model/alias and provider scopes of the budget conjunction.
     #[serde(default)]
     pub model_budget_policies: std::collections::HashMap<String, String>,

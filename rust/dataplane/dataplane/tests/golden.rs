@@ -881,6 +881,9 @@ async fn observe(
         "x-request-id",
         "www-authenticate",
         "server-timing",
+        // The response cache's verdict (`hit`, `miss`, `bypass`), set only
+        // where a cache policy applies.
+        "x-einfachllm-cache",
         // The browser-hardening headers (`security_headers`): nosniff and
         // HSTS on every answer, the document policy on the HTML surfaces.
         "x-content-type-options",
@@ -3726,6 +3729,208 @@ async fn observe_workload_tokens(
     }
     assert_eq!(observed["workload-key-rotate"]["status"], 409);
     assert_eq!(observed["workload-chat-revoked"]["status"], 401);
+}
+
+/// Response caching (`einfachllm_core::response_cache`): a `cache` policy
+/// attached to one application key. The first question goes to the
+/// provider and is stored; the same question again — whitespace and case
+/// aside — is answered from storage without an upstream call (pinned by
+/// `upstream_calls`), streamed or not. `Cache-Control: no-cache` bypasses
+/// the lookup, another key of the same team never sees the answer, a purge
+/// empties the key's entries, and `off` on the key opts it out of its
+/// team's policy. The team attachment is removed again at the end, so the
+/// later sections see the team as they always did.
+async fn observe_response_cache(
+    observed: &mut BTreeMap<String, Value>,
+    client: &reqwest::Client,
+    base: &str,
+    upstream: &str,
+    config_dir: &str,
+) {
+    let master = || Auth::Bearer(MASTER_KEY.to_owned());
+    let app = mint(
+        client,
+        base,
+        json!({"name": "cache-app", "team_id": "golden-team", "user_id": "golden-user"}),
+    )
+    .await;
+    let app_key = app["key"].as_str().expect("key").to_owned();
+    let app_id = app["id"].as_str().expect("id").to_owned();
+    let other = mint(
+        client,
+        base,
+        json!({"name": "cache-other", "team_id": "golden-team", "user_id": "golden-user"}),
+    )
+    .await;
+    let other_key = other["key"].as_str().expect("key").to_owned();
+    let policy_id = einfachllm_core::policy::cache_policy_id("golden-cache");
+    let question = "How do I reset my password?";
+    let ask = |name: &'static str, key: &str, text: &str| {
+        case(
+            name,
+            "POST",
+            "/v1/chat/completions",
+            Auth::Bearer(key.to_owned()),
+            Some(chat("bench-model", text)),
+        )
+    };
+    let attach_key = |name: &'static str, policy: Value| {
+        case(
+            name,
+            "PUT",
+            &format!("/admin/api/keys/{app_id}/cache-policy"),
+            master(),
+            Some(json!({"policy": policy})),
+        )
+    };
+    let attach_team = |name: &'static str, policy: Value| {
+        case(
+            name,
+            "PUT",
+            "/admin/api/teams/golden-team/cache-policy",
+            master(),
+            Some(json!({"policy": policy})),
+        )
+    };
+    let mut streamed = ask("cache-chat-hit-stream", &app_key, question);
+    streamed.body = Some(json!({"model": "bench-model", "stream": true,
+               "stream_options": {"include_usage": true},
+               "messages": [{"role": "user", "content": question}]}));
+    let mut bypass = ask("cache-chat-no-cache", &app_key, question);
+    bypass.headers = vec![("Cache-Control", "no-cache")];
+    let trips = vec![
+        case(
+            "cache-policy-create",
+            "POST",
+            "/admin/api/policies",
+            master(),
+            Some(json!({"name": "golden-cache", "kind": "cache",
+                        "ttl_seconds": 3600, "max_entries": 100})),
+        ),
+        case(
+            "cache-policy-create-reserved-name",
+            "POST",
+            "/admin/api/policies",
+            master(),
+            Some(json!({"name": "off", "kind": "cache",
+                        "ttl_seconds": 3600, "max_entries": 100})),
+        ),
+        case(
+            "cache-policy-create-incomplete",
+            "POST",
+            "/admin/api/policies",
+            master(),
+            Some(json!({"name": "golden-cache-bad", "kind": "cache", "max_entries": 100})),
+        ),
+        case(
+            "cache-policy-create-out-of-range",
+            "POST",
+            "/admin/api/policies",
+            master(),
+            Some(json!({"name": "golden-cache-bad", "kind": "cache",
+                        "ttl_seconds": 5, "max_entries": 100})),
+        ),
+        case(
+            "cache-policy-activate",
+            "POST",
+            &format!("/admin/api/policies/{policy_id}/activate"),
+            master(),
+            None,
+        ),
+        attach_key("cache-attach-key-unknown", json!("no-such-cache")),
+        attach_team("cache-attach-team-off-refused", json!("off")),
+        attach_key("cache-attach-key", json!("golden-cache")),
+        ask("cache-chat-miss", &app_key, question),
+        ask(
+            "cache-chat-hit",
+            &app_key,
+            "  how do I   RESET my password? ",
+        ),
+        streamed,
+        bypass,
+        // Shared per key: the team's other key asks the provider.
+        ask("cache-chat-other-key", &other_key, question),
+        // A different question is a different entry.
+        ask(
+            "cache-chat-other-question",
+            &app_key,
+            "How do I delete my team?",
+        ),
+        case(
+            "cache-policy-delete-in-use",
+            "DELETE",
+            &format!("/admin/api/policies/{policy_id}"),
+            master(),
+            None,
+        ),
+        case(
+            "cache-key-detail",
+            "GET",
+            &format!("/admin/api/keys/{app_id}"),
+            master(),
+            None,
+        ),
+        case(
+            "cache-policy-impact",
+            "GET",
+            &format!("/admin/api/policies/{policy_id}/impact"),
+            master(),
+            None,
+        ),
+        case(
+            "cache-policies-listing",
+            "GET",
+            "/admin/api/policies",
+            master(),
+            None,
+        ),
+        case(
+            "cache-purge-key",
+            "DELETE",
+            &format!("/admin/api/keys/{app_id}/response-cache"),
+            master(),
+            None,
+        ),
+        ask("cache-chat-after-purge", &app_key, question),
+        // The team switches caching on; the key opts out with `off`.
+        attach_team("cache-attach-team", json!("golden-cache")),
+        attach_key("cache-attach-key-off", json!("off")),
+        ask("cache-chat-key-off", &app_key, question),
+        ask("cache-chat-key-off-again", &app_key, question),
+        case(
+            "cache-purge-team",
+            "DELETE",
+            "/admin/api/teams/golden-team/response-cache",
+            master(),
+            None,
+        ),
+        case(
+            "cache-purge-unknown-team",
+            "DELETE",
+            "/admin/api/teams/no-such-team/response-cache",
+            master(),
+            None,
+        ),
+        attach_team("cache-detach-team", Value::Null),
+        attach_key("cache-detach-key", Value::Null),
+    ];
+    for trip in trips {
+        if trip.settle_before {
+            settle(client, base).await;
+        }
+        observed.insert(
+            trip.name.into(),
+            observe(client, base, upstream, config_dir, &trip).await,
+        );
+    }
+    assert_eq!(observed["cache-chat-miss"]["upstream_calls"], 1);
+    assert_eq!(observed["cache-chat-hit"]["upstream_calls"], 0);
+    assert_eq!(observed["cache-chat-hit-stream"]["upstream_calls"], 0);
+    assert_eq!(observed["cache-chat-no-cache"]["upstream_calls"], 1);
+    assert_eq!(observed["cache-chat-other-key"]["upstream_calls"], 1);
+    assert_eq!(observed["cache-chat-after-purge"]["upstream_calls"], 1);
+    assert_eq!(observed["cache-chat-key-off-again"]["upstream_calls"], 1);
+    assert_eq!(observed["cache-policy-delete-in-use"]["status"], 409);
 }
 
 /// A human's access token from the fake IdP (`{upstream}/idp`), valid for
@@ -14798,6 +15003,14 @@ async fn golden(postgres: bool) {
     )
     .await;
     observe_workload_tokens(
+        &mut observed,
+        &client,
+        &server.base,
+        &upstream,
+        &config_dir_text,
+    )
+    .await;
+    observe_response_cache(
         &mut observed,
         &client,
         &server.base,

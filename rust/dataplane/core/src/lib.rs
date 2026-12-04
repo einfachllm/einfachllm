@@ -50,6 +50,7 @@ pub mod oidc;
 pub mod passwords;
 pub mod policy;
 pub mod rbac;
+pub mod response_cache;
 pub mod retention;
 pub mod schema;
 pub mod session;

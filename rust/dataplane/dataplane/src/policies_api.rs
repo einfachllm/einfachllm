@@ -34,7 +34,9 @@ use einfachllm_core::errors::detail_response;
 use einfachllm_core::limits::cost;
 use einfachllm_core::policy::store::{self, PolicyError, PolicyRecord, VersionRecord};
 use einfachllm_core::policy::tool_access::{self, PatternSection, ToolAccessBody};
-use einfachllm_core::policy::{validate_name, LimitBody, PolicyBody, KIND_LIMIT, KIND_TOOL_ACCESS};
+use einfachllm_core::policy::{
+    validate_name, LimitBody, PolicyBody, KIND_CACHE, KIND_LIMIT, KIND_TOOL_ACCESS,
+};
 use einfachllm_core::rbac::{self, Permission, Scope};
 use einfachllm_core::textfmt::{quote, utc_timestamp};
 
@@ -536,7 +538,7 @@ pub async fn get_policies(State(state): State<Arc<AppState>>, headers: HeaderMap
     let teams = match all_rows(
         &state.db,
         "SELECT id, name, budget_policy, member_budget_policy, spend, limit_policy, \
-         member_limit_policy, guardrail_policy, tool_policy \
+         member_limit_policy, guardrail_policy, tool_policy, cache_policy \
          FROM teams ORDER BY id",
     )
     .await
@@ -623,6 +625,24 @@ pub async fn get_policies(State(state): State<Arc<AppState>>, headers: HeaderMap
                 .map(|name| (name, k.string_("id")))
         })
         .collect();
+    // The cache-policy key attachments, through the same reach.
+    let cache_key_attachments: Vec<(String, String)> = match all_rows(
+        &state.db,
+        "SELECT id, team_id, cache_policy FROM api_keys \
+         WHERE cache_policy IS NOT NULL AND revoked = false ORDER BY id",
+    )
+    .await
+    {
+        Ok(rows) => rows
+            .iter()
+            .filter(|k| reach.everything || reach.teams.contains(&k.string_("team_id")))
+            .filter_map(|k| {
+                k.opt_string("cache_policy")
+                    .map(|name| (name, k.string_("id")))
+            })
+            .collect(),
+        Err(_) => return db_unavailable(&ctx.request_id),
+    };
     let records = match store::list(&state.db).await {
         Ok(records) => records,
         Err(error) => {
@@ -657,11 +677,68 @@ pub async fn get_policies(State(state): State<Arc<AppState>>, headers: HeaderMap
                 reach.everything,
             ),
             "tool_access_default": config.default_tool_access_policy,
+            // The `cache` policies with the teams and keys that attach them.
+            "cache_policies": cache_policies(
+                &records,
+                &teams,
+                &cache_key_attachments,
+                reach.everything,
+            ),
             "guardrail_policies": guardrail_policies(&config, &teams),
             "roles": role_matrix(&config),
         }),
         &ctx.request_id,
     )
+}
+
+/// Every cache policy with the teams and keys that attach it (reach-filtered
+/// by the caller), its active body, and — for all-scope readers — its
+/// version records.
+fn cache_policies(
+    records: &[PolicyRecord],
+    teams: &[Box<dyn RowLike>],
+    keys: &[(String, String)],
+    with_versions: bool,
+) -> Vec<Value> {
+    let kind = KIND_CACHE;
+    let mut attachments: HashMap<&str, Vec<Value>> = records
+        .iter()
+        .filter(|record| record.kind == kind)
+        .map(|record| (record.name.as_str(), Vec::new()))
+        .collect();
+    let mut attach = |name: &str, scope: &str, id: &str| {
+        if let Some(list) = attachments.get_mut(name) {
+            list.push(json!({"scope": scope, "id": id}));
+        }
+    };
+    for team in teams {
+        if let Some(name) = team.opt_string("cache_policy") {
+            attach(&name, "team", &team.string_("id"));
+        }
+    }
+    for (name, id) in keys {
+        attach(name, "key", id);
+    }
+    records
+        .iter()
+        .filter(|record| record.kind == kind)
+        .map(|record| {
+            let mut view = json!({
+                "id": record.id,
+                "name": record.name,
+                "description": record.description,
+                "body": record.active.as_ref().map(|version| body_json(&version.body)),
+                "attachments": attachments.remove(record.name.as_str()).unwrap_or_default(),
+            });
+            if with_versions {
+                view["active"] = record.active.as_ref().map(version_json).into();
+                view["draft"] = record.draft.as_ref().map(version_json).into();
+                view["created_by"] = json!(record.created_by);
+                view["created_at"] = ts_json(&record.created_at);
+            }
+            view
+        })
+        .collect()
 }
 
 /// Every tool-access policy with the entities that reference it by name:
@@ -1278,6 +1355,13 @@ struct BodyRequest {
     /// The money windows of a `budget` policy.
     #[serde(default)]
     windows: Option<Vec<einfachllm_core::policy::budget::BudgetWindow>>,
+    /// The fields of a `cache` policy.
+    #[serde(default)]
+    ttl_seconds: Option<i64>,
+    #[serde(default)]
+    max_entries: Option<i64>,
+    #[serde(default)]
+    share: Option<einfachllm_core::policy::cache::Share>,
 }
 
 impl BodyRequest {
@@ -1293,7 +1377,37 @@ impl BodyRequest {
             self.period.is_some(),
         ];
         let has_rate = rate_fields.into_iter().any(|set| set);
+        let has_cache =
+            self.ttl_seconds.is_some() || self.max_entries.is_some() || self.share.is_some();
+        if has_cache && self.kind.as_deref() != Some(KIND_CACHE) {
+            return Err(
+                "ttl_seconds, max_entries and share belong to a cache policy: set kind to cache"
+                    .to_owned(),
+            );
+        }
         match self.kind.as_deref() {
+            Some(KIND_CACHE) => {
+                if has_rate
+                    || self.servers.is_some()
+                    || self.tools.is_some()
+                    || self.windows.is_some()
+                {
+                    return Err(
+                        "a cache policy carries ttl_seconds, max_entries and share only".to_owned(),
+                    );
+                }
+                let (Some(ttl_seconds), Some(max_entries)) = (self.ttl_seconds, self.max_entries)
+                else {
+                    return Err("a cache policy needs ttl_seconds and max_entries".to_owned());
+                };
+                Ok(PolicyBody::Cache(
+                    einfachllm_core::policy::cache::CacheBody {
+                        ttl_seconds,
+                        max_entries,
+                        share: self.share.unwrap_or_default(),
+                    },
+                ))
+            }
             Some(einfachllm_core::policy::KIND_BUDGET) => {
                 if has_rate || self.servers.is_some() || self.tools.is_some() {
                     return Err(
@@ -1356,7 +1470,7 @@ impl BodyRequest {
                 }))
             }
             Some(other) => Err(format!(
-                "unknown policy kind {}: one of rate, budget, tool_access",
+                "unknown policy kind {}: one of rate, budget, tool_access, cache",
                 einfachllm_core::textfmt::quote(other)
             )),
         }
@@ -1389,6 +1503,13 @@ struct CreatePolicyRequest {
     tools: Option<PatternSection>,
     #[serde(default)]
     windows: Option<Vec<einfachllm_core::policy::budget::BudgetWindow>>,
+    /// The fields of a `cache` policy.
+    #[serde(default)]
+    ttl_seconds: Option<i64>,
+    #[serde(default)]
+    max_entries: Option<i64>,
+    #[serde(default)]
+    share: Option<einfachllm_core::policy::cache::Share>,
 }
 
 impl CreatePolicyRequest {
@@ -1403,6 +1524,9 @@ impl CreatePolicyRequest {
             servers: self.servers.clone(),
             tools: self.tools.clone(),
             windows: self.windows.clone(),
+            ttl_seconds: self.ttl_seconds,
+            max_entries: self.max_entries,
+            share: self.share,
         };
         draft.body()
     }
@@ -1487,6 +1611,7 @@ fn body_json(body: &PolicyBody) -> Value {
         PolicyBody::ToolAccess(body) => {
             serde_json::to_value(body).expect("a ToolAccessBody serializes")
         }
+        PolicyBody::Cache(body) => serde_json::to_value(body).expect("a CacheBody serializes"),
     }
 }
 
@@ -1605,6 +1730,13 @@ pub async fn create_policy(State(state): State<Arc<AppState>>, req: Request) -> 
         PolicyBody::Rate(_) => einfachllm_core::policy::policy_id(&request.name),
         PolicyBody::Budget(_) => einfachllm_core::policy::budget_policy_id(&request.name),
         PolicyBody::ToolAccess(_) => einfachllm_core::policy::tool_access_policy_id(&request.name),
+        PolicyBody::Cache(_) => {
+            if let Err(detail) = einfachllm_core::policy::cache::validate_cache_name(&request.name)
+            {
+                return ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, &detail);
+            }
+            einfachllm_core::policy::cache_policy_id(&request.name)
+        }
     };
     let description = request
         .description
@@ -2102,7 +2234,11 @@ pub async fn policy_impact(
     };
     let config = state.current_config();
     let tool_access = policy.kind == KIND_TOOL_ACCESS;
-    let defaults: Vec<&str> = if tool_access {
+    let cache = policy.kind == KIND_CACHE;
+    let defaults: Vec<&str> = if cache {
+        // A cache policy is never a default: caching is opt-in per team or key.
+        Vec::new()
+    } else if tool_access {
         if config.default_tool_access_policy.as_deref() == Some(policy.name.as_str()) {
             vec!["tool_access"]
         } else {
@@ -2115,7 +2251,9 @@ pub async fn policy_impact(
             .map(|(scope, _)| scope)
             .collect()
     };
-    let rows = if tool_access {
+    let rows = if cache {
+        cache_impact_rows(&state, &policy.name).await
+    } else if tool_access {
         tool_access_impact_rows(&state, &policy.name).await
     } else {
         impact_rows(&state, &config, &policy.name).await
@@ -2356,6 +2494,65 @@ async fn tool_access_impact_rows(
             scope: "user",
             id: user.string_("id"),
             name: user.opt_string("email"),
+            current: json!({}),
+            requests_last_minute: None,
+        });
+    }
+    for key in &keys {
+        let id = key.string_("id");
+        rows.push(AttachmentImpact {
+            scope: "key",
+            name: Some(key.string_("name")),
+            current: json!({}),
+            requests_last_minute: usage.keys.get(&id).copied(),
+            id,
+        });
+    }
+    Ok((rows, keys_total))
+}
+
+/// The teams and live keys a cache policy is attached to. A key set to the
+/// opt-out is not listed: it names `off`, not this policy.
+async fn cache_impact_rows(
+    state: &Arc<AppState>,
+    policy: &str,
+) -> Result<(Vec<AttachmentImpact>, i64), PolicyError> {
+    let mut tx = dbx::begin(&state.db).await?;
+    let teams = tx
+        .fetch_all(
+            "SELECT id, name FROM teams WHERE cache_policy = ? ORDER BY id",
+            &[Val::str(policy)],
+        )
+        .await?;
+    let keys = tx
+        .fetch_all(
+            &format!(
+                "SELECT id, name FROM api_keys \
+                 WHERE cache_policy = ? AND revoked = ? ORDER BY id LIMIT {IMPACT_KEY_LIMIT}"
+            ),
+            &[Val::str(policy), Val::Bool(false)],
+        )
+        .await?;
+    let keys_total = tx
+        .fetch_optional(
+            "SELECT CAST(count(*) AS TEXT) AS n FROM api_keys \
+             WHERE cache_policy = ? AND revoked = ?",
+            &[Val::str(policy), Val::Bool(false)],
+        )
+        .await?
+        .map(|row| row.string_("n").parse().unwrap_or(0))
+        .unwrap_or(0);
+    let key_ids: Vec<String> = keys.iter().map(|row| row.string_("id")).collect();
+    let minute_ago = Utc::now() - chrono::Duration::seconds(60);
+    let usage = usage_last_minute(&mut tx, &[], &key_ids, minute_ago).await?;
+    tx.rollback().await;
+
+    let mut rows = Vec::new();
+    for team in &teams {
+        rows.push(AttachmentImpact {
+            scope: "team",
+            id: team.string_("id"),
+            name: Some(team.string_("name")),
             current: json!({}),
             requests_last_minute: None,
         });

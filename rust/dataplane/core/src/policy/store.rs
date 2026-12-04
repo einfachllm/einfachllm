@@ -7,7 +7,9 @@
 
 use chrono::{DateTime, Utc};
 
-use super::{ActivePolicy, PolicyBody, PolicySnapshot, KIND_BUDGET, KIND_LIMIT, KIND_TOOL_ACCESS};
+use super::{
+    ActivePolicy, PolicyBody, PolicySnapshot, KIND_BUDGET, KIND_CACHE, KIND_LIMIT, KIND_TOOL_ACCESS,
+};
 use crate::auth::Db;
 use crate::config::schema::{DefaultLimitPolicies, UNLIMITED_POLICY};
 use crate::dbx::{self, Val};
@@ -593,6 +595,7 @@ async fn references_in(tx: &mut dbx::Tx, name: &str) -> Result<Vec<String>, sqlx
                 "budget_policy",
                 "member_budget_policy",
                 "tool_policy",
+                "cache_policy",
             ],
         ),
         (
@@ -621,16 +624,21 @@ async fn references_in(tx: &mut dbx::Tx, name: &str) -> Result<Vec<String>, sqlx
             }
         }
     }
-    let keys = tx
-        .fetch_optional(
-            "SELECT CAST(count(*) AS TEXT) AS n FROM api_keys WHERE tool_policy = ? AND revoked = ?",
-            &[Val::str(name), Val::Bool(false)],
-        )
-        .await?
-        .map(|row| row.string_("n").parse::<i64>().unwrap_or(0))
-        .unwrap_or(0);
-    if keys > 0 {
-        found.push(format!("{keys} key(s) (tool_policy)"));
+    for column in ["tool_policy", "cache_policy"] {
+        let keys = tx
+            .fetch_optional(
+                &format!(
+                    "SELECT CAST(count(*) AS TEXT) AS n FROM api_keys \
+                     WHERE {column} = ? AND revoked = ?"
+                ),
+                &[Val::str(name), Val::Bool(false)],
+            )
+            .await?
+            .map(|row| row.string_("n").parse::<i64>().unwrap_or(0))
+            .unwrap_or(0);
+        if keys > 0 {
+            found.push(format!("{keys} key(s) ({column})"));
+        }
     }
     for row in tx
         .fetch_all(
@@ -731,6 +739,19 @@ async fn budget_names_in(tx: &mut dbx::Tx) -> Result<Vec<String>, sqlx::Error> {
         .collect())
 }
 
+/// Every cache-policy name, whatever the status of its versions.
+async fn cache_names_in(tx: &mut dbx::Tx) -> Result<Vec<String>, sqlx::Error> {
+    Ok(tx
+        .fetch_all(
+            "SELECT name FROM policies WHERE kind = ? ORDER BY name",
+            &[Val::str(KIND_CACHE)],
+        )
+        .await?
+        .iter()
+        .map(|row| row.string_("name"))
+        .collect())
+}
+
 /// Every tool-access-policy name, whatever the status of its versions.
 async fn tool_access_names_in(tx: &mut dbx::Tx) -> Result<Vec<String>, sqlx::Error> {
     Ok(tx
@@ -780,6 +801,7 @@ pub async fn snapshot(db: &Db) -> Result<PolicySnapshot, PolicyError> {
     let names = names_in(&mut tx).await?;
     let tool_access_names = tool_access_names_in(&mut tx).await?;
     let budget_names = budget_names_in(&mut tx).await?;
+    let cache_names = cache_names_in(&mut tx).await?;
     let (defaults, tool_access_default) = defaults_in(&mut tx).await?;
     tx.rollback().await;
     Ok(PolicySnapshot {
@@ -787,6 +809,7 @@ pub async fn snapshot(db: &Db) -> Result<PolicySnapshot, PolicyError> {
         names,
         tool_access_names,
         budget_names,
+        cache_names,
         defaults,
         tool_access_default,
     })

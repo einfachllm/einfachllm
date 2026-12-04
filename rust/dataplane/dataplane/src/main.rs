@@ -67,6 +67,7 @@ mod azure;
 mod bedrock;
 mod bootstrap;
 mod budget_view;
+mod cache_policy_api;
 mod catalog;
 mod cli;
 mod config_api;
@@ -914,6 +915,8 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
     // nothing is not audited, so the overlap costs a query rather than a
     // duplicate event.
     einfachllm_core::retention::spawn(db.clone(), audit.clone(), retention_policies(&dp_config));
+    // Expired response-cache rows (`einfachllm_core::response_cache`).
+    einfachllm_core::response_cache::spawn_sweeper(db.clone());
     // The usage rollup aggregator: closed hours of usage_logs folded
     // into usage_rollup_hourly, so the dashboard aggregates read hours, not
     // rows.
@@ -1128,6 +1131,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         mcp_notify_tasks: std::sync::Mutex::new(HashMap::new()),
         a2a_cards: std::sync::Mutex::new(HashMap::new()),
         inference_audit: inference_audit.clone(),
+        response_cache: einfachllm_core::response_cache::Cipher::from_env().map(Arc::new),
         siem,
         langfuse,
         trusted_hosts: einfachllm_core::clientip::TrustedHosts::new(&args.trusted_proxies),

@@ -357,6 +357,15 @@ pub fn build_snapshot(config: &Config, database_url: &str) -> Json {
             serde_json::to_value(body).expect("a BudgetBody serializes"),
         );
     }
+    // The response-cache policies (`crate::response_cache`): the active
+    // bodies, by name, and every name an attachment may reference.
+    let mut cache_policies: Map<String, Json> = Map::new();
+    for (name, body) in &settings.cache_policies {
+        cache_policies.insert(
+            name.clone(),
+            serde_json::to_value(body).expect("a CacheBody serializes"),
+        );
+    }
     let model_budget_policies: Map<String, Json> = config
         .models
         .models
@@ -578,6 +587,8 @@ pub fn build_snapshot(config: &Config, database_url: &str) -> Json {
             "provider_limit_policies": provider_limit_policies,
             "budget_policies": budget_policies,
             "budget_policy_order": settings.budget_policy_names,
+            "cache_policies": cache_policies,
+            "cache_policy_order": settings.cache_policy_names,
             "model_budget_policies": model_budget_policies,
             "provider_budget_policies": provider_budget_policies,
             "guardrail_policies": guardrail_policies,

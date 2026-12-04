@@ -761,6 +761,39 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                    expires_at timestamp with time zone NOT NULL); \
                    CREATE INDEX ix_webauthn_consumed_challenges_expires_at ON webauthn_consumed_challenges (expires_at)",
     },
+    Migration {
+        // Response caching (`docs/response-cache.md`): a `cache` policy
+        // attached to a team or a key (the key's attachment wins; `off` on a
+        // key opts it out of its team's), and the stored answers. A row is
+        // addressed by the hash of its scope, model and normalized request;
+        // `body` holds only ciphertext bound to that hash. `scope_kind` /
+        // `scope_id` is the sharing scope (the key's lineage or the team),
+        // `team_id` the owning tenant every purge and scope check reads.
+        // Instants are epoch seconds, compared as integers on both dialects.
+        id: "a3c8e5f1d27b",
+        sqlite: "ALTER TABLE teams ADD COLUMN cache_policy VARCHAR; \
+                 ALTER TABLE api_keys ADD COLUMN cache_policy VARCHAR; \
+                 CREATE TABLE response_cache (cache_key VARCHAR NOT NULL PRIMARY KEY, \
+                 team_id VARCHAR NOT NULL, scope_kind VARCHAR NOT NULL, scope_id VARCHAR NOT NULL, \
+                 model VARCHAR NOT NULL, policy VARCHAR NOT NULL, body TEXT NOT NULL, \
+                 tokens_in BIGINT NOT NULL, tokens_out BIGINT NOT NULL, cost FLOAT NOT NULL, \
+                 created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL); \
+                 CREATE INDEX ix_response_cache_scope ON response_cache (scope_kind, scope_id, created_at); \
+                 CREATE INDEX ix_response_cache_team_id ON response_cache (team_id); \
+                 CREATE INDEX ix_response_cache_expires_at ON response_cache (expires_at)",
+        postgres: "ALTER TABLE teams ADD COLUMN cache_policy character varying; \
+                   ALTER TABLE api_keys ADD COLUMN cache_policy character varying; \
+                   CREATE TABLE response_cache (cache_key character varying NOT NULL PRIMARY KEY, \
+                   team_id character varying NOT NULL, scope_kind character varying NOT NULL, \
+                   scope_id character varying NOT NULL, model character varying NOT NULL, \
+                   policy character varying NOT NULL, body text NOT NULL, \
+                   tokens_in bigint NOT NULL, tokens_out bigint NOT NULL, \
+                   cost double precision NOT NULL, created_at bigint NOT NULL, \
+                   expires_at bigint NOT NULL); \
+                   CREATE INDEX ix_response_cache_scope ON response_cache (scope_kind, scope_id, created_at); \
+                   CREATE INDEX ix_response_cache_team_id ON response_cache (team_id); \
+                   CREATE INDEX ix_response_cache_expires_at ON response_cache (expires_at)",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]
