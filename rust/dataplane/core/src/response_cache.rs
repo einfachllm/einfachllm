@@ -256,8 +256,9 @@ impl From<sqlx::Error> for StoreError {
 }
 
 /// Store an answer under `key`, then drop the scope's expired rows and its
-/// oldest beyond `max_entries` — in one transaction, so the scope never
-/// holds more than `max_entries` rows after a write.
+/// oldest beyond `max_entries` in one transaction. Under PostgreSQL's
+/// `READ COMMITTED`, concurrent writes to the same scope are not serialized
+/// and may briefly leave a few extra rows until the next write trims them.
 #[allow(clippy::too_many_arguments)]
 pub async fn store(
     db: &Db,

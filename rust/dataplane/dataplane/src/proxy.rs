@@ -4267,32 +4267,50 @@ async fn serve_cached(
     stream: bool,
     client_wants_usage: bool,
 ) -> Response {
+    let id = format!("chatcmpl-cache-{}", ctx.request_id);
+    let created = chrono::Utc::now().timestamp();
+    let zero_usage =
+        serde_json::json!({"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0});
+    let mut body = stored.body;
+    body["id"] = serde_json::json!(id);
+    body["created"] = serde_json::json!(created);
+    body["usage"] = zero_usage.clone();
+    // Run output guardrails before recording hit metrics or content audit,
+    // and before framing SSE: the cached answer is already buffered in memory,
+    // so both JSON and streaming replays get a clean refusal if a policy
+    // blocks or fails closed.
+    let guarded = match crate::response_guard::guard_buffered(
+        state,
+        config,
+        &ctx.principal,
+        body,
+        einfachllm_core::guardrails::Extractor::ChatResponseToolCalls,
+        model,
+        &ctx.request_id,
+    )
+    .await
+    {
+        Ok(guarded) => guarded,
+        Err(refusal) => return refusal,
+    };
     state.metrics.record_response_cache(
         model,
         "hit",
         Some((stored.tokens_in + stored.tokens_out, stored.cost)),
     );
-    let id = format!("chatcmpl-cache-{}", ctx.request_id);
-    let created = chrono::Utc::now().timestamp();
-    let zero_usage =
-        serde_json::json!({"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0});
     // A key or team that opted in to content audit keeps a record of every
     // covered request, a hit included: the prompt and the answer served from
     // storage. No provider was asked, so no upstream model, protocol or
     // tokens; the finish reason is the stored answer's (always `stop`).
     if let Some(row) = ctx.audit_row(
         None,
-        Some(einfachllm_core::response_cache::answer_text(&stored.body).to_owned()),
+        Some(einfachllm_core::response_cache::answer_text(&guarded).to_owned()),
         Some("stop".to_owned()),
         0,
         0,
     ) {
         state.inference_audit.record(row);
     }
-    let mut body = stored.body;
-    body["id"] = serde_json::json!(id);
-    body["created"] = serde_json::json!(created);
-    body["usage"] = zero_usage.clone();
     let respond = |content_type: &str, payload: Body| {
         let mut builder = Response::builder()
             .status(StatusCode::OK)
@@ -4307,20 +4325,6 @@ async fn serve_cached(
             .expect("static response parts are valid")
     };
     if !stream {
-        let guarded = match crate::response_guard::guard_buffered(
-            state,
-            config,
-            &ctx.principal,
-            body,
-            einfachllm_core::guardrails::Extractor::ChatResponseToolCalls,
-            model,
-            &ctx.request_id,
-        )
-        .await
-        {
-            Ok(guarded) => guarded,
-            Err(refusal) => return refusal,
-        };
         return respond(
             "application/json",
             Body::from(serde_json::to_vec(&guarded).expect("serializable")),
@@ -4331,11 +4335,11 @@ async fn serve_cached(
             "id": id,
             "object": "chat.completion.chunk",
             "created": created,
-            "model": body.get("model").cloned().unwrap_or(serde_json::Value::Null),
+            "model": guarded.get("model").cloned().unwrap_or(serde_json::Value::Null),
             "choices": choices,
         })
     };
-    let text = einfachllm_core::response_cache::answer_text(&body);
+    let text = einfachllm_core::response_cache::answer_text(&guarded);
     let mut events = vec![
         chunk(serde_json::json!([{"index": 0,
             "delta": {"role": "assistant", "content": text}, "finish_reason": null}])),
@@ -4353,15 +4357,7 @@ async fn serve_cached(
         sse.push_str("\n\n");
     }
     sse.push_str("data: [DONE]\n\n");
-    crate::response_guard::guard_stream(
-        respond("text/event-stream", Body::from(sse)),
-        crate::response_guard::StreamWire::Chat,
-        Arc::clone(state),
-        config,
-        Arc::clone(&ctx.principal),
-        model.to_owned(),
-        ctx.request_id.clone(),
-    )
+    respond("text/event-stream", Body::from(sse))
 }
 
 /// The usage an upstream actually reported in a buffered body, or `None`.

@@ -89,7 +89,9 @@ cache never lets a request skip a check. Then:
   fresh `created`, zero `usage` and the header `x-einfachllm-cache: hit`.
 - Output guardrails run on the replay.
 - No provider is called and no cost is booked: the budget hold is released
-  and no usage row is written. The request still counts toward `rpm`.
+  and no usage row is written. The request still counts toward `rpm` (and
+  keeps its pre-request prompt `tpm` reservation; completion tokens are not
+  charged).
 - For a key or team with `audit_content`, the hit writes its inference-audit
   row like a miss does: the prompt, the replayed answer, zero tokens.
 
@@ -120,10 +122,15 @@ model output, which is a deliberate exception to the content-free default
 ([compliance.md](compliance.md)). Use `share: key` and the per-key `off`
 switch to keep that exception narrow.
 
-`ttl_seconds` is how long an answer is **served**. Expired answers are
-deleted by a sweep every ten minutes, so one can stay stored (unreadable to
-requests) for up to `ttl_seconds` plus ten minutes. Each write trims its
-scope to `max_entries`, keeping the answer it just wrote. Deleting a team
+`ttl_seconds` is how long an answer is **served**, stamped when the answer
+is written (shortening `ttl_seconds` applies to new writes; purge to remove
+existing rows sooner). Expired answers are deleted by a sweep every ten
+minutes, so while the gateway is running and sweeps succeed one can stay
+stored (unreadable to requests) for up to `ttl_seconds` plus ten minutes; if
+the gateway is stopped or a sweep fails, expired rows wait until the next
+successful sweep. Each write trims its scope to `max_entries`, keeping the
+answer it just wrote (on Postgres, concurrent writes to the same scope may
+briefly exceed `max_entries` until the next write trims it). Deleting a team
 deletes its stored answers.
 
 ## Clearing the cache
