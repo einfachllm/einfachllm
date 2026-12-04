@@ -95,7 +95,7 @@ export const de: Record<MessageKey, string> = {
   "nav.setup.desc":
     "Geführte Ersteinrichtung: Konfiguration, erster Schlüssel, erste Anfrage",
   "nav.config": "Konfiguration",
-  "nav.config.desc": "Die Metadaten des Gateways in der Datenbank bearbeiten",
+  "nav.config.desc": "Die Metadaten des Gateways in der Datenbank ansehen (nur lesen)",
 
   // No-access screen
   "noaccess.title": "Kein Zugriff",
@@ -175,7 +175,7 @@ export const de: Record<MessageKey, string> = {
   "login.backdrop.mcpSub": "MCP · Tools",
   "login.fresh.title": "Frische Installation",
   "login.fresh.body":
-    "Es existieren noch keine API-Schlüssel. Melde dich mit dem Master-Key an, um die geführte Einrichtung zu öffnen.",
+    "Melde dich mit dem Master-Key an, um die geführte Einrichtung zu starten.",
   "login.tab.user": "Passwort",
   "login.tab.master": "Master-Key",
   "login.hint.master":
@@ -187,7 +187,7 @@ export const de: Record<MessageKey, string> = {
   "login.invalidTotp": "Dieser Code wurde nicht akzeptiert. Codes laufen schnell ab — nimm den aktuellen.",
   "login.placeholder.master": "Master-Key",
   "login.hint.user":
-    "Melde dich mit Benutzername und Passwort an. Beides verwaltest du unter Sicherheit.",
+    "Melde dich mit Benutzername und Passwort an.",
   "login.placeholder.username": "Benutzername",
   "login.placeholder.password": "Passwort",
   "login.placeholder.totp": "6-stelliger Code",
@@ -309,6 +309,7 @@ export const de: Record<MessageKey, string> = {
 
   // Keys page
   "keys.createTitle": "API-Schlüssel erstellen",
+  "keys.newKeyBtn": "+ neuer Schlüssel",
   "keys.selectTeam": "— Team auswählen —",
   "keys.selectUser": "— Benutzer auswählen —",
   "keys.keyName": "Schlüssel-Name",
@@ -447,7 +448,6 @@ export const de: Record<MessageKey, string> = {
   "keyDetail.anyIp": "jede IP",
 
   // Playground
-  "playground.title": "Playground",
   "playground.compareHint":
     "Ein Prompt, bis zu drei Modelle. Jedes Gespräch wird unabhängig fortgesetzt.",
   "playground.reasoning": "Reasoning / Denkprozess",
@@ -611,9 +611,9 @@ export const de: Record<MessageKey, string> = {
   "usage.customRange": "eigener Zeitraum",
   "usage.scope.own": "deine Schlüssel",
   "usage.scope.team": "deine Teams",
-  "usage.scope.org": "organisationsweit",
+  "usage.scope.org": "die ganze Organisation",
   "usage.intro":
-    "Ausgaben und Verbrauch für {scope} — begrenzt durch deine Rolle, serverseitig durchgesetzt.",
+    "Ausgaben und Verbrauch für {scope}.",
   "usage.kpiSpend": "Ausgaben ({range})",
   "usage.kpiRequests": "Anfragen",
   "usage.kpiTokens": "Tokens",
@@ -692,7 +692,7 @@ export const de: Record<MessageKey, string> = {
 
   // Providers page
   // Hardware
-  "hardware.intro": "Server, GPUs und die darauf deployten lokalen Modelle (Provider mit type: local). Wird von Hand gepflegt und ändert das Routing nicht.",
+  "hardware.intro": "Wird von Hand gepflegt und ändert das Routing nicht.",
   "hardware.reconcile": "Abgleich jetzt",
   "hardware.reconciling": "Frage die Engines ab…",
   "hardware.reconciledAt": "Engine-Abgleich um {time}",
@@ -955,11 +955,18 @@ export const de: Record<MessageKey, string> = {
   "settings.map.ops": "Läuft auf · meldet an",
   "settings.map.on": "eingerichtet",
   "settings.map.off": "aus",
+  "settings.map.node.providers": "LLM-Provider",
+  "settings.map.node.workload": "Workload-Identität",
+  "settings.map.node.delegation": "Delegation",
+  "settings.map.node.s3": "S3-Export",
+  "settings.map.node.archive": "Audit-Archiv",
+  "settings.map.node.webhook": "Alarm-Webhook",
+  "settings.map.node.email": "E-Mail-Alarme",
   "settings.map.via": "liest {via}",
   "settings.map.legend": "Quadrat: Identität und Anmeldung. Kreis: Ziel oder Empfänger. Raute: Agenten. Gestrichelt: nicht eingerichtet. Ein Klick auf einen Knoten öffnet die Stelle, wo er konfiguriert wird.",
   "settings.map.loadFailed": "Die Integrationskarte konnte die aktive Konfiguration nicht lesen.",
   "settings.everythingElse":
-    "SSO, SCIM, Rollen, Guardrails, Telemetrie-Exporter und Spend-Policies liegen in der Datenbank und werden auf der Config-Seite bearbeitet.",
+    "SSO, SCIM, Rollen, Guardrails und Telemetrie-Exporter liegen in der Datenbank: ansehen auf der Config-Seite, ändern mit einfachllm admin config-edit.",
   "settings.currency": "Währung",
   "settings.currencyHelp":
     "Ein Etikett für Preise, Kosten und Budgets. Es wird nichts umgerechnet, die Modellpreise müssen also bereits in dieser Währung stehen.",
@@ -1715,7 +1722,7 @@ export const de: Record<MessageKey, string> = {
   "policies.th.attachedTo": "zugewiesen an",
   "policies.unused": "nicht verwendet",
   "policies.guardrailIntro":
-    "In der Konfiguration definierte Guardrail-Pipelines mit den Teams, die sie verwenden. Eine Team-Zuordnung überschreibt die Standard-Policy; Definitionen werden auf der Config-Seite bearbeitet.",
+    "Guardrail-Pipelines mit den Teams, die sie verwenden. Eine Team-Zuordnung überschreibt die Standard-Policy; Definitionen ändern mit einfachllm admin config-edit.",
   "policies.noGuardrails": "Keine Guardrail-Policies definiert.",
   "policies.th.steps": "Schritte",
   "policies.guardrailEmpty": "keine Schritte — explizites Opt-out",
@@ -1723,7 +1730,7 @@ export const de: Record<MessageKey, string> = {
   "policies.guardrailHasKey": "API-Key gesetzt",
   "policies.accessTitle": "Zugriffsmatrix",
   "policies.accessIntro":
-    "Effektive Rolle → Berechtigungs-Zuweisungen. Eingebaute Rollen sind fest; eigene Rollen werden unter access.custom_roles definiert und über den tenancy-Abschnitt oder SSO-Gruppen-Mappings zugewiesen — bearbeite sie auf der Konfigurations-Seite.",
+    "Effektive Rolle → Berechtigungs-Zuweisungen. Eingebaute Rollen sind fest; eigene Rollen liegen unter access.custom_roles — ändern mit einfachllm admin config-edit.",
   "policies.noData": "Keine Daten.",
   "policies.th.permission": "Berechtigung",
   "policies.scope.all": "alle",
@@ -2093,7 +2100,7 @@ export const de: Record<MessageKey, string> = {
   "audit.filterTarget": "nach Ziel filtern…",
   "audit.filterSince": "von",
   "audit.filterUntil": "bis",
-  "audit.exportJsonl": "jsonl exportieren",
+  "audit.export": "Export",
   "audit.th.time": "Zeit",
   "audit.th.actor": "Akteur",
   "audit.th.action": "Aktion",
@@ -2137,7 +2144,7 @@ export const de: Record<MessageKey, string> = {
 
   // Config editor
   "config.viewIntro":
-    "Nur-Lese-Ansicht des Metadaten-Entwurfs in der Datenbank (aktive Version plus unveröffentlichte Änderungen). Secret-Referenzen bleiben unaufgelöst. Einträge bearbeitest du auf ihren eigenen Seiten (Modelle, Provider, Policies, Einstellungen); das Rohdokument ändert sich nur über die Config-API oder den YAML-Seed.",
+    "Aktive Version plus unveröffentlichte Änderungen, Secret-Referenzen unaufgelöst. Einträge bearbeitest du auf ihren eigenen Seiten: Modelle, Provider, Policies, Einstellungen.",
   "config.download": "Herunterladen",
   "config.applying": "Wird angewendet…",
   "config.reloadFailed": "Reload fehlgeschlagen",
@@ -2146,8 +2153,6 @@ export const de: Record<MessageKey, string> = {
 
   // Request-Log (Einzelrequests)
   "requests.title": "Requests",
-  "requests.intro":
-    "Eine Zeile pro Request — per ID suchen, für den vollen Datensatz öffnen.",
   "requests.filterId": "nach Request-ID suchen…",
   "requests.filterModel": "Modell…",
   "requests.statusAny": "beliebiger Status",
@@ -2391,7 +2396,7 @@ export const de: Record<MessageKey, string> = {
 
   // Key limits form
   "guided.intro":
-    "Provider verbinden, Modell wählen, Anwendungsschlüssel erstellen und eine echte Anfrage prüfen. Bei beschreibbarer Konfiguration ist kein YAML nötig.",
+    "Provider verbinden, Modell wählen, Anwendungsschlüssel erstellen und eine echte Anfrage prüfen.",
   "guided.steps": "Einrichtungsschritte",
   "guided.provider": "Provider",
   "guided.model": "Modell",
@@ -2520,9 +2525,9 @@ export const de: Record<MessageKey, string> = {
     "Deine Anfrage war erfolgreich. Vor dem Öffnen des Dashboards warten wir auf die Nutzungsverbuchung; es wird keine weitere Modellanfrage gesendet.",
 
   // Access & governance overview
-  "governance.intro": "Was bei Zugriff und Governance Aufmerksamkeit braucht. Jede Karte führt zur Seite, auf der Sie handeln.",
   "governance.open": "Öffnen →",
-  "governance.orgs.total": "Organisationen",
+  "governance.orgs.total.one": "Organisation",
+  "governance.orgs.total.other": "Organisationen",
   "governance.orgs.noBudget": "Ohne Budget",
   "governance.orgs.nearBudget": "Bei ≥ 80 % des Budgets",
   "governance.orgs.nonEu": "Nicht-EU erlaubt",
@@ -2545,21 +2550,25 @@ export const de: Record<MessageKey, string> = {
   "governance.structure.collapse": "{name} zuklappen",
   "governance.structure.empty": "Noch keine Organisationen — legen Sie eine an, um Teams und Benutzer zu strukturieren.",
   "governance.structure.openOrg": "Organisation {name} öffnen",
-  "governance.users.total": "Benutzer",
+  "governance.users.total.one": "Benutzer",
+  "governance.users.total.other": "Benutzer",
   "governance.users.local": "Lokal",
   "governance.users.sso": "SSO (JIT)",
   "governance.users.scim": "SCIM",
   "governance.users.disabled": "Gesperrt",
-  "governance.teams.total": "Teams",
+  "governance.teams.total.one": "Team",
+  "governance.teams.total.other": "Teams",
   "governance.teams.noBudget": "Ohne eigenes Budget",
   "governance.teams.nearBudget": "Bei ≥ 80 % des Budgets",
   "governance.teams.highRisk": "Hochrisiko (AI Act)",
   "governance.teams.unclassified": "Risikoklasse nicht eingestuft",
-  "governance.keys.active": "aktive Schlüssel",
+  "governance.keys.active.one": "aktiver Schlüssel",
+  "governance.keys.active.other": "aktive Schlüssel",
   "governance.keys.expiring": "Laufen in 30 Tagen ab",
   "governance.keys.expired": "Abgelaufen, nicht widerrufen",
   "governance.keys.revoked": "Widerrufen",
-  "governance.policies.roles": "Rollen",
+  "governance.policies.roles.one": "Rolle",
+  "governance.policies.roles.other": "Rollen",
   "governance.policies.active": "Aktive Limit-Richtlinien",
   "governance.policies.draft": "Limit-Richtlinien mit Entwurf",
   "governance.policies.limit": "Limit-Richtlinien",

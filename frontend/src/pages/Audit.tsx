@@ -209,16 +209,23 @@ function AuditEvents() {
           </div>
           {/* Whole-table compliance archive (filters do not apply); the jsonl
               variant ends with a verifiable {count, sha256} trailer. */}
-          <a href="/admin/api/audit/export" className="text-sm text-accent hover:underline" download>
-            {t("audit.exportJsonl")}
-          </a>
-          <a
-            href="/admin/api/audit/export?format=csv"
-            className="text-sm text-accent hover:underline"
-            download
-          >
-            csv
-          </a>
+          <span role="group" aria-label={t("audit.export")} className="flex items-center gap-1.5 text-sm">
+            <span className="text-xs text-slate-500">{t("audit.export")}</span>
+            <a
+              href="/admin/api/audit/export?format=csv"
+              className="rounded-sm border border-line px-2.5 py-1 text-slate-600 hover:bg-hover"
+              download
+            >
+              CSV
+            </a>
+            <a
+              href="/admin/api/audit/export"
+              className="rounded-sm border border-line px-2.5 py-1 text-slate-600 hover:bg-hover"
+              download
+            >
+              JSONL
+            </a>
+          </span>
           <RefreshAll />
         </div>
       </div>

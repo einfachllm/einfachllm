@@ -96,9 +96,10 @@ export function Login({
 }) {
   const t = useT();
   const ssoError = new URLSearchParams(window.location.search).get("sso_error");
-  // The first method the deployment offers.
+  // The first method the deployment offers — except on a fresh install, where
+  // no account exists yet and the banner sends the operator to the master key.
   const [mode, setMode] = useState<Mode>(
-    passwordLogin ? "user" : "master",
+    passwordLogin && !(firstRun && masterKeyConfigured && masterKeyLogin) ? "user" : "master",
   );
   const [secret, setSecret] = useState("");
   const [username, setUsername] = useState("");
@@ -257,7 +258,7 @@ export function Login({
           )}
         </div>
       )}
-      {masterKeyConfigured && firstRun && (
+      {masterKeyConfigured && masterKeyLogin && firstRun && (
         <div className="mt-3 rounded-md border border-accent-300 bg-accent-100 p-3 text-sm">
           <div className="font-medium">{t("login.fresh.title")}</div>
           <p className="mt-1 text-xs text-slate-600">{t("login.fresh.body")}</p>

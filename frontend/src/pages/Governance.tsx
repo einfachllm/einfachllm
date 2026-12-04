@@ -151,12 +151,14 @@ function Section({
   title: string;
   to: string;
   total?: number;
-  totalKey: MessageKey;
+  /** Plural message base: `<totalKey>.one` / `.other`, the unit after the figure. */
+  totalKey: string;
   lines: Line[];
   error: Error | null;
   loading: boolean;
 }) {
   const t = useT();
+  const tn = useTn();
   return (
     <Card>
       <section aria-label={title}>
@@ -174,7 +176,7 @@ function Section({
           <>
             <div className="flex items-baseline gap-2">
               <span className="text-[28px] font-semibold leading-none tabular-nums">{total}</span>
-              <span className="text-xs text-slate-500">{t(totalKey)}</span>
+              <span className="text-xs text-slate-500">{tn(totalKey, total)}</span>
             </div>
             <dl className="mt-3 space-y-1 text-[13px]">
               {lines.map((l) => (
@@ -426,7 +428,6 @@ export function Governance() {
 
   return (
     <div className="space-y-6">
-      <p className="text-xs text-slate-500">{t("governance.intro")}</p>
       {cards.length > 0 && (
         <div data-cards={cards.length} className={"grid gap-4 " + CARD_COLUMNS[cards.length]}>
           {cards}
