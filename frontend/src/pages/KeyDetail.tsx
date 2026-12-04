@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import { EffectiveLimitsPanel } from "../components/EffectiveLimitsPanel";
+import { CachePolicySelect, canChangeCache } from "../components/CachePolicySelect";
 import { McpAccessPanel } from "../components/McpAccessPanel";
 import { ToolPolicySelect, useToolPolicyNames } from "../components/ToolPolicySelect";
 import { Card, Kpi, Seg } from "../components/ui";
@@ -232,6 +233,19 @@ export function KeyDetail() {
             value={k.tool_policy}
             canWrite={canAttachToolPolicy && !k.revoked}
             inherited={toolPolicyDefault}
+          />
+        </div>
+      </Card>
+      <Card>
+        <h3 className="mb-2 text-sm font-semibold">{t("keyDetail.cache")}</h3>
+        <p className="mb-3 text-xs text-slate-500">{t("keyDetail.cacheHint")}</p>
+        <div className="max-w-sm">
+          <CachePolicySelect
+            scope="keys"
+            id={k.id}
+            value={k.cache_policy}
+            canWrite={canChangeCache(session.data, "keys", k.team_id) && !k.revoked}
+            teamId={k.team_id}
           />
         </div>
       </Card>

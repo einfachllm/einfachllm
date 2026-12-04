@@ -218,6 +218,10 @@ pub struct AppState {
     /// chain: content rows carry no hashes and must not fork the chain the
     /// gateway's verifier walks.
     pub inference_audit: Arc<einfachllm_core::inference_audit::InferenceAudit>,
+    /// The response-cache cipher (`einfachllm_core::response_cache`): `None`
+    /// without a master key, and then nothing is cached — stored answers are
+    /// never kept in the clear.
+    pub response_cache: Option<Arc<einfachllm_core::response_cache::Cipher>>,
     /// The SIEM forwarder, when configured — owned here alongside the audit
     /// sink that feeds it, so `/metrics` and `/health/ready` can report it.
     pub siem: Option<Arc<einfachllm_core::siem::Siem>>,
@@ -3874,7 +3878,7 @@ fn finish_buffered(
     target: &Target,
     hold: Option<HoldGuard>,
     buffered: Option<Buffered>,
-) {
+) -> (i64, i64, f64) {
     let mut event = ctx.event(Some(target), "success", None, false);
     let mut tokens = (0i64, 0i64, 0i64);
     let mut reported = false;
@@ -3902,6 +3906,7 @@ fn finish_buffered(
     event.latency_ms = ctx.started.elapsed().as_millis() as i64;
     let cost = event.cost;
     let settle = (event.tokens_in, event.tokens_out, reported);
+    let metered = (event.tokens_in, event.tokens_out, cost);
     state.meter.record_settling(event, hold);
     settle_rate_limits(
         state,
@@ -3924,6 +3929,7 @@ fn finish_buffered(
         None,
         ctx.call_timing(Some(target)),
     );
+    metered
 }
 
 /// A buffered OpenAI chat completion, as the chat relay reads it.
@@ -3986,6 +3992,43 @@ pub async fn chat_completions(
     let stream = pre.stream;
     let hold = pre.hold.take();
     let client_wants_usage = pre.client_wants_usage;
+    // The response cache: after every admission check and the request
+    // guardrails (the key hashes the redacted body), before any provider is
+    // asked. A hit releases the budget hold and is answered from storage.
+    let cache = cache_plan(&state, &config, &headers, &ctx.principal, &model, &payload);
+    if let Some(plan) = cache.as_ref().filter(|plan| plan.read) {
+        let cipher = state
+            .response_cache
+            .as_ref()
+            .expect("a plan needs the cipher");
+        match einfachllm_core::response_cache::lookup(
+            &state.db,
+            cipher,
+            &plan.scope,
+            &plan.key,
+            chrono::Utc::now().timestamp(),
+        )
+        .await
+        {
+            Ok(Some(stored)) => {
+                drop(hold);
+                return serve_cached(
+                    &state,
+                    &config,
+                    &ctx,
+                    &model,
+                    stored,
+                    stream,
+                    client_wants_usage,
+                )
+                .await;
+            }
+            Ok(None) => state.metrics.record_response_cache(&model, "miss", None),
+            // An unreadable cache is a miss, never a failed request.
+            Err(_) => state.metrics.record_response_cache(&model, "miss", None),
+        }
+    }
+    let cache_header = cache.as_ref().map(CachePlan::header);
     let candidates = std::mem::take(&mut pre.candidates);
     let (picked, hold) = match walk_candidates(
         &state,
@@ -4025,14 +4068,17 @@ pub async fn chat_completions(
                 client_wants_usage,
                 hold,
             );
-            return crate::response_guard::guard_stream(
-                resp,
-                crate::response_guard::StreamWire::Chat,
-                state,
-                &config,
-                principal,
-                model,
-                request_id,
+            return with_cache_header(
+                crate::response_guard::guard_stream(
+                    resp,
+                    crate::response_guard::StreamWire::Chat,
+                    state,
+                    &config,
+                    principal,
+                    model,
+                    request_id,
+                ),
+                cache_header,
             );
         }
         Picked::Buffered(target, status, content_type, bytes) => {
@@ -4053,7 +4099,7 @@ pub async fn chat_completions(
     let parsed = serde_json::from_slice::<serde_json::Value>(&bytes)
         .ok()
         .filter(serde_json::Value::is_object);
-    finish_buffered(
+    let (tokens_in, tokens_out, cost) = finish_buffered(
         &state,
         &config,
         &ctx,
@@ -4061,7 +4107,7 @@ pub async fn chat_completions(
         hold,
         parsed.as_ref().map(|p| buffered_chat(p, target.protocol)),
     );
-    let body = if let Some(parsed) = parsed {
+    let (body, released) = if let Some(parsed) = parsed {
         match crate::response_guard::guard_buffered(
             &state,
             &config,
@@ -4073,21 +4119,245 @@ pub async fn chat_completions(
         )
         .await
         {
-            Ok(guarded) if guarded == parsed => Body::from(bytes),
-            Ok(guarded) => Body::from(serde_json::to_vec(&guarded).expect("serializable")),
+            Ok(guarded) if guarded == parsed => (Body::from(bytes), Some(guarded)),
+            Ok(guarded) => (
+                Body::from(serde_json::to_vec(&guarded).expect("serializable")),
+                Some(guarded),
+            ),
             Err(refusal) => return refusal,
         }
     } else {
-        Body::from(bytes)
+        (Body::from(bytes), None)
     };
-    passthrough(
-        status,
-        &content_type,
-        &ctx.request_id,
-        target,
-        ctx.server_timing(),
-        body,
+    // Only what the response guardrails released is kept: an answer they
+    // refuse is never stored, and a redacted one is stored redacted.
+    if let (Some(plan), Some(answer)) = (cache.filter(|plan| plan.write), released.as_ref()) {
+        if status.is_success() && einfachllm_core::response_cache::cacheable_response(answer) {
+            store_cached(&state, &plan, &model, answer, tokens_in, tokens_out, cost).await;
+        }
+    }
+    with_cache_header(
+        passthrough(
+            status,
+            &content_type,
+            &ctx.request_id,
+            target,
+            ctx.server_timing(),
+            body,
+        ),
+        cache_header,
     )
+}
+
+/// What the response cache does for one chat request
+/// (`einfachllm_core::response_cache`): where it looks, under which key, and
+/// whether the client let it read or write.
+struct CachePlan {
+    scope: einfachllm_core::response_cache::Scope,
+    key: String,
+    read: bool,
+    write: bool,
+}
+
+impl CachePlan {
+    /// The `x-einfachllm-cache` value of a response that was not a hit.
+    fn header(&self) -> &'static str {
+        if self.read {
+            "miss"
+        } else {
+            "bypass"
+        }
+    }
+}
+
+/// The cache plan of a chat request, or `None` when nothing is cached for
+/// it: no master key, no cache policy in force for the authenticated key,
+/// or a request a stored answer cannot stand in for. The client's
+/// `Cache-Control` can only narrow it: `no-cache` skips the lookup,
+/// `no-store` skips both the lookup and the write. Never a way in — the
+/// scope is the principal's.
+fn cache_plan(
+    state: &AppState,
+    config: &DpConfig,
+    headers: &HeaderMap,
+    principal: &Principal,
+    model: &str,
+    payload: &serde_json::Value,
+) -> Option<CachePlan> {
+    state.response_cache.as_ref()?;
+    let scope = einfachllm_core::response_cache::resolve(principal, &config.cache_policies)?;
+    let routing = config.route_fingerprint(model, principal.allow_non_eu);
+    let key = einfachllm_core::response_cache::cache_key(&scope, model, &routing, payload)?;
+    let directives: Vec<String> = headers
+        .get_all(header::CACHE_CONTROL)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(|directive| directive.trim().to_ascii_lowercase())
+        .collect();
+    let has = |name: &str| directives.iter().any(|d| d == name);
+    let no_store = has("no-store");
+    Some(CachePlan {
+        scope,
+        key,
+        read: !no_store && !has("no-cache"),
+        write: !no_store,
+    })
+}
+
+/// Mark a response with the cache outcome, when a plan applied.
+fn with_cache_header(mut response: Response, value: Option<&'static str>) -> Response {
+    if let Some(value) = value {
+        response
+            .headers_mut()
+            .insert("x-einfachllm-cache", HeaderValue::from_static(value));
+    }
+    response
+}
+
+/// Store an answer before it is relayed, so the next identical request
+/// finds it. Only for a team or key that opted in, and only on a miss. A
+/// failed write is a miss next time, never an error now: the client gets
+/// its answer either way.
+async fn store_cached(
+    state: &Arc<AppState>,
+    plan: &CachePlan,
+    model: &str,
+    answer: &serde_json::Value,
+    tokens_in: i64,
+    tokens_out: i64,
+    cost: f64,
+) {
+    let Some(cipher) = state.response_cache.as_ref() else {
+        return;
+    };
+    match einfachllm_core::response_cache::store(
+        &state.db,
+        cipher,
+        &plan.scope,
+        model,
+        &plan.key,
+        answer,
+        tokens_in,
+        tokens_out,
+        cost,
+        chrono::Utc::now().timestamp(),
+    )
+    .await
+    {
+        Ok(()) => state.metrics.record_response_cache(model, "stored", None),
+        Err(einfachllm_core::response_cache::StoreError::TooLarge) => {}
+        Err(einfachllm_core::response_cache::StoreError::Db(err)) => {
+            eprintln!("response cache write failed: {err}");
+        }
+    }
+}
+
+/// Answer a chat request from a stored answer: a fresh id and timestamp,
+/// usage zero (no provider was asked), the response guardrails applied as
+/// to any answer, and `x-einfachllm-cache: hit`. A streaming request gets
+/// the answer as one content chunk, the finish chunk, the usage chunk when
+/// the client asked for it, and `[DONE]`.
+async fn serve_cached(
+    state: &Arc<AppState>,
+    config: &Arc<DpConfig>,
+    ctx: &RequestCtx,
+    model: &str,
+    stored: einfachllm_core::response_cache::Stored,
+    stream: bool,
+    client_wants_usage: bool,
+) -> Response {
+    let id = format!("chatcmpl-cache-{}", ctx.request_id);
+    let created = chrono::Utc::now().timestamp();
+    let zero_usage =
+        serde_json::json!({"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0});
+    let mut body = stored.body;
+    body["id"] = serde_json::json!(id);
+    body["created"] = serde_json::json!(created);
+    body["usage"] = zero_usage.clone();
+    // Run output guardrails before recording hit metrics or content audit,
+    // and before framing SSE: the cached answer is already buffered in memory,
+    // so both JSON and streaming replays get a clean refusal if a policy
+    // blocks or fails closed.
+    let guarded = match crate::response_guard::guard_buffered(
+        state,
+        config,
+        &ctx.principal,
+        body,
+        einfachllm_core::guardrails::Extractor::ChatResponseToolCalls,
+        model,
+        &ctx.request_id,
+    )
+    .await
+    {
+        Ok(guarded) => guarded,
+        Err(refusal) => return refusal,
+    };
+    state.metrics.record_response_cache(
+        model,
+        "hit",
+        Some((stored.tokens_in + stored.tokens_out, stored.cost)),
+    );
+    // A key or team that opted in to content audit keeps a record of every
+    // covered request, a hit included: the prompt and the answer served from
+    // storage. No provider was asked, so no upstream model, protocol or
+    // tokens; the finish reason is the stored answer's (always `stop`).
+    if let Some(row) = ctx.audit_row(
+        None,
+        Some(einfachllm_core::response_cache::answer_text(&guarded).to_owned()),
+        Some("stop".to_owned()),
+        0,
+        0,
+    ) {
+        state.inference_audit.record(row);
+    }
+    let respond = |content_type: &str, payload: Body| {
+        let mut builder = Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, content_type)
+            .header("x-request-id", ctx.request_id.as_str())
+            .header("x-einfachllm-cache", "hit");
+        if let Some(timing) = ctx.server_timing() {
+            builder = builder.header("server-timing", timing);
+        }
+        builder
+            .body(payload)
+            .expect("static response parts are valid")
+    };
+    if !stream {
+        return respond(
+            "application/json",
+            Body::from(serde_json::to_vec(&guarded).expect("serializable")),
+        );
+    }
+    let chunk = |choices: serde_json::Value| {
+        serde_json::json!({
+            "id": id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": guarded.get("model").cloned().unwrap_or(serde_json::Value::Null),
+            "choices": choices,
+        })
+    };
+    let text = einfachllm_core::response_cache::answer_text(&guarded);
+    let mut events = vec![
+        chunk(serde_json::json!([{"index": 0,
+            "delta": {"role": "assistant", "content": text}, "finish_reason": null}])),
+        chunk(serde_json::json!([{"index": 0, "delta": {}, "finish_reason": "stop"}])),
+    ];
+    if client_wants_usage {
+        let mut usage = chunk(serde_json::json!([]));
+        usage["usage"] = zero_usage;
+        events.push(usage);
+    }
+    let mut sse = String::new();
+    for event in events {
+        sse.push_str("data: ");
+        sse.push_str(&event.to_string());
+        sse.push_str("\n\n");
+    }
+    sse.push_str("data: [DONE]\n\n");
+    respond("text/event-stream", Body::from(sse))
 }
 
 /// The usage an upstream actually reported in a buffered body, or `None`.

@@ -527,7 +527,7 @@
       "total": 2,
       "items": [
         {
-          "id": 538,
+          "id": 565,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -538,7 +538,7 @@
           "request_id": "golden-a2a-guard-tasks-get-egress-denied"
         },
         {
-          "id": 537,
+          "id": 564,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -564,7 +564,7 @@
       "total": 1,
       "items": [
         {
-          "id": 525,
+          "id": 552,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -628,7 +628,7 @@
       "total": 1,
       "items": [
         {
-          "id": 253,
+          "id": 264,
           "ts": "<instant>",
           "request_id": "golden-a2a-guard-result-block",
           "api_key_id": "<hex32>",
@@ -6306,6 +6306,7 @@
       "allowed_mcp_tools": [],
       "allowed_a2a_agents": [],
       "tool_policy": null,
+      "cache_policy": null,
       "spend": 1.1946482,
       "allow_non_eu": false,
       "ip_allowlist": [],
@@ -6513,6 +6514,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.01,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6538,6 +6540,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.01,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6563,6 +6566,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6588,6 +6592,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6613,6 +6618,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6638,6 +6644,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.002,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6663,6 +6670,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.01,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6688,6 +6696,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [
@@ -6719,6 +6728,7 @@
         ],
         "allowed_a2a_agents": [],
         "tool_policy": "migrated-ffd67b2f",
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6744,6 +6754,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6771,6 +6782,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": "migrated-08c6c4b7",
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6796,6 +6808,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.002,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6821,6 +6834,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.002,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6848,6 +6862,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6877,6 +6892,7 @@
           "golden-agent-b"
         ],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6904,6 +6920,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6929,6 +6946,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.002,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6954,6 +6972,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -6979,6 +6998,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.002,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7006,6 +7026,7 @@
         ],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7033,6 +7054,7 @@
         ],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.002,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7058,6 +7080,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.002,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7083,6 +7106,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7108,6 +7132,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.002,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7133,6 +7158,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7160,6 +7186,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7185,6 +7212,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7210,6 +7238,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 1.1946482,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7235,6 +7264,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7260,6 +7290,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7285,6 +7316,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7310,6 +7342,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.002,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7335,6 +7368,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7360,6 +7394,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.000192,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7385,6 +7420,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7410,6 +7446,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7435,6 +7472,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -7460,6 +7498,7 @@
         "allowed_mcp_tools": [],
         "allowed_a2a_agents": [],
         "tool_policy": null,
+        "cache_policy": null,
         "spend": 0.0,
         "allow_non_eu": false,
         "ip_allowlist": [],
@@ -11790,6 +11829,7 @@
         }
       ],
       "tool_access_default": null,
+      "cache_policies": [],
       "guardrail_policies": [
         {
           "name": "bench-guardrail",
@@ -13554,8 +13594,8 @@
       "db_ok": true,
       "db_dialect": "sqlite",
       "schema_status": "ok",
-      "db_revision": "f1a9c4e28b06",
-      "head_revision": "f1a9c4e28b06",
+      "db_revision": "a3c8e5f1d27b",
+      "head_revision": "a3c8e5f1d27b",
       "config_ok": true,
       "config_error": null,
       "master_key_configured": true,
@@ -14858,6 +14898,7 @@
         "limit_policy": null,
         "guardrail_policy": null,
         "tool_policy": null,
+        "cache_policy": null,
         "allowed_models": [],
         "member_limit_policy": "bench-policy",
         "budget_policy": null,
@@ -21922,6 +21963,7 @@
         }
       ],
       "tool_access_default": null,
+      "cache_policies": [],
       "guardrail_policies": [
         {
           "name": "bench-guardrail",
@@ -22303,6 +22345,7 @@
         "limit_policy": "golden-rate",
         "guardrail_policy": null,
         "tool_policy": null,
+        "cache_policy": null,
         "allowed_models": [],
         "member_limit_policy": null,
         "budget_policy": "golden-budget",
@@ -22407,6 +22450,2692 @@
       ]
     },
     "upstream_calls": 0
+  },
+  "cache-attach-audited-key": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-attach-audited-key",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "<hex32>",
+      "cache_policy": "golden-cache"
+    },
+    "upstream_calls": 0
+  },
+  "cache-attach-key": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-attach-key",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "<hex32>",
+      "cache_policy": "golden-cache"
+    },
+    "upstream_calls": 0
+  },
+  "cache-attach-key-no-policy": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-attach-key-no-policy",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "invalid request body",
+        "type": "error",
+        "request_id": "golden-cache-attach-key-no-policy"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-attach-key-off": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-attach-key-off",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "<hex32>",
+      "cache_policy": "off"
+    },
+    "upstream_calls": 0
+  },
+  "cache-attach-key-unknown": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-attach-key-unknown",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "unknown cache_policy 'no-such-cache': no cache policy of that name exists",
+        "type": "error",
+        "request_id": "golden-cache-attach-key-unknown"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-attach-other-key": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-attach-other-key",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "<hex32>",
+      "cache_policy": "golden-cache"
+    },
+    "upstream_calls": 0
+  },
+  "cache-attach-team": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-attach-team",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "golden-team",
+      "cache_policy": "golden-cache"
+    },
+    "upstream_calls": 0
+  },
+  "cache-attach-team-off-refused": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-attach-team-off-refused",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "'off' only applies to a key; detach the team's policy instead",
+        "type": "error",
+        "request_id": "golden-cache-attach-team-off-refused"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-chat-after-purge": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-after-purge",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-einfachllm-cache": "miss",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-bench",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 64,
+        "completion_tokens": 128,
+        "total_tokens": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "cache-chat-audited-hit": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-audited-hit",
+      "x-einfachllm-cache": "hit",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-cache-golden-cache-chat-audited-hit",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-chat-audited-miss": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-audited-miss",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-einfachllm-cache": "miss",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-bench",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 64,
+        "completion_tokens": 128,
+        "total_tokens": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "cache-chat-case-differs": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-case-differs",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-einfachllm-cache": "miss",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-bench",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 64,
+        "completion_tokens": 128,
+        "total_tokens": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "cache-chat-hit": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-hit",
+      "x-einfachllm-cache": "hit",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-cache-golden-cache-chat-hit",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-chat-hit-stream": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/event-stream",
+      "x-request-id": "golden-cache-chat-hit-stream",
+      "x-einfachllm-cache": "hit",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": "data: {\"id\":\"chatcmpl-cache-golden-cache-chat-hit-stream\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"bench-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-cache-golden-cache-chat-hit-stream\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"bench-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: {\"id\":\"chatcmpl-cache-golden-cache-chat-hit-stream\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"bench-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":0,\"total_tokens\":0}}\n\ndata: [DONE]\n\n",
+    "upstream_calls": 0
+  },
+  "cache-chat-key-off": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-key-off",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-bench",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 64,
+        "completion_tokens": 128,
+        "total_tokens": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "cache-chat-key-off-again": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-key-off-again",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-bench",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 64,
+        "completion_tokens": 128,
+        "total_tokens": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "cache-chat-miss": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-miss",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-einfachllm-cache": "miss",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-bench",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 64,
+        "completion_tokens": 128,
+        "total_tokens": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "cache-chat-no-cache": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-no-cache",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-einfachllm-cache": "bypass",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-bench",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 64,
+        "completion_tokens": 128,
+        "total_tokens": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "cache-chat-other-key": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-other-key",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-einfachllm-cache": "miss",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-bench",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 64,
+        "completion_tokens": 128,
+        "total_tokens": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "cache-chat-other-key-hit": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-other-key-hit",
+      "x-einfachllm-cache": "hit",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-cache-golden-cache-chat-other-key-hit",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-chat-other-question": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-other-question",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-einfachllm-cache": "miss",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-bench",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 64,
+        "completion_tokens": 128,
+        "total_tokens": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "cache-detach-audited-key": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-detach-audited-key",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "<hex32>",
+      "cache_policy": null
+    },
+    "upstream_calls": 0
+  },
+  "cache-detach-key": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-detach-key",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "<hex32>",
+      "cache_policy": null
+    },
+    "upstream_calls": 0
+  },
+  "cache-detach-other-key": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-detach-other-key",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "<hex32>",
+      "cache_policy": null
+    },
+    "upstream_calls": 0
+  },
+  "cache-detach-team": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-detach-team",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "golden-team",
+      "cache_policy": null
+    },
+    "upstream_calls": 0
+  },
+  "cache-key-detail": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-key-detail",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "<hex32>",
+      "prefix": "<secret>",
+      "name": "cache-app",
+      "team_id": "golden-team",
+      "team_name": "Golden Team",
+      "user_id": "golden-user",
+      "user_label": "golden-user",
+      "allowed_models": [],
+      "allowed_mcp_servers": [],
+      "allowed_mcp_tools": [],
+      "allowed_a2a_agents": [],
+      "tool_policy": null,
+      "cache_policy": "golden-cache",
+      "spend": 0.0,
+      "allow_non_eu": false,
+      "ip_allowlist": [],
+      "audit_content": false,
+      "risk_class": null,
+      "use_case": null,
+      "revoked": false,
+      "expires_at": "<instant>",
+      "credential": "secret",
+      "workload": null,
+      "delegation_client": null,
+      "created_at": "<instant>",
+      "last_used": "<instant>",
+      "usage": {
+        "requests": 4,
+        "tokens": 768,
+        "tokens_in": 256,
+        "tokens_out": 512,
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 0,
+        "cost": 0.0,
+        "tool_calls": 0,
+        "avg_latency_ms": "<volatile>",
+        "avg_ttft_ms": "<volatile>",
+        "local_savings": 0.0,
+        "tokens_local": 0,
+        "tokens_cloud": 768,
+        "errors": 0,
+        "error_rate": 0.0
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-policies-listing": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-policies-listing",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "budgets": [
+        {
+          "level": "member",
+          "id": "a2a-cost-team/a2a-cost-user",
+          "name": "a2a-cost-user",
+          "team_id": "a2a-cost-team",
+          "team_name": "A2A Cost Team",
+          "user_id": "a2a-cost-user",
+          "service_user": true,
+          "policy": "budget-gateway-cost",
+          "source": "attached",
+          "windows": [
+            {
+              "period": "day",
+              "amount": 0.001,
+              "spend": 0.01,
+              "spent_share": 10.0,
+              "remaining": 0.0,
+              "rolling": true,
+              "lifetime": false,
+              "starts_at": null,
+              "resets_at": null
+            }
+          ]
+        },
+        {
+          "level": "member",
+          "id": "broke-a2a-team/broke-a2a-user",
+          "name": "broke-a2a-user",
+          "team_id": "broke-a2a-team",
+          "team_name": "Broke A2A Team",
+          "user_id": "broke-a2a-user",
+          "service_user": true,
+          "policy": "budget-broke",
+          "source": "attached",
+          "windows": [
+            {
+              "period": "lifetime",
+              "amount": 0.001,
+              "spend": 0.01,
+              "spent_share": 10.0,
+              "remaining": 0.0,
+              "rolling": false,
+              "lifetime": true,
+              "starts_at": null,
+              "resets_at": null
+            }
+          ]
+        },
+        {
+          "level": "member",
+          "id": "broke-mcp-team/broke-mcp-user",
+          "name": "broke-mcp-user",
+          "team_id": "broke-mcp-team",
+          "team_name": "Broke MCP Team",
+          "user_id": "broke-mcp-user",
+          "service_user": true,
+          "policy": "budget-broke",
+          "source": "attached",
+          "windows": [
+            {
+              "period": "lifetime",
+              "amount": 0.001,
+              "spend": 0.002,
+              "spent_share": 2.0,
+              "remaining": 0.0,
+              "rolling": false,
+              "lifetime": true,
+              "starts_at": null,
+              "resets_at": null
+            }
+          ]
+        },
+        {
+          "level": "member",
+          "id": "mcp-cost-team/mcp-cost-user",
+          "name": "mcp-cost-user",
+          "team_id": "mcp-cost-team",
+          "team_name": "MCP Cost Team",
+          "user_id": "mcp-cost-user",
+          "service_user": true,
+          "policy": "budget-gateway-cost",
+          "source": "attached",
+          "windows": [
+            {
+              "period": "day",
+              "amount": 0.001,
+              "spend": 0.002,
+              "spent_share": 2.0,
+              "remaining": 0.0,
+              "rolling": true,
+              "lifetime": false,
+              "starts_at": null,
+              "resets_at": null
+            }
+          ]
+        },
+        {
+          "level": "member",
+          "id": "tight-budget-team/tight-budget-user",
+          "name": "tight-budget-user",
+          "team_id": "tight-budget-team",
+          "team_name": "Tight Budget Team",
+          "user_id": "tight-budget-user",
+          "service_user": true,
+          "policy": "budget-tight",
+          "source": "attached",
+          "windows": [
+            {
+              "period": "lifetime",
+              "amount": 1e-7,
+              "spend": 0.000192,
+              "spent_share": 1920.0,
+              "remaining": 0.0,
+              "rolling": false,
+              "lifetime": true,
+              "starts_at": null,
+              "resets_at": null
+            }
+          ]
+        },
+        {
+          "level": "provider",
+          "id": "fake-provider-cost-denied",
+          "name": "fake-provider-cost-denied",
+          "policy": "budget-provider-denied",
+          "source": "attached",
+          "windows": [
+            {
+              "period": "day",
+              "amount": 0.0,
+              "spend": 0.0,
+              "spent_share": 1.0,
+              "remaining": 0.0,
+              "rolling": true,
+              "lifetime": false,
+              "starts_at": null,
+              "resets_at": null
+            }
+          ]
+        }
+      ],
+      "limit_policies": [
+        {
+          "id": "<hex32>",
+          "name": "bench-policy",
+          "description": "Imported from governance.limit_policies",
+          "rpm": 1000,
+          "tpm": null,
+          "successful_rpm": null,
+          "attachments": [
+            {
+              "scope": "member",
+              "id": "platform-bot"
+            },
+            {
+              "scope": "mcp_server",
+              "id": "bench-mcp-plain"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": 1000,
+              "tpm": null,
+              "successful_rpm": null
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": {
+            "version": 2,
+            "status": "draft",
+            "body": {
+              "rpm": 1000,
+              "tpm": null,
+              "successful_rpm": null
+            },
+            "hash": "<hex64>",
+            "parent_version": 1,
+            "created_by": "master",
+            "created_at": "<instant>",
+            "activated_by": null,
+            "activated_at": null
+          },
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "golden-rate",
+          "description": null,
+          "rpm": null,
+          "tpm": null,
+          "successful_rpm": null,
+          "attachments": [
+            {
+              "scope": "team",
+              "id": "golden-team"
+            }
+          ],
+          "active": null,
+          "draft": null,
+          "created_by": "master",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "key-gateway-1",
+          "description": "Imported from governance.limit_policies",
+          "rpm": 1,
+          "tpm": null,
+          "successful_rpm": null,
+          "attachments": [
+            {
+              "scope": "member",
+              "id": "tight-gateway-team"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": 1,
+              "tpm": null,
+              "successful_rpm": null
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "key-rpm-1",
+          "description": "Imported from governance.limit_policies",
+          "rpm": 1,
+          "tpm": null,
+          "successful_rpm": null,
+          "attachments": [
+            {
+              "scope": "member",
+              "id": "tight-rpm-team"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": 1,
+              "tpm": null,
+              "successful_rpm": null
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "key-tpm-1",
+          "description": "Imported from governance.limit_policies",
+          "rpm": null,
+          "tpm": 1,
+          "successful_rpm": null,
+          "attachments": [
+            {
+              "scope": "member",
+              "id": "tight-tpm-responses-team"
+            },
+            {
+              "scope": "member",
+              "id": "tight-tpm-team"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": null,
+              "tpm": 1,
+              "successful_rpm": null
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "key-tpm-100",
+          "description": "Imported from governance.limit_policies",
+          "rpm": null,
+          "tpm": 100,
+          "successful_rpm": null,
+          "attachments": [
+            {
+              "scope": "member",
+              "id": "roomy-tpm-team"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": null,
+              "tpm": 100,
+              "successful_rpm": null
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "model-2986ec156667",
+          "description": "Created at upgrade from governance.model_rate_limits",
+          "rpm": null,
+          "tpm": null,
+          "successful_rpm": 1,
+          "attachments": [
+            {
+              "scope": "model",
+              "id": "soft-capped-model"
+            },
+            {
+              "scope": "model",
+              "id": "stream-error-capped-anthropic-model"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": null,
+              "tpm": null,
+              "successful_rpm": 1
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "model-5256c7457ef2",
+          "description": "Created at upgrade from governance.model_rate_limits",
+          "rpm": 2,
+          "tpm": null,
+          "successful_rpm": null,
+          "attachments": [
+            {
+              "scope": "model",
+              "id": "capped-model"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": 2,
+              "tpm": null,
+              "successful_rpm": null
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "model-cbc7ba017b56",
+          "description": "Created at upgrade from governance.model_rate_limits",
+          "rpm": 100,
+          "tpm": null,
+          "successful_rpm": 90,
+          "attachments": [
+            {
+              "scope": "model",
+              "id": "gateway-only-model"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": 100,
+              "tpm": null,
+              "successful_rpm": 90
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "policy-agent-a2a",
+          "description": "Imported from governance.limit_policies",
+          "rpm": 1,
+          "tpm": null,
+          "successful_rpm": null,
+          "attachments": [
+            {
+              "scope": "a2a_agent",
+              "id": "golden-agent-capped"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": 1,
+              "tpm": null,
+              "successful_rpm": null
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "policy-gateway-rpm",
+          "description": "Imported from governance.limit_policies",
+          "rpm": 1,
+          "tpm": null,
+          "successful_rpm": null,
+          "attachments": [
+            {
+              "scope": "member",
+              "id": "gateway-policy-team"
+            },
+            {
+              "scope": "member",
+              "id": "member-policy-team"
+            },
+            {
+              "scope": "team",
+              "id": "policy-team"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": 1,
+              "tpm": null,
+              "successful_rpm": null
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "policy-member-rpm",
+          "description": "Imported from governance.limit_policies",
+          "rpm": 2,
+          "tpm": null,
+          "successful_rpm": null,
+          "attachments": [],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": 2,
+              "tpm": null,
+              "successful_rpm": null
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "policy-model-rpm",
+          "description": "Imported from governance.limit_policies",
+          "rpm": 2,
+          "tpm": null,
+          "successful_rpm": null,
+          "attachments": [
+            {
+              "scope": "model",
+              "id": "policy-model"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": 2,
+              "tpm": null,
+              "successful_rpm": null
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "policy-provider-rpm-denied",
+          "description": "Imported from governance.limit_policies",
+          "rpm": 0,
+          "tpm": null,
+          "successful_rpm": null,
+          "attachments": [
+            {
+              "scope": "provider",
+              "id": "fake-provider-rpm-denied"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": 0,
+              "tpm": null,
+              "successful_rpm": null
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "policy-server-mcp",
+          "description": "Imported from governance.limit_policies",
+          "rpm": 1,
+          "tpm": null,
+          "successful_rpm": null,
+          "attachments": [
+            {
+              "scope": "mcp_server",
+              "id": "golden-mcp-capped"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": 1,
+              "tpm": null,
+              "successful_rpm": null
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "policy-team-rpm",
+          "description": "Imported from governance.limit_policies",
+          "rpm": 2,
+          "tpm": null,
+          "successful_rpm": null,
+          "attachments": [],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": 2,
+              "tpm": null,
+              "successful_rpm": null
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "team-mcp-1",
+          "description": "Imported from governance.limit_policies",
+          "rpm": 1,
+          "tpm": null,
+          "successful_rpm": null,
+          "attachments": [
+            {
+              "scope": "team",
+              "id": "mcp-team"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": 1,
+              "tpm": null,
+              "successful_rpm": null
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "team-rpm-3",
+          "description": "Imported from governance.limit_policies",
+          "rpm": 3,
+          "tpm": null,
+          "successful_rpm": null,
+          "attachments": [
+            {
+              "scope": "team",
+              "id": "rpm-team"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "rpm": 3,
+              "tpm": null,
+              "successful_rpm": null
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        }
+      ],
+      "budget_policies": [
+        {
+          "id": "<hex32>",
+          "name": "budget-250-calendar_month",
+          "description": "Custom amount",
+          "origin": "custom",
+          "windows": [
+            {
+              "amount": 250.0,
+              "period": "calendar_month"
+            }
+          ],
+          "is_default": false,
+          "attachments": [],
+          "draft_windows": null,
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "windows": [
+                {
+                  "amount": 250.0,
+                  "period": "calendar_month"
+                }
+              ]
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "master",
+            "created_at": "<instant>",
+            "activated_by": "master",
+            "activated_at": "<instant>"
+          },
+          "draft": null
+        },
+        {
+          "id": "<hex32>",
+          "name": "budget-broke",
+          "description": "Imported from governance.budget_policies",
+          "origin": null,
+          "windows": [
+            {
+              "amount": 0.001,
+              "period": "lifetime"
+            }
+          ],
+          "is_default": false,
+          "attachments": [
+            {
+              "scope": "member",
+              "id": "broke-a2a-team"
+            },
+            {
+              "scope": "member",
+              "id": "broke-mcp-team"
+            }
+          ],
+          "draft_windows": null,
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "windows": [
+                {
+                  "amount": 0.001,
+                  "period": "lifetime"
+                }
+              ]
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null
+        },
+        {
+          "id": "<hex32>",
+          "name": "budget-gateway-cost",
+          "description": "Imported from governance.budget_policies",
+          "origin": null,
+          "windows": [
+            {
+              "amount": 0.001,
+              "period": "day"
+            }
+          ],
+          "is_default": false,
+          "attachments": [
+            {
+              "scope": "member",
+              "id": "a2a-cost-team"
+            },
+            {
+              "scope": "member",
+              "id": "mcp-cost-team"
+            }
+          ],
+          "draft_windows": null,
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "windows": [
+                {
+                  "amount": 0.001,
+                  "period": "day"
+                }
+              ]
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null
+        },
+        {
+          "id": "<hex32>",
+          "name": "budget-provider-denied",
+          "description": "Imported from governance.budget_policies",
+          "origin": null,
+          "windows": [
+            {
+              "amount": 0.0,
+              "period": "day"
+            }
+          ],
+          "is_default": false,
+          "attachments": [
+            {
+              "scope": "provider",
+              "id": "fake-provider-cost-denied"
+            }
+          ],
+          "draft_windows": null,
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "windows": [
+                {
+                  "amount": 0.0,
+                  "period": "day"
+                }
+              ]
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null
+        },
+        {
+          "id": "<hex32>",
+          "name": "budget-tight",
+          "description": "Imported from governance.budget_policies",
+          "origin": null,
+          "windows": [
+            {
+              "amount": 1e-7,
+              "period": "lifetime"
+            }
+          ],
+          "is_default": false,
+          "attachments": [
+            {
+              "scope": "member",
+              "id": "tight-budget-team"
+            }
+          ],
+          "draft_windows": null,
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "windows": [
+                {
+                  "amount": 1e-7,
+                  "period": "lifetime"
+                }
+              ]
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null
+        },
+        {
+          "id": "<hex32>",
+          "name": "golden-budget",
+          "description": null,
+          "origin": null,
+          "windows": [
+            {
+              "amount": 500.0,
+              "period": "calendar_month"
+            },
+            {
+              "amount": 1500.0,
+              "period": "lifetime"
+            }
+          ],
+          "is_default": false,
+          "attachments": [],
+          "draft_windows": null,
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "windows": [
+                {
+                  "amount": 500.0,
+                  "period": "calendar_month"
+                },
+                {
+                  "amount": 1500.0,
+                  "period": "lifetime"
+                }
+              ]
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "master",
+            "created_at": "<instant>",
+            "activated_by": "master",
+            "activated_at": "<instant>"
+          },
+          "draft": null
+        }
+      ],
+      "limit_policy_defaults": {
+        "member": null,
+        "member_budget": null
+      },
+      "tool_access_policies": [
+        {
+          "id": "<hex32>",
+          "name": "migrated-08c6c4b7",
+          "description": "Imported from key allowed_mcp_servers / allowed_mcp_tools",
+          "body": {
+            "servers": {
+              "allow": [
+                "golden-mcp"
+              ],
+              "deny": []
+            }
+          },
+          "attachments": [
+            {
+              "scope": "key",
+              "id": "legacy-servers-key"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "servers": {
+                "allow": [
+                  "golden-mcp"
+                ],
+                "deny": []
+              }
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "migrated-ffd67b2f",
+          "description": "Imported from key allowed_mcp_servers / allowed_mcp_tools",
+          "body": {
+            "servers": {
+              "allow": [
+                "golden-mcp"
+              ],
+              "deny": []
+            },
+            "tools": {
+              "allow": [
+                "golden-mcp__search"
+              ],
+              "deny": []
+            }
+          },
+          "attachments": [
+            {
+              "scope": "key",
+              "id": "legacy-mcp-key"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "servers": {
+                "allow": [
+                  "golden-mcp"
+                ],
+                "deny": []
+              },
+              "tools": {
+                "allow": [
+                  "golden-mcp__search"
+                ],
+                "deny": []
+              }
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "config-import",
+            "created_at": "<instant>",
+            "activated_by": "config-import",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "config-import",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "ta-default",
+          "description": null,
+          "body": {
+            "tools": {
+              "allow": [
+                "golden-mcp-pending__*"
+              ],
+              "deny": [
+                "golden-mcp-pending__progress"
+              ]
+            }
+          },
+          "attachments": [],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "tools": {
+                "allow": [
+                  "golden-mcp-pending__*"
+                ],
+                "deny": [
+                  "golden-mcp-pending__progress"
+                ]
+              }
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "master",
+            "created_at": "<instant>",
+            "activated_by": "master",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "master",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "ta-key-strict",
+          "description": null,
+          "body": {
+            "tools": {
+              "allow": [
+                "golden-mcp-pending__search"
+              ],
+              "deny": []
+            }
+          },
+          "attachments": [
+            {
+              "scope": "key",
+              "id": "<hex32>"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "tools": {
+                "allow": [
+                  "golden-mcp-pending__search"
+                ],
+                "deny": []
+              }
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "master",
+            "created_at": "<instant>",
+            "activated_by": "master",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "master",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "ta-maintainer",
+          "description": null,
+          "body": {
+            "tools": {
+              "allow": [
+                "golden-mcp-pending__*"
+              ],
+              "deny": []
+            }
+          },
+          "attachments": [
+            {
+              "scope": "user",
+              "id": "ta-user-maintainer"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "tools": {
+                "allow": [
+                  "golden-mcp-pending__*"
+                ],
+                "deny": []
+              }
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "master",
+            "created_at": "<instant>",
+            "activated_by": "master",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "master",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "ta-org",
+          "description": null,
+          "body": {
+            "tools": {
+              "allow": [
+                "golden-mcp-pending__*"
+              ],
+              "deny": []
+            }
+          },
+          "attachments": [
+            {
+              "scope": "org",
+              "id": "golden"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "tools": {
+                "allow": [
+                  "golden-mcp-pending__*"
+                ],
+                "deny": []
+              }
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "master",
+            "created_at": "<instant>",
+            "activated_by": "master",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "master",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "ta-org-deny",
+          "description": null,
+          "body": {
+            "tools": {
+              "allow": [
+                "golden-mcp-pending__*"
+              ],
+              "deny": [
+                "golden-mcp-pending__search"
+              ]
+            }
+          },
+          "attachments": [],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "tools": {
+                "allow": [
+                  "golden-mcp-pending__*"
+                ],
+                "deny": [
+                  "golden-mcp-pending__search"
+                ]
+              }
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "master",
+            "created_at": "<instant>",
+            "activated_by": "master",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "master",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "ta-servers-deny",
+          "description": null,
+          "body": {
+            "servers": {
+              "allow": [
+                "*"
+              ],
+              "deny": [
+                "golden-mcp"
+              ]
+            }
+          },
+          "attachments": [
+            {
+              "scope": "key",
+              "id": "<hex32>"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "servers": {
+                "allow": [
+                  "*"
+                ],
+                "deny": [
+                  "golden-mcp"
+                ]
+              }
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "master",
+            "created_at": "<instant>",
+            "activated_by": "master",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "master",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "ta-team",
+          "description": null,
+          "body": {
+            "tools": {
+              "allow": [
+                "golden-mcp-pending__*"
+              ],
+              "deny": []
+            }
+          },
+          "attachments": [
+            {
+              "scope": "team",
+              "id": "golden-team"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "tools": {
+                "allow": [
+                  "golden-mcp-pending__*"
+                ],
+                "deny": []
+              }
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "master",
+            "created_at": "<instant>",
+            "activated_by": "master",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "master",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "ta-team-deny",
+          "description": null,
+          "body": {
+            "tools": {
+              "allow": [
+                "golden-mcp-pending__*"
+              ],
+              "deny": [
+                "golden-mcp-pending__progress"
+              ]
+            }
+          },
+          "attachments": [],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "tools": {
+                "allow": [
+                  "golden-mcp-pending__*"
+                ],
+                "deny": [
+                  "golden-mcp-pending__progress"
+                ]
+              }
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "master",
+            "created_at": "<instant>",
+            "activated_by": "master",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "master",
+          "created_at": "<instant>"
+        },
+        {
+          "id": "<hex32>",
+          "name": "ta-unmatched",
+          "description": null,
+          "body": null,
+          "attachments": [],
+          "active": null,
+          "draft": {
+            "version": 1,
+            "status": "draft",
+            "body": {
+              "servers": {
+                "allow": [
+                  "ghost-server"
+                ],
+                "deny": []
+              },
+              "tools": {
+                "allow": [
+                  "ghost-server__*"
+                ],
+                "deny": []
+              }
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "master",
+            "created_at": "<instant>",
+            "activated_by": null,
+            "activated_at": null
+          },
+          "created_by": "master",
+          "created_at": "<instant>"
+        }
+      ],
+      "tool_access_default": "ta-default",
+      "cache_policies": [
+        {
+          "id": "<hex32>",
+          "name": "golden-cache",
+          "description": null,
+          "body": {
+            "ttl_seconds": 3600,
+            "max_entries": 100,
+            "share": "key"
+          },
+          "attachments": [
+            {
+              "scope": "key",
+              "id": "<hex32>"
+            },
+            {
+              "scope": "key",
+              "id": "<hex32>"
+            },
+            {
+              "scope": "key",
+              "id": "<hex32>"
+            }
+          ],
+          "active": {
+            "version": 1,
+            "status": "active",
+            "body": {
+              "ttl_seconds": 3600,
+              "max_entries": 100,
+              "share": "key"
+            },
+            "hash": "<hex64>",
+            "parent_version": null,
+            "created_by": "master",
+            "created_at": "<instant>",
+            "activated_by": "master",
+            "activated_at": "<instant>"
+          },
+          "draft": null,
+          "created_by": "master",
+          "created_at": "<instant>"
+        }
+      ],
+      "guardrail_policies": [
+        {
+          "name": "bench-guardrail",
+          "is_default": false,
+          "steps": [],
+          "attachments": []
+        },
+        {
+          "name": "guardrail-backtrack",
+          "is_default": false,
+          "steps": [
+            {
+              "type": "regex",
+              "mode": "block",
+              "entities": [],
+              "patterns": {
+                "boom": "((?!z)a+)+b"
+              },
+              "terms": [],
+              "language": "en",
+              "score_threshold": 0.5,
+              "endpoint": null,
+              "has_api_key": false
+            }
+          ],
+          "attachments": [
+            {
+              "scope": "team",
+              "id": "backtrack-team"
+            }
+          ]
+        },
+        {
+          "name": "guardrail-block-denylist",
+          "is_default": false,
+          "steps": [
+            {
+              "type": "denylist",
+              "mode": "block",
+              "entities": [],
+              "patterns": {},
+              "terms": [
+                "kryptonite"
+              ],
+              "language": "en",
+              "score_threshold": 0.5,
+              "endpoint": null,
+              "has_api_key": false
+            }
+          ],
+          "attachments": []
+        },
+        {
+          "name": "guardrail-block-email",
+          "is_default": false,
+          "steps": [
+            {
+              "type": "regex",
+              "mode": "block",
+              "entities": [
+                "email"
+              ],
+              "patterns": {},
+              "terms": [],
+              "language": "en",
+              "score_threshold": 0.5,
+              "endpoint": null,
+              "has_api_key": false
+            }
+          ],
+          "attachments": [
+            {
+              "scope": "team",
+              "id": "guarded-team"
+            }
+          ]
+        },
+        {
+          "name": "guardrail-log-denylist",
+          "is_default": false,
+          "steps": [
+            {
+              "type": "denylist",
+              "mode": "log",
+              "entities": [],
+              "patterns": {},
+              "terms": [
+                "kryptonite"
+              ],
+              "language": "en",
+              "score_threshold": 0.5,
+              "endpoint": null,
+              "has_api_key": false
+            }
+          ],
+          "attachments": []
+        },
+        {
+          "name": "guardrail-presidio-redact",
+          "is_default": false,
+          "steps": [
+            {
+              "type": "presidio",
+              "mode": "redact",
+              "entities": [
+                "PERSON"
+              ],
+              "patterns": {},
+              "terms": [],
+              "language": "en",
+              "score_threshold": 0.6,
+              "endpoint": "<upstream>",
+              "has_api_key": false
+            }
+          ],
+          "attachments": [
+            {
+              "scope": "team",
+              "id": "ner-team"
+            }
+          ]
+        },
+        {
+          "name": "guardrail-redact-overlap",
+          "is_default": false,
+          "steps": [
+            {
+              "type": "regex",
+              "mode": "redact",
+              "entities": [
+                "email"
+              ],
+              "patterns": {
+                "domain": "example\\.de"
+              },
+              "terms": [],
+              "language": "en",
+              "score_threshold": 0.5,
+              "endpoint": null,
+              "has_api_key": false
+            }
+          ],
+          "attachments": []
+        },
+        {
+          "name": "guardrail-redact-pii",
+          "is_default": false,
+          "steps": [
+            {
+              "type": "regex",
+              "mode": "redact",
+              "entities": [
+                "iban",
+                "credit_card",
+                "email"
+              ],
+              "patterns": {
+                "ticket": "TICKET-[0-9]+"
+              },
+              "terms": [],
+              "language": "en",
+              "score_threshold": 0.5,
+              "endpoint": null,
+              "has_api_key": false
+            }
+          ],
+          "attachments": []
+        }
+      ],
+      "roles": {
+        "admin": {
+          "providers:read": "all",
+          "keys:read": "all",
+          "keys:write": "all",
+          "tenancy:read": "all",
+          "users:write": "all",
+          "policies:read": "all",
+          "policies:write": "all",
+          "analytics:read": "all",
+          "costs:read": "all",
+          "audit:read": "all",
+          "playground:use": "all",
+          "catalog:read": "all",
+          "config:write": "all",
+          "reload:write": "all",
+          "tenancy:write": "all"
+        },
+        "finops": {
+          "keys:read": "all",
+          "policies:read": "all",
+          "analytics:read": "all",
+          "costs:read": "all",
+          "catalog:read": "all"
+        },
+        "team_admin": {
+          "keys:read": "team",
+          "keys:write": "team",
+          "tenancy:read": "team",
+          "users:write": "team",
+          "policies:read": "team",
+          "analytics:read": "team",
+          "costs:read": "team",
+          "audit:read": "team",
+          "playground:use": "all",
+          "catalog:read": "all"
+        },
+        "auditor": {
+          "tenancy:read": "all",
+          "policies:read": "all",
+          "analytics:read": "all",
+          "costs:read": "all",
+          "audit:read": "all"
+        },
+        "enduser": {
+          "keys:read": "own",
+          "keys:write": "own",
+          "costs:read": "own",
+          "playground:use": "all",
+          "catalog:read": "all"
+        },
+        "member": {
+          "keys:read": "own",
+          "keys:write": "own",
+          "costs:read": "own",
+          "playground:use": "all",
+          "catalog:read": "all"
+        },
+        "selector_identity": {
+          "catalog:read": "all",
+          "playground:use": "all"
+        },
+        "selector_reader": {
+          "tenancy:read": "team"
+        },
+        "selector_writer": {
+          "keys:read": "team",
+          "keys:write": "team",
+          "users:write": "team",
+          "costs:read": "team"
+        },
+        "org_writer": {
+          "tenancy:write": "all"
+        },
+        "model_manager": {
+          "config:write": "all",
+          "reload:write": "all",
+          "catalog:read": "all",
+          "providers:read": "all"
+        }
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-policy-activate": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-policy-activate",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "policy_id": "<hex32>",
+      "activated": {
+        "version": 1,
+        "status": "active",
+        "body": {
+          "ttl_seconds": 3600,
+          "max_entries": 100,
+          "share": "key"
+        },
+        "hash": "<hex64>",
+        "parent_version": null,
+        "created_by": "master",
+        "created_at": "<instant>",
+        "activated_by": "master",
+        "activated_at": "<instant>"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-policy-create": {
+    "status": 201,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-policy-create",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "<hex32>",
+      "kind": "cache",
+      "name": "golden-cache",
+      "description": null,
+      "origin": null,
+      "created_by": "master",
+      "created_at": "<instant>",
+      "active": null,
+      "draft": {
+        "version": 1,
+        "status": "draft",
+        "body": {
+          "ttl_seconds": 3600,
+          "max_entries": 100,
+          "share": "key"
+        },
+        "hash": "<hex64>",
+        "parent_version": null,
+        "created_by": "master",
+        "created_at": "<instant>",
+        "activated_by": null,
+        "activated_at": null
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-policy-create-incomplete": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-policy-create-incomplete",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "a cache policy needs ttl_seconds and max_entries",
+        "type": "error",
+        "request_id": "golden-cache-policy-create-incomplete"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-policy-create-out-of-range": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-policy-create-out-of-range",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "ttl_seconds must be between 60 and 2592000",
+        "type": "error",
+        "request_id": "golden-cache-policy-create-out-of-range"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-policy-create-reserved-name": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-policy-create-reserved-name",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "'off' is reserved: it switches caching off for a key",
+        "type": "error",
+        "request_id": "golden-cache-policy-create-reserved-name"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-policy-delete-in-use": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-policy-delete-in-use",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "policy golden-cache is still used by 3 key(s) (cache_policy) — detach it there first",
+        "type": "error",
+        "request_id": "golden-cache-policy-delete-in-use"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-policy-impact": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-policy-impact",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "policy_id": "<hex32>",
+      "version": 1,
+      "body": {
+        "ttl_seconds": 3600,
+        "max_entries": 100,
+        "share": "key"
+      },
+      "default_for": [],
+      "keys_total": 3,
+      "attachments": [
+        {
+          "scope": "key",
+          "id": "<hex32>",
+          "name": "cache-app",
+          "current": {},
+          "requests_last_minute": 4
+        },
+        {
+          "scope": "key",
+          "id": "<hex32>",
+          "name": "cache-audited",
+          "current": {},
+          "requests_last_minute": 1
+        },
+        {
+          "scope": "key",
+          "id": "<hex32>",
+          "name": "cache-other",
+          "current": {},
+          "requests_last_minute": 1
+        }
+      ]
+    },
+    "upstream_calls": 0
+  },
+  "cache-purge-key": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-purge-key",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "<hex32>",
+      "removed": 3
+    },
+    "upstream_calls": 0
+  },
+  "cache-purge-team": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-purge-team",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "golden-team",
+      "removed": 3
+    },
+    "upstream_calls": 0
+  },
+  "cache-purge-unknown-team": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-purge-unknown-team",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "unknown team 'no-such-team'",
+        "type": "not_found_error",
+        "request_id": "golden-cache-purge-unknown-team"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-route-cloud-hit": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-route-cloud-hit",
+      "x-einfachllm-cache": "hit",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-cache-golden-cache-route-cloud-hit",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      }
+    },
+    "upstream_calls": 0
+  },
+  "cache-route-cloud-miss": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-route-cloud-miss",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-einfachllm-cache": "miss",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-bench",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 64,
+        "completion_tokens": 128,
+        "total_tokens": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "cache-route-local-first-miss": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-route-local-first-miss",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-einfachllm-cache": "miss",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-bench",
+      "object": "chat.completion",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "ok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 64,
+        "completion_tokens": 128,
+        "total_tokens": 192
+      }
+    },
+    "upstream_calls": 1
   },
   "ch-a-with-b-handle": {
     "status": 403,
@@ -22699,7 +25428,7 @@
       "total": 1,
       "items": [
         {
-          "id": 234,
+          "id": 245,
           "ts": "<instant>",
           "request_id": "golden-ch-b-chat",
           "api_key_id": "<hex32>",
@@ -22760,7 +25489,7 @@
       "total": 1,
       "items": [
         {
-          "id": 235,
+          "id": 246,
           "ts": "<instant>",
           "request_id": "golden-ch-b-send-next-hop",
           "api_key_id": "<hex32>",
@@ -25461,7 +28190,7 @@
       "total": 1,
       "items": [
         {
-          "id": 239,
+          "id": 250,
           "ts": "<instant>",
           "request_id": "golden-chat-tool-resp-guard-block",
           "api_key_id": "<hex32>",
@@ -26988,7 +29717,7 @@
       "total": 1,
       "items": [
         {
-          "id": 229,
+          "id": 240,
           "ts": "<instant>",
           "request_id": "golden-dg-chat-delegated",
           "api_key_id": "<hex32>",
@@ -28659,6 +31388,8 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
+      "cache_policies": [],
+      "team_cache_policy": null,
       "teams": [
         {
           "id": "gated-team",
@@ -28688,6 +31419,7 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
+      "cache_policies": [],
       "teams": [
         {
           "id": "gated-team",
@@ -28724,6 +31456,7 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
+      "cache_policies": [],
       "teams": [
         {
           "id": "gated-team",
@@ -28802,6 +31535,8 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
+      "cache_policies": [],
+      "team_cache_policy": null,
       "teams": [
         {
           "id": "gated-team",
@@ -34688,6 +37423,7 @@
         }
       ],
       "tool_access_default": "ta-default",
+      "cache_policies": [],
       "guardrail_policies": [
         {
           "name": "bench-guardrail",
@@ -36079,6 +38815,7 @@
         }
       ],
       "tool_access_default": null,
+      "cache_policies": [],
       "guardrail_policies": [
         {
           "name": "bench-guardrail",
@@ -38809,7 +41546,7 @@
       "x-content-type-options": "nosniff",
       "strict-transport-security": "max-age=31536000"
     },
-    "body": "# HELP einfachllm_requests_total Requests handled.\n# TYPE einfachllm_requests_total counter\n# HELP einfachllm_errors_total Failed requests.\n# TYPE einfachllm_errors_total counter\n# HELP einfachllm_tokens_total Tokens by direction (in/out).\n# TYPE einfachllm_tokens_total counter\n# HELP einfachllm_cached_tokens_total Cached prompt tokens.\n# TYPE einfachllm_cached_tokens_total counter\n# HELP einfachllm_cost_total Billed cost (EUR).\n# TYPE einfachllm_cost_total counter\n# HELP einfachllm_request_duration_seconds Request duration.\n# TYPE einfachllm_request_duration_seconds histogram\n# HELP einfachllm_ttft_seconds Time to first token (streaming responses).\n# TYPE einfachllm_ttft_seconds histogram\n# HELP einfachllm_gateway_overhead_seconds Arrival until the first upstream request was sent.\n# TYPE einfachllm_gateway_overhead_seconds histogram\n# HELP einfachllm_upstream_ttfb_seconds The serving attempt's send until its response headers.\n# TYPE einfachllm_upstream_ttfb_seconds histogram\n# HELP einfachllm_audit_events_total Security/admin audit events by action\n# TYPE einfachllm_audit_events_total counter\n# HELP einfachllm_mcp_denied_total MCP gateway policy denials by reason.\n# TYPE einfachllm_mcp_denied_total counter\n# HELP einfachllm_mcp_catalog_tools MCP catalog tools by approval state.\n# TYPE einfachllm_mcp_catalog_tools gauge\neinfachllm_mcp_catalog_tools{status=\"pending\"} 0\neinfachllm_mcp_catalog_tools{status=\"approved\"} 9\neinfachllm_mcp_catalog_tools{status=\"blocked\"} 0\n# HELP einfachllm_sink_queue_depth Items queued in a background sink (QueueBatcher).\n# TYPE einfachllm_sink_queue_depth gauge\neinfachllm_sink_queue_depth{sink=\"audit_logs\"} 0\neinfachllm_sink_queue_depth{sink=\"inference_audit\"} 0\neinfachllm_sink_queue_depth{sink=\"langfuse\"} 0\neinfachllm_sink_queue_depth{sink=\"usage\"} 0\n# HELP einfachllm_sink_dropped_total Items dropped by a background sink after queue or delivery failures.\n# TYPE einfachllm_sink_dropped_total counter\neinfachllm_sink_dropped_total{sink=\"audit_logs\"} 0\neinfachllm_sink_dropped_total{sink=\"inference_audit\"} 0\neinfachllm_sink_dropped_total{sink=\"langfuse\"} 0\neinfachllm_sink_dropped_total{sink=\"usage\"} 0\n# HELP einfachllm_stranded_spend Cost counted against budgets with no usage row behind it.\n# TYPE einfachllm_stranded_spend gauge\neinfachllm_stranded_spend 0\n",
+    "body": "# HELP einfachllm_requests_total Requests handled.\n# TYPE einfachllm_requests_total counter\n# HELP einfachllm_errors_total Failed requests.\n# TYPE einfachllm_errors_total counter\n# HELP einfachllm_tokens_total Tokens by direction (in/out).\n# TYPE einfachllm_tokens_total counter\n# HELP einfachllm_cached_tokens_total Cached prompt tokens.\n# TYPE einfachllm_cached_tokens_total counter\n# HELP einfachllm_cost_total Billed cost (EUR).\n# TYPE einfachllm_cost_total counter\n# HELP einfachllm_request_duration_seconds Request duration.\n# TYPE einfachllm_request_duration_seconds histogram\n# HELP einfachllm_ttft_seconds Time to first token (streaming responses).\n# TYPE einfachllm_ttft_seconds histogram\n# HELP einfachllm_gateway_overhead_seconds Arrival until the first upstream request was sent.\n# TYPE einfachllm_gateway_overhead_seconds histogram\n# HELP einfachllm_upstream_ttfb_seconds The serving attempt's send until its response headers.\n# TYPE einfachllm_upstream_ttfb_seconds histogram\n# HELP einfachllm_audit_events_total Security/admin audit events by action\n# TYPE einfachllm_audit_events_total counter\n# HELP einfachllm_mcp_denied_total MCP gateway policy denials by reason.\n# TYPE einfachllm_mcp_denied_total counter\n# HELP einfachllm_response_cache_total Response cache lookups (hit, miss) and stored answers.\n# TYPE einfachllm_response_cache_total counter\n# HELP einfachllm_response_cache_saved_tokens_total Tokens served from the response cache instead of a provider.\n# TYPE einfachllm_response_cache_saved_tokens_total counter\n# HELP einfachllm_response_cache_saved_cost_total Provider cost avoided by response cache hits.\n# TYPE einfachllm_response_cache_saved_cost_total counter\n# HELP einfachllm_mcp_catalog_tools MCP catalog tools by approval state.\n# TYPE einfachllm_mcp_catalog_tools gauge\neinfachllm_mcp_catalog_tools{status=\"pending\"} 0\neinfachllm_mcp_catalog_tools{status=\"approved\"} 9\neinfachllm_mcp_catalog_tools{status=\"blocked\"} 0\n# HELP einfachllm_sink_queue_depth Items queued in a background sink (QueueBatcher).\n# TYPE einfachllm_sink_queue_depth gauge\neinfachllm_sink_queue_depth{sink=\"audit_logs\"} 0\neinfachllm_sink_queue_depth{sink=\"inference_audit\"} 0\neinfachllm_sink_queue_depth{sink=\"langfuse\"} 0\neinfachllm_sink_queue_depth{sink=\"usage\"} 0\n# HELP einfachllm_sink_dropped_total Items dropped by a background sink after queue or delivery failures.\n# TYPE einfachllm_sink_dropped_total counter\neinfachllm_sink_dropped_total{sink=\"audit_logs\"} 0\neinfachllm_sink_dropped_total{sink=\"inference_audit\"} 0\neinfachllm_sink_dropped_total{sink=\"langfuse\"} 0\neinfachllm_sink_dropped_total{sink=\"usage\"} 0\n# HELP einfachllm_stranded_spend Cost counted against budgets with no usage row behind it.\n# TYPE einfachllm_stranded_spend gauge\neinfachllm_stranded_spend 0\n",
     "upstream_calls": 0
   },
   "metrics-wrong-token": {
@@ -42238,6 +44975,7 @@
         }
       ],
       "tool_access_default": null,
+      "cache_policies": [],
       "guardrail_policies": [
         {
           "name": "bench-guardrail",
@@ -44562,6 +47300,7 @@
         "limit_policy": "golden-rate",
         "guardrail_policy": null,
         "tool_policy": null,
+        "cache_policy": null,
         "allowed_models": [],
         "member_limit_policy": null,
         "budget_policy": null,
@@ -48203,6 +50942,7 @@
         "limit_policy": null,
         "guardrail_policy": null,
         "tool_policy": null,
+        "cache_policy": null,
         "allowed_models": [],
         "member_limit_policy": null,
         "budget_policy": null,
@@ -51389,6 +54129,7 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
+      "cache_policies": [],
       "teams": [
         {
           "id": "gated-team",
@@ -51412,6 +54153,7 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
+      "cache_policies": [],
       "teams": [
         {
           "id": "gated-team",
@@ -62294,6 +65036,7 @@
       "allowed_mcp_tools": [],
       "allowed_a2a_agents": [],
       "tool_policy": null,
+      "cache_policy": null,
       "spend": 0.01,
       "allow_non_eu": false,
       "ip_allowlist": [],

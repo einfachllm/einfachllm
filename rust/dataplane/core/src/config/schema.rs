@@ -5051,6 +5051,11 @@ pub struct SettingsConfig {
     /// Every budget-policy name, active or not: the set `budget_policy`
     /// references are validated against.
     pub budget_policy_names: Vec<String>,
+    /// The active `cache` policies, by name, and every cache-policy name.
+    /// Runtime-injected by [`crate::policy::overlay`] from the database,
+    /// never parsed from the document.
+    pub cache_policies: Vec<(String, crate::policy::cache::CacheBody)>,
+    pub cache_policy_names: Vec<String>,
     pub guardrail_policy_names: Vec<String>,
     pub guardrail_policies: Vec<(String, Vec<GuardrailStep>)>,
     pub default_guardrail_policy: Option<String>,
@@ -5799,6 +5804,8 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         default_tool_access_policy: None,
         budget_policies,
         budget_policy_names: Vec::new(),
+        cache_policies: Vec::new(),
+        cache_policy_names: Vec::new(),
         model_rate_limit_names,
         custom_roles,
         sso,

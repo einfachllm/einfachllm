@@ -801,6 +801,19 @@ pub async fn key_options(
         Err(_) => return ctx.db_error(),
     };
     let mut users = Vec::new();
+    let mut out = serde_json::Map::new();
+    // The key's cache_policy selector: the attachable cache policies, for a
+    // caller who may set one (team- or org-wide keys:write; an own-scoped
+    // caller is refused by the attach route), without policies:read.
+    let config = state.current_config();
+    if reach.everything || !reach.teams.is_empty() {
+        let cache: Vec<serde_json::Value> = config
+            .cache_policy_order
+            .iter()
+            .map(|name| serde_json::json!({"name": name, "body": config.cache_policies.get(name)}))
+            .collect();
+        out.insert("cache_policies".into(), cache.into());
+    }
     if let Some(team) = query.team_id.as_deref().filter(|id| !id.is_empty()) {
         if !teams.iter().any(|row| row["id"].as_str() == Some(team)) {
             return ctx.detail(StatusCode::FORBIDDEN, "key outside your scope");
@@ -809,6 +822,25 @@ pub async fn key_options(
             Ok(tx) => tx,
             Err(_) => return ctx.db_error(),
         };
+        // The team's cache policy, which a key without its own inherits.
+        if reach.everything || reach.teams.contains(team) {
+            match tx
+                .fetch_optional(
+                    "SELECT cache_policy FROM teams WHERE id = ?",
+                    &[Val::str(team)],
+                )
+                .await
+            {
+                Ok(row) => {
+                    let name = row.and_then(|row| row.opt_string("cache_policy"));
+                    out.insert("team_cache_policy".into(), name.into());
+                }
+                Err(_) => {
+                    tx.rollback().await;
+                    return ctx.db_error();
+                }
+            }
+        }
         let candidates = tx
             .fetch_all(
                 "SELECT u.id FROM users u JOIN team_membership m ON m.user_id = u.id \
@@ -833,7 +865,9 @@ pub async fn key_options(
             }
         }
     }
-    ctx.json(serde_json::json!({"teams": teams, "users": users}))
+    out.insert("teams".into(), teams.into());
+    out.insert("users".into(), users.into());
+    ctx.json(serde_json::Value::Object(out))
 }
 
 /// `POST /admin/keys` — mint a key for an existing user/team; the secret is
@@ -1833,11 +1867,11 @@ pub async fn rotate_key(
     let sql = format!(
         "INSERT INTO api_keys (id, team_id, user_id, hashed_key, prefix, name, \
          allowed_models, allowed_mcp_servers, allowed_mcp_tools, allowed_a2a_agents, \
-         spend, tool_policy, lineage_id, allow_non_eu, audit_content, \
+         spend, tool_policy, cache_policy, lineage_id, allow_non_eu, audit_content, \
          risk_class, use_case, ip_allowlist, expires_at, revoked, created_at, \
          delegation_issuer, delegation_client_id) \
          SELECT ?, team_id, user_id, ?, ?, name, allowed_models, allowed_mcp_servers, \
-         allowed_mcp_tools, allowed_a2a_agents, spend, tool_policy, ?, \
+         allowed_mcp_tools, allowed_a2a_agents, spend, tool_policy, cache_policy, ?, \
          allow_non_eu, \
          audit_content, risk_class, use_case, ip_allowlist, {ts}, ?, {ts}, \
          delegation_issuer, delegation_client_id \

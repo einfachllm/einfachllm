@@ -1638,6 +1638,7 @@ mod tests {
             mcp_notify_tasks: std::sync::Mutex::new(HashMap::new()),
             a2a_cards: std::sync::Mutex::new(HashMap::new()),
             inference_audit: einfachllm_core::inference_audit::start(db.clone(), &[]),
+            response_cache: None,
             siem: None,
             langfuse: None,
             trusted_hosts: einfachllm_core::clientip::TrustedHosts::new(&[]),

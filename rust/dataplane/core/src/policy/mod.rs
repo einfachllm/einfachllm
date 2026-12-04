@@ -6,8 +6,9 @@
 //! rebuilt and every pod picks the new revision up through the config-reload
 //! paths.
 //!
-//! Two kinds share the storage: `rate` (limit policies) and `tool_access`
-//! (who may use which approved MCP tools, [`tool_access`]). Entities attach a
+//! Four kinds share the storage: `rate` (limit policies), `tool_access`
+//! (who may use which approved MCP tools, [`tool_access`]), `budget` (money
+//! windows, [`budget`]) and `cache` (response caching, [`cache`]). Entities attach a
 //! policy by name: a key, a team (and, per member, through the team's
 //! `member_limit_policy`), a model, a provider, an MCP server or an A2A
 //! agent for the rate kind; an org, a team, a user and a key for the
@@ -27,6 +28,7 @@ use crate::config::schema::{Config, DefaultLimitPolicies, LimitPolicy, UNLIMITED
 
 pub mod budget;
 pub mod budget_seed;
+pub mod cache;
 pub mod import;
 pub mod key_allowlists;
 pub mod modelrate;
@@ -44,6 +46,9 @@ pub const KIND_TOOL_ACCESS: &str = "tool_access";
 
 /// The money-window policy kind ([`budget`]).
 pub const KIND_BUDGET: &str = budget::KIND_BUDGET;
+
+/// The response-cache policy kind ([`cache`]).
+pub const KIND_CACHE: &str = cache::KIND_CACHE;
 
 /// The versioned half of a policy: its ceilings.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -149,6 +154,14 @@ pub fn budget_policy_id(name: &str) -> String {
     hex::encode(&digest[..16])
 }
 
+/// The id a `cache` policy gets from its name — kind-specific like the
+/// others.
+pub fn cache_policy_id(name: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(format!("cache-policy:{name}"));
+    hex::encode(&digest[..16])
+}
+
 /// A policy name: what the admin types, what entities reference and what the
 /// audit line quotes.
 pub fn validate_name(name: &str) -> Result<(), String> {
@@ -190,6 +203,8 @@ pub enum PolicyBody {
     /// The money windows ([`budget`]).
     Budget(budget::BudgetBody),
     ToolAccess(tool_access::ToolAccessBody),
+    /// Response caching ([`cache`]).
+    Cache(cache::CacheBody),
 }
 
 impl PolicyBody {
@@ -198,6 +213,7 @@ impl PolicyBody {
             PolicyBody::Rate(_) => KIND_LIMIT,
             PolicyBody::Budget(_) => KIND_BUDGET,
             PolicyBody::ToolAccess(_) => KIND_TOOL_ACCESS,
+            PolicyBody::Cache(_) => KIND_CACHE,
         }
     }
 
@@ -213,6 +229,9 @@ impl PolicyBody {
             KIND_TOOL_ACCESS => serde_json::from_str::<tool_access::ToolAccessBody>(raw)
                 .map(PolicyBody::ToolAccess)
                 .map_err(|err| format!("stored policy body is unreadable: {err}")),
+            KIND_CACHE => serde_json::from_str::<cache::CacheBody>(raw)
+                .map(PolicyBody::Cache)
+                .map_err(|err| format!("stored policy body is unreadable: {err}")),
             other => Err(format!("stored policy has unknown kind {other:?}")),
         }
     }
@@ -226,6 +245,7 @@ impl PolicyBody {
             PolicyBody::ToolAccess(body) => {
                 serde_json::to_string(body).expect("a ToolAccessBody serializes")
             }
+            PolicyBody::Cache(body) => serde_json::to_string(body).expect("a CacheBody serializes"),
         }
     }
 
@@ -235,6 +255,7 @@ impl PolicyBody {
             PolicyBody::Rate(body) => body_hash(body),
             PolicyBody::Budget(body) => budget::body_hash(body),
             PolicyBody::ToolAccess(body) => tool_access::body_hash(body),
+            PolicyBody::Cache(body) => cache::body_hash(body),
         }
     }
 
@@ -245,6 +266,7 @@ impl PolicyBody {
             PolicyBody::Rate(body) => validate_body(body),
             PolicyBody::Budget(body) => budget::validate_body(body),
             PolicyBody::ToolAccess(body) => body.validate(),
+            PolicyBody::Cache(body) => body.validate(),
         }
     }
 
@@ -255,6 +277,7 @@ impl PolicyBody {
             PolicyBody::Rate(body) => validate_values(body),
             PolicyBody::Budget(body) => budget::validate_body(body),
             PolicyBody::ToolAccess(body) => body.validate(),
+            PolicyBody::Cache(body) => body.validate(),
         }
     }
 
@@ -278,6 +301,13 @@ impl PolicyBody {
             _ => None,
         }
     }
+
+    pub fn as_cache(&self) -> Option<&cache::CacheBody> {
+        match self {
+            PolicyBody::Cache(body) => Some(body),
+            _ => None,
+        }
+    }
 }
 
 /// Everything the serving snapshot needs from the policy tables, read in one
@@ -296,6 +326,9 @@ pub struct PolicySnapshot {
     /// Every budget-policy name, whatever its status: the set `budget_policy`
     /// references are validated against.
     pub budget_names: Vec<String>,
+    /// Every cache-policy name, whatever its status: the set `cache_policy`
+    /// attachments are validated against.
+    pub cache_names: Vec<String>,
     pub defaults: DefaultLimitPolicies,
     /// The `tool_access` scope default: the policy a caller without a key or
     /// user attachment inherits. `None` = no default.
@@ -350,6 +383,20 @@ pub fn overlay(config: &mut Config, snapshot: &PolicySnapshot) {
     budget_names.sort();
     budget_names.dedup();
     settings.budget_policy_names = budget_names;
+    settings.cache_policies = snapshot
+        .active
+        .iter()
+        .filter_map(|policy| {
+            policy
+                .body
+                .as_cache()
+                .map(|body| (policy.name.clone(), body.clone()))
+        })
+        .collect();
+    let mut cache_names = snapshot.cache_names.clone();
+    cache_names.sort();
+    cache_names.dedup();
+    settings.cache_policy_names = cache_names;
     settings.default_limit_policies = snapshot.defaults.clone();
     settings.default_tool_access_policy = snapshot.tool_access_default.clone();
 }

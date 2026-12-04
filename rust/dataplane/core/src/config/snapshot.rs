@@ -682,6 +682,13 @@ pub struct DpConfig {
     /// references are validated against.
     #[serde(default)]
     pub budget_policy_order: Vec<String>,
+    /// The active `cache` policies, by name (`crate::response_cache`), and
+    /// every cache-policy name, active or not: the set a `cache_policy`
+    /// attachment is validated against.
+    #[serde(default)]
+    pub cache_policies: std::collections::HashMap<String, crate::policy::cache::CacheBody>,
+    #[serde(default)]
+    pub cache_policy_order: Vec<String>,
     /// The model/alias and provider scopes of the budget conjunction.
     #[serde(default)]
     pub model_budget_policies: std::collections::HashMap<String, String>,
@@ -849,6 +856,59 @@ pub struct DpConfig {
 }
 
 impl DpConfig {
+    /// What `model` resolves to, as far as configuration and the caller can
+    /// change which target answers or what it is sent: the selection policy
+    /// (`fallback`, `strategy`, `local_first`, `session_affinity`, the
+    /// alias's own region ceiling), every target's provider, endpoint,
+    /// region and kind, upstream model, protocol, parameter rewrites and the
+    /// inputs its selection reads (weight, prices for `routing: cost`,
+    /// context window, capabilities, Bedrock region), in config order, and
+    /// the caller's region ceiling. The response cache keys on it, so a
+    /// published routing change, or a key that may reach other targets,
+    /// never replays an answer another target produced. Credentials and
+    /// timeouts are left out; live signals (health, latency, load,
+    /// round-robin position) are not configuration and cannot be. An unknown
+    /// model has an empty fingerprint.
+    pub fn route_fingerprint(&self, model: &str, caller_allow_non_eu: bool) -> String {
+        use sha2::{Digest, Sha256};
+        let Some(cfg) = self.models.get(model) else {
+            return String::new();
+        };
+        let mut hasher = Sha256::new();
+        let mut part = |value: serde_json::Value| {
+            let bytes = value.to_string();
+            hasher.update((bytes.len() as u64).to_be_bytes());
+            hasher.update(bytes.as_bytes());
+        };
+        part(serde_json::json!([
+            cfg.fallback,
+            format!("{:?}", cfg.strategy),
+            cfg.local_first,
+            cfg.session_affinity,
+            cfg.allow_non_eu,
+            caller_allow_non_eu,
+        ]));
+        for target in &cfg.targets {
+            part(serde_json::json!([
+                target.provider_id,
+                target.base_url,
+                target.region,
+                target.provider_type,
+                target.upstream_model,
+                format!("{:?}", target.protocol),
+                target.parameter_drop,
+                target.parameter_override,
+                target.weight,
+                target.input_price,
+                target.output_price,
+                target.context_length,
+                target.capabilities,
+                target.aws_region,
+            ]));
+        }
+        hex::encode(hasher.finalize())
+    }
+
     pub fn from_json(text: &str) -> Result<Self, String> {
         let config: DpConfig =
             serde_json::from_str(text).map_err(|e| format!("cannot parse snapshot: {e}"))?;
@@ -1115,6 +1175,55 @@ mod tests {
         assert!(!m.allow_non_eu);
         assert!(m.fallback);
         assert_eq!(m.strategy, Strategy::Priority);
+    }
+
+    #[test]
+    fn route_fingerprint_follows_target_selection() {
+        let json = snapshot_json(&format!(
+            r#"{{"m": {}}}"#,
+            model(&[target("a", "eu", ""), target("b", "local", "")], "")
+        ));
+        let base = DpConfig::from_json(&json).unwrap();
+        let print = |cfg: &DpConfig| cfg.route_fingerprint("m", false);
+        let changed = |edit: &dyn Fn(&mut ModelCfg)| {
+            let mut cfg = base.clone();
+            edit(cfg.models.get_mut("m").unwrap());
+            print(&cfg)
+        };
+        let before = print(&base);
+        assert_eq!(before, print(&base.clone()));
+        // A cloud leader, no fallback: local_first moves the answer to the
+        // local target, so it must start new entries.
+        assert_ne!(before, changed(&|m| m.local_first = true));
+        assert_ne!(before, changed(&|m| m.fallback = !m.fallback));
+        assert_ne!(before, changed(&|m| m.strategy = Strategy::Cost));
+        assert_ne!(before, changed(&|m| m.session_affinity = true));
+        assert_ne!(before, changed(&|m| m.allow_non_eu = !m.allow_non_eu));
+        assert_ne!(before, changed(&|m| m.targets.swap(0, 1)));
+        assert_ne!(before, changed(&|m| m.targets[0].region = "other".into()));
+        assert_ne!(
+            before,
+            changed(&|m| m.targets[1].provider_type = "cloud".into())
+        );
+        assert_ne!(before, changed(&|m| m.targets[0].weight = 7));
+        assert_ne!(before, changed(&|m| m.targets[0].input_price = Some(9.0)));
+        assert_ne!(before, changed(&|m| m.targets[0].context_length = Some(10)));
+        assert_ne!(
+            before,
+            changed(&|m| m.targets[0].upstream_model = "other".into())
+        );
+        // The caller's region ceiling is an input of the selection.
+        assert_ne!(before, base.route_fingerprint("m", true));
+        // A rotated credential or a timeout does not change the answer.
+        assert_eq!(
+            before,
+            changed(&|m| m.targets[0].api_key = Some("rotated".into()))
+        );
+        assert_eq!(
+            before,
+            changed(&|m| m.targets[0].read_timeout_secs = Some(3.0))
+        );
+        assert_eq!(base.route_fingerprint("unknown", false), "");
     }
 
     #[test]
