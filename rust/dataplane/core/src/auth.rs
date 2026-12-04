@@ -62,6 +62,10 @@ pub struct Principal {
     pub user_tool_policy: Option<String>,
     pub member_limit_policy: Option<String>,
     pub guardrail_policy: Option<String>,
+    /// The response-cache attachment in force: the key's own, else its
+    /// team's (`COALESCE`). The reserved `off` on a key opts it out
+    /// (`crate::policy::cache`). Never set on a delegated or chained call.
+    pub cache_policy: Option<String>,
     /// The key's A2A and MCP entitlements: empty = every agent/server
     /// the tenant may use, not none. `allowlist_unparseable` covers these
     /// too — a column this process cannot read is never "unrestricted".
@@ -214,6 +218,7 @@ const SQLITE_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.r
      k.tool_policy AS key_tool_policy, u.tool_policy AS user_tool_policy, \
      t.member_limit_policy, \
      t.guardrail_policy, \
+     COALESCE(k.cache_policy, t.cache_policy) AS cache_policy, \
      CAST(k.ip_allowlist AS TEXT) AS ip_allowlist, \
      CAST(k.allowed_a2a_agents AS TEXT) AS allowed_a2a_agents, CAST(k.allowed_mcp_servers AS TEXT) AS allowed_mcp_servers, CAST(k.allowed_mcp_tools AS TEXT) AS allowed_mcp_tools, \
      (k.audit_content OR t.audit_content) AS audit_content, \
@@ -249,6 +254,7 @@ const PG_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.revok
      k.tool_policy AS key_tool_policy, u.tool_policy AS user_tool_policy, \
      t.member_limit_policy, \
      t.guardrail_policy, \
+     COALESCE(k.cache_policy, t.cache_policy) AS cache_policy, \
      k.ip_allowlist::text AS ip_allowlist, \
      k.allowed_a2a_agents::text AS allowed_a2a_agents, k.allowed_mcp_servers::text AS allowed_mcp_servers, k.allowed_mcp_tools::text AS allowed_mcp_tools, \
      (k.audit_content OR t.audit_content) AS audit_content, \
@@ -309,6 +315,7 @@ fn principal_from_row(row: &impl RowLike) -> Result<(Arc<Principal>, Option<f64>
         user_tool_policy: row.opt_string("user_tool_policy"),
         member_limit_policy: row.opt_string("member_limit_policy"),
         guardrail_policy: row.opt_string("guardrail_policy"),
+        cache_policy: row.opt_string("cache_policy"),
         ip_allowlist,
         allowed_a2a_agents: a2a_agents,
         allowed_mcp_servers: mcp_servers,
@@ -944,6 +951,7 @@ pub mod testutil {
             user_tool_policy: None,
             member_limit_policy: None,
             guardrail_policy: None,
+            cache_policy: None,
             ip_allowlist: vec![],
             allowed_a2a_agents: vec![],
             allowed_mcp_servers: vec![],

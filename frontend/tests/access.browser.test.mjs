@@ -269,8 +269,9 @@ test("the limit policy list says which policies enforce nothing and flags a refe
   const draftLine = row("pol-draft").getByText("draft:");
   await draftLine.waitFor();
   assert.match(await draftLine.textContent(), /draft:\s*5 req\/min/);
-  // The selected policy is marked in the list.
-  await row("pol-idle").locator("div.font-mono").click();
+  // The selected policy is marked in the list. (The name itself links to the
+  // policy page, so the row is selected through another cell.)
+  await row("pol-idle").locator("td").nth(2).click();
   assert.equal(await row("pol-idle").getAttribute("aria-selected"), "true");
   assert.equal(await row("pol-active").getAttribute("aria-selected"), "false");
   // The editor says what an empty field means and why Activate is off.
@@ -284,6 +285,13 @@ test("the limit policy list says which policies enforce nothing and flags a refe
   await f.page.getByRole("button", { name: "New policy", exact: true }).click();
   await f.page.locator("label", { hasText: "name" }).first().locator("input").fill("POL-ACTIVE");
   await f.page.getByText("A policy named “pol-active” already exists: this name differs only in upper/lower case.", { exact: true }).waitFor();
+  // Every kind is in the one list, each row with its type; the filter narrows it.
+  assert.equal(await row("mcp-readonly").getByText("Tool access", { exact: true }).count(), 1);
+  assert.equal(await row("team-budget").getByText("Budget", { exact: true }).count(), 1);
+  await f.page.getByLabel("Type", { exact: true }).selectOption("tool_access");
+  await f.page.waitForURL(/kind=tool_access/);
+  assert.equal(await f.page.locator("tbody tr[data-kind]:not([data-kind=tool_access])").count(), 0);
+  assert.equal(await row("mcp-open").count(), 1);
   await screenshot(f.page, "policies-list");
   assert.deepEqual(f.errors, []);
 });

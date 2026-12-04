@@ -25,10 +25,10 @@ use axum::Router;
 
 use crate::proxy::AppState;
 use crate::{
-    a2a, admin_api, admin_write, agents_api, audit_api, config_api, costs_api, docs_site,
-    export_api, hardware_api, invite_api, keys_api, mcp, mcp_arg_api, mcp_oauth, mcp_tools_api,
-    messages, policies_api, proxy, scim_api, session_api, sessions_api, setup_api, spa, sso_api,
-    stats_api, tenancy_write, tool_policy_api,
+    a2a, admin_api, admin_write, agents_api, audit_api, cache_policy_api, config_api, costs_api,
+    docs_site, export_api, hardware_api, invite_api, keys_api, mcp, mcp_arg_api, mcp_oauth,
+    mcp_tools_api, messages, policies_api, proxy, scim_api, session_api, sessions_api, setup_api,
+    spa, sso_api, stats_api, tenancy_write, tool_policy_api,
 };
 
 /// What a route requires, as `tests/route_access.rs` checks it.
@@ -239,6 +239,10 @@ pub fn table() -> Vec<Route> {
         route!("/admin/api/orgs/{org_id}/tool-policy", Access::Permission, put => tool_policy_api::attach_org_tool_policy),
         route!("/admin/api/teams/{team_id}/tool-policy", Access::Permission, put => tool_policy_api::attach_team_tool_policy),
         route!("/admin/api/users/{user_id}/tool-policy", Access::Permission, put => tool_policy_api::attach_user_tool_policy),
+        route!("/admin/api/teams/{team_id}/cache-policy", Access::Permission, put => cache_policy_api::attach_team_cache_policy),
+        route!("/admin/api/keys/{key_id}/cache-policy", Access::Permission, put => cache_policy_api::attach_key_cache_policy),
+        route!("/admin/api/teams/{team_id}/response-cache", Access::Permission, delete => cache_policy_api::purge_team_cache),
+        route!("/admin/api/keys/{key_id}/response-cache", Access::Permission, delete => cache_policy_api::purge_key_cache),
         route!("/admin/api/keys/{key_id}/timeseries", Access::Permission, get => keys_api::get_key_timeseries),
         route!("/admin/api/users", Access::Permission, post => tenancy_write::create_user),
         route!("/admin/api/agents/{agent_id}", Access::Permission, put => agents_api::put_agent),

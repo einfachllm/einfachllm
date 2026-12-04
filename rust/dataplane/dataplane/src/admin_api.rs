@@ -206,6 +206,7 @@ fn org_json(row: &dyn RowLike) -> Value {
 const TEAMS_SQL: &str = "SELECT t.id, t.name, t.org_id, o.name AS org_name, \
      t.spend, t.use_case, t.risk_class, t.annex_iii, t.owner, t.contact, t.audit_content, \
      t.allow_content_export_langfuse, t.limit_policy, t.guardrail_policy, t.tool_policy, \
+     t.cache_policy, \
      CAST(t.allowed_models AS TEXT) AS allowed_models, t.member_limit_policy, \
      t.budget_policy, t.member_budget_policy \
      FROM teams t JOIN organizations o ON o.id = t.org_id";
@@ -228,6 +229,7 @@ fn team_json(row: &dyn RowLike) -> Value {
         "limit_policy": row.opt_string("limit_policy"),
         "guardrail_policy": row.opt_string("guardrail_policy"),
         "tool_policy": row.opt_string("tool_policy"),
+        "cache_policy": row.opt_string("cache_policy"),
         // Legacy rows can hold NULL here; read as the unrestricted empty list.
         "allowed_models": json_list_column(row.opt_string("allowed_models")),
         "member_limit_policy": row.opt_string("member_limit_policy"),
@@ -370,7 +372,8 @@ fn keys_sql(db: &Db) -> String {
          CAST(k.allowed_mcp_servers AS TEXT) AS allowed_mcp_servers, \
          CAST(k.allowed_mcp_tools AS TEXT) AS allowed_mcp_tools, \
          CAST(k.allowed_a2a_agents AS TEXT) AS allowed_a2a_agents, \
-         k.tool_policy, k.spend, k.allow_non_eu, CAST(k.ip_allowlist AS TEXT) AS ip_allowlist, \
+         k.tool_policy, k.cache_policy, k.spend, k.allow_non_eu, \
+         CAST(k.ip_allowlist AS TEXT) AS ip_allowlist, \
          k.audit_content, k.risk_class, k.use_case, k.revoked, \
          k.credential, k.workload_issuer, k.workload_subject, \
          k.delegation_issuer, k.delegation_client_id, {}, \
@@ -400,6 +403,7 @@ pub(crate) fn key_json(row: &dyn RowLike) -> Value {
         "allowed_mcp_tools": json_list_column(row.opt_string("allowed_mcp_tools")),
         "allowed_a2a_agents": json_list_column(row.opt_string("allowed_a2a_agents")),
         "tool_policy": row.opt_string("tool_policy"),
+        "cache_policy": row.opt_string("cache_policy"),
         "spend": row.opt_f64("spend").unwrap_or(0.0),
         "allow_non_eu": row.bool_("allow_non_eu"),
         "ip_allowlist": json_list_column(row.opt_string("ip_allowlist")),

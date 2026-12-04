@@ -1667,6 +1667,11 @@ pub async fn delete_team(
             )
             .await
             .is_ok()
+        // Stored answers go with the team: a team id can be reused, and a
+        // new team of that id must never be served the old team's answers.
+        && einfachllm_core::response_cache::purge_team(&mut tx, &team_id)
+            .await
+            .is_ok()
         && tx
             .execute("DELETE FROM teams WHERE id = ?", &[Val::str(&team_id)])
             .await

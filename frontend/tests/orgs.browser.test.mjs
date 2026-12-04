@@ -391,8 +391,13 @@ test("the budgets overview shows every window with its spend, source and reset",
   // The scope filter narrows to one level.
   await f.page.getByLabel("Scope", { exact: true }).selectOption("member");
   await until(async () => (await overview.locator(":scope > div").count()) === 1);
-  // The policies below: the member default is marked.
-  await f.page.getByTestId("budget-policy").filter({ hasText: "house-budget" }).getByText("member default").waitFor();
+  // The budget policies themselves are in the shared policy list, filtered
+  // by type; the member default is marked there.
+  await f.open("/policies?kind=budget");
+  const houseRow = f.page.locator("tr[data-kind=budget]").filter({ hasText: "house-budget" });
+  await houseRow.getByText("member default", { exact: true }).waitFor();
+  // Only budget policies are listed under the budget filter.
+  assert.equal(await f.page.locator("tbody tr:not([data-kind=budget])").count(), 0);
   assert.deepEqual(f.errors, []);
 });
 

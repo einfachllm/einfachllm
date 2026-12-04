@@ -252,6 +252,11 @@ struct Fixture {
     policy_beta: String,
     tool_policy_beta: String,
     tool_policy_gamma: String,
+    /// The foreign team's cache policy and the foreign key that has a stored
+    /// answer under it: after the probes the answer must still be served
+    /// from the cache, or a foreign purge acted.
+    cache_policy: String,
+    cache_beta_secret: String,
 }
 
 async fn master_post(client: &reqwest::Client, base: &str, path: &str, body: Value) -> Value {
@@ -305,6 +310,7 @@ async fn seed(client: &reqwest::Client, base: &str) -> Fixture {
         ("gamma", "user-gamma-x7", "team-gamma-x7", "gamma-x7"),
     ];
     let mut key_ids = BTreeMap::new();
+    let mut secrets = BTreeMap::new();
     for (name, user, team, tag) in owners {
         let minted = master_post(
             client,
@@ -315,6 +321,7 @@ async fn seed(client: &reqwest::Client, base: &str) -> Fixture {
         .await;
         key_ids.insert(name, minted["id"].as_str().expect("key id").to_owned());
         let secret = minted["key"].as_str().expect("key secret").to_owned();
+        secrets.insert(name, secret.clone());
         let resp = client
             .post(format!("{base}/v1/chat/completions"))
             .bearer_auth(&secret)
@@ -560,6 +567,47 @@ async fn seed(client: &reqwest::Client, base: &str) -> Fixture {
     .await;
     let tool_policy_beta = tool_policy_ids[0].clone();
     let tool_policy_gamma = tool_policy_ids[1].clone();
+    // Response caching: the foreign team and its key carry a cache policy,
+    // and the key has an answer stored. The attachments show on the team and
+    // key reads `foreign_state` compares; the stored answer has no read
+    // route, so it is checked by asking again after the probes.
+    let cache = master_post(
+        client,
+        base,
+        "/admin/api/policies",
+        json!({"name": "scope-cache", "kind": "cache", "ttl_seconds": 3600,
+               "max_entries": 10}),
+    )
+    .await;
+    let cache_policy = cache["id"].as_str().expect("policy id").to_owned();
+    master_post(
+        client,
+        base,
+        &format!("/admin/api/policies/{cache_policy}/activate"),
+        json!({}),
+    )
+    .await;
+    master_put(
+        client,
+        base,
+        "/admin/api/teams/team-beta-x7/cache-policy",
+        json!({"policy": "scope-cache"}),
+    )
+    .await;
+    master_put(
+        client,
+        base,
+        &format!("/admin/api/keys/{}/cache-policy", key_ids["beta"]),
+        json!({"policy": "scope-cache"}),
+    )
+    .await;
+    let cache_beta_secret = secrets["beta"].clone();
+    assert_eq!(
+        cache_probe(client, base, &cache_beta_secret).await,
+        "miss",
+        "the foreign key's first question is stored"
+    );
+    assert_eq!(cache_probe(client, base, &cache_beta_secret).await, "hit");
     // Agents (service users with an owner) and their traffic: the users
     // reads expose an agent's owner, and the registered-agents statistic
     // groups usage by the agent. The caller's own team holds an agent owned
@@ -663,7 +711,28 @@ async fn seed(client: &reqwest::Client, base: &str) -> Fixture {
         policy_beta,
         tool_policy_beta,
         tool_policy_gamma,
+        cache_policy,
+        cache_beta_secret,
     }
+}
+
+/// Ask the cache probe question as `secret`; the `x-einfachllm-cache`
+/// verdict.
+async fn cache_probe(client: &reqwest::Client, base: &str, secret: &str) -> String {
+    let resp = client
+        .post(format!("{base}/v1/chat/completions"))
+        .bearer_auth(secret)
+        .json(&json!({"model": "scope-model",
+                      "messages": [{"role": "user", "content": "cache probe"}]}))
+        .send()
+        .await
+        .expect("cache probe");
+    assert!(resp.status().is_success(), "cache probe: {}", resp.status());
+    resp.headers()
+        .get("x-einfachllm-cache")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("none")
+        .to_owned()
 }
 
 /// One principal under test: its cookie, the markers it must never see, and
@@ -1046,6 +1115,7 @@ async fn no_principal_reaches_another_tenant() {
                         fx.policy_beta.clone(),
                         fx.tool_policy_beta.clone(),
                         fx.tool_policy_gamma.clone(),
+                        fx.cache_policy.clone(),
                         "scope-mcp-x7".to_owned(),
                     ],
                     vec![],
@@ -1675,6 +1745,13 @@ async fn no_principal_reaches_another_tenant() {
         .send()
         .await;
     let after = foreign_state(&client, &base, &fx).await;
+    // The foreign key's stored answer survived every purge the probes sent.
+    let verdict = cache_probe(&client, &base, &fx.cache_beta_secret).await;
+    if verdict != "hit" {
+        failures.push(format!(
+            "state  the foreign key's cached answer is gone (x-einfachllm-cache: {verdict})"
+        ));
+    }
     if before != after {
         for (k, v) in before.as_object().expect("state") {
             if after.get(k) != Some(v) {

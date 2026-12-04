@@ -16,7 +16,7 @@ and SQLite (local installations) use this model.
 | Aliases | `model_aliases` | Models page, structured config items API |
 | MCP servers | `metadata_sections` (`upstreams`) | MCP servers page, structured config items API |
 | Other configuration | `metadata_sections` | Settings page and advanced Config editor |
-| Limit policies | `policies`, `policy_versions`, `policy_state`, `policy_defaults` | Policies page (Limit policies tab), policy API; `governance.limit_policies` / `governance.defaults` / `governance.model_rate_limits` seed them once (markers `limit_policies`, `inline_limits`, `model_rate_limits` in `config_imports`) |
+| Limit policies | `policies`, `policy_versions`, `policy_state`, `policy_defaults` | Policies page (the policy list, type Limits), policy API; `governance.limit_policies` / `governance.defaults` / `governance.model_rate_limits` seed them once (markers `limit_policies`, `inline_limits`, `model_rate_limits` in `config_imports`) |
 
 Providers, models and aliases have individual keyed rows. A model has a
 foreign key to its provider in the same metadata version. Each record's
