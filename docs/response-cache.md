@@ -11,7 +11,7 @@ gateway behaves exactly as before: every admitted request reaches a provider.
 
 ## Turning it on
 
-1. Create a policy of kind `cache` (Policies → Response cache in the SPA, or
+1. Create a policy of kind `cache` (Policies → New policy → type "Response cache" in the SPA, or
    the API):
 
    ```sh

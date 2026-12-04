@@ -1,9 +1,11 @@
+import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import {
   api,
   type CacheBody,
   type CachePolicy,
+  type BudgetWindow,
   type GuardrailPolicy,
   type GuardrailStepView,
   type LimitPolicy,
@@ -11,13 +13,28 @@ import {
   type ToolAccessBody,
   type ToolAccessPolicy,
 } from "../api";
+import {
+  BudgetBodyForm,
+  budgetWindows,
+  emptyBudgetBody,
+  type BudgetFormBody,
+} from "../components/BudgetBodyForm";
 import { BudgetsTab } from "../components/BudgetsTab";
 import { ttlText, useCacheSummary } from "../components/CachePolicySelect";
 import { ToolAccessEditor } from "../components/ToolAccessEditor";
 import { PolicyFallbacks } from "../components/PolicyFallbacks";
-import { AttachmentBadge, VersionedPolicyPanel } from "../components/VersionedPolicyPanel";
+import { QueryStatus } from "../components/QueryStatus";
+import {
+  AttachmentBadge,
+  kindSpec,
+  VersionedPolicyPanel,
+  type AnyKindSpec,
+  type PanelOps,
+  type PanelRow,
+} from "../components/VersionedPolicyPanel";
 import { Card, Field, Input, rowCls, Select, Th, THead } from "../components/ui";
-import { num } from "../lib/format";
+import { windowsText } from "../lib/budget";
+import { num, useMoney } from "../lib/format";
 import { useT, type MessageKey } from "../lib/i18n";
 import { diffRows, emptyRateDims, RATE_DIM_ROWS } from "../lib/policyDimRows";
 
@@ -339,122 +356,6 @@ export function ToolDims({ body }: { body: ToolAccessBody | null }) {
 }
 
 
-// ---------------------------------------------------------------------------
-// The two policy kinds as thin wrappers over the shared panel. Everything the
-// lifecycle needs — selection, re-seed, draft/activate/deactivate/rollback,
-// impact, version list — lives in VersionedPolicyPanel; only the body editor,
-// the dims cell and the diff rows differ here.
-// ---------------------------------------------------------------------------
-
-/** Every policy name across the kinds, for the case-twin warning. Names are
- * unique across kinds, so every list is a candidate. */
-function allPolicyNames(data: Awaited<ReturnType<typeof api.policies>> | undefined): string[] {
-  if (!data) return [];
-  return [
-    ...data.limit_policies,
-    ...data.budget_policies,
-    ...data.tool_access_policies,
-    ...(data.cache_policies ?? []),
-  ].map((p) => p.name);
-}
-
-function LimitPolicies() {
-  const t = useT();
-  const session = useQuery({ queryKey: ["session"], queryFn: api.session });
-  const canWrite = "policies:write" in (session.data?.permissions ?? {});
-  const list = useQuery({ queryKey: ["policies"], queryFn: api.policies });
-  const policies = list.data?.limit_policies ?? [];
-  // Version records come with the list for all-scope readers only; without
-  // them the per-policy reads would be refused, so the editor stays closed.
-  const canManage = policies.some((p) => p.active !== undefined);
-  const names = allPolicyNames(list.data);
-
-  return (
-    <VersionedPolicyPanel<LimitPolicyBody, LimitPolicy>
-      rows={policies}
-      ops={{
-        fetchDetail: api.policy,
-        create: (name, description, body) => api.createPolicy({ name, description, ...body }),
-        saveDraft: api.savePolicyDraft,
-        activate: api.activatePolicy,
-        deactivate: api.deactivatePolicy,
-        impact: (id) => api.policyImpact(id),
-        names: () => names,
-      }}
-      canManage={canManage}
-      canWrite={canWrite}
-      emptyText={t("policies.noLimits")}
-      dimsHeader={t("policies.th.limits")}
-      intro={
-        <>
-          <p>{t("policies.limitsIntroShort")}</p>
-          <details className="mt-1">
-            <summary className="cursor-pointer text-accent">{t("policies.more")}</summary>
-            <p className="mt-1">{t("policies.limitsIntro")}</p>
-          </details>
-        </>
-      }
-      dims={(row) => <PolicyDims p={row} />}
-      bodyDims={(body) => <PolicyDims p={body} />}
-      emptyBody={() => ({ ...EMPTY_BODY })}
-      renderEditor={(body, onChange, disabled) => (
-        <BodyForm body={body} onChange={onChange} disabled={disabled} />
-      )}
-      renderDiff={(active, draft) => <DiffTable active={active} draft={draft} />}
-    />
-  );
-}
-
-function ToolAccessPolicies() {
-  const t = useT();
-  const session = useQuery({ queryKey: ["session"], queryFn: api.session });
-  const canWrite = "policies:write" in (session.data?.permissions ?? {});
-  const list = useQuery({ queryKey: ["policies"], queryFn: api.policies });
-  const policies = list.data?.tool_access_policies ?? [];
-  // Version records come with the list for all-scope readers only, like the
-  // rate ones; without them the editor stays closed.
-  const canManage = policies.some((p) => p.active !== undefined);
-  const names = allPolicyNames(list.data);
-
-  return (
-    <VersionedPolicyPanel<ToolAccessBody, ToolAccessPolicy>
-      rows={policies}
-      ops={{
-        fetchDetail: api.toolAccessPolicy,
-        create: (name, description, body) =>
-          api.createPolicy({ name, description, kind: "tool_access", ...body }),
-        saveDraft: (id, body) => api.savePolicyDraft(id, { kind: "tool_access", ...body }),
-        activate: api.activatePolicy,
-        deactivate: api.deactivatePolicy,
-        impact: (id) => api.policyImpact(id),
-        names: () => names,
-      }}
-      canManage={canManage}
-      canWrite={canWrite}
-      emptyText={t("policies.noToolPolicies")}
-      dimsHeader={t("policies.th.rules")}
-      intro={<p>{t("policies.toolIntro")}</p>}
-      dims={(row) => <ToolDims body={row.body} />}
-      bodyDims={(body) => <ToolDims body={body} />}
-      emptyBody={() => ({})}
-      renderEditor={(body, onChange, disabled) => (
-        <ToolAccessEditor body={body} onChange={onChange} disabled={disabled} />
-      )}
-      renderDiff={(active, draft) => <ToolDiffTable active={active} draft={draft} />}
-      renderWarnings={(warnings) => (
-        <div className="rounded border border-amber-200 bg-amber-50 p-2">
-          <p className="text-xs font-medium text-amber-800">{t("policies.patternWarnings")}</p>
-          <ul className="mt-1 list-inside list-disc text-xs text-amber-700">
-            {warnings.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-    />
-  );
-}
-
 // The cache body editor: TTL in seconds, the per-scope entry cap, and who
 // shares the stored answers. The server enforces the bounds and says which.
 function CacheBodyForm({
@@ -543,20 +444,183 @@ function CacheDiffTable({
   );
 }
 
-function CachePolicies() {
+// ---------------------------------------------------------------------------
+// Every policy kind in one list. Everything the lifecycle needs — the table,
+// the type filter, creation, selection, re-seed, draft/activate/deactivate/
+// rollback, impact, version list — lives in VersionedPolicyPanel; a kind
+// only brings its body editor, its rules cell and its diff rows.
+// ---------------------------------------------------------------------------
+
+/** The wire kinds in list order; a former tab name maps onto its kind so old
+ * links (`?tab=toolAccess`) still land on the right filter. */
+const KINDS = ["rate", "budget", "tool_access", "cache"] as const;
+const LEGACY_TAB_KIND: Record<string, string> = {
+  limits: "rate",
+  named: "rate",
+  rate: "rate",
+  ratePolicies: "rate",
+  toolAccess: "tool_access",
+  cache: "cache",
+};
+
+function Badge({ children }: { children: ReactNode }) {
+  return (
+    <span className="whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
+      {children}
+    </span>
+  );
+}
+
+function BudgetDims({ windows }: { windows: BudgetWindow[] | null | undefined }) {
+  const t = useT();
+  const money = useMoney();
+  return <span className="text-xs">{windowsText(windows, money, t)}</span>;
+}
+
+function BudgetDiffTable({
+  active,
+  draft,
+}: {
+  active: BudgetFormBody | undefined;
+  draft: BudgetFormBody | undefined;
+}) {
+  const t = useT();
+  const money = useMoney();
+  const text = (b: BudgetFormBody | undefined) =>
+    b ? windowsText(budgetWindows(b), money, t) || "—" : "—";
+  return (
+    <div className="mt-3">
+      <p className="mb-1 text-xs font-medium text-slate-500">{t("policies.diffTitle")}</p>
+      <table className="w-full text-xs">
+        <thead className="text-left text-[11px] uppercase tracking-[0.08em] text-ink-60">
+          <tr>
+            <th className="py-1 pr-3 font-normal">{t("policies.diffActive")}</th>
+            <th className="py-1 font-normal">{t("policies.diffDraft")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr className="border-t border-line-soft">
+            <td className="py-1 pr-3">{text(active)}</td>
+            <td className="py-1">{text(draft)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function AllPolicies({ filter, onFilter }: { filter: string; onFilter: (kind: string) => void }) {
   const t = useT();
   const session = useQuery({ queryKey: ["session"], queryFn: api.session });
   const canWrite = "policies:write" in (session.data?.permissions ?? {});
   const list = useQuery({ queryKey: ["policies"], queryFn: api.policies });
-  const policies = list.data?.cache_policies ?? [];
-  const canManage = policies.some((p) => p.active !== undefined);
-  const names = allPolicyNames(list.data);
-  const summary = useCacheSummary();
+  const cacheSummary = useCacheSummary();
+  const data = list.data;
+  const limits = data?.limit_policies ?? [];
+  // Named budgets first; the content-addressed ones (upgrade import, a
+  // picker's "Custom amount…") after them, marked as such.
+  const budgets = [...(data?.budget_policies ?? [])].sort(
+    (a, b) => Number(a.origin != null) - Number(b.origin != null),
+  );
+  const tools = data?.tool_access_policies ?? [];
+  const caches = data?.cache_policies ?? [];
+  const memberDefault = data?.limit_policy_defaults?.member ?? null;
+  const toolDefault = data?.tool_access_default ?? null;
+  // Version records come with the list for all-scope readers only; without
+  // them the per-policy reads would be refused, so the editor stays closed.
+  const canManage = [...limits, ...budgets, ...tools, ...caches].some(
+    (p) => p.active !== undefined,
+  );
 
-  return (
-    <VersionedPolicyPanel<CacheBody, CachePolicy>
-      rows={policies}
-      ops={{
+  const kinds: AnyKindSpec[] = [
+    kindSpec<LimitPolicyBody, LimitPolicy>({
+      kind: "rate",
+      label: t("policies.kind.rate"),
+      rows: limits,
+      ops: {
+        fetchDetail: api.policy,
+        create: (name, description, body) => api.createPolicy({ name, description, ...body }),
+        saveDraft: api.savePolicyDraft,
+        activate: api.activatePolicy,
+        deactivate: api.deactivatePolicy,
+        impact: (id) => api.policyImpact(id),
+      },
+      dims: (row) => <PolicyDims p={row} />,
+      bodyDims: (body) => <PolicyDims p={body} />,
+      badges: (row) =>
+        row.name === memberDefault ? <Badge>{t("policies.budgetIsDefault")}</Badge> : null,
+      emptyBody: () => ({ ...EMPTY_BODY }),
+      renderEditor: (body, onChange, disabled) => (
+        <BodyForm body={body} onChange={onChange} disabled={disabled} />
+      ),
+      renderDiff: (active, draft) => <DiffTable active={active} draft={draft} />,
+    }),
+    kindSpec<BudgetFormBody, PanelRow<BudgetFormBody> & BudgetRowFields>({
+      kind: "budget",
+      label: t("policies.kind.budget"),
+      rows: budgets as unknown as (PanelRow<BudgetFormBody> & BudgetRowFields)[],
+      ops: {
+        fetchDetail: api.policy as unknown as PanelOps<BudgetFormBody>["fetchDetail"],
+        create: (name, description, body) =>
+          api.createPolicy({ name, description, kind: "budget", windows: budgetWindows(body) }),
+        saveDraft: (id, body) =>
+          api.savePolicyDraft(id, { kind: "budget", windows: budgetWindows(body) }),
+        activate: api.activatePolicy,
+        deactivate: api.deactivatePolicy,
+        impact: (id) => api.policyImpact(id),
+      },
+      dims: (row) => <BudgetDims windows={row.windows} />,
+      bodyDims: (body) => <BudgetDims windows={budgetWindows(body)} />,
+      badges: (row) => (
+        <>
+          {row.is_default && <Badge>{t("policies.budgetIsDefault")}</Badge>}
+          {row.origin != null && <Badge>{t("policies.budgetCustomBadge")}</Badge>}
+        </>
+      ),
+      emptyBody: emptyBudgetBody,
+      renderEditor: (body, onChange, disabled) => (
+        <BudgetBodyForm body={body} onChange={onChange} disabled={disabled} />
+      ),
+      renderDiff: (active, draft) => <BudgetDiffTable active={active} draft={draft} />,
+    }),
+    kindSpec<ToolAccessBody, ToolAccessPolicy>({
+      kind: "tool_access",
+      label: t("policies.kind.tool_access"),
+      rows: tools,
+      ops: {
+        fetchDetail: api.toolAccessPolicy,
+        create: (name, description, body) =>
+          api.createPolicy({ name, description, kind: "tool_access", ...body }),
+        saveDraft: (id, body) => api.savePolicyDraft(id, { kind: "tool_access", ...body }),
+        activate: api.activatePolicy,
+        deactivate: api.deactivatePolicy,
+        impact: (id) => api.policyImpact(id),
+      },
+      dims: (row) => <ToolDims body={row.body} />,
+      bodyDims: (body) => <ToolDims body={body} />,
+      badges: (row) =>
+        row.name === toolDefault ? <Badge>{t("policies.toolDefaultBadge")}</Badge> : null,
+      emptyBody: () => ({}),
+      renderEditor: (body, onChange, disabled) => (
+        <ToolAccessEditor body={body} onChange={onChange} disabled={disabled} />
+      ),
+      renderDiff: (active, draft) => <ToolDiffTable active={active} draft={draft} />,
+      renderWarnings: (warnings) => (
+        <div className="rounded border border-amber-200 bg-amber-50 p-2">
+          <p className="text-xs font-medium text-amber-800">{t("policies.patternWarnings")}</p>
+          <ul className="mt-1 list-inside list-disc text-xs text-amber-700">
+            {warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      ),
+    }),
+    kindSpec<CacheBody, CachePolicy>({
+      kind: "cache",
+      label: t("policies.kind.cache"),
+      rows: caches,
+      ops: {
         fetchDetail: api.cachePolicy,
         create: (name, description, body) =>
           api.createPolicy({ name, description, kind: "cache", ...body }),
@@ -564,65 +628,89 @@ function CachePolicies() {
         activate: api.activatePolicy,
         deactivate: api.deactivatePolicy,
         impact: (id) => api.policyImpact(id),
-        names: () => names,
-      }}
-      canManage={canManage}
-      canWrite={canWrite}
-      emptyText={t("policies.noCachePolicies")}
-      dimsHeader={t("policies.th.cache")}
-      intro={
-        <>
-          <p>{t("policies.cacheIntroShort")}</p>
-          <details className="mt-1">
-            <summary className="cursor-pointer text-accent">{t("policies.more")}</summary>
-            <p className="mt-1">{t("policies.cacheIntro")}</p>
-          </details>
-        </>
-      }
-      dims={(row) => <span className="text-xs">{summary(row.body)}</span>}
-      bodyDims={(body) => <span className="text-xs">{summary(body)}</span>}
-      emptyBody={() => ({ ttl_seconds: 3600, max_entries: 1000, share: "key" })}
-      renderEditor={(body, onChange, disabled) => (
+      },
+      dims: (row) => <span className="text-xs">{cacheSummary(row.body)}</span>,
+      bodyDims: (body) => <span className="text-xs">{cacheSummary(body)}</span>,
+      emptyBody: () => ({ ttl_seconds: 3600, max_entries: 1000, share: "key" }),
+      renderEditor: (body, onChange, disabled) => (
         <CacheBodyForm body={body} onChange={onChange} disabled={disabled} />
-      )}
-      renderDiff={(active, draft) => <CacheDiffTable active={active} draft={draft} />}
-    />
+      ),
+      renderDiff: (active, draft) => <CacheDiffTable active={active} draft={draft} />,
+    }),
+  ];
+
+  return (
+    <>
+      <QueryStatus query={list} />
+      <VersionedPolicyPanel
+        kinds={kinds}
+        filter={filter}
+        onFilter={onFilter}
+        canManage={canManage}
+        canWrite={canWrite}
+        intro={
+          <>
+            <p>{t("policies.introShort")}</p>
+            <details className="mt-1">
+              <summary className="cursor-pointer text-accent">{t("policies.more")}</summary>
+              <p className="mt-1">
+                <strong>{t("policies.kind.rate")}:</strong> {t("policies.limitsIntro")}
+              </p>
+              <p className="mt-1">
+                <strong>{t("policies.kind.budget")}:</strong> {t("policies.budgetPoliciesIntro")}
+              </p>
+              <p className="mt-1">
+                <strong>{t("policies.kind.tool_access")}:</strong> {t("policies.toolIntro")}
+              </p>
+              <p className="mt-1">
+                <strong>{t("policies.kind.cache")}:</strong> {t("policies.cacheIntroShort")}{" "}
+                {t("policies.cacheIntro")}
+              </p>
+            </details>
+          </>
+        }
+      />
+    </>
   );
 }
 
-const TABS = ["limits", "toolAccess", "cache", "budget", "guardrails", "access"] as const;
+/** The budget row fields the list reads besides the shared ones. */
+interface BudgetRowFields {
+  windows: BudgetWindow[] | null;
+  is_default: boolean;
+  origin: string | null;
+}
+
+const TABS = ["policies", "budget", "guardrails", "access"] as const;
 type Tab = (typeof TABS)[number];
 
 export function Policies() {
   const t = useT();
-  // Tab lives in the URL (?tab=…) so refresh, back button and deep links work.
+  // Tab and type filter live in the URL (?tab=…&kind=…) so refresh, back
+  // button and deep links work.
   const [params, setParams] = useSearchParams();
-  const raw = params.get("tab");
-  // The two former policy tabs are one now; their old links still land
-  // there, and the rate tab went the same way: per-model ceilings are limit
-  // policies since their import, shown on the limits tab.
-  const legacy = raw === "named" || raw === "ratePolicies" || raw === "rate" ? "limits" : raw;
-  const tab: Tab = TABS.includes(legacy as Tab) ? (legacy as Tab) : "limits";
+  const raw = params.get("tab") ?? "";
+  // The former per-kind tabs are one list now; their old links land on it
+  // with the kind filtered.
+  const legacyKind = LEGACY_TAB_KIND[raw];
+  const tab: Tab = legacyKind ? "policies" : TABS.includes(raw as Tab) ? (raw as Tab) : "policies";
+  const rawKind = params.get("kind") ?? legacyKind ?? "";
+  const kind = (KINDS as readonly string[]).includes(rawKind) ? rawKind : "";
   const setTab = (t: Tab) => setParams({ tab: t });
+  const setKind = (k: string) => setParams(k ? { tab: "policies", kind: k } : { tab: "policies" });
   const tabCls = (active: boolean) =>
     "border-b-2 px-1 pb-2 text-sm font-medium " +
     (active ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500");
   // The fallbacks card is page-level: the three scope defaults belong to no
-  // single tab and apply deployment-wide, like the policies themselves.
+  // single kind and apply deployment-wide, like the policies themselves.
   const session = useQuery({ queryKey: ["session"], queryFn: api.session });
   const canWrite = "policies:write" in (session.data?.permissions ?? {});
   const list = useQuery({ queryKey: ["policies"], queryFn: api.policies });
   return (
     <div className="space-y-4">
       <div className="flex gap-6 border-b border-slate-200">
-        <button className={tabCls(tab === "limits")} onClick={() => setTab("limits")}>
-          {t("policies.tab.limits")}
-        </button>
-        <button className={tabCls(tab === "toolAccess")} onClick={() => setTab("toolAccess")}>
-          {t("policies.tab.toolAccess")}
-        </button>
-        <button className={tabCls(tab === "cache")} onClick={() => setTab("cache")}>
-          {t("policies.tab.cache")}
+        <button className={tabCls(tab === "policies")} onClick={() => setTab("policies")}>
+          {t("policies.tab.policies")}
         </button>
         <button className={tabCls(tab === "budget")} onClick={() => setTab("budget")}>
           {t("policies.tab.budget")}
@@ -634,12 +722,8 @@ export function Policies() {
           {t("policies.tab.access")}
         </button>
       </div>
-      {tab === "limits" ? (
-        <LimitPolicies />
-      ) : tab === "toolAccess" ? (
-        <ToolAccessPolicies />
-      ) : tab === "cache" ? (
-        <CachePolicies />
+      {tab === "policies" ? (
+        <AllPolicies filter={kind} onFilter={setKind} />
       ) : tab === "budget" ? (
         <BudgetsTab />
       ) : tab === "guardrails" ? (
@@ -647,12 +731,13 @@ export function Policies() {
       ) : (
         <AccessMatrix />
       )}
-      {/* The fallbacks belong to the policy tabs; the guardrail, access and
-          cache tabs have no scope default of their own (caching is opt-in). Each picker offers only
-          policies with an active version — an inactive one as a fallback
-          would enforce nothing. (`active` is undefined for a team-scoped
-          reader, who cannot write here anyway, so they still see the list.) */}
-      {tab !== "guardrails" && tab !== "access" && tab !== "cache" && (
+      {/* The fallbacks belong to the policies; the budget overview shows what
+          they resolve to, the guardrail and access tabs have none. Each
+          picker offers only policies with an active version — an inactive
+          one as a fallback would enforce nothing. (`active` is undefined for
+          a team-scoped reader, who cannot write here anyway, so they still
+          see the list.) */}
+      {tab === "policies" && (
         <PolicyFallbacks
           limitNames={(list.data?.limit_policies ?? []).filter((p) => p.active !== null).map((p) => p.name)}
           budgetNames={(list.data?.budget_policies ?? []).filter((p) => p.windows != null).map((p) => p.name)}

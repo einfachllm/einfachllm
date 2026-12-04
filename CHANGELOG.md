@@ -52,6 +52,13 @@ under **Changed** with a migration note.
   and an option chooser.
 
 ### Changed
+- **One list for every policy type.** The Policies page no longer has a tab
+  per kind: limit, budget, tool-access and response-cache policies are one
+  table with a Type column and a Type filter (`?kind=…`), and "New policy"
+  asks for the type first. Budget policies are edited there with the same
+  draft → activate flow as the others; the Budgets tab keeps the spend
+  overview. Old links (`?tab=limits`, `?tab=toolAccess`) open the list
+  filtered to that type.
 - The documentation site (`site/`, also served at `/docs`) is English only:
   the German landing page, handbook, editions page and blog are removed and
   the English pages moved from `/en/` to the root (`/handbook/`,
