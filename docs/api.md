@@ -575,7 +575,7 @@ backstop. `expires_at` is bounded by `access.max_key_lifetime_days` like a
 mint: beyond the cap is a 400, never a silent clamp.
 
 → `{"status": "updated", "id": …, <every updatable field>}`. Same RBAC scoping as
-revoke (team admins within their teams, endusers their own keys). Takes effect
+revoke (team admins within their teams, members their own keys). Takes effect
 immediately on the serving pod (key-cache invalidation, cross-pod notify) and
 emits a `key.update` audit event.
 
@@ -610,7 +610,7 @@ its peers, and emits a `key.revoke` audit event.
 ### `DELETE /admin/keys/{key_id}`
 Hard-deletes a **revoked** key (409 if it is still live — revoke first). Usage
 and tool-call history keep the key id, so spend/stats survive the delete. Same
-scoping as revoke (`keys:write`: team_admin within their teams, enduser their
+scoping as revoke (`keys:write`: team_admin within their teams, member their
 own keys). Emits a `key.delete` audit event.
 
 ### `POST /admin/users/{user_id}/disable` / `.../enable`
@@ -1069,7 +1069,7 @@ Every unusable token answers the same 404. See
 ## Self-service usage API (`/admin/api/usage/*`)
 
 Auth: session with `costs:read`; results are scoped server-side to the
-principal (`own` for endusers, `team` for team admins, `all` for finops/admin).
+principal (`own` for members, `team` for team admins, `all` for finops/admin).
 - `GET /admin/api/usage/summary` — windowed totals + applicable budgets
   (incl. member budgets).
 - `GET /admin/api/usage/timeseries` — per-bucket spend/requests.

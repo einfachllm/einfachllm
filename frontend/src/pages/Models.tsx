@@ -16,7 +16,7 @@ import { useUrlParam, useUrlText } from "../lib/urlState";
 
 // The end-user model catalog: every requestable model/alias with region,
 // prices, and context — OpenRouter-style discovery. Visible to every role with
-// catalog:read (incl. endusers); data comes from the model entries in the
+// catalog:read (incl. members); data comes from the model entries in the
 // config, never fetched at runtime. A row opens the entry's detail page (an
 // alias's routing view: strategy, per-target weight, live provider health) and
 // roles with config:write get guided add-model/add-alias forms.

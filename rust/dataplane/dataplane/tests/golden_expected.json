@@ -12043,13 +12043,6 @@
           "costs:read": "all",
           "audit:read": "all"
         },
-        "enduser": {
-          "keys:read": "own",
-          "keys:write": "own",
-          "costs:read": "own",
-          "playground:use": "all",
-          "catalog:read": "all"
-        },
         "member": {
           "keys:read": "own",
           "keys:write": "own",
@@ -22177,13 +22170,6 @@
           "costs:read": "all",
           "audit:read": "all"
         },
-        "enduser": {
-          "keys:read": "own",
-          "keys:write": "own",
-          "costs:read": "own",
-          "playground:use": "all",
-          "catalog:read": "all"
-        },
         "member": {
           "keys:read": "own",
           "keys:write": "own",
@@ -24778,13 +24764,6 @@
           "analytics:read": "all",
           "costs:read": "all",
           "audit:read": "all"
-        },
-        "enduser": {
-          "keys:read": "own",
-          "keys:write": "own",
-          "costs:read": "own",
-          "playground:use": "all",
-          "catalog:read": "all"
         },
         "member": {
           "keys:read": "own",
@@ -30109,7 +30088,7 @@
       "authenticated": true,
       "kind": "user",
       "user_id": "h56-passkey-user",
-      "role": "enduser",
+      "role": "member",
       "teams": [],
       "team_roles": {},
       "permissions": {
@@ -30184,7 +30163,7 @@
       "authenticated": true,
       "kind": "user",
       "user_id": "h56-passkey-user",
-      "role": "enduser",
+      "role": "member",
       "teams": [],
       "team_roles": {},
       "permissions": {
@@ -31608,7 +31587,7 @@
       "authenticated": true,
       "kind": "user",
       "user_id": "h56-passkey-user",
-      "role": "enduser",
+      "role": "member",
       "teams": [],
       "team_roles": {},
       "permissions": {
@@ -32644,7 +32623,7 @@
       "authenticated": true,
       "kind": "user",
       "user_id": "m5-user",
-      "role": "enduser",
+      "role": "member",
       "teams": [
         "gated-team"
       ],
@@ -32721,7 +32700,7 @@
       "authenticated": true,
       "kind": "user",
       "user_id": "m5-user",
-      "role": "enduser",
+      "role": "member",
       "teams": [
         "gated-team"
       ],
@@ -37637,13 +37616,6 @@
           "costs:read": "all",
           "audit:read": "all"
         },
-        "enduser": {
-          "keys:read": "own",
-          "keys:write": "own",
-          "costs:read": "own",
-          "playground:use": "all",
-          "catalog:read": "all"
-        },
         "member": {
           "keys:read": "own",
           "keys:write": "own",
@@ -39028,13 +39000,6 @@
           "analytics:read": "all",
           "costs:read": "all",
           "audit:read": "all"
-        },
-        "enduser": {
-          "keys:read": "own",
-          "keys:write": "own",
-          "costs:read": "own",
-          "playground:use": "all",
-          "catalog:read": "all"
         },
         "member": {
           "keys:read": "own",
@@ -40764,7 +40729,6 @@
         "id": "gated-team",
         "name": "Gated Team",
         "roles": [
-          "enduser",
           "member",
           "selector_identity",
           "selector_writer"
@@ -40821,7 +40785,6 @@
         "id": "gated-team",
         "name": "Gated Team",
         "roles": [
-          "enduser",
           "member",
           "selector_identity",
           "selector_writer"
@@ -40861,7 +40824,6 @@
         "id": "gated-team",
         "name": "Gated Team",
         "roles": [
-          "enduser",
           "member",
           "selector_identity",
           "selector_writer"
@@ -45173,13 +45135,6 @@
           "analytics:read": "all",
           "costs:read": "all",
           "audit:read": "all"
-        },
-        "enduser": {
-          "keys:read": "own",
-          "keys:write": "own",
-          "costs:read": "own",
-          "playground:use": "all",
-          "catalog:read": "all"
         },
         "member": {
           "keys:read": "own",
@@ -54186,7 +54141,6 @@
         "name": "Golden Team",
         "roles": [
           "auditor",
-          "enduser",
           "finops",
           "member",
           "selector_identity",
@@ -64669,6 +64623,23 @@
         "message": "cannot assign role 'admin': it grants analytics:read:all, audit:read:all, catalog:read:all, config:write:all, costs:read:all, keys:read:all, keys:write:all, playground:use:all, policies:read:all, policies:write:all, providers:read:all, reload:write:all, tenancy:read:all, users:write:all, which you do not hold",
         "type": "permission_error",
         "request_id": "golden-user-create-admin-by-tenancy-writer"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "user-create-enduser-role-refused": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-user-create-enduser-role-refused",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "unknown role 'enduser': not a builtin role and not in settings.custom_roles",
+        "type": "error",
+        "request_id": "golden-user-create-enduser-role-refused"
       }
     },
     "upstream_calls": 0
