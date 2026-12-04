@@ -794,6 +794,25 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                    CREATE INDEX ix_response_cache_team_id ON response_cache (team_id); \
                    CREATE INDEX ix_response_cache_expires_at ON response_cache (expires_at)",
     },
+    Migration {
+        // Response-cache hits as usage rows: a hit is a served request with
+        // no provider, no tokens and no cost; it carries what the replayed
+        // answer cost when it was first served, so the dashboard can show
+        // what the cache saved. The rollup sums the same three figures.
+        id: "b6d2f8a4c913",
+        sqlite: "ALTER TABLE usage_logs ADD COLUMN response_cache_hit BOOLEAN DEFAULT 0 NOT NULL; \
+                 ALTER TABLE usage_logs ADD COLUMN response_cache_saved_tokens BIGINT DEFAULT 0 NOT NULL; \
+                 ALTER TABLE usage_logs ADD COLUMN response_cache_saved_cost FLOAT DEFAULT 0 NOT NULL; \
+                 ALTER TABLE usage_rollup_hourly ADD COLUMN response_cache_hits INTEGER DEFAULT 0 NOT NULL; \
+                 ALTER TABLE usage_rollup_hourly ADD COLUMN response_cache_saved_tokens BIGINT DEFAULT 0 NOT NULL; \
+                 ALTER TABLE usage_rollup_hourly ADD COLUMN response_cache_saved_cost FLOAT DEFAULT 0 NOT NULL",
+        postgres: "ALTER TABLE usage_logs ADD COLUMN response_cache_hit BOOLEAN DEFAULT false NOT NULL; \
+                   ALTER TABLE usage_logs ADD COLUMN response_cache_saved_tokens bigint DEFAULT 0 NOT NULL; \
+                   ALTER TABLE usage_logs ADD COLUMN response_cache_saved_cost double precision DEFAULT 0 NOT NULL; \
+                   ALTER TABLE usage_rollup_hourly ADD COLUMN response_cache_hits bigint DEFAULT 0 NOT NULL; \
+                   ALTER TABLE usage_rollup_hourly ADD COLUMN response_cache_saved_tokens bigint DEFAULT 0 NOT NULL; \
+                   ALTER TABLE usage_rollup_hourly ADD COLUMN response_cache_saved_cost double precision DEFAULT 0 NOT NULL",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]

@@ -202,7 +202,11 @@ async fn aggregate(
          coalesce(sum(CASE WHEN usage_logs.provider_type = 'local' \
            THEN usage_logs.tokens_in + usage_logs.tokens_out ELSE 0 END), 0) AS tokens_local, \
          coalesce(sum(CASE WHEN usage_logs.provider_type = 'cloud' \
-           THEN usage_logs.tokens_in + usage_logs.tokens_out ELSE 0 END), 0) AS tokens_cloud \
+           THEN usage_logs.tokens_in + usage_logs.tokens_out ELSE 0 END), 0) AS tokens_cloud, \
+         coalesce(sum({hits}), 0) AS response_cache_hits, \
+         CAST(coalesce(sum(usage_logs.response_cache_saved_tokens), 0) AS BIGINT) \
+           AS response_cache_saved_tokens, \
+         coalesce(sum(usage_logs.response_cache_saved_cost), 0.0) AS response_cache_saved_cost \
          FROM usage_logs \
          WHERE {served} AND usage_logs.ts >= {ts} AND usage_logs.ts < {ts} \
          GROUP BY {bucket}, coalesce(usage_logs.team_id, ''), usage_logs.model, \
@@ -210,6 +214,7 @@ async fn aggregate(
         latency = float_sum(db, "usage_logs.latency_ms"),
         ttft = float_sum(db, "usage_logs.ttft_ms"),
         served = super::is_served(db),
+        hits = super::cache_hit_count(db, "usage_logs.response_cache_hit"),
     );
     let rows = tx
         .fetch_all(&sql, &[tx.ts_value(lo), tx.ts_value(hi)])
@@ -219,8 +224,9 @@ async fn aggregate(
             "INSERT INTO usage_rollup_hourly (bucket, team_id, model, provider_id, status, \
              requests, tokens_in, tokens_out, cached_tokens, cache_write_tokens, \
              reasoning_tokens, cost, tool_calls, latency_ms_sum, ttft_ms_sum, ttft_count, \
-             local_savings, tokens_local, tokens_cloud) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             local_savings, tokens_local, tokens_cloud, response_cache_hits, \
+             response_cache_saved_tokens, response_cache_saved_cost) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             &[
                 Val::Str(row.string_("bucket")),
                 Val::Str(row.string_("team_id")),
@@ -241,6 +247,9 @@ async fn aggregate(
                 Val::OptF64(row.opt_f64("local_savings").or(Some(0.0))),
                 Val::OptI64(row.opt_i64("tokens_local").or(Some(0))),
                 Val::OptI64(row.opt_i64("tokens_cloud").or(Some(0))),
+                Val::OptI64(row.opt_i64("response_cache_hits").or(Some(0))),
+                Val::OptI64(row.opt_i64("response_cache_saved_tokens").or(Some(0))),
+                Val::OptF64(row.opt_f64("response_cache_saved_cost").or(Some(0.0))),
             ],
         )
         .await?;
@@ -410,6 +419,42 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(count[0].opt_i64("n"), Some(3));
+    }
+
+    /// Response-cache hits (`response_cache_hit`, the saved tokens and cost)
+    /// read the same from the rollup as from the raw rows, and a window
+    /// straddling the watermark adds both parts.
+    #[tokio::test]
+    async fn response_cache_hits_survive_the_rollup() {
+        let db = memory().await;
+        usage(&db, "2026-09-01 10:15:00.000000", "m", "success", 10, 0.5).await;
+        usage(&db, "2026-09-01 10:20:00.000000", "m", "success", 0, 0.0).await;
+        usage(&db, "2026-09-01 12:20:00.000000", "m", "success", 0, 0.0).await;
+        let mut tx = dbx::begin(&db).await.unwrap();
+        tx.execute(
+            "UPDATE usage_logs SET response_cache_hit = 1, provider_id = NULL, \
+             response_cache_saved_tokens = 20, response_cache_saved_cost = 0.5 \
+             WHERE tokens_in = 0",
+            &[],
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        let everything = super::super::rollup::Scope::everything();
+        let window = (Some(at("2026-09-01 00:00:00")), None);
+        let raw = super::super::rollup::summary(&db, window.0, window.1, &everything)
+            .await
+            .unwrap();
+        assert_eq!(raw.requests, 3);
+        assert_eq!(raw.response_cache_hits, 2);
+        assert_eq!(raw.response_cache_saved_tokens, 40);
+        assert_eq!(raw.response_cache_saved_cost, 1.0);
+        // Close 10:00 and 11:00 only: the 12:20 hit stays raw.
+        run_until(&db, at("2026-09-01 12:00:00")).await.unwrap();
+        let merged = super::super::rollup::summary(&db, window.0, window.1, &everything)
+            .await
+            .unwrap();
+        assert_eq!(merged, raw);
     }
 
     #[tokio::test]

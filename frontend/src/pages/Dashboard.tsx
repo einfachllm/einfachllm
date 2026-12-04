@@ -512,6 +512,53 @@ function TokenSplit({ local = 0, cloud = 0 }: { local?: number; cloud?: number }
   );
 }
 
+/** What the gateway's response cache answered itself, against what the
+ * providers answered: tokens replayed from storage vs. tokens a provider
+ * produced, plus the provider cost those hits avoided. Not the provider's
+ * prompt cache (the "Cache hit rate" tile). Hidden while nothing was hit. */
+function ResponseCacheSplit({
+  hits = 0,
+  saved = 0,
+  savedCost = 0,
+  providers = 0,
+  money,
+}: {
+  hits?: number;
+  saved?: number;
+  savedCost?: number;
+  providers?: number;
+  money: (n: number) => string;
+}) {
+  const t = useT();
+  const total = saved + providers;
+  if (hits === 0 || total === 0) return null;
+  const cachePct = (saved / total) * 100;
+  return (
+    <Card>
+      <div className="mb-3 flex items-baseline justify-between gap-3">
+        <h2 className="text-sm font-semibold">{t("dashboard.responseCache")}</h2>
+        <span className="text-xs text-slate-500">
+          {t("dashboard.responseCacheSaved", { cost: money(savedCost), hits: num.format(hits) })}
+        </span>
+      </div>
+      <div className="flex h-3 overflow-hidden rounded bg-slate-100">
+        <div className="bg-violet-500" style={{ width: cachePct + "%" }} />
+        <div className="bg-sky-500" style={{ width: 100 - cachePct + "%" }} />
+      </div>
+      <div className="mt-2 flex justify-between text-xs text-slate-500">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full bg-violet-500" />
+          {t("dashboard.responseCacheShare", { n: num.format(saved), pct: cachePct.toFixed(0) })}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2 w-2 rounded-full bg-sky-500" />
+          {t("dashboard.providerShare", { n: num.format(providers), pct: (100 - cachePct).toFixed(0) })}
+        </span>
+      </div>
+    </Card>
+  );
+}
+
 /** Refusals in the window, by action. Denials are audit events and carry no
  * usage row, so a throttled client looks like a quiet one in every other panel
  * here. Hidden entirely without audit:read (403) — the dashboard degrades
@@ -788,6 +835,15 @@ export function Dashboard() {
         {hasPrev && !team && <Denials window={range.window} className="lg:row-span-2" />}
         <BudgetsAtRisk money={money} team={team} />
         {s && <TokenSplit local={s.tokens_local} cloud={s.tokens_cloud} />}
+        {s && (
+          <ResponseCacheSplit
+            hits={s.response_cache_hits}
+            saved={s.response_cache_saved_tokens}
+            savedCost={s.response_cache_saved_cost}
+            providers={s.tokens}
+            money={money}
+          />
+        )}
       </div>
 
       <section className="space-y-3" aria-labelledby="usage-ranking-title">

@@ -155,10 +155,16 @@ fn session_aggregate(db: &Db) -> String {
          CAST(coalesce(sum(usage_logs.tool_call_count), 0) AS BIGINT) AS tool_calls, \
          CAST(coalesce(max(usage_logs.tokens_in), 0) AS BIGINT) AS peak_context, \
          count(DISTINCT usage_logs.model) AS models, \
+         CAST(coalesce(sum({hit}), 0) AS BIGINT) AS response_cache_hits, \
+         CAST(coalesce(sum(usage_logs.response_cache_saved_tokens), 0) AS BIGINT) \
+           AS response_cache_saved_tokens, \
+         CAST(coalesce(sum(usage_logs.response_cache_saved_cost), 0.0) AS DOUBLE PRECISION) \
+           AS response_cache_saved_cost, \
          max({t}) AS last_ms, \
          count(*) AS turns",
         ts_column(db, "min(usage_logs.ts)", "first_ts"),
         ts_column(db, "max(usage_logs.ts)", "last_ts"),
+        hit = flag("usage_logs.response_cache_hit"),
     )
 }
 
@@ -204,6 +210,9 @@ fn session_json(row: &dyn RowLike) -> Value {
         "tool_calls": row.opt_i64("tool_calls").unwrap_or(0),
         "peak_context": row.opt_i64("peak_context").unwrap_or(0),
         "models": row.opt_i64("models").unwrap_or(0),
+        "response_cache_hits": row.opt_i64("response_cache_hits").unwrap_or(0),
+        "response_cache_saved_tokens": row.opt_i64("response_cache_saved_tokens").unwrap_or(0),
+        "response_cache_saved_cost": row.opt_f64("response_cache_saved_cost").unwrap_or(0.0),
     })
 }
 
@@ -428,6 +437,9 @@ fn turn_json(row: &dyn RowLike) -> Value {
         "finish_reason": row.opt_string("finish_reason"),
         "tool_call_count": row.opt_i64("tool_call_count").unwrap_or(0),
         "fallbacks": fallbacks,
+        "response_cache_hit": row.opt_bool("response_cache_hit").unwrap_or(false),
+        "response_cache_saved_tokens": row.opt_i64("response_cache_saved_tokens").unwrap_or(0),
+        "response_cache_saved_cost": row.opt_f64("response_cache_saved_cost").unwrap_or(0.0),
     })
 }
 
@@ -512,7 +524,9 @@ pub async fn session_detail(
          CAST(usage_logs.status_code AS BIGINT) AS status_code, usage_logs.tokens_in, \
          usage_logs.tokens_out, usage_logs.cached_tokens, usage_logs.reasoning_tokens, \
          usage_logs.cost, usage_logs.latency_ms, usage_logs.ttft_ms, usage_logs.finish_reason, \
-         usage_logs.tool_call_count, usage_logs.tried_targets FROM usage_logs{} \
+         usage_logs.tool_call_count, usage_logs.tried_targets, usage_logs.response_cache_hit, \
+         usage_logs.response_cache_saved_tokens, usage_logs.response_cache_saved_cost \
+         FROM usage_logs{} \
          ORDER BY usage_logs.ts ASC, usage_logs.id ASC LIMIT {}",
         ts_column(db, "usage_logs.ts", "ts"),
         where_clause(&filters),
@@ -607,6 +621,8 @@ pub async fn session_detail(
     let (mut first, mut last_end): (Option<DateTime<Utc>>, Option<DateTime<Utc>>) = (None, None);
     let (mut client_ms, mut model_ms) = (0i64, 0i64);
     let mut totals = (0i64, 0i64, 0i64, 0i64, 0i64, 0.0f64, 0i64, 0i64, 0i64);
+    // Response-cache hits among the turns: count, saved tokens, saved cost.
+    let mut saved = (0i64, 0i64, 0.0f64);
     for row in &rows {
         let mut turn = turn_json(row.as_ref());
         let start = row.opt_string("ts").as_deref().and_then(parse_ts);
@@ -651,6 +667,11 @@ pub async fn session_detail(
         totals.6 += row.opt_i64("tool_call_count").unwrap_or(0);
         totals.7 = totals.7.max(tokens_in);
         totals.8 += turn["fallbacks"].as_i64().unwrap_or(0);
+        if turn["response_cache_hit"].as_bool().unwrap_or(false) {
+            saved.0 += 1;
+            saved.1 += turn["response_cache_saved_tokens"].as_i64().unwrap_or(0);
+            saved.2 += turn["response_cache_saved_cost"].as_f64().unwrap_or(0.0);
+        }
         turns.push(turn);
     }
     // Outcomes reported on a turn no longer in reach (or past the cap) are
@@ -691,6 +712,9 @@ pub async fn session_detail(
         "tool_error_rate": ratio(tool_errors, tool_results),
         "peak_context": totals.7,
         "fallbacks": totals.8,
+        "response_cache_hits": saved.0,
+        "response_cache_saved_tokens": saved.1,
+        "response_cache_saved_cost": saved.2,
     });
     json_response(
         json!({

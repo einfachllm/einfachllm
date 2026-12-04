@@ -89,7 +89,8 @@ cache never lets a request skip a check. Then:
   fresh `created`, zero `usage` and the header `x-einfachllm-cache: hit`.
 - Output guardrails run on the replay.
 - No provider is called and no cost is booked: the budget hold is released
-  and no usage row is written. The request still counts toward `rpm` (and
+  and the usage row has no provider, no tokens and no cost, only what the
+  hit saved ([Metrics](#metrics)). The request still counts toward `rpm` (and
   keeps its pre-request prompt `tpm` reservation; completion tokens are not
   charged).
 - For a key or team with `audit_content`, the hit writes its inference-audit
@@ -157,6 +158,17 @@ button for each. Attachment changes are audited as `team.cache_policy` and
 - `einfachllm_response_cache_saved_tokens_total{model}` and
   `einfachllm_response_cache_saved_cost_total{model}` — the tokens and cost
   the original answer took, counted again on every hit: what the cache saved.
+
+Every hit is also a usage row: a served request (`status` `success`) with no
+provider, no tokens and no cost, flagged `response_cache_hit` and carrying
+the saved tokens and cost above. So hits count in the dashboard's requests
+and latency, and `GET /admin/api/stats/summary` (and a key's detail) returns
+`response_cache_hits`, `response_cache_saved_tokens` and
+`response_cache_saved_cost` for the window, team-scoped like every other
+figure. The dashboard shows them as one card — tokens served from the cache
+vs. tokens from providers, with the cost saved — while there were hits.
+Unlike the Prometheus counters these survive a restart and add up across
+pods.
 
 ## Not (yet) covered
 
