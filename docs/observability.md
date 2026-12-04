@@ -74,6 +74,8 @@ Metrics (attributes: `model`, `provider`, `protocol`, `team`, `status`):
 | `einfachllm_errors_total` | counter (no `status` label — it would be the constant `error`) |
 | `einfachllm_tokens_total` (`direction`: `in`/`out`) | counter |
 | `einfachllm_cached_tokens_total` | counter |
+| `einfachllm_response_cache_total` (`model`, `result`: `hit`/`miss`/`stored`) | counter — the gateway's own response cache ([response-cache.md](response-cache.md)) |
+| `einfachllm_response_cache_saved_tokens_total` / `einfachllm_response_cache_saved_cost_total` (`model`) | counter — tokens and cost not spent again thanks to cache hits |
 | `einfachllm_cost_total` | counter (billed cost, in `runtime.currency` — default EUR) |
 | `einfachllm_request_duration_seconds` | histogram (buckets up to 600 s — sized for LLM latencies) |
 | `einfachllm_ttft_seconds` | histogram (streaming only: time to first token; buckets up to 60 s) |
