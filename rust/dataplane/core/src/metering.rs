@@ -137,6 +137,13 @@ pub struct UsageEvent {
     /// indistinguishable from a measured one downstream. Never carries the
     /// content it was estimated from.
     pub estimated: bool,
+    /// The request was answered from the response cache
+    /// (`crate::response_cache`): no provider, no tokens, no cost. The two
+    /// `response_cache_saved_*` figures are what the replayed answer cost
+    /// when it was first served — what this hit saved. Zero otherwise.
+    pub response_cache_hit: bool,
+    pub response_cache_saved_tokens: i64,
+    pub response_cache_saved_cost: f64,
     pub ts: chrono::DateTime<chrono::Utc>,
 }
 
@@ -362,6 +369,9 @@ impl UsageEvent {
             risk_class: None,
             use_case: None,
             estimated: false,
+            response_cache_hit: false,
+            response_cache_saved_tokens: 0,
+            response_cache_saved_cost: 0.0,
             ts: chrono::Utc::now(),
         }
     }
@@ -424,6 +434,9 @@ impl UsageEvent {
             // A tool call is a fact, not a measurement: its cost is the
             // configured per-call price, never an estimate of one.
             estimated: false,
+            response_cache_hit: false,
+            response_cache_saved_tokens: 0,
+            response_cache_saved_cost: 0.0,
             ts: chrono::Utc::now(),
         }
     }
@@ -829,7 +842,12 @@ impl Meter {
     /// than `TURN_GAP_MAX_MS` measures nothing and stays `None`. In-process
     /// only: on another pod the previous turn is unknown and nothing is set.
     fn stamp_turn(&self, event: &mut UsageEvent) {
-        let (Some(session), Some(_)) = (&event.session_id, event.protocol) else {
+        // A served turn: a provider answered, or the response cache did.
+        let Some(session) = event
+            .session_id
+            .as_ref()
+            .filter(|_| event.protocol.is_some() || event.response_cache_hit)
+        else {
             return;
         };
         let key = (event.key_id.clone(), session.clone());
@@ -1236,7 +1254,8 @@ const INSERT_COLUMNS: &str = "api_key_id, request_id, team_id, org_id, user_id, 
      ttft_ms, risk_class, use_case, ts, provider_type, reference_cost, finish_reason, end_user, \
      agent, session_id, estimated, price_input, price_output, price_cache_ratio, currency, \
      config_hash, tried_targets, price_cached_input, price_cache_write, price_reasoning_output, \
-     gateway_overhead_ms, upstream_ttfb_ms, delegator_id, chain_id, chain_depth";
+     gateway_overhead_ms, upstream_ttfb_ms, delegator_id, chain_id, chain_depth, \
+     response_cache_hit, response_cache_saved_tokens, response_cache_saved_cost";
 
 const OUTCOME_COLUMNS: &str = "ts, request_id, api_key_id, team_id, org_id, user_id, model, \
      agent, session_id, source, tool_name, call_id, is_error, duration_ms, batch_size";
@@ -1301,9 +1320,9 @@ const FLUSH_MARKER_RETENTION: Duration = Duration::from_secs(3600);
 
 /// The most parameters one multi-row `INSERT` binds: well under SQLite's
 /// 32766 and Postgres' 65535, so a statement is never refused for its size.
-/// A full batch of usage rows (256 × 45) fits in one statement.
+/// A full batch of usage rows (256 × 48) fits in one statement.
 const MAX_BINDS_PER_INSERT: usize = 16_384;
-const USAGE_COLUMN_COUNT: usize = 45;
+const USAGE_COLUMN_COUNT: usize = 48;
 const OUTCOME_COLUMN_COUNT: usize = 15;
 const TOOL_CALL_COLUMN_COUNT: usize = 11;
 
@@ -1382,7 +1401,10 @@ macro_rules! insert_rows {
                     .push_bind(e.upstream_ttfb_ms)
                     .push_bind(&e.delegator_id)
                     .push_bind(&e.chain_id)
-                    .push_bind(e.chain_depth);
+                    .push_bind(e.chain_depth)
+                    .push_bind(e.response_cache_hit)
+                    .push_bind(e.response_cache_saved_tokens)
+                    .push_bind(e.response_cache_saved_cost);
             });
             q.build().persistent(false).execute(&mut *$tx).await?;
         }
@@ -2483,6 +2505,19 @@ mod tests {
         mcp.tool_results = vec![outcome("srv__t", false, 1)];
         meter.stamp_turn(&mut mcp);
         assert_eq!(mcp.tool_results[0].duration_ms, None);
+
+        // A response-cache hit (no protocol either) is a served turn: its
+        // outcomes are timed, and the next turn is timed from its end.
+        let mut hit = turn(t0 + chrono::Duration::seconds(50), 100);
+        hit.protocol = None;
+        hit.response_cache_hit = true;
+        hit.tool_results = vec![outcome("read", false, 1)];
+        meter.stamp_turn(&mut hit);
+        assert_eq!(hit.tool_results[0].duration_ms, Some(50_000 - 30_000));
+        let mut after_hit = turn(t0 + chrono::Duration::milliseconds(50_600), 0);
+        after_hit.tool_results = vec![outcome("bash", false, 1)];
+        meter.stamp_turn(&mut after_hit);
+        assert_eq!(after_hit.tool_results[0].duration_ms, Some(500));
     }
 
     /// Outcomes land one `tool_results` row each, and an outcome-only event

@@ -512,7 +512,9 @@ fn logs_sql(db: &einfachllm_core::auth::Db) -> String {
          usage_logs.price_output, usage_logs.price_cache_ratio, usage_logs.currency, \
          usage_logs.config_hash, usage_logs.tried_targets, usage_logs.price_cached_input, \
          usage_logs.price_cache_write, usage_logs.price_reasoning_output, \
-         usage_logs.gateway_overhead_ms, usage_logs.upstream_ttfb_ms FROM usage_logs",
+         usage_logs.gateway_overhead_ms, usage_logs.upstream_ttfb_ms, \
+         usage_logs.response_cache_hit, usage_logs.response_cache_saved_tokens, \
+         usage_logs.response_cache_saved_cost FROM usage_logs",
         ts_column(db, "usage_logs.ts", "ts"),
     )
 }
@@ -590,6 +592,13 @@ fn log_json(row: &dyn einfachllm_core::auth::RowLike, show_delegator: bool) -> V
     // which is at `json!`'s recursion limit.
     item["chain_id"] = json!(row.opt_string("chain_id"));
     item["chain_depth"] = json!(row.opt_i64("chain_depth"));
+    // Answered from the response cache: no provider, no tokens, no cost; the
+    // saved figures are what the replayed answer cost when first served.
+    item["response_cache_hit"] = json!(row.opt_bool("response_cache_hit").unwrap_or(false));
+    item["response_cache_saved_tokens"] =
+        json!(row.opt_i64("response_cache_saved_tokens").unwrap_or(0));
+    item["response_cache_saved_cost"] =
+        json!(row.opt_f64("response_cache_saved_cost").unwrap_or(0.0));
     item
 }
 
