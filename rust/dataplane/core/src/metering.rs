@@ -1906,8 +1906,8 @@ mod tests {
                         period: crate::limits::cost::Period::Lifetime,
                     },
                     spent: Some(0.4),
+                    commit_seq: 0,
                 }],
-                commit_seq: 0,
                 read_at: chrono::DateTime::UNIX_EPOCH,
             }],
         }
@@ -2331,8 +2331,8 @@ mod tests {
                         period: crate::limits::cost::Period::CalendarMonth,
                     },
                     spent: Some(0.0),
+                    commit_seq: 0,
                 }],
-                commit_seq: 0,
                 read_at: chrono::DateTime::UNIX_EPOCH,
             }],
         };
@@ -2355,8 +2355,8 @@ mod tests {
                         period: crate::limits::cost::Period::Day,
                     },
                     spent: Some(0.0),
+                    commit_seq: 0,
                 }],
-                commit_seq: 0,
                 read_at: chrono::DateTime::UNIX_EPOCH,
             }],
         };
@@ -2931,8 +2931,8 @@ mod tests {
                         period: crate::limits::cost::Period::Day,
                     },
                     spent: Some(90.0),
+                    commit_seq: cache.commit_seq(),
                 }],
-                commit_seq: cache.commit_seq(),
                 read_at: now,
             }],
         };
