@@ -56,7 +56,9 @@ under **Changed** with a migration note.
   the builtin self-service role (it was an alias with identical grants). The
   Access matrix shows one column, role pickers no longer offer `enduser`, and
   a user, membership, SSO mapping or seed naming `role: enduser` is refused
-  with a 422. Simplification.
+  with a 422. No migration rewrites stored rows: a user or membership still
+  stored as `enduser` resolves to no builtin grants until an admin sets it to
+  `member`.
 - **One list for every policy type.** The Policies page no longer has a tab
   per kind: limit, budget, tool-access and response-cache policies are one
   table with a Type column and a Type filter (`?kind=…`), and "New policy"
