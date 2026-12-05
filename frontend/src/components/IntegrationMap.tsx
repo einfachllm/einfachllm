@@ -27,6 +27,17 @@ const SIDES: { side: Side; title: MessageKey }[] = [
   { side: "ops", title: "settings.map.ops" },
 ];
 
+/** Nodes named by what they do rather than by a product: translated. */
+const LABEL: Record<string, MessageKey> = {
+  providers: "settings.map.node.providers",
+  workload: "settings.map.node.workload",
+  delegation: "settings.map.node.delegation",
+  s3: "settings.map.node.s3",
+  archive: "settings.map.node.archive",
+  webhook: "settings.map.node.webhook",
+  email: "settings.map.node.email",
+};
+
 type Wire = { id: string; d: string; on: boolean };
 
 function Shape({ node }: { node: Integration }) {
@@ -56,7 +67,7 @@ function Node({ node, register }: { node: Integration; register: (id: string, el
       <Shape node={node} />
       <span className="min-w-0">
         <span className={"block truncate text-xs font-medium " + (node.on ? "text-slate-900" : "text-slate-500")}>
-          {node.name}
+          {LABEL[node.id] ? t(LABEL[node.id]) : node.name}
         </span>
         <span className={"block truncate font-mono text-[10.5px] " + (node.on ? "text-accent" : "text-slate-400")}>
           {status}

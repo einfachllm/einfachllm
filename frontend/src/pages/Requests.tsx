@@ -511,10 +511,7 @@ export function Requests() {
     <>
       <Card>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <span>
-            <h2 className="text-sm font-semibold">{t("requests.title")}</h2>
-            <p className="text-xs text-slate-500">{t("requests.intro")}</p>
-          </span>
+          <h2 className="text-sm font-semibold">{t("requests.title")}</h2>
           <span className="flex flex-wrap items-end gap-3">
             <RangeControls value={range} onChange={setRange} />
             <RefreshAll />

@@ -92,7 +92,7 @@ export const en = {
   "nav.setup": "Setup guide",
   "nav.setup.desc": "Guided first-time setup: config, first key, first request",
   "nav.config": "Config",
-  "nav.config.desc": "Edit the gateway's database metadata",
+  "nav.config.desc": "Read-only view of the gateway's database metadata",
 
   // No-access screen
   "noaccess.title": "No access",
@@ -172,7 +172,7 @@ export const en = {
   "login.backdrop.mcpSub": "MCP · tools",
   "login.fresh.title": "Fresh install",
   "login.fresh.body":
-    "No API keys exist yet. Sign in with the master key to open the guided setup.",
+    "Sign in with the master key to start the guided setup.",
   "login.tab.user": "Password",
   "login.tab.master": "Master key",
   "login.hint.master":
@@ -184,7 +184,7 @@ export const en = {
   "login.invalidTotp": "That code was not accepted. Codes expire quickly — try the current one.",
   "login.placeholder.master": "master key",
   "login.hint.user":
-    "Sign in with your username and password. Manage them under Security.",
+    "Sign in with your username and password.",
   "login.placeholder.username": "username",
   "login.placeholder.password": "password",
   "login.placeholder.totp": "6-digit code",
@@ -302,6 +302,7 @@ export const en = {
 
   // Keys page
   "keys.createTitle": "Create an API key",
+  "keys.newKeyBtn": "+ new key",
   "keys.selectTeam": "— select team —",
   "keys.selectUser": "— select user —",
   "keys.keyName": "Key name",
@@ -437,7 +438,6 @@ export const en = {
   "keyDetail.anyIp": "any IP",
 
   // Playground
-  "playground.title": "Playground",
   "playground.compareHint":
     "One prompt, up to three models. Each conversation continues independently.",
   "playground.reasoning": "Reasoning",
@@ -597,9 +597,9 @@ export const en = {
   "usage.customRange": "custom range",
   "usage.scope.own": "your keys",
   "usage.scope.team": "your team(s)",
-  "usage.scope.org": "organization-wide",
+  "usage.scope.org": "the whole organization",
   "usage.intro":
-    "Spend and usage for {scope} — scoped by your role, enforced server-side.",
+    "Spend and usage for {scope}.",
   "usage.kpiSpend": "Spend ({range})",
   "usage.kpiRequests": "Requests",
   "usage.kpiTokens": "Tokens",
@@ -678,7 +678,7 @@ export const en = {
 
   // Providers page
   // Hardware
-  "hardware.intro": "Servers, GPUs and the local models deployed on them (providers with type: local). Maintained by hand; it never changes routing.",
+  "hardware.intro": "Maintained by hand; it never changes routing.",
   "hardware.reconcile": "Reconcile now",
   "hardware.reconciling": "Asking the engines…",
   "hardware.reconciledAt": "Engine reconcile at {time}",
@@ -940,11 +940,18 @@ export const en = {
   "settings.map.ops": "Runs on · reports to",
   "settings.map.on": "configured",
   "settings.map.off": "off",
+  "settings.map.node.providers": "LLM providers",
+  "settings.map.node.workload": "Workload identity",
+  "settings.map.node.delegation": "Delegation",
+  "settings.map.node.s3": "S3 export",
+  "settings.map.node.archive": "Audit archive",
+  "settings.map.node.webhook": "Alert webhook",
+  "settings.map.node.email": "Email alerts",
   "settings.map.via": "reads {via}",
   "settings.map.legend": "Square: identity and sign-in. Circle: a destination or sink. Diamond: agents. Dashed: not set up. Click a node to open where it is configured.",
   "settings.map.loadFailed": "The integration map could not read the active config.",
   "settings.everythingElse":
-    "SSO, SCIM, roles, guardrails, telemetry exporters and spend policies are stored in the database and edited on the Config page.",
+    "SSO, SCIM, roles, guardrails and telemetry exporters are stored in the database: view them on the Config page, change them with einfachllm admin config-edit metadata.json.",
   "settings.currency": "Currency",
   "settings.currencyHelp":
     "A label for prices, costs and budgets. Nothing is converted, so model prices must already be in this currency.",
@@ -1694,7 +1701,7 @@ export const en = {
   "policies.th.attachedTo": "attached to",
   "policies.unused": "unused",
   "policies.guardrailIntro":
-    "Content guardrail pipelines from the config, with the teams attached to each. A team's assignment overrides the default; definitions are edited on the Config page.",
+    "Content guardrail pipelines, with the teams attached to each. A team's assignment overrides the default; change definitions with einfachllm admin config-edit metadata.json.",
   "policies.noGuardrails": "No guardrail policies defined.",
   "policies.th.steps": "steps",
   "policies.guardrailEmpty": "no steps — explicit opt-out",
@@ -1702,7 +1709,7 @@ export const en = {
   "policies.guardrailHasKey": "api key set",
   "policies.accessTitle": "Access matrix",
   "policies.accessIntro":
-    "Effective role → permission grants. Builtin roles are fixed; custom roles are defined under access.custom_roles and assigned via the tenancy section or SSO group mappings — edit them on the Config page.",
+    "Effective role → permission grants. Builtin roles are fixed; custom roles live under access.custom_roles — change them with einfachllm admin config-edit metadata.json.",
   "policies.noData": "No data.",
   "policies.th.permission": "permission",
   "policies.scope.all": "all",
@@ -1876,7 +1883,7 @@ export const en = {
   "keyDetail.toolAccess": "MCP tool access",
   "keyDetail.toolAccessHint":
     "The personal policy attached to this key. Unset, the user's attachment or the tool access default applies; the org and team ceilings bound it either way.",
-  "users.toolPolicyBtn": "Tool policy",
+  "users.toolPolicyBtn": "tool policy",
   "users.toolPolicyBtnTitle": "Attach a tool access policy to this user",
   "mcpAccess.title": "Effective MCP access",
   "mcpAccess.intro":
@@ -2012,8 +2019,8 @@ export const en = {
   "performance.spread.axis": "log scale",
   "performance.spread.unmeasured": "no latency recorded",
   "performance.spread.pick": "Filter the page to {name}",
-  "performance.dim.provider": "provider",
-  "performance.dim.model": "model",
+  "performance.dim.provider": "Provider",
+  "performance.dim.model": "Model",
   "performance.th.requests": "successes",
   "performance.th.errors": "errors",
   "performance.th.tps": "tok/s",
@@ -2067,7 +2074,7 @@ export const en = {
   "audit.filterTarget": "filter by target…",
   "audit.filterSince": "from",
   "audit.filterUntil": "to",
-  "audit.exportJsonl": "Export jsonl",
+  "audit.export": "Export",
   "audit.th.time": "time",
   "audit.th.actor": "actor",
   "audit.th.action": "action",
@@ -2111,7 +2118,7 @@ export const en = {
 
   // Config editor
   "config.viewIntro":
-    "Read-only view of the database metadata draft (the active version plus any unpublished change). Secret references stay unresolved. Change entities on their own pages (Models, Providers, Policies, Settings); the raw document changes only through the config API or the YAML seed.",
+    "The active version plus any unpublished change, secret references unresolved. Edit entries on their own pages: Models, Providers, Policies, Settings.",
   "config.download": "Download",
   "config.applying": "Applying…",
   "config.reloadFailed": "Reload failed",
@@ -2120,8 +2127,6 @@ export const en = {
 
   // Request log (per-request browser)
   "requests.title": "Requests",
-  "requests.intro":
-    "One row per request — search by id, open one for its full record.",
   "requests.filterId": "search by request id…",
   "requests.filterModel": "model…",
   "requests.statusAny": "any status",
@@ -2364,7 +2369,7 @@ export const en = {
 
   // Key limits form
   "guided.intro":
-    "Connect a provider, choose a model, create an application key, and verify a real request. No YAML is needed on writable installations.",
+    "Connect a provider, choose a model, create an application key, and verify a real request.",
   "guided.steps": "Setup steps",
   "guided.provider": "Provider",
   "guided.model": "Model",
@@ -2491,9 +2496,9 @@ export const en = {
     "Your request succeeded. Waiting for usage to be recorded before opening the dashboard; no additional model request is sent.",
 
   // Access & governance overview
-  "governance.intro": "What needs attention across access and governance. Each card links to the page where you act on it.",
   "governance.open": "Open →",
-  "governance.orgs.total": "organizations",
+  "governance.orgs.total.one": "organization",
+  "governance.orgs.total.other": "organizations",
   "governance.orgs.noBudget": "Without budget",
   "governance.orgs.nearBudget": "At ≥ 80% of budget",
   "governance.orgs.nonEu": "Non-EU allowed",
@@ -2516,21 +2521,25 @@ export const en = {
   "governance.structure.collapse": "Collapse {name}",
   "governance.structure.empty": "No organizations yet — create one to structure teams and users.",
   "governance.structure.openOrg": "Open organization {name}",
-  "governance.users.total": "users",
+  "governance.users.total.one": "user",
+  "governance.users.total.other": "users",
   "governance.users.local": "Local",
   "governance.users.sso": "SSO (JIT)",
   "governance.users.scim": "SCIM",
   "governance.users.disabled": "Disabled",
-  "governance.teams.total": "teams",
+  "governance.teams.total.one": "team",
+  "governance.teams.total.other": "teams",
   "governance.teams.noBudget": "Without own budget",
   "governance.teams.nearBudget": "At ≥ 80% of budget",
   "governance.teams.highRisk": "High-risk (AI Act)",
   "governance.teams.unclassified": "Risk class unclassified",
-  "governance.keys.active": "active keys",
+  "governance.keys.active.one": "active key",
+  "governance.keys.active.other": "active keys",
   "governance.keys.expiring": "Expiring within 30 days",
   "governance.keys.expired": "Expired, not revoked",
   "governance.keys.revoked": "Revoked",
-  "governance.policies.roles": "roles",
+  "governance.policies.roles.one": "role",
+  "governance.policies.roles.other": "roles",
   "governance.policies.active": "Active limit policies",
   "governance.policies.draft": "Limit policies with a draft",
   "governance.policies.limit": "Limit policies",

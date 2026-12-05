@@ -96,10 +96,19 @@ export function Login({
 }) {
   const t = useT();
   const ssoError = new URLSearchParams(window.location.search).get("sso_error");
-  // The first method the deployment offers.
-  const [mode, setMode] = useState<Mode>(
-    passwordLogin ? "user" : "master",
+  // The first method the deployment offers — except on a fresh install, where
+  // no account exists yet and the banner sends the operator to the master key.
+  const [picked, setMode] = useState<Mode>(
+    passwordLogin && !(firstRun && masterKeyConfigured && masterKeyLogin) ? "user" : "master",
   );
+  // The setup flags can change after mount (a refetch behind cached data):
+  // a pick whose method is no longer offered falls back to one that is.
+  const mode: Mode =
+    (picked === "user" && !passwordLogin) || (picked === "master" && !masterKeyLogin)
+      ? passwordLogin
+        ? "user"
+        : "master"
+      : picked;
   const [secret, setSecret] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -257,7 +266,7 @@ export function Login({
           )}
         </div>
       )}
-      {masterKeyConfigured && firstRun && (
+      {masterKeyConfigured && masterKeyLogin && firstRun && (
         <div className="mt-3 rounded-md border border-accent-300 bg-accent-100 p-3 text-sm">
           <div className="font-medium">{t("login.fresh.title")}</div>
           <p className="mt-1 text-xs text-slate-600">{t("login.fresh.body")}</p>
