@@ -218,9 +218,19 @@ pub struct ScopeReading {
     /// and `Meter::reserve` can reconcile retained readings if a flush
     /// committed and cleared `pending` while another scope was still loading.
     pub commit_seq: u64,
-    /// UTC `calendar_month` anchor of the `now` instant this reading was taken
-    /// at, used when reconciling `Period::CalendarMonth` against `SpendCache`.
-    pub month_anchor: i64,
+    /// Wall-clock instant this reading was evaluated at, used to check window
+    /// cutoffs when reconciling against `SpendCache`.
+    pub read_at: DateTime<Utc>,
+}
+
+/// One locally committed spend event from a flushed usage batch, carrying its
+/// scope, event timestamp and cost so `SpendCache` can apply it only to
+/// windows whose SQL cutoff (`since`) includes `ts`.
+#[derive(Clone, Debug)]
+pub struct CommittedDelta {
+    pub scope: BudgetScope,
+    pub ts: DateTime<Utc>,
+    pub cost: f64,
 }
 
 /// Every budgeted scope of one request. Empty when nothing is budgeted —
@@ -288,6 +298,11 @@ type CacheKey = (BudgetScope, Period, i64);
 /// oldest entries are evicted.
 const SPEND_CACHE_MAX_ENTRIES: usize = 50_000;
 
+/// Maximum recent committed batches retained for reconciling in-flight
+/// `BudgetReading`s if a cache entry is evicted or invalidated by `reconcile`
+/// between `read_scope` and `admit`/`reserve`.
+const RECENT_COMMITS_MAX: usize = 64;
+
 /// Maximum error-fallback cooldown so a DB outage does not trigger a retry
 /// storm on every request while still recovering promptly when Postgres returns.
 const ERROR_COOLDOWN_MAX: std::time::Duration = std::time::Duration::from_secs(1);
@@ -297,6 +312,9 @@ struct CacheEntry {
     /// Last successfully fetched spend, plus any locally committed flush deltas
     /// applied since `fetched_at`.
     spent: f64,
+    /// The SQL `ts >= since` cutoff of the cached query, so committed events
+    /// older than this window's cutoff are not added to `spent`.
+    query_since: DateTime<Utc>,
     /// When `spent` was last fetched from the database.
     fetched_at: std::time::Instant,
     /// When a refresh failed while this entry was stale, serve `spent` without
@@ -335,6 +353,10 @@ struct CacheState {
     /// whether Postgres included that batch yet, so it avoids caching an
     /// ambiguous snapshot (and retries once if the flush already finished).
     active_flushes: usize,
+    /// Bounded journal of recently committed batches `(commit_seq, deltas)` so
+    /// `reconciled_spent` never loses a committed delta even if a cache entry
+    /// was evicted or invalidated by `reconcile` while a request was in flight.
+    recent_commits: std::collections::VecDeque<(u64, Vec<CommittedDelta>)>,
 }
 
 /// Marks a usage-batch flush as active against [`SpendCache`] from before
@@ -484,13 +506,6 @@ impl SpendCache {
         }
     }
 
-    fn anchor_from_month(period: Period, month_anchor: i64) -> i64 {
-        match period {
-            Period::CalendarMonth => month_anchor,
-            Period::Lifetime | Period::Day | Period::Week | Period::Month => 0,
-        }
-    }
-
     fn insert_entry(
         seen: &mut std::collections::HashMap<CacheKey, CacheEntry>,
         max_entries: usize,
@@ -521,6 +536,32 @@ impl SpendCache {
         seen.insert(key, entry);
     }
 
+    fn push_recent_commit(state: &mut CacheState, seq: u64, deltas: &[CommittedDelta]) {
+        let valid: Vec<CommittedDelta> = deltas
+            .iter()
+            .filter(|d| d.cost > 0.0 && d.cost.is_finite())
+            .cloned()
+            .collect();
+        if valid.is_empty() {
+            return;
+        }
+        if state.recent_commits.len() >= RECENT_COMMITS_MAX {
+            state.recent_commits.pop_front();
+        }
+        state.recent_commits.push_back((seq, valid));
+    }
+
+    fn event_in_window(period: Period, since: DateTime<Utc>, event_ts: DateTime<Utc>) -> bool {
+        if event_ts < since {
+            return false;
+        }
+        if period == Period::CalendarMonth {
+            let event_month = window_start(event_ts, Some(Period::CalendarMonth)).timestamp();
+            return event_month == since.timestamp();
+        }
+        true
+    }
+
     /// Record a successful read.
     pub fn record(&self, scope: &BudgetScope, period: Period, since: DateTime<Utc>, spent: f64) {
         let mut state = self.state.lock().expect("spend cache lock");
@@ -533,6 +574,7 @@ impl SpendCache {
             (scope.clone(), period, Self::anchor(period, since)),
             CacheEntry {
                 spent,
+                query_since: since,
                 fetched_at: std::time::Instant::now(),
                 retry_after: None,
                 commit_seq: seq,
@@ -553,6 +595,11 @@ impl SpendCache {
     /// Reconcile a retained window reading against any flush that committed
     /// after `scope_reading.commit_seq`. Fast path is a single atomic load
     /// when no flush intervened.
+    ///
+    /// If the cache entry was evicted or invalidated by a delayed `reconcile`
+    /// while this request was waiting, falls back to summing qualifying
+    /// committed deltas from `recent_commits` so no committed spend is ever
+    /// hidden from admission or reservation.
     pub fn reconciled_spent(
         &self,
         scope_reading: &ScopeReading,
@@ -561,19 +608,41 @@ impl SpendCache {
         if self.commit_seq() == scope_reading.commit_seq {
             return window.spent;
         }
-        let anchor = Self::anchor_from_month(window.window.period, scope_reading.month_anchor);
-        let cached = {
-            let state = self.state.lock().expect("spend cache lock");
-            state
-                .seen
-                .get(&(scope_reading.scope.clone(), window.window.period, anchor))
-                .map(|entry| entry.spent)
-        };
-        match (window.spent, cached) {
-            (Some(old), Some(cur)) => Some(old.max(cur)),
-            (Some(old), None) => Some(old),
-            (None, Some(cur)) => Some(cur),
-            (None, None) => None,
+        let since = window_start(scope_reading.read_at, Some(window.window.period));
+        let key = (
+            scope_reading.scope.clone(),
+            window.window.period,
+            Self::anchor(window.window.period, since),
+        );
+        let state = self.state.lock().expect("spend cache lock");
+        if let Some(entry) = state.seen.get(&key) {
+            if entry.commit_seq > scope_reading.commit_seq {
+                return match window.spent {
+                    Some(old) => Some(old.max(entry.spent)),
+                    None => Some(entry.spent),
+                };
+            }
+        }
+        // Entry was evicted, invalidated by `reconcile`, or not yet updated:
+        // sum any committed deltas after `scope_reading.commit_seq` whose
+        // timestamp falls inside this window.
+        let mut added = 0.0;
+        for (seq, batch) in &state.recent_commits {
+            if *seq <= scope_reading.commit_seq {
+                continue;
+            }
+            for delta in batch {
+                if delta.scope == scope_reading.scope
+                    && Self::event_in_window(window.window.period, since, delta.ts)
+                {
+                    added += delta.cost;
+                }
+            }
+        }
+        if added > 0.0 {
+            Some(window.spent.unwrap_or(0.0) + added)
+        } else {
+            window.spent
         }
     }
 
@@ -583,10 +652,11 @@ impl SpendCache {
     /// may already include this batch, so they are invalidated instead of
     /// double-counted.
     ///
-    /// Called by `Meter` in `after_commit` right before `meter.forget(events)`
-    /// clears `pending`, so `cached + pending` never dips between a DB flush
-    /// and the next cache refresh.
-    pub fn apply_committed_deltas(&self, flush_start_seq: u64, deltas: &[(BudgetScope, i64, f64)]) {
+    /// Deltas are filtered against each entry's `query_since` cutoff and
+    /// aggregated per cache key before mutating `seen`, so multi-month batches
+    /// update every rolling/lifetime key at most once and out-of-window events
+    /// are excluded.
+    pub fn apply_committed_deltas(&self, flush_start_seq: u64, deltas: &[CommittedDelta]) {
         if deltas.is_empty() {
             return;
         }
@@ -595,34 +665,54 @@ impl SpendCache {
         let new_seq = state.commit_seq;
         self.commit_seq
             .store(new_seq, std::sync::atomic::Ordering::Release);
-        for (scope, month_anchor, delta) in deltas {
-            if *delta <= 0.0 || !delta.is_finite() {
+        Self::push_recent_commit(&mut state, new_seq, deltas);
+
+        // Aggregate per actual CacheKey first so a batch spanning a month
+        // boundary never updates the same rolling/lifetime key twice.
+        let mut per_key: std::collections::HashMap<CacheKey, f64> =
+            std::collections::HashMap::new();
+        let mut to_remove: Vec<CacheKey> = Vec::new();
+        for delta in deltas {
+            if delta.cost <= 0.0 || !delta.cost.is_finite() {
                 continue;
             }
+            let month_anchor = window_start(delta.ts, Some(Period::CalendarMonth)).timestamp();
             for (period, anchor) in [
                 (Period::Lifetime, 0),
                 (Period::Day, 0),
                 (Period::Week, 0),
                 (Period::Month, 0),
-                (Period::CalendarMonth, *month_anchor),
+                (Period::CalendarMonth, month_anchor),
             ] {
-                let key = (scope.clone(), period, anchor);
-                if let Some(entry) = state.seen.get_mut(&key) {
+                let key = (delta.scope.clone(), period, anchor);
+                if let Some(entry) = state.seen.get(&key) {
                     if entry.commit_seq <= flush_start_seq {
-                        entry.spent += *delta;
-                        entry.commit_seq = new_seq;
-                    } else {
-                        state.seen.remove(&key);
+                        if Self::event_in_window(period, entry.query_since, delta.ts) {
+                            *per_key.entry(key).or_default() += delta.cost;
+                        }
+                    } else if !to_remove.contains(&key) {
+                        to_remove.push(key);
                     }
                 }
+            }
+        }
+        for key in to_remove {
+            state.seen.remove(&key);
+        }
+        for (key, sum) in per_key {
+            if let Some(entry) = state.seen.get_mut(&key) {
+                entry.spent += sum;
+                entry.commit_seq = new_seq;
             }
         }
     }
 
     /// Drop cached entries for scopes touched by a delayed `reconcile`
     /// confirmation: the batch may already have been included in a prior DB
-    /// refresh, so invalidating avoids any risk of double-counting.
-    pub fn invalidate_scopes(&self, scopes: &[BudgetScope]) {
+    /// refresh, so invalidating avoids any risk of double-counting while
+    /// journaling `deltas` in `recent_commits` so any already-retained
+    /// `BudgetReading` still accounts for them during admission/reservation.
+    pub fn invalidate_scopes(&self, scopes: &[BudgetScope], deltas: &[CommittedDelta]) {
         if scopes.is_empty() {
             return;
         }
@@ -631,6 +721,7 @@ impl SpendCache {
         let new_seq = state.commit_seq;
         self.commit_seq
             .store(new_seq, std::sync::atomic::Ordering::Release);
+        Self::push_recent_commit(&mut state, new_seq, deltas);
         state
             .seen
             .retain(|(scope, _, _), _| !scopes.contains(scope));
@@ -799,6 +890,7 @@ impl SpendCache {
                         armed: true,
                     };
                     let mut retried = false;
+                    let mut first_ok: Option<(f64, u64)> = None;
                     let outcome = loop {
                         match fetch().await {
                             Ok(spent) => {
@@ -809,7 +901,9 @@ impl SpendCache {
                                 if overlapped && state.active_flushes == 0 && !retried {
                                     // A flush finished while our DB query was
                                     // in flight: retry once to capture a clean
-                                    // post-commit snapshot.
+                                    // post-commit snapshot, while keeping this
+                                    // observation as fallback if the retry fails.
+                                    first_ok = Some((spent, start_seq));
                                     retried = true;
                                     start_seq = state.commit_seq;
                                     started_during_flush = false;
@@ -819,7 +913,7 @@ impl SpendCache {
                                 let now_inst = std::time::Instant::now();
                                 let cur_seq = state.commit_seq;
                                 state.in_flight.remove(&key);
-                                if !overlapped {
+                                let reading_seq = if !overlapped {
                                     Self::insert_entry(
                                         &mut state.seen,
                                         self.max_entries,
@@ -827,13 +921,20 @@ impl SpendCache {
                                         key.clone(),
                                         CacheEntry {
                                             spent,
+                                            query_since: since,
                                             fetched_at: now_inst,
                                             retry_after: None,
                                             commit_seq: cur_seq,
                                         },
                                     );
-                                }
-                                break FlightOutcome::Ok(spent, cur_seq);
+                                    cur_seq
+                                } else {
+                                    // Ambiguous snapshot: preserve its starting
+                                    // provenance so admission reconciles any
+                                    // intervening commits.
+                                    start_seq
+                                };
+                                break FlightOutcome::Ok(spent, reading_seq);
                             }
                             Err(err) => {
                                 let cooldown = ttl.min(ERROR_COOLDOWN_MAX);
@@ -844,14 +945,14 @@ impl SpendCache {
                                     let cur_seq = state.commit_seq;
                                     let stale = if let Some(entry) = state.seen.get_mut(&key) {
                                         entry.retry_after = Some(now_inst + cooldown);
-                                        Some(entry.spent)
+                                        Some((entry.spent, cur_seq))
                                     } else {
-                                        None
+                                        first_ok
                                     };
                                     (stale, cur_seq)
                                 };
                                 break match stale {
-                                    Some(spent) => {
+                                    Some((spent, seq)) => {
                                         self.stale_fallbacks.fetch_add(1, Relaxed);
                                         eprintln!(
                                             "warning: budget window read failed for {} ({:?}), using the last \
@@ -859,7 +960,7 @@ impl SpendCache {
                                             scope.label(),
                                             period
                                         );
-                                        FlightOutcome::Stale(spent, cur_seq)
+                                        FlightOutcome::Stale(spent, seq)
                                     }
                                     None => {
                                         self.unread_reads.fetch_add(1, Relaxed);
@@ -921,7 +1022,6 @@ pub async fn read_scope(
     windows: &[Window],
     now: DateTime<Utc>,
 ) -> ScopeReading {
-    let month_anchor = window_start(now, Some(Period::CalendarMonth)).timestamp();
     let mut min_seq: Option<u64> = None;
     let out = if windows.len() <= 1 {
         let mut out = Vec::with_capacity(windows.len());
@@ -968,7 +1068,7 @@ pub async fn read_scope(
         scope,
         windows: out,
         commit_seq: min_seq.unwrap_or_else(|| cache.commit_seq()),
-        month_anchor,
+        read_at: now,
     }
 }
 
@@ -1342,7 +1442,7 @@ mod tests {
                     spent: None,
                 }],
                 commit_seq: 0,
-                month_anchor: 0,
+                read_at: DateTime::UNIX_EPOCH,
             }],
         };
         assert_eq!(
@@ -1370,7 +1470,7 @@ mod tests {
                     spent,
                 }],
                 commit_seq: 0,
-                month_anchor: 0,
+                read_at: DateTime::UNIX_EPOCH,
             }],
         };
         assert_eq!(reading(Some(90.0)).over(|_| 0.0), None);
@@ -1648,7 +1748,11 @@ mod tests {
         let flush = cache.begin_flush();
         cache.apply_committed_deltas(
             flush.start_seq(),
-            &[(scope.clone(), month_since.timestamp(), 2.5)],
+            &[CommittedDelta {
+                scope: scope.clone(),
+                ts: now(),
+                cost: 2.5,
+            }],
         );
         drop(flush);
 
@@ -1683,7 +1787,6 @@ mod tests {
         let cache = std::sync::Arc::new(SpendCache::new(std::time::Duration::from_secs(60)));
         let scope = BudgetScope::Team("cold-race".into());
         let since = window_start(now(), Some(Period::Day));
-        let month_anchor = window_start(now(), Some(Period::CalendarMonth)).timestamp();
 
         let entered = std::sync::Arc::new(tokio::sync::Notify::new());
         let release = std::sync::Arc::new(tokio::sync::Notify::new());
@@ -1721,7 +1824,14 @@ mod tests {
 
         entered.notified().await;
         let flush = cache.begin_flush();
-        cache.apply_committed_deltas(flush.start_seq(), &[(scope.clone(), month_anchor, 20.0)]);
+        cache.apply_committed_deltas(
+            flush.start_seq(),
+            &[CommittedDelta {
+                scope: scope.clone(),
+                ts: now(),
+                cost: 20.0,
+            }],
+        );
         drop(flush);
         release.notify_one();
 
@@ -1741,7 +1851,6 @@ mod tests {
         let cache = SpendCache::new(std::time::Duration::from_secs(60));
         let scope = BudgetScope::Team("active-flush".into());
         let since = window_start(now(), Some(Period::Day));
-        let month_anchor = window_start(now(), Some(Period::CalendarMonth)).timestamp();
 
         // A flush is active (write_batch already committed 14.0, after_commit
         // has not run yet).
@@ -1752,21 +1861,218 @@ mod tests {
         assert_eq!(spent, Some(14.0));
         // Ambiguous snapshot must not be cached, so after_commit cannot add
         // +4.0 on top of 14.0 to produce 18.0.
-        cache.apply_committed_deltas(flush.start_seq(), &[(scope.clone(), month_anchor, 4.0)]);
+        cache.apply_committed_deltas(
+            flush.start_seq(),
+            &[CommittedDelta {
+                scope: scope.clone(),
+                ts: now(),
+                cost: 4.0,
+            }],
+        );
         drop(flush);
 
         assert_eq!(cache.get(&scope, Period::Day, since), None);
     }
 
     #[test]
-    fn reconcile_invalidation_drops_stale_entries_without_double_counting() {
+    fn reconcile_invalidation_drops_stale_entries_and_reconciles_retained_reading() {
         let cache = SpendCache::new(std::time::Duration::from_secs(60));
         let scope = BudgetScope::Team("reconcile".into());
         let since = window_start(now(), Some(Period::Day));
-        cache.record(&scope, Period::Day, since, 14.0);
-        cache.invalidate_scopes(std::slice::from_ref(&scope));
+        cache.record(&scope, Period::Day, since, 90.0);
+        let reading = ScopeReading {
+            scope: scope.clone(),
+            windows: vec![WindowReading {
+                window: Window {
+                    limit: 100.0,
+                    period: Period::Day,
+                },
+                spent: Some(90.0),
+            }],
+            commit_seq: cache.commit_seq(),
+            read_at: now(),
+        };
+        cache.invalidate_scopes(
+            std::slice::from_ref(&scope),
+            &[CommittedDelta {
+                scope: scope.clone(),
+                ts: now(),
+                cost: 10.0,
+            }],
+        );
+        // Cache entry is invalidated so the next fresh lookup queries DB.
         assert_eq!(cache.get(&scope, Period::Day, since), None);
         assert_eq!(cache.commit_seq(), 1);
+        // Already-retained reading still reconciles the committed +10.0.
+        assert_eq!(
+            cache.reconciled_spent(&reading, &reading.windows[0]),
+            Some(100.0)
+        );
+    }
+
+    #[test]
+    fn month_boundary_batch_updates_rolling_window_once_without_eviction() {
+        let cache = SpendCache::new(std::time::Duration::from_secs(60));
+        let scope = BudgetScope::Team("boundary".into());
+        let at = Utc.with_ymd_and_hms(2026, 10, 1, 0, 5, 0).unwrap();
+        let day_since = window_start(at, Some(Period::Day));
+        let sep_since = window_start(
+            Utc.with_ymd_and_hms(2026, 9, 30, 23, 55, 0).unwrap(),
+            Some(Period::CalendarMonth),
+        );
+        let oct_since = window_start(at, Some(Period::CalendarMonth));
+
+        cache.record(&scope, Period::Day, day_since, 90.0);
+        cache.record(&scope, Period::CalendarMonth, sep_since, 90.0);
+        cache.record(&scope, Period::CalendarMonth, oct_since, 0.0);
+
+        let flush = cache.begin_flush();
+        cache.apply_committed_deltas(
+            flush.start_seq(),
+            &[
+                CommittedDelta {
+                    scope: scope.clone(),
+                    ts: Utc.with_ymd_and_hms(2026, 9, 30, 23, 59, 0).unwrap(),
+                    cost: 6.0,
+                },
+                CommittedDelta {
+                    scope: scope.clone(),
+                    ts: Utc.with_ymd_and_hms(2026, 10, 1, 0, 1, 0).unwrap(),
+                    cost: 5.0,
+                },
+            ],
+        );
+        drop(flush);
+
+        assert_eq!(cache.get(&scope, Period::Day, day_since), Some(101.0));
+        assert_eq!(
+            cache.get(&scope, Period::CalendarMonth, sep_since),
+            Some(96.0)
+        );
+        assert_eq!(
+            cache.get(&scope, Period::CalendarMonth, oct_since),
+            Some(5.0)
+        );
+    }
+
+    #[test]
+    fn out_of_window_committed_event_is_excluded_from_rolling_cache() {
+        let cache = SpendCache::new(std::time::Duration::from_secs(60));
+        let scope = BudgetScope::Team("old-ts".into());
+        let day_since = window_start(now(), Some(Period::Day));
+        let life_since = window_start(now(), Some(Period::Lifetime));
+        cache.record(&scope, Period::Day, day_since, 90.0);
+        cache.record(&scope, Period::Lifetime, life_since, 90.0);
+
+        let flush = cache.begin_flush();
+        cache.apply_committed_deltas(
+            flush.start_seq(),
+            &[CommittedDelta {
+                scope: scope.clone(),
+                ts: now() - chrono::Duration::hours(25),
+                cost: 15.0,
+            }],
+        );
+        drop(flush);
+
+        assert_eq!(cache.get(&scope, Period::Day, day_since), Some(90.0));
+        assert_eq!(cache.get(&scope, Period::Lifetime, life_since), Some(105.0));
+    }
+
+    #[test]
+    fn evicted_entry_still_reconciles_committed_delta_for_retained_reading() {
+        let cache = SpendCache::with_capacity(std::time::Duration::from_secs(60), 2);
+        let team = BudgetScope::Team("evicted".into());
+        let since = window_start(now(), Some(Period::Day));
+        cache.record(&team, Period::Day, since, 90.0);
+        let retained = ScopeReading {
+            scope: team.clone(),
+            windows: vec![WindowReading {
+                window: Window {
+                    limit: 100.0,
+                    period: Period::Day,
+                },
+                spent: Some(90.0),
+            }],
+            commit_seq: cache.commit_seq(),
+            read_at: now(),
+        };
+        // Evict `team` before the flush commits.
+        for i in 0..5 {
+            cache.record(&model(&format!("evict-{i}")), Period::Day, since, 1.0);
+        }
+        let flush = cache.begin_flush();
+        cache.apply_committed_deltas(
+            flush.start_seq(),
+            &[CommittedDelta {
+                scope: team.clone(),
+                ts: now(),
+                cost: 10.0,
+            }],
+        );
+        drop(flush);
+
+        assert_eq!(
+            cache.reconciled_spent(&retained, &retained.windows[0]),
+            Some(100.0)
+        );
+    }
+
+    #[tokio::test]
+    async fn retry_failure_retains_first_successful_observation_as_stale() {
+        let cache = std::sync::Arc::new(SpendCache::new(std::time::Duration::from_secs(60)));
+        let scope = BudgetScope::Team("retry-fail".into());
+        let since = window_start(now(), Some(Period::Day));
+
+        let entered = std::sync::Arc::new(tokio::sync::Notify::new());
+        let release = std::sync::Arc::new(tokio::sync::Notify::new());
+        let call_num = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+
+        let fetch_task = {
+            let cache = cache.clone();
+            let scope = scope.clone();
+            let entered = entered.clone();
+            let release = release.clone();
+            let call_num = call_num.clone();
+            tokio::spawn(async move {
+                cache
+                    .get_or_fetch(&scope, Period::Day, since, || {
+                        let entered = entered.clone();
+                        let release = release.clone();
+                        let call_num = call_num.clone();
+                        async move {
+                            let n = call_num.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            if n == 0 {
+                                entered.notify_one();
+                                release.notified().await;
+                                Ok(100.0)
+                            } else {
+                                Err("db blip on retry".to_owned())
+                            }
+                        }
+                    })
+                    .await
+            })
+        };
+
+        entered.notified().await;
+        let flush = cache.begin_flush();
+        cache.apply_committed_deltas(
+            flush.start_seq(),
+            &[CommittedDelta {
+                scope: BudgetScope::Team("unrelated".into()),
+                ts: now(),
+                cost: 5.0,
+            }],
+        );
+        drop(flush);
+        release.notify_one();
+
+        let (spent, seq) = fetch_task.await.unwrap();
+        assert_eq!(spent, Some(100.0));
+        assert_eq!(seq, 0);
+        assert_eq!(cache.stats().unread_reads, 0);
+        assert_eq!(cache.stats().stale_fallbacks, 1);
     }
 
     #[test]

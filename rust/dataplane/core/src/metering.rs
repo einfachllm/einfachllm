@@ -992,8 +992,25 @@ impl Meter {
         }
     }
 
+    #[cfg(test)]
     fn forget(&self, events: &[UsageEvent]) {
+        self.commit_and_forget(events, None, &[], &[]);
+    }
+
+    fn commit_and_forget(
+        &self,
+        events: &[UsageEvent],
+        flush_start_seq: Option<u64>,
+        touched_scopes: &[BudgetScope],
+        deltas: &[crate::limits::cost::CommittedDelta],
+    ) {
         let mut pending = self.pending.lock().expect("pending lock");
+        if let Some(cache) = self.spend_cache.get() {
+            match flush_start_seq {
+                Some(start_seq) => cache.apply_committed_deltas(start_seq, deltas),
+                None => cache.invalidate_scopes(touched_scopes, deltas),
+            }
+        }
         let sub = |map: &mut HashMap<String, f64>, id: &str, cost: f64| {
             if let Some(v) = map.get_mut(id) {
                 *v -= cost;
@@ -1143,58 +1160,52 @@ async fn after_commit(meter: &Meter, events: &[UsageEvent], flush_start_seq: Opt
             }
         }
     }
-    if let Some(cache) = meter.spend_cache.get() {
-        let mut by_scope: HashMap<(BudgetScope, i64), f64> = HashMap::new();
+    let mut deltas: Vec<crate::limits::cost::CommittedDelta> = Vec::new();
+    let mut touched_scopes: Vec<BudgetScope> = Vec::new();
+    if meter.spend_cache.get().is_some() {
+        let mut push_delta = |scope: BudgetScope, ts: chrono::DateTime<chrono::Utc>, cost: f64| {
+            if !touched_scopes.contains(&scope) {
+                touched_scopes.push(scope.clone());
+            }
+            deltas.push(crate::limits::cost::CommittedDelta { scope, ts, cost });
+        };
         for event in events.iter().filter(|e| e.cost > 0.0 && e.cost.is_finite()) {
-            let month_anchor = crate::limits::cost::window_start(
+            push_delta(
+                BudgetScope::Member {
+                    user: event.user_id.clone(),
+                    team: event.team_id.clone(),
+                },
                 event.ts,
-                Some(crate::limits::cost::Period::CalendarMonth),
-            )
-            .timestamp();
-            *by_scope
-                .entry((
-                    BudgetScope::Member {
-                        user: event.user_id.clone(),
-                        team: event.team_id.clone(),
-                    },
-                    month_anchor,
-                ))
-                .or_default() += event.cost;
-            *by_scope
-                .entry((BudgetScope::Team(event.team_id.clone()), month_anchor))
-                .or_default() += event.cost;
+                event.cost,
+            );
+            push_delta(
+                BudgetScope::Team(event.team_id.clone()),
+                event.ts,
+                event.cost,
+            );
             if let Some(org) = event.org_id.as_deref().filter(|o| !o.is_empty()) {
-                *by_scope
-                    .entry((BudgetScope::Org(org.to_owned()), month_anchor))
-                    .or_default() += event.cost;
+                push_delta(BudgetScope::Org(org.to_owned()), event.ts, event.cost);
             }
             if !event.model.is_empty() {
-                *by_scope
-                    .entry((BudgetScope::Model(event.model.clone()), month_anchor))
-                    .or_default() += event.cost;
+                push_delta(
+                    BudgetScope::Model(event.model.clone()),
+                    event.ts,
+                    event.cost,
+                );
             }
             if let Some(provider) = event.provider_id.as_deref().filter(|p| !p.is_empty()) {
-                *by_scope
-                    .entry((BudgetScope::Provider(provider.to_owned()), month_anchor))
-                    .or_default() += event.cost;
-            }
-        }
-        match flush_start_seq {
-            Some(start_seq) => {
-                let deltas: Vec<(BudgetScope, i64, f64)> = by_scope
-                    .into_iter()
-                    .map(|((scope, anchor), delta)| (scope, anchor, delta))
-                    .collect();
-                cache.apply_committed_deltas(start_seq, &deltas);
-            }
-            None => {
-                let scopes: Vec<BudgetScope> =
-                    by_scope.into_keys().map(|(scope, _)| scope).collect();
-                cache.invalidate_scopes(&scopes);
+                push_delta(
+                    BudgetScope::Provider(provider.to_owned()),
+                    event.ts,
+                    event.cost,
+                );
             }
         }
     }
-    meter.forget(events);
+    // Publish the cache update and drop pending spend under the same `pending`
+    // lock that `over_locked` acquires, so admission never observes the torn
+    // state where both the cache and `pending` carry the same batch.
+    meter.commit_and_forget(events, flush_start_seq, &touched_scopes, &deltas);
     // The same touched scopes feed the budget-alert evaluator (`on_flush` on
     // the gateway's usage writer): spend moved, so a threshold may have been
     // crossed. Non-blocking — the evaluation itself happens on the alert
@@ -1897,7 +1908,7 @@ mod tests {
                     spent: Some(0.4),
                 }],
                 commit_seq: 0,
-                month_anchor: 0,
+                read_at: chrono::DateTime::UNIX_EPOCH,
             }],
         }
     }
@@ -2322,7 +2333,7 @@ mod tests {
                     spent: Some(0.0),
                 }],
                 commit_seq: 0,
-                month_anchor: 0,
+                read_at: chrono::DateTime::UNIX_EPOCH,
             }],
         };
         let hold = meter
@@ -2346,7 +2357,7 @@ mod tests {
                     spent: Some(0.0),
                 }],
                 commit_seq: 0,
-                month_anchor: 0,
+                read_at: chrono::DateTime::UNIX_EPOCH,
             }],
         };
         meter
@@ -2908,11 +2919,6 @@ mod tests {
         let now = chrono::Utc::now();
         let day_since =
             crate::limits::cost::window_start(now, Some(crate::limits::cost::Period::Day));
-        let month_anchor = crate::limits::cost::window_start(
-            now,
-            Some(crate::limits::cost::Period::CalendarMonth),
-        )
-        .timestamp();
 
         // Cache holds 90.0; a retained reading captured at commit_seq 0 sees 90.0.
         cache.record(&team, crate::limits::cost::Period::Day, day_since, 90.0);
@@ -2927,7 +2933,7 @@ mod tests {
                     spent: Some(90.0),
                 }],
                 commit_seq: cache.commit_seq(),
-                month_anchor,
+                read_at: now,
             }],
         };
 
@@ -2937,7 +2943,14 @@ mod tests {
         // An intervening flush commits +10.0 to SpendCache (now 100.0) and
         // clears pending (0.0) while `retained` still carries spent = 90.0.
         let flush = cache.begin_flush();
-        cache.apply_committed_deltas(flush.start_seq(), &[(team.clone(), month_anchor, 10.0)]);
+        cache.apply_committed_deltas(
+            flush.start_seq(),
+            &[crate::limits::cost::CommittedDelta {
+                scope: team.clone(),
+                ts: now,
+                cost: 10.0,
+            }],
+        );
         drop(flush);
 
         // Both admit and reserve must reconcile the retained reading against
