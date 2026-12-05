@@ -1271,10 +1271,7 @@ export function Playground() {
   return (
     <div className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold">{t("playground.title")}</h2>
-          <p className="text-sm text-ink-65">{t("playground.compareHint")}</p>
-        </div>
+        <p className="text-sm text-ink-65">{t("playground.compareHint")}</p>
         <div className="flex flex-wrap items-center gap-2">
           {connected && (
             <Button

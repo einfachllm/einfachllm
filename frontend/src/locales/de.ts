@@ -95,7 +95,7 @@ export const de: Record<MessageKey, string> = {
   "nav.setup.desc":
     "Geführte Ersteinrichtung: Konfiguration, erster Schlüssel, erste Anfrage",
   "nav.config": "Konfiguration",
-  "nav.config.desc": "Die Metadaten des Gateways in der Datenbank bearbeiten",
+  "nav.config.desc": "Die Metadaten des Gateways in der Datenbank ansehen (nur lesen)",
 
   // No-access screen
   "noaccess.title": "Kein Zugriff",
@@ -114,7 +114,7 @@ export const de: Record<MessageKey, string> = {
   "login.catalog.summary":
     "{n} Modelle · {eu} davon in der EU oder lokal verarbeitet",
   "login.catalog.intro":
-    "Ein OpenAI-kompatibler Endpunkt für alle Modelle unten — mit den Budgets, Limits und Datenresidenz-Regeln Ihrer Organisation. Melden Sie sich an, um einen API-Key zu erhalten oder die Modelle im Playground zu testen.",
+    "Ein OpenAI-kompatibler Endpunkt für alle Modelle unten — mit den Budgets, Limits und Datenresidenz-Regeln deiner Organisation. Melde dich an, um einen API-Key zu erhalten oder die Modelle im Playground zu testen.",
   "login.catalog.statModels": "Modelle",
   "login.catalog.statEu": "in der EU oder lokal",
   "login.catalog.statAliases": "geroutete Aliase",
@@ -175,7 +175,7 @@ export const de: Record<MessageKey, string> = {
   "login.backdrop.mcpSub": "MCP · Tools",
   "login.fresh.title": "Frische Installation",
   "login.fresh.body":
-    "Es existieren noch keine API-Schlüssel. Melde dich mit dem Master-Key an, um die geführte Einrichtung zu öffnen.",
+    "Melde dich mit dem Master-Key an, um die geführte Einrichtung zu starten.",
   "login.tab.user": "Passwort",
   "login.tab.master": "Master-Key",
   "login.hint.master":
@@ -187,7 +187,7 @@ export const de: Record<MessageKey, string> = {
   "login.invalidTotp": "Dieser Code wurde nicht akzeptiert. Codes laufen schnell ab — nimm den aktuellen.",
   "login.placeholder.master": "Master-Key",
   "login.hint.user":
-    "Melde dich mit Benutzername und Passwort an. Beides verwaltest du unter Sicherheit.",
+    "Melde dich mit Benutzername und Passwort an.",
   "login.placeholder.username": "Benutzername",
   "login.placeholder.password": "Passwort",
   "login.placeholder.totp": "6-stelliger Code",
@@ -309,6 +309,7 @@ export const de: Record<MessageKey, string> = {
 
   // Keys page
   "keys.createTitle": "API-Schlüssel erstellen",
+  "keys.newKeyBtn": "+ neuer Schlüssel",
   "keys.selectTeam": "— Team auswählen —",
   "keys.selectUser": "— Benutzer auswählen —",
   "keys.keyName": "Schlüssel-Name",
@@ -447,7 +448,6 @@ export const de: Record<MessageKey, string> = {
   "keyDetail.anyIp": "jede IP",
 
   // Playground
-  "playground.title": "Playground",
   "playground.compareHint":
     "Ein Prompt, bis zu drei Modelle. Jedes Gespräch wird unabhängig fortgesetzt.",
   "playground.reasoning": "Reasoning / Denkprozess",
@@ -467,7 +467,7 @@ export const de: Record<MessageKey, string> = {
     "Starte ein neues Gespräch, um die Modellauswahl zu ändern.",
   "playground.mcpEnable": "MCP-Tools verwenden (optional)",
   "playground.mcpHint":
-    "Bietet dem Modell die MCP-Tools des Gateways an und führt seine Aufrufe über /mcp mit diesem API-Schlüssel aus — dessen MCP-Einschränkungen, Limits und Budgets gelten. Nur Ihre ausgewählten Tools dürfen laufen; destruktive Aufrufe / Aufrufe mit hohem Risiko brauchen Ihre Bestätigung. Das Modell muss Tool-Calling unterstützen.",
+    "Bietet dem Modell die MCP-Tools des Gateways an und führt seine Aufrufe über /mcp mit diesem API-Schlüssel aus — dessen MCP-Einschränkungen, Limits und Budgets gelten. Nur deine ausgewählten Tools dürfen laufen; destruktive Aufrufe / Aufrufe mit hohem Risiko brauchen deine Bestätigung. Das Modell muss Tool-Calling unterstützen.",
   "playground.mcpLoad": "Tools laden",
   "playground.mcpLoadFailed": "Die MCP-Tools konnten nicht geladen werden.",
   "playground.mcpNoTools":
@@ -486,15 +486,15 @@ export const de: Record<MessageKey, string> = {
     "Abgebrochen: Das Modell hat wiederholt Tools aufgerufen, ohne zu antworten.",
   "playground.mcpHighRisk": "hohes Risiko",
   "playground.mcpHighRiskHint":
-    "Destruktives Tool / hohes Risiko: Jeder Aufruf braucht Ihre ausdrückliche Bestätigung, bevor er ausgeführt wird.",
+    "Destruktives Tool / hohes Risiko: Jeder Aufruf braucht deine ausdrückliche Bestätigung, bevor er ausgeführt wird.",
   "playground.mcpAwaitingConfirm": "wartet auf Bestätigung",
   "playground.mcpConfirmTitle": "Destruktiven Tool-Aufruf bestätigen",
   "playground.mcpConfirmText":
-    "Das Modell möchte {name} ausführen. Dieses Tool ist als destruktiv / mit hohem Risiko markiert und läuft nur mit Ihrer ausdrücklichen Zustimmung. Prüfen Sie die Argumente unten.",
+    "Das Modell möchte {name} ausführen. Dieses Tool ist als destruktiv / mit hohem Risiko markiert und läuft nur mit deiner ausdrücklichen Zustimmung. Prüfe die Argumente unten.",
   "playground.mcpConfirmRun": "Tool ausführen",
   "playground.mcpConfirmDecline": "Ablehnen",
   "playground.mcpRefusedNotSelected":
-    "Nicht ausgeführt: {name} gehört nicht zu Ihren ausgewählten MCP-Tools. Nur ausgewählte Tools dürfen laufen.",
+    "Nicht ausgeführt: {name} gehört nicht zu deinen ausgewählten MCP-Tools. Nur ausgewählte Tools dürfen laufen.",
   "playground.mcpRefusedNotConfirmed":
     "Nicht ausgeführt: Der destruktive Tool-Aufruf {name} wurde nicht bestätigt.",
   "playground.keyboardHint":
@@ -611,9 +611,9 @@ export const de: Record<MessageKey, string> = {
   "usage.customRange": "eigener Zeitraum",
   "usage.scope.own": "deine Schlüssel",
   "usage.scope.team": "deine Teams",
-  "usage.scope.org": "organisationsweit",
+  "usage.scope.org": "die ganze Organisation",
   "usage.intro":
-    "Ausgaben und Verbrauch für {scope} — begrenzt durch deine Rolle, serverseitig durchgesetzt.",
+    "Ausgaben und Verbrauch für {scope}.",
   "usage.kpiSpend": "Ausgaben ({range})",
   "usage.kpiRequests": "Anfragen",
   "usage.kpiTokens": "Tokens",
@@ -692,7 +692,7 @@ export const de: Record<MessageKey, string> = {
 
   // Providers page
   // Hardware
-  "hardware.intro": "Server, GPUs und die darauf deployten lokalen Modelle (Provider mit type: local). Wird von Hand gepflegt und ändert das Routing nicht.",
+  "hardware.intro": "Wird von Hand gepflegt und ändert das Routing nicht.",
   "hardware.reconcile": "Abgleich jetzt",
   "hardware.reconciling": "Frage die Engines ab…",
   "hardware.reconciledAt": "Engine-Abgleich um {time}",
@@ -839,9 +839,9 @@ export const de: Record<MessageKey, string> = {
     "First-Start-Seed für eine leere Datenbank: Routing, Orgs/Teams, SSO-Gruppenzuordnungen und Limit-Policies. " +
     "Kein Backup — ausgestellte Schlüssel, Verbrauch und Logs sind ausgeschlossen; Benutzer kommen über SSO zurück.",
   "configWrite.disabled":
-    "Das Bearbeiten der Konfiguration ist für diese Installation abgeschaltet (EINFACHLLM_CONFIG_EDITOR=off). Bitten Sie Ihren Administrator, das Bearbeiten der Metadaten zu aktivieren.",
+    "Das Bearbeiten der Konfiguration ist für diese Installation abgeschaltet (EINFACHLLM_CONFIG_EDITOR=off). Bitte deinen Administrator, das Bearbeiten der Metadaten zu aktivieren.",
   "configWrite.kubernetes":
-    "Im Cluster ist das Bearbeiten aus: Die Konfiguration kommt aus einer ConfigMap, die aus Git erzeugt wird — eine Änderung hier würde beim nächsten Sync zurückgesetzt. Committen Sie sie stattdessen in Ihr Repository.",
+    "Im Cluster ist das Bearbeiten aus: Die Konfiguration kommt aus einer ConfigMap, die aus Git erzeugt wird — eine Änderung hier würde beim nächsten Sync zurückgesetzt. Committe sie stattdessen in dein Repository.",
   "configWrite.readOnly":
     "Das Konfigurationsverzeichnis ist schreibgeschützt (GitOps / :ro-Mount). Änderungen laufen über Git.",
   "models.edit": "bearbeiten",
@@ -955,11 +955,18 @@ export const de: Record<MessageKey, string> = {
   "settings.map.ops": "Läuft auf · meldet an",
   "settings.map.on": "eingerichtet",
   "settings.map.off": "aus",
+  "settings.map.node.providers": "LLM-Provider",
+  "settings.map.node.workload": "Workload-Identität",
+  "settings.map.node.delegation": "Delegation",
+  "settings.map.node.s3": "S3-Export",
+  "settings.map.node.archive": "Audit-Archiv",
+  "settings.map.node.webhook": "Alarm-Webhook",
+  "settings.map.node.email": "E-Mail-Alarme",
   "settings.map.via": "liest {via}",
   "settings.map.legend": "Quadrat: Identität und Anmeldung. Kreis: Ziel oder Empfänger. Raute: Agenten. Gestrichelt: nicht eingerichtet. Ein Klick auf einen Knoten öffnet die Stelle, wo er konfiguriert wird.",
   "settings.map.loadFailed": "Die Integrationskarte konnte die aktive Konfiguration nicht lesen.",
   "settings.everythingElse":
-    "SSO, SCIM, Rollen, Guardrails, Telemetrie-Exporter und Spend-Policies liegen in der Datenbank und werden auf der Config-Seite bearbeitet.",
+    "SSO, SCIM, Rollen, Guardrails und Telemetrie-Exporter liegen in der Datenbank: ansehen auf der Config-Seite, ändern mit einfachllm admin config-edit metadata.json.",
   "settings.currency": "Währung",
   "settings.currencyHelp":
     "Ein Etikett für Preise, Kosten und Budgets. Es wird nichts umgerechnet, die Modellpreise müssen also bereits in dieser Währung stehen.",
@@ -1207,7 +1214,7 @@ export const de: Record<MessageKey, string> = {
   "mcp.tools.refresh": "Discovery aktualisieren",
   "mcp.tools.refreshing": "Discovery läuft…",
   "mcp.tools.empty":
-    "Noch keine Tools im Katalog — aktualisieren Sie, um die tools/list des Upstreams abzurufen.",
+    "Noch keine Tools im Katalog — aktualisiere, um die tools/list des Upstreams abzurufen.",
   "mcp.tools.upstreamDown":
     "Der Upstream hat nicht geantwortet; der Katalog wird ohne Live-Beschreibungen angezeigt.",
   "mcp.tools.filter.all": "alle Status",
@@ -1289,7 +1296,7 @@ export const de: Record<MessageKey, string> = {
   "orgs.deleteBtn": "löschen",
   "orgs.deleteTitle": "Diese Organisation löschen",
   "orgs.deleteConfirm": "Organisation {id} löschen? Sie darf keine Teams und keine Benutzer mehr enthalten.",
-  "orgs.none": "Noch keine Organisationen. Legen Sie die erste an — jedes Team und jeder Benutzer braucht eine.",
+  "orgs.none": "Noch keine Organisationen. Lege die erste an — jedes Team und jeder Benutzer braucht eine.",
   "orgs.noMatch": "Keine Organisationen entsprechen dem Filter.",
   "orgs.filterPlaceholder": "Organisationen filtern…",
   "orgs.openTitle": "Organisation {name} öffnen",
@@ -1583,17 +1590,17 @@ export const de: Record<MessageKey, string> = {
   "users.inviteBtn": "einladen",
   "invite.title": "Passwort festlegen",
   "invite.hint":
-    "Legen Sie das Passwort für „{user}“ fest. Dieser Link ist gültig bis {at}.",
+    "Lege das Passwort für „{user}“ fest. Dieser Link ist gültig bis {at}.",
   "invite.username": "Benutzername",
   "invite.password": "neues Passwort (mindestens 12 Zeichen)",
   "invite.confirm": "Passwort wiederholen",
   "invite.mismatch": "Die Passwörter stimmen nicht überein.",
   "invite.submit": "Passwort festlegen",
   "invite.done":
-    "Ihr Passwort ist gesetzt. Melden Sie sich mit dem Benutzernamen „{user}“ an.",
+    "Dein Passwort ist gesetzt. Melde dich mit dem Benutzernamen „{user}“ an.",
   "invite.toLogin": "Zur Anmeldung",
   "invite.invalid":
-    "Dieser Einladungslink ist ungültig oder abgelaufen. Bitten Sie Ihre Administration um einen neuen.",
+    "Dieser Einladungslink ist ungültig oder abgelaufen. Bitte deine Administration um einen neuen.",
   "users.inviteBtnTitle":
     "Einen Link erstellen, mit dem der Benutzer sein Passwort selbst festlegt",
   "users.invite.sendTo": "zusätzlich an {email} senden",
@@ -1604,7 +1611,7 @@ export const de: Record<MessageKey, string> = {
   "users.invite.link": "Einladungslink",
   "users.invite.sent": "An {email} gesendet.",
   "users.invite.copyHint":
-    "Geben Sie diesen Link an den Benutzer weiter — er wird nur jetzt angezeigt.",
+    "Gib diesen Link an den Benutzer weiter — er wird nur jetzt angezeigt.",
   "users.invite.expires": "Gültig bis {at}.",
   "users.noMatch": "Keine Benutzer entsprechen dem Filter.",
   "users.none": "Noch keine Benutzer.",
@@ -1715,7 +1722,7 @@ export const de: Record<MessageKey, string> = {
   "policies.th.attachedTo": "zugewiesen an",
   "policies.unused": "nicht verwendet",
   "policies.guardrailIntro":
-    "In der Konfiguration definierte Guardrail-Pipelines mit den Teams, die sie verwenden. Eine Team-Zuordnung überschreibt die Standard-Policy; Definitionen werden auf der Config-Seite bearbeitet.",
+    "Guardrail-Pipelines mit den Teams, die sie verwenden. Eine Team-Zuordnung überschreibt die Standard-Policy; Definitionen ändern mit einfachllm admin config-edit metadata.json.",
   "policies.noGuardrails": "Keine Guardrail-Policies definiert.",
   "policies.th.steps": "Schritte",
   "policies.guardrailEmpty": "keine Schritte — explizites Opt-out",
@@ -1723,7 +1730,7 @@ export const de: Record<MessageKey, string> = {
   "policies.guardrailHasKey": "API-Key gesetzt",
   "policies.accessTitle": "Zugriffsmatrix",
   "policies.accessIntro":
-    "Effektive Rolle → Berechtigungs-Zuweisungen. Eingebaute Rollen sind fest; eigene Rollen werden unter access.custom_roles definiert und über den tenancy-Abschnitt oder SSO-Gruppen-Mappings zugewiesen — bearbeite sie auf der Konfigurations-Seite.",
+    "Effektive Rolle → Berechtigungs-Zuweisungen. Eingebaute Rollen sind fest; eigene Rollen liegen unter access.custom_roles — ändern mit einfachllm admin config-edit metadata.json.",
   "policies.noData": "Keine Daten.",
   "policies.th.permission": "Berechtigung",
   "policies.scope.all": "alle",
@@ -1866,7 +1873,7 @@ export const de: Record<MessageKey, string> = {
   "cache.purged": "{n} gespeicherte Antworten entfernt.",
   "keyDetail.cache": "Antwort-Cache",
   "keyDetail.cacheHint":
-    "Ohne Zuweisung gilt die Cache-Richtlinie des Teams. Wählen Sie \"aus\" für Anwendungen, deren Prompts personenbezogene Daten enthalten.",
+    "Ohne Zuweisung gilt die Cache-Richtlinie des Teams. Wähle \"aus\" für Anwendungen, deren Prompts personenbezogene Daten enthalten.",
   "policies.toolIntro":
     "Benannte, versionierte Regeln dafür, wer welche freigegebenen MCP-Tools aufrufen darf. Org- und Team-Zuweisungen sind Obergrenzen — jede muss einen Aufruf erlauben; Key, Benutzer oder der Bereichs-Standard liefern die persönliche Ebene (erste Übereinstimmung gewinnt). Deny schlägt Allow; ein fehlender Abschnitt schränkt nichts ein, eine leere Allow-Liste erlaubt nichts. Speichern schreibt einen Entwurf; Aktivieren tauscht die ausgelieferte Version.",
   "policies.th.rules": "Regeln",
@@ -2074,11 +2081,11 @@ export const de: Record<MessageKey, string> = {
   "monitoring.loadError": "Daten konnten nicht geladen werden.",
   "monitoring.stale": "Zuvor geladene Daten sind möglicherweise veraltet.",
   "audit.exportScope":
-    "Exporte enthalten alle aufbewahrten Ereignisse innerhalb Ihrer Berechtigungen. Akteur- und Aktionsfilter gelten nur für diese Tabelle.",
+    "Exporte enthalten alle aufbewahrten Ereignisse innerhalb deiner Berechtigungen. Akteur- und Aktionsfilter gelten nur für diese Tabelle.",
   "audit.integrity": "Audit-Integrität",
   "audit.verify": "Integrität prüfen",
   "audit.integrityHint":
-    "Prüft die aufbewahrte Hashkette. Entfernte Historie lässt sich nur anhand eines externen Archivs prüfen. Bewahren Sie den Endhash extern auf, um spätere Kürzungen am Ende oder Änderungen der aufgezeichneten Kette erkennen zu können.",
+    "Prüft die aufbewahrte Hashkette. Entfernte Historie lässt sich nur anhand eines externen Archivs prüfen. Bewahre den Endhash extern auf, um spätere Kürzungen am Ende oder Änderungen der aufgezeichneten Kette erkennen zu können.",
   "audit.verified": "{n} verkettete Ereignisse geprüft.",
   "audit.broken": "Integritätsprüfung bei Ereignis {id} fehlgeschlagen.",
   "audit.unverifiable":
@@ -2093,7 +2100,7 @@ export const de: Record<MessageKey, string> = {
   "audit.filterTarget": "nach Ziel filtern…",
   "audit.filterSince": "von",
   "audit.filterUntil": "bis",
-  "audit.exportJsonl": "jsonl exportieren",
+  "audit.export": "Export",
   "audit.th.time": "Zeit",
   "audit.th.actor": "Akteur",
   "audit.th.action": "Aktion",
@@ -2137,7 +2144,7 @@ export const de: Record<MessageKey, string> = {
 
   // Config editor
   "config.viewIntro":
-    "Nur-Lese-Ansicht des Metadaten-Entwurfs in der Datenbank (aktive Version plus unveröffentlichte Änderungen). Secret-Referenzen bleiben unaufgelöst. Einträge bearbeitest du auf ihren eigenen Seiten (Modelle, Provider, Policies, Einstellungen); das Rohdokument ändert sich nur über die Config-API oder den YAML-Seed.",
+    "Aktive Version plus unveröffentlichte Änderungen, Secret-Referenzen unaufgelöst. Einträge bearbeitest du auf ihren eigenen Seiten: Modelle, Provider, Policies, Einstellungen.",
   "config.download": "Herunterladen",
   "config.applying": "Wird angewendet…",
   "config.reloadFailed": "Reload fehlgeschlagen",
@@ -2146,8 +2153,6 @@ export const de: Record<MessageKey, string> = {
 
   // Request-Log (Einzelrequests)
   "requests.title": "Requests",
-  "requests.intro":
-    "Eine Zeile pro Request — per ID suchen, für den vollen Datensatz öffnen.",
   "requests.filterId": "nach Request-ID suchen…",
   "requests.filterModel": "Modell…",
   "requests.statusAny": "beliebiger Status",
@@ -2391,7 +2396,7 @@ export const de: Record<MessageKey, string> = {
 
   // Key limits form
   "guided.intro":
-    "Provider verbinden, Modell wählen, Anwendungsschlüssel erstellen und eine echte Anfrage prüfen. Bei beschreibbarer Konfiguration ist kein YAML nötig.",
+    "Provider verbinden, Modell wählen, Anwendungsschlüssel erstellen und eine echte Anfrage prüfen.",
   "guided.steps": "Einrichtungsschritte",
   "guided.provider": "Provider",
   "guided.model": "Modell",
@@ -2520,9 +2525,9 @@ export const de: Record<MessageKey, string> = {
     "Deine Anfrage war erfolgreich. Vor dem Öffnen des Dashboards warten wir auf die Nutzungsverbuchung; es wird keine weitere Modellanfrage gesendet.",
 
   // Access & governance overview
-  "governance.intro": "Was bei Zugriff und Governance Aufmerksamkeit braucht. Jede Karte führt zur Seite, auf der Sie handeln.",
   "governance.open": "Öffnen →",
-  "governance.orgs.total": "Organisationen",
+  "governance.orgs.total.one": "Organisation",
+  "governance.orgs.total.other": "Organisationen",
   "governance.orgs.noBudget": "Ohne Budget",
   "governance.orgs.nearBudget": "Bei ≥ 80 % des Budgets",
   "governance.orgs.nonEu": "Nicht-EU erlaubt",
@@ -2543,23 +2548,27 @@ export const de: Record<MessageKey, string> = {
   "governance.structure.usersWithoutTeam": "Benutzer ohne Team: {count}",
   "governance.structure.expand": "{name} aufklappen",
   "governance.structure.collapse": "{name} zuklappen",
-  "governance.structure.empty": "Noch keine Organisationen — legen Sie eine an, um Teams und Benutzer zu strukturieren.",
+  "governance.structure.empty": "Noch keine Organisationen — lege eine an, um Teams und Benutzer zu strukturieren.",
   "governance.structure.openOrg": "Organisation {name} öffnen",
-  "governance.users.total": "Benutzer",
+  "governance.users.total.one": "Benutzer",
+  "governance.users.total.other": "Benutzer",
   "governance.users.local": "Lokal",
   "governance.users.sso": "SSO (JIT)",
   "governance.users.scim": "SCIM",
   "governance.users.disabled": "Gesperrt",
-  "governance.teams.total": "Teams",
+  "governance.teams.total.one": "Team",
+  "governance.teams.total.other": "Teams",
   "governance.teams.noBudget": "Ohne eigenes Budget",
   "governance.teams.nearBudget": "Bei ≥ 80 % des Budgets",
   "governance.teams.highRisk": "Hochrisiko (AI Act)",
   "governance.teams.unclassified": "Risikoklasse nicht eingestuft",
-  "governance.keys.active": "aktive Schlüssel",
+  "governance.keys.active.one": "aktiver Schlüssel",
+  "governance.keys.active.other": "aktive Schlüssel",
   "governance.keys.expiring": "Laufen in 30 Tagen ab",
   "governance.keys.expired": "Abgelaufen, nicht widerrufen",
   "governance.keys.revoked": "Widerrufen",
-  "governance.policies.roles": "Rollen",
+  "governance.policies.roles.one": "Rolle",
+  "governance.policies.roles.other": "Rollen",
   "governance.policies.active": "Aktive Limit-Richtlinien",
   "governance.policies.draft": "Limit-Richtlinien mit Entwurf",
   "governance.policies.limit": "Limit-Richtlinien",

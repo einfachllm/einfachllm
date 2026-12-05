@@ -211,6 +211,11 @@ async function screenshot(page, name) {
   await page.screenshot({ path: resolve(process.env.ACCESS_SCREENSHOTS, `${name}.png`), fullPage: true, animations: "disabled" });
 }
 
+/** The mint form opens on demand once a key exists ("+ new key"). */
+async function openKeyForm(f) {
+  await f.page.getByRole("button", { name: "+ new key", exact: true }).click();
+}
+
 test("capture access baseline", { skip: !process.env.ACCESS_CAPTURE_BASELINE, timeout: 30_000 }, async t => {
   const f = await fixture(t, { "keys:read": "all", "tenancy:read": "all", "users:write": "team" });
   await f.open("/keys");
@@ -469,6 +474,7 @@ test("team administrators manage same-organization membership without global lif
 test("key issuance excludes disabled owners and failed revocation stays visible", { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   await f.open("/keys");
+  await openKeyForm(f);
   await f.page.getByRole("combobox", { name: "Team", exact: true }).selectOption("team-a");
   const owners = f.page.getByRole("combobox", { name: "User", exact: true });
   await owners.selectOption("alice");
@@ -479,10 +485,41 @@ test("key issuance excludes disabled owners and failed revocation stays visible"
   assert.deepEqual(f.errors, []);
 });
 
+test("a key being minted cannot be cancelled away", { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  await f.open("/keys");
+  await openKeyForm(f);
+  await f.page.getByRole("combobox", { name: "Team", exact: true }).selectOption("team-a");
+  await f.page.getByRole("combobox", { name: "User", exact: true }).selectOption("alice");
+  await f.page.getByRole("textbox", { name: "Key name", exact: true }).fill("Held key");
+  const cancel = f.page.getByRole("button", { name: "cancel", exact: true });
+  assert.ok(!(await cancel.isDisabled()), "cancel works before submitting");
+  // Hold the mint so the form is observed while it is in flight.
+  let release;
+  const held = new Promise(done => { release = done; });
+  await f.page.route("**/admin/keys", async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await held;
+    await route.fallback();
+  });
+  await f.page.getByRole("button", { name: "Create key", exact: true }).click();
+  await f.page.getByRole("button", { name: "Creating…", exact: true }).waitFor();
+  assert.ok(await cancel.isDisabled(), "cancel is off while the mint is in flight");
+  await Promise.all([
+    f.page.waitForResponse(response => response.url().endsWith("/admin/keys") && response.request().method() === "POST"),
+    release(),
+  ]);
+  // The one-time secret reaches the page and the form closes.
+  await f.page.getByRole("button", { name: "Copy", exact: true }).waitFor();
+  assert.equal(await cancel.count(), 0);
+  assert.deepEqual(f.errors, []);
+});
+
 test("own key writers can read other keys without receiving their write controls", { timeout: 30_000 }, async t => {
   const f = await fixture(t, { "keys:read": "all", "keys:write": "own", "tenancy:read": "all", "catalog:read": "all" });
   f.state.keys.push({ ...key, id: "other-key", name: "Other person's key", user_id: "someone-else" });
   await f.open("/keys");
+  await openKeyForm(f);
   await f.page.getByRole("link", { name: "Other person's key", exact: true }).waitFor();
   assert.equal(await f.page.getByRole("button", { name: "revoke", exact: true }).count(), 1);
   assert.equal(await f.page.getByRole("textbox", { name: "User", exact: true }).inputValue(), "alice");
@@ -504,6 +541,7 @@ test("mixed team grants limit key controls and issuance to the backend reach", {
   f.state.permissionReach["keys:write"] = { everything: false, teams: ["team-a"], own: false };
   f.state.keys.push({ ...key, id: "own-b", name: "Own key in readonly B", team_id: "team-b", team_name: "Team B" });
   await f.open("/keys");
+  await openKeyForm(f);
   await f.page.getByRole("link", { name: "Own key in readonly B", exact: true }).waitFor();
   await screenshot(f.page, "mixed-team-key-reach");
   const row = f.page.getByRole("row").filter({ has: f.page.getByRole("link", { name: "Own key in readonly B", exact: true }) });
@@ -518,6 +556,7 @@ test("mixed team grants limit key controls and issuance to the backend reach", {
   f.state.permissionReach["keys:write"].own = true;
   f.state.teams = [teams[0]];
   await f.open("/keys");
+  await openKeyForm(f);
   await f.page.getByRole("combobox", { name: "Team", exact: true }).selectOption("team-b");
   assert.equal(await f.page.getByRole("textbox", { name: "User", exact: true }).inputValue(), "alice");
   assert.equal(await f.page.getByRole("button", { name: "revoke", exact: true }).count(), 2);
@@ -614,6 +653,7 @@ test("key owners come from write options independently of tenancy reads", { time
   f.state.teams = [teams[0]];
   f.state.keyOwners = [...users, { ...users[0], id: "peer-b", teams: ["team-b"] }];
   await f.open("/keys");
+  await openKeyForm(f);
   await f.page.getByRole("combobox", { name: "Team", exact: true }).selectOption("team-b");
   await f.page.getByRole("combobox", { name: "User", exact: true }).selectOption("peer-b");
   await screenshot(f.page, "key-owner-write-without-read");
@@ -656,6 +696,7 @@ test("a workload key is bound to an issuer's subject, shows no secret and offers
   f.state.keys = [...f.state.keys, { ...f.state.keys[0], id: "wl-1", name: "Bot workload", prefix: "workload",
     credential: "workload", workload: { issuer: "https://oidc.prod.example", subject: "system:serviceaccount:agents:bot" } }];
   await f.open("/keys");
+  await openKeyForm(f);
   await f.page.getByText("workload: system:serviceaccount:agents:bot", { exact: true }).waitFor();
   const row = f.page.locator("tbody tr", { hasText: "Bot workload" });
   assert.equal(await row.getByRole("button", { name: "rotate", exact: true }).count(), 0);
@@ -684,6 +725,7 @@ test("own-only key writers can mint without any tenancy read grant", { timeout: 
   f.state.failures["/admin/api/users"] = "Tenancy users must not be read";
   f.state.failures["/admin/api/teams"] = "Tenancy teams must not be read";
   await f.open("/keys");
+  await openKeyForm(f);
   await f.page.getByRole("combobox", { name: "Team", exact: true }).selectOption("team-a");
   await f.page.getByRole("textbox", { name: "Key name", exact: true }).fill("Own key");
   await Promise.all([
@@ -699,6 +741,7 @@ test("own-only key writers can mint without any tenancy read grant", { timeout: 
 test("failed write-option refreshes disable mutations until options recover", { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   await f.open("/keys");
+  await openKeyForm(f);
   await f.page.getByRole("combobox", { name: "Team", exact: true }).selectOption("team-a");
   await f.page.getByRole("combobox", { name: "User", exact: true }).selectOption("alice");
   await f.page.getByRole("textbox", { name: "Key name", exact: true }).fill("Ready key");
@@ -776,7 +819,8 @@ test("access & governance groups every access page and the overview counts what 
   assert.equal(await line(teams, "Risk class unclassified").textContent(), "3");
 
   const policies = f.page.getByRole("region", { name: "Policies", exact: true });
-  await policies.getByText("roles", { exact: true }).waitFor();
+  // The fixture defines one role: singular unit.
+  await policies.getByText("role", { exact: true }).waitFor();
   assert.equal(await line(policies, "Active limit policies").textContent(), "1");
   assert.equal(await line(policies, "Limit policies with a draft").textContent(), "1");
   assert.equal(await line(policies, "Limit policies").textContent(), "3");
@@ -829,7 +873,8 @@ test("the governance policy card shows a team-scoped reader totals only", { time
   const f = await fixture(t, { "policies:read": "team" });
   await f.open("/governance");
   const policies = f.page.getByRole("region", { name: "Policies", exact: true });
-  await policies.getByText("roles", { exact: true }).waitFor();
+  // The fixture defines one role: singular unit.
+  await policies.getByText("role", { exact: true }).waitFor();
   const line = (card, label) => card.locator("div").filter({ has: f.page.getByText(label, { exact: true }) }).locator("dd");
   assert.equal(await line(policies, "Limit policies").textContent(), "3");
   assert.equal(await line(policies, "Guardrail policies").textContent(), "1");
