@@ -90,6 +90,17 @@ under **Changed** with a migration note.
   impact preview.
 
 ### Fixed
+- Usage rollup on PostgreSQL: the hourly rollup's counters were 32-bit
+  `integer` columns, so an hour whose tokens for one team, model, provider and
+  status summed past 2,147,483,647 failed the aggregator's insert with
+  `integer out of range`. The watermark then never advanced, and raw rows aged
+  out by retention were lost unaggregated. A migration widens the counters to
+  `bigint`; a stalled rollup resumes on its next cycle.
+- Passkeys on PostgreSQL: a WebAuthn signature counter past 2,147,483,647 (the
+  counter is unsigned 32-bit) failed the passkey's registration or sign-in.
+  `webauthn_credentials.sign_count` is now `bigint`.
+- `einfachllm admin`: printing a string shaped like a date with a non-ASCII
+  character in its day part (`2026-01-1é`) panicked the CLI.
 - Quickstart: the first-request examples called a model named `chat-default`
   that no setup path creates, so a newcomer's first request failed with
   `404 model_not_found`. They now use the gateway model name from the setup

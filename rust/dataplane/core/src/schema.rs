@@ -813,6 +813,29 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                    ALTER TABLE usage_rollup_hourly ADD COLUMN response_cache_saved_tokens bigint DEFAULT 0 NOT NULL; \
                    ALTER TABLE usage_rollup_hourly ADD COLUMN response_cache_saved_cost double precision DEFAULT 0 NOT NULL",
     },
+    Migration {
+        // Postgres `integer` is 32-bit. The rollup stores one hour's *sums*
+        // per (team, model, provider, status), and a sum past 2^31 - 1 made
+        // the aggregator's insert fail with "integer out of range" — the
+        // watermark never advanced again, and raw rows aged out by retention
+        // were lost unaggregated. A WebAuthn signCount is an unsigned 32-bit
+        // value, so a counter past 2^31 - 1 failed the passkey's registration
+        // or counter update. SQLite integers are already 64-bit.
+        id: "22b13c7e1211",
+        sqlite: "SELECT 1",
+        postgres: "ALTER TABLE usage_rollup_hourly \
+                   ALTER COLUMN requests TYPE bigint, \
+                   ALTER COLUMN tokens_in TYPE bigint, \
+                   ALTER COLUMN tokens_out TYPE bigint, \
+                   ALTER COLUMN cached_tokens TYPE bigint, \
+                   ALTER COLUMN cache_write_tokens TYPE bigint, \
+                   ALTER COLUMN reasoning_tokens TYPE bigint, \
+                   ALTER COLUMN tool_calls TYPE bigint, \
+                   ALTER COLUMN ttft_count TYPE bigint, \
+                   ALTER COLUMN tokens_local TYPE bigint, \
+                   ALTER COLUMN tokens_cloud TYPE bigint; \
+                   ALTER TABLE webauthn_credentials ALTER COLUMN sign_count TYPE bigint",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]

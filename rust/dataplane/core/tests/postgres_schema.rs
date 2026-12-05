@@ -329,3 +329,52 @@ async fn expired_a2a_tasks_lose_their_key_and_keep_their_owner_on_postgres() {
     pool.close().await;
     drop_database(&name).await;
 }
+
+/// The hourly rollup stores one hour's sums. Two served rows of 1.5 billion
+/// tokens each fit a usage row, but their sum does not fit a 32-bit
+/// `integer`: before the counters were widened the aggregator's insert
+/// failed with "integer out of range" and the watermark never moved again.
+#[tokio::test]
+#[ignore = "needs POSTGRES_URL"]
+async fn an_hour_summing_past_32_bits_rolls_up_on_postgres() {
+    let (pool, name) = fresh().await;
+    let db = Db::Postgres(pool.clone());
+    schema::migrate(&db).await.expect("migrate");
+    for minute in ["05", "35"] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO usage_logs (api_key_id, team_id, model, provider_id, status, \
+             tokens_in, tokens_out, cost, latency_ms, ts) VALUES ('key-1', 'team-a', 'm', \
+             'p', 'success', 1500000000, 0, 0, 10, '2026-11-01 10:{minute}:00+00:00')"
+        )))
+        .execute(&pool)
+        .await
+        .expect("insert usage row");
+    }
+    let target = chrono::DateTime::parse_from_rfc3339("2026-11-01T12:00:00Z")
+        .expect("instant")
+        .with_timezone(&chrono::Utc);
+    einfachllm_core::stats::aggregator::run_until(&db, target)
+        .await
+        .expect("the hour rolls up");
+    let (requests, tokens_in): (i64, i64) = sqlx::query_as(
+        "SELECT requests, tokens_in FROM usage_rollup_hourly WHERE team_id = 'team-a'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("rollup row");
+    assert_eq!((requests, tokens_in), (2, 3_000_000_000));
+
+    // A WebAuthn signCount is unsigned 32-bit: the column must hold its
+    // whole range.
+    let sign_count: String = sqlx::query_scalar(
+        "SELECT data_type FROM information_schema.columns \
+         WHERE table_name = 'webauthn_credentials' AND column_name = 'sign_count'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("column");
+    assert_eq!(sign_count, "bigint");
+
+    pool.close().await;
+    drop_database(&name).await;
+}
