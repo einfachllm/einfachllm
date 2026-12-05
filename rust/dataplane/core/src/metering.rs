@@ -1000,14 +1000,16 @@ impl Meter {
     fn commit_and_forget(
         &self,
         events: &[UsageEvent],
-        flush_start_seq: Option<u64>,
+        flush_meta: Option<(u64, u64)>,
         touched_scopes: &[BudgetScope],
         deltas: &[crate::limits::cost::CommittedDelta],
     ) {
         let mut pending = self.pending.lock().expect("pending lock");
         if let Some(cache) = self.spend_cache.get() {
-            match flush_start_seq {
-                Some(start_seq) => cache.apply_committed_deltas(start_seq, deltas),
+            match flush_meta {
+                Some((flush_id, start_seq)) => {
+                    cache.apply_committed_deltas(flush_id, start_seq, deltas)
+                }
                 None => cache.invalidate_scopes(touched_scopes, deltas),
             }
         }
@@ -1147,7 +1149,7 @@ async fn reconcile(db: &Db, meter: &Meter, unconfirmed: &mut Vec<(String, Vec<Us
 /// every hot key on every flush and bumped its generation, which discards every
 /// fill in flight — under load the cache never warmed and each request re-ran
 /// the principal query.
-async fn after_commit(meter: &Meter, events: &[UsageEvent], flush_start_seq: Option<u64>) {
+async fn after_commit(meter: &Meter, events: &[UsageEvent], flush_meta: Option<(u64, u64)>) {
     let mut teams: Vec<String> = Vec::new();
     let mut orgs: Vec<String> = Vec::new();
     for event in events.iter().filter(|e| e.cost > 0.0) {
@@ -1205,7 +1207,7 @@ async fn after_commit(meter: &Meter, events: &[UsageEvent], flush_start_seq: Opt
     // Publish the cache update and drop pending spend under the same `pending`
     // lock that `over_locked` acquires, so admission never observes the torn
     // state where both the cache and `pending` carry the same batch.
-    meter.commit_and_forget(events, flush_start_seq, &touched_scopes, &deltas);
+    meter.commit_and_forget(events, flush_meta, &touched_scopes, &deltas);
     // The same touched scopes feed the budget-alert evaluator (`on_flush` on
     // the gateway's usage writer): spend moved, so a threshold may have been
     // crossed. Non-blocking — the evaluation itself happens on the alert
@@ -1292,7 +1294,12 @@ async fn flush(
     }
     match outcome {
         Ok(()) => {
-            after_commit(meter, &events, flush_guard.as_ref().map(|g| g.start_seq())).await;
+            after_commit(
+                meter,
+                &events,
+                flush_guard.as_ref().map(|g| (g.flush_id(), g.start_seq())),
+            )
+            .await;
         }
         Err(err) => {
             eprintln!(
@@ -1907,6 +1914,7 @@ mod tests {
                     },
                     spent: Some(0.4),
                     commit_seq: 0,
+                    ambiguous_flush_id: None,
                 }],
                 read_at: chrono::DateTime::UNIX_EPOCH,
             }],
@@ -2332,6 +2340,7 @@ mod tests {
                     },
                     spent: Some(0.0),
                     commit_seq: 0,
+                    ambiguous_flush_id: None,
                 }],
                 read_at: chrono::DateTime::UNIX_EPOCH,
             }],
@@ -2356,6 +2365,7 @@ mod tests {
                     },
                     spent: Some(0.0),
                     commit_seq: 0,
+                    ambiguous_flush_id: None,
                 }],
                 read_at: chrono::DateTime::UNIX_EPOCH,
             }],
@@ -2932,6 +2942,7 @@ mod tests {
                     },
                     spent: Some(90.0),
                     commit_seq: cache.commit_seq(),
+                    ambiguous_flush_id: None,
                 }],
                 read_at: now,
             }],
@@ -2944,6 +2955,7 @@ mod tests {
         // clears pending (0.0) while `retained` still carries spent = 90.0.
         let flush = cache.begin_flush();
         cache.apply_committed_deltas(
+            flush.flush_id(),
             flush.start_seq(),
             &[crate::limits::cost::CommittedDelta {
                 scope: team.clone(),
