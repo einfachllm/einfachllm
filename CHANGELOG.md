@@ -8,7 +8,7 @@ Until 1.0.0 the public API surface (OpenAI-compatible routes, admin API, YAML
 config schema) may change in a minor release; breaking changes are called out
 under **Changed** with a migration note.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-05
 
 ### Added
 - Response cache (#38): an opt-in, exact-match cache for
