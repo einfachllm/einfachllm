@@ -43,7 +43,7 @@ mappings on each team ([sso.md](sso.md#group-mappings-on-the-team)).
 
 ## `routing.providers`
 
-`providers` — a non-empty list of upstream endpoints.
+`providers` — a non-empty list of upstream endpoints. Which providers are supported and what each protocol serves: [Providers](providers.md).
 
 | Field | Type | Default | Notes |
 | --- | --- | --- | --- |

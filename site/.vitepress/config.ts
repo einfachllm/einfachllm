@@ -22,6 +22,7 @@ const referenceSidebar = [
     text: "Configure & govern",
     items: [
       { text: "Configuration", link: "/reference/configuration" },
+      { text: "Providers", link: "/reference/providers" },
       { text: "Database metadata", link: "/reference/database-metadata" },
       { text: "Secrets", link: "/reference/secrets" },
       { text: "Budgets and rate limits", link: "/reference/budgets-and-rate-limits" },

@@ -21,6 +21,7 @@ pub const LLMS_TXT: &str = r#"# einfachllm
 - [Quickstart](https://github.com/einfachllm/einfachllm/blob/main/docs/quickstart.md): install (local, Docker Compose, standalone), browser setup, first request
 - [Kubernetes deploy](https://github.com/einfachllm/einfachllm/blob/main/docs/deploy-kubernetes.md): Helm chart, external Postgres, HPA, Redis, tenancy sync
 - [Configuration](https://github.com/einfachllm/einfachllm/blob/main/docs/configuration.md): every configuration field + sovereignty rules
+- [Providers](https://github.com/einfachllm/einfachllm/blob/main/docs/providers.md): supported providers and protocols, per-protocol endpoint matrix, OpenAI-compatible and unsupported providers
 - [Database metadata](https://github.com/einfachllm/einfachllm/blob/main/docs/database-metadata.md): DB-owned providers/models/tenancy and cold-start YAML seed
 - [Secrets](https://github.com/einfachllm/einfachllm/blob/main/docs/secrets.md): `${ENV_VAR}`, encrypted DB credentials, local store, and secret managers
 - [Budgets & rate limits](https://github.com/einfachllm/einfachllm/blob/main/docs/budgets-and-rate-limits.md): budgets, RPM/TPM, limit policies, optional Redis sharing
