@@ -70,6 +70,24 @@
   --color-amber-600: #c79d00;
   --color-amber-700: #9a7a00;
   --color-sky-500: #9b9797;
+  /* Shades the pages use that no scheme defines on its own. Without these
+     aliases they kept Tailwind's stock light-theme values in every scheme:
+     a white-green "key created" box and an unreadable "active" chip on Dark
+     and Terminal. They follow the remapped ramp instead; warn text uses the
+     body ink, which reads on the amber tint in every scheme. */
+  --color-green-50: var(--color-green-100);
+  --color-green-300: var(--color-green-500);
+  --color-green-800: var(--color-green-700);
+  --color-emerald-100: var(--color-green-100);
+  --color-emerald-700: var(--color-green-700);
+  --color-red-50: var(--color-red-100);
+  --color-red-300: var(--color-red-500);
+  --color-amber-50: var(--color-amber-100);
+  --color-amber-200: var(--color-amber-500);
+  --color-amber-300: var(--color-amber-500);
+  --color-amber-800: var(--color-slate-800);
+  --color-blue-100: var(--color-slate-100);
+  --color-blue-700: var(--color-slate-700);
 
   /* Semantic overlay tokens: borders, hovers and muted ink as ink-with-alpha
      values so they read on paper, surface and tinted cards alike. These exist

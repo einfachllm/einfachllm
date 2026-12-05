@@ -138,7 +138,7 @@ function TopTable({
   if (dimension === "tools") {
     return (
       <Card>
-        <h2 className="mb-3 text-sm font-semibold capitalize">{t(TOP_TITLE_KEYS[dimension])}</h2>
+        <h2 className="mb-3 text-sm font-semibold">{t(TOP_TITLE_KEYS[dimension])}</h2>
         <QueryStatus query={q} quiet />
         {items.length === 0 ? (
           <p className="text-sm text-slate-500">
@@ -169,7 +169,7 @@ function TopTable({
   }
   return (
     <Card>
-      <h2 className="mb-3 text-sm font-semibold capitalize">{t(TOP_TITLE_KEYS[dimension])}</h2>
+      <h2 className="mb-3 text-sm font-semibold">{t(TOP_TITLE_KEYS[dimension])}</h2>
       <QueryStatus query={q} quiet />
       {items.length === 0 ? (
         <p className="text-sm text-slate-500">
@@ -722,7 +722,7 @@ export function Dashboard() {
         />
         <Kpi
           label={t("dashboard.kpiErrorRate")}
-          value={s ? `${(s.error_rate * 100).toFixed(1)}%` : "—"}
+          value={s && (s.requests || s.errors) ? `${(s.error_rate * 100).toFixed(1)}%` : "—"}
           delta={s && <Delta cur={s.error_rate} prev={p?.error_rate} invert points />}
         />
         <Kpi

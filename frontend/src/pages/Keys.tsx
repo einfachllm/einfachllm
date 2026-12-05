@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, ApiError, canWriteKey, type ApiKeyRow, type CreatedKey } from "../api";
@@ -37,7 +37,14 @@ const parseIps = (raw: string): string[] =>
     .map((s) => s.trim())
     .filter(Boolean);
 
-function CreateKeyForm({ onCreated }: { onCreated: (k: CreatedKey) => void }) {
+function CreateKeyForm({
+  onCreated,
+  onCancel,
+}: {
+  onCreated: (k: CreatedKey) => void;
+  /** Absent while the form is the page's only way forward (no key yet). */
+  onCancel?: () => void;
+}) {
   const t = useT();
   const qc = useQueryClient();
   const session = useQuery({ queryKey: ["session"], queryFn: api.session });
@@ -70,6 +77,16 @@ function CreateKeyForm({ onCreated }: { onCreated: (k: CreatedKey) => void }) {
     !teamInReach;
   const availableTeams = options.data?.teams ?? [];
   const eligibleUsers = options.data?.users ?? [];
+  // A choice of one is no choice: pre-fill it, so a small install (one team,
+  // one user) asks only for the key's name. Never overwrites a pick.
+  const onlyTeam = availableTeams.length === 1 ? availableTeams[0].id : "";
+  const onlyUser = eligibleUsers.length === 1 ? eligibleUsers[0].id : "";
+  useEffect(() => {
+    if (options.isFetching) return;
+    if (!form.team_id && onlyTeam) setForm((f) => (f.team_id ? f : { ...f, team_id: onlyTeam }));
+    else if (form.team_id && !selfService && !form.user_id && onlyUser)
+      setForm((f) => (f.user_id ? f : { ...f, user_id: onlyUser }));
+  }, [options.isFetching, onlyTeam, onlyUser, form.team_id, form.user_id, selfService]);
   // Model + alias names from the catalog (catalog:read — every minting role has it).
   const allModels = (catalog.data ?? []).map((m) => m.name);
   const toggleModel = (name: string) =>
@@ -407,6 +424,16 @@ function CreateKeyForm({ onCreated }: { onCreated: (k: CreatedKey) => void }) {
           <Button type="submit" disabled={!ready || create.isPending}>
             {create.isPending ? t("keys.creating") : t("keys.create")}
           </Button>
+          {onCancel && (
+            <button
+              type="button"
+              className="text-sm text-slate-500 hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
+              onClick={onCancel}
+              disabled={create.isPending}
+            >
+              {t("common.cancel")}
+            </button>
+          )}
           {create.isError && (
             <span className="text-sm text-red-600">
               {create.error instanceof ApiError ? create.error.message : t("common.failed")}
@@ -571,6 +598,9 @@ export function Keys() {
   const [filter, setFilter] = useUrlText("q", { delayMs: 200 });
   const [secret, setSecret] = useState<CreatedKey | null>(null);
   const [rotating, setRotating] = useState<string | null>(null);
+  // The mint form opens on demand, like every other "+ new" on the console;
+  // with no key at all it is the page's next step and stays open.
+  const [creating, setCreating] = useState(false);
   const now = Date.now();
   const filters = keyFilters(now);
   const [view, setView] = useQuickFilter(filters);
@@ -583,6 +613,7 @@ export function Keys() {
       k.user_label.toLowerCase().includes(q),
   );
   const shown = matching.filter(filters[view]);
+  const showCreate = hasWriteReach && (creating || (keys.isSuccess && allKeys.length === 0));
   const activeCount = allKeys.filter(filters.active).length;
   const expiringCount = allKeys.filter(filters.expiring).length;
   const revoke = useMutation({
@@ -606,7 +637,15 @@ export function Keys() {
 
   return (
     <div className="space-y-6">
-      {hasWriteReach && <CreateKeyForm onCreated={setSecret} />}
+      {showCreate && (
+        <CreateKeyForm
+          onCreated={(k) => {
+            setSecret(k);
+            setCreating(false);
+          }}
+          onCancel={allKeys.length > 0 ? () => setCreating(false) : undefined}
+        />
+      )}
       {secret && <CreatedKeyBanner created={secret} onDismiss={() => setSecret(null)} />}
 
       {keys.isSuccess && allKeys.length > 0 && (
@@ -634,12 +673,19 @@ export function Keys() {
               </span>
             )}
           </div>
-          <div className="w-56">
-            <Input
-              placeholder={t("keys.filterPlaceholder")}
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            />
+          <div className="flex items-center gap-2">
+            {hasWriteReach && !showCreate && (
+              <Button className="px-3 py-1 text-xs" onClick={() => setCreating(true)}>
+                {t("keys.newKeyBtn")}
+              </Button>
+            )}
+            <div className="w-56">
+              <Input
+                placeholder={t("keys.filterPlaceholder")}
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              />
+            </div>
           </div>
         </div>
         <QuickFilters

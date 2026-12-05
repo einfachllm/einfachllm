@@ -404,6 +404,15 @@ function Sidebar({
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState<Set<string>>(readCollapsed);
   const [query, setQuery] = useState("");
+  const navRef = useRef<HTMLElement | null>(null);
+  // Keep the current page's entry in view: on a short window the last group
+  // (Settings, Config) sits below the rail's fold, and a highlighted entry
+  // nobody can see does not say where you are.
+  useEffect(() => {
+    navRef.current
+      ?.querySelector<HTMLElement>('[aria-current="page"]')
+      ?.scrollIntoView({ block: "nearest" });
+  }, [pathname]);
   const toggleGroup = (key: string) =>
     setCollapsed((prev) => {
       const next = new Set(prev);
@@ -520,10 +529,11 @@ function Sidebar({
         </div>
       </div>
       {/* Only the destinations scroll: the mark, the search and the identity
-          block stay put. The bar is suppressed because at 900px height nothing
-          overflows; the fade marks the cut on shorter windows. */}
+          block stay put. The bar is suppressed; the fade marks the cut when the
+          window is too short for every group. */}
       <div className="relative min-h-0 flex-1">
         <nav
+          ref={navRef}
           className="nav-scroll h-full space-y-2 overflow-y-auto px-3 pb-6"
           aria-label={t("shell.navigation")}
         >
@@ -571,7 +581,7 @@ function Sidebar({
                           if (isOverlayViewport()) onClose();
                         }}
                         className={
-                          "nav-link flex h-7 items-center gap-2 rounded-sm px-2 text-[13.5px] " +
+                          "nav-link flex h-7 scroll-my-8 items-center gap-2 rounded-sm px-2 text-[13.5px] " +
                           (active
                             ? "bg-accent-100 font-semibold text-accent-800"
                             : "hover:bg-hover")
