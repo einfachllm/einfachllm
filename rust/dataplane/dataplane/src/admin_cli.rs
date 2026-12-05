@@ -1365,7 +1365,9 @@ fn resolves_as_other_type(s: &str) -> bool {
         && date[1].len() == 2
         && date[1].chars().all(|c| c.is_ascii_digit())
         && date[2].len() >= 2
-        && date[2][..2].chars().all(|c| c.is_ascii_digit())
+        // Bytes, not a `[..2]` slice: a multi-byte character there would
+        // panic the slice, and no byte of one is an ASCII digit.
+        && date[2].as_bytes()[..2].iter().all(u8::is_ascii_digit)
         && (date[2].len() == 2 || matches!(date[2].as_bytes()[2], b'T' | b't' | b' '))
 }
 
@@ -2724,6 +2726,25 @@ users:
         assert_eq!(
             dump_yaml(&list),
             "k:\n- 'yes'\n- 'no'\n- '123'\n- '1.5'\n- 'null'\n- '~'\n- 'a: b'\n- '#x'\n- ' lead'\n- 'trail '\n- -dash\n- '*star'\n- '&amp'\n- '@at'\n- 'on'\n- 'True'\n- '2024-01-30'\n- plain text\n- x:y\n- 'a #b'\n- it's\n- say \"hi\"\n- über\n- 'multi\n\n  line'\n- 1e3\n- '0x1f'\n- '[a]'\n- '{b}'\n- 'key: '\n- a,b\n- ?q\n- '!bang'\n- '|pipe'\n- '>gt'\n- '%pct'\n- '`tick'\n- '''quoted'''\n- --\n- '-'\n"
+        );
+    }
+
+    /// A date-shaped value whose day part holds a multi-byte character is
+    /// not a timestamp, and judging it must not slice through the character.
+    #[test]
+    fn dump_yaml_judges_non_ascii_date_shapes_without_panicking() {
+        let list = Yaml::Dict(vec![(
+            Yaml::Str("k".into()),
+            Yaml::List(
+                ["2026-01-1é", "2026-01-é", "2026-01-01"]
+                    .iter()
+                    .map(|s| Yaml::Str((*s).to_owned()))
+                    .collect(),
+            ),
+        )]);
+        assert_eq!(
+            dump_yaml(&list),
+            "k:\n- 2026-01-1é\n- 2026-01-é\n- '2026-01-01'\n"
         );
     }
 

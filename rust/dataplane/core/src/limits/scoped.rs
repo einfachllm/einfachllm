@@ -744,8 +744,9 @@ impl ScopedLimiter {
 
     /// Settle every scope's TPM after the response with the correction to
     /// what admission reserved (`(actual - reserve).max(0)`: a generous
-    /// estimate is not refunded). Order is the gateway's: key, member, team,
-    /// provider, model — note provider *before* model here, unlike the check.
+    /// estimate is not refunded; the caller computes it). Order: member,
+    /// team, org, provider, model — a key carries no limits of its own, and
+    /// the provider scope, checked apart in `check_provider`, settles here.
     pub async fn record_tokens(
         &self,
         catalog: &PolicyCatalog,
@@ -795,7 +796,7 @@ impl ScopedLimiter {
     /// Settle every scope's `successful_rpm` after a response was relayed to
     /// its end, one request each. A soft ceiling is check-only at admission,
     /// so this is where the debt is taken; the same fire-and-forget as the
-    /// token settlement. Order is `record_tokens`'s: key, member, team,
+    /// token settlement. Order is `record_tokens`'s: member, team, org,
     /// provider, model.
     pub async fn record_success(
         &self,

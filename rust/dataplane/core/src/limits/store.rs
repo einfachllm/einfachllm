@@ -58,8 +58,10 @@ impl Check {
     /// A soft check that reserves an estimate: verified like `soft` — one
     /// token is enough, so a single request whose estimate dwarfs the limit
     /// still passes an idle bucket — but it takes the estimate out of the
-    /// bucket now. The settlement then applies only `actual - reserve`,
-    /// which is negative whenever the estimate was generous. That is what
+    /// bucket now. The settlement then applies only what the request cost
+    /// beyond the reserve, `(actual - reserve).max(0)` — a generous estimate
+    /// is never refunded, because the debt clamp can have truncated the
+    /// consume (see `precheck` in the binary's `proxy.rs`). That is what
     /// bounds a concurrent burst: the second of two simultaneous requests
     /// reads a bucket the first has already drawn on.
     pub fn reserving(
