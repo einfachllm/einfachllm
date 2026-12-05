@@ -4,7 +4,7 @@ description: Sovereign EU-first OpenAI-compatible LLM gateway
 type: application
 # Chart version (SemVer), independent of the app version below.
 version: 0.2.3
-appVersion: "0.3.0"
+appVersion: "0.4.0"
 license: AGPL-3.0-only
 dependencies:
   - name: postgresql
