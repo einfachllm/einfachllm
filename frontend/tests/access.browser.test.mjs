@@ -485,6 +485,36 @@ test("key issuance excludes disabled owners and failed revocation stays visible"
   assert.deepEqual(f.errors, []);
 });
 
+test("a key being minted cannot be cancelled away", { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  await f.open("/keys");
+  await openKeyForm(f);
+  await f.page.getByRole("combobox", { name: "Team", exact: true }).selectOption("team-a");
+  await f.page.getByRole("combobox", { name: "User", exact: true }).selectOption("alice");
+  await f.page.getByRole("textbox", { name: "Key name", exact: true }).fill("Held key");
+  const cancel = f.page.getByRole("button", { name: "cancel", exact: true });
+  assert.ok(!(await cancel.isDisabled()), "cancel works before submitting");
+  // Hold the mint so the form is observed while it is in flight.
+  let release;
+  const held = new Promise(done => { release = done; });
+  await f.page.route("**/admin/keys", async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await held;
+    await route.fallback();
+  });
+  await f.page.getByRole("button", { name: "Create key", exact: true }).click();
+  await f.page.getByRole("button", { name: "Creating…", exact: true }).waitFor();
+  assert.ok(await cancel.isDisabled(), "cancel is off while the mint is in flight");
+  await Promise.all([
+    f.page.waitForResponse(response => response.url().endsWith("/admin/keys") && response.request().method() === "POST"),
+    release(),
+  ]);
+  // The one-time secret reaches the page and the form closes.
+  await f.page.getByRole("button", { name: "Copy", exact: true }).waitFor();
+  assert.equal(await cancel.count(), 0);
+  assert.deepEqual(f.errors, []);
+});
+
 test("own key writers can read other keys without receiving their write controls", { timeout: 30_000 }, async t => {
   const f = await fixture(t, { "keys:read": "all", "keys:write": "own", "tenancy:read": "all", "catalog:read": "all" });
   f.state.keys.push({ ...key, id: "other-key", name: "Other person's key", user_id: "someone-else" });

@@ -425,7 +425,12 @@ function CreateKeyForm({
             {create.isPending ? t("keys.creating") : t("keys.create")}
           </Button>
           {onCancel && (
-            <button type="button" className="text-sm text-slate-500 hover:underline" onClick={onCancel}>
+            <button
+              type="button"
+              className="text-sm text-slate-500 hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
+              onClick={onCancel}
+              disabled={create.isPending}
+            >
               {t("common.cancel")}
             </button>
           )}
