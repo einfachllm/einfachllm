@@ -114,7 +114,7 @@ export const de: Record<MessageKey, string> = {
   "login.catalog.summary":
     "{n} Modelle · {eu} davon in der EU oder lokal verarbeitet",
   "login.catalog.intro":
-    "Ein OpenAI-kompatibler Endpunkt für alle Modelle unten — mit den Budgets, Limits und Datenresidenz-Regeln Ihrer Organisation. Melden Sie sich an, um einen API-Key zu erhalten oder die Modelle im Playground zu testen.",
+    "Ein OpenAI-kompatibler Endpunkt für alle Modelle unten — mit den Budgets, Limits und Datenresidenz-Regeln deiner Organisation. Melde dich an, um einen API-Key zu erhalten oder die Modelle im Playground zu testen.",
   "login.catalog.statModels": "Modelle",
   "login.catalog.statEu": "in der EU oder lokal",
   "login.catalog.statAliases": "geroutete Aliase",
@@ -467,7 +467,7 @@ export const de: Record<MessageKey, string> = {
     "Starte ein neues Gespräch, um die Modellauswahl zu ändern.",
   "playground.mcpEnable": "MCP-Tools verwenden (optional)",
   "playground.mcpHint":
-    "Bietet dem Modell die MCP-Tools des Gateways an und führt seine Aufrufe über /mcp mit diesem API-Schlüssel aus — dessen MCP-Einschränkungen, Limits und Budgets gelten. Nur Ihre ausgewählten Tools dürfen laufen; destruktive Aufrufe / Aufrufe mit hohem Risiko brauchen Ihre Bestätigung. Das Modell muss Tool-Calling unterstützen.",
+    "Bietet dem Modell die MCP-Tools des Gateways an und führt seine Aufrufe über /mcp mit diesem API-Schlüssel aus — dessen MCP-Einschränkungen, Limits und Budgets gelten. Nur deine ausgewählten Tools dürfen laufen; destruktive Aufrufe / Aufrufe mit hohem Risiko brauchen deine Bestätigung. Das Modell muss Tool-Calling unterstützen.",
   "playground.mcpLoad": "Tools laden",
   "playground.mcpLoadFailed": "Die MCP-Tools konnten nicht geladen werden.",
   "playground.mcpNoTools":
@@ -486,15 +486,15 @@ export const de: Record<MessageKey, string> = {
     "Abgebrochen: Das Modell hat wiederholt Tools aufgerufen, ohne zu antworten.",
   "playground.mcpHighRisk": "hohes Risiko",
   "playground.mcpHighRiskHint":
-    "Destruktives Tool / hohes Risiko: Jeder Aufruf braucht Ihre ausdrückliche Bestätigung, bevor er ausgeführt wird.",
+    "Destruktives Tool / hohes Risiko: Jeder Aufruf braucht deine ausdrückliche Bestätigung, bevor er ausgeführt wird.",
   "playground.mcpAwaitingConfirm": "wartet auf Bestätigung",
   "playground.mcpConfirmTitle": "Destruktiven Tool-Aufruf bestätigen",
   "playground.mcpConfirmText":
-    "Das Modell möchte {name} ausführen. Dieses Tool ist als destruktiv / mit hohem Risiko markiert und läuft nur mit Ihrer ausdrücklichen Zustimmung. Prüfen Sie die Argumente unten.",
+    "Das Modell möchte {name} ausführen. Dieses Tool ist als destruktiv / mit hohem Risiko markiert und läuft nur mit deiner ausdrücklichen Zustimmung. Prüfe die Argumente unten.",
   "playground.mcpConfirmRun": "Tool ausführen",
   "playground.mcpConfirmDecline": "Ablehnen",
   "playground.mcpRefusedNotSelected":
-    "Nicht ausgeführt: {name} gehört nicht zu Ihren ausgewählten MCP-Tools. Nur ausgewählte Tools dürfen laufen.",
+    "Nicht ausgeführt: {name} gehört nicht zu deinen ausgewählten MCP-Tools. Nur ausgewählte Tools dürfen laufen.",
   "playground.mcpRefusedNotConfirmed":
     "Nicht ausgeführt: Der destruktive Tool-Aufruf {name} wurde nicht bestätigt.",
   "playground.keyboardHint":
@@ -839,9 +839,9 @@ export const de: Record<MessageKey, string> = {
     "First-Start-Seed für eine leere Datenbank: Routing, Orgs/Teams, SSO-Gruppenzuordnungen und Limit-Policies. " +
     "Kein Backup — ausgestellte Schlüssel, Verbrauch und Logs sind ausgeschlossen; Benutzer kommen über SSO zurück.",
   "configWrite.disabled":
-    "Das Bearbeiten der Konfiguration ist für diese Installation abgeschaltet (EINFACHLLM_CONFIG_EDITOR=off). Bitten Sie Ihren Administrator, das Bearbeiten der Metadaten zu aktivieren.",
+    "Das Bearbeiten der Konfiguration ist für diese Installation abgeschaltet (EINFACHLLM_CONFIG_EDITOR=off). Bitte deinen Administrator, das Bearbeiten der Metadaten zu aktivieren.",
   "configWrite.kubernetes":
-    "Im Cluster ist das Bearbeiten aus: Die Konfiguration kommt aus einer ConfigMap, die aus Git erzeugt wird — eine Änderung hier würde beim nächsten Sync zurückgesetzt. Committen Sie sie stattdessen in Ihr Repository.",
+    "Im Cluster ist das Bearbeiten aus: Die Konfiguration kommt aus einer ConfigMap, die aus Git erzeugt wird — eine Änderung hier würde beim nächsten Sync zurückgesetzt. Committe sie stattdessen in dein Repository.",
   "configWrite.readOnly":
     "Das Konfigurationsverzeichnis ist schreibgeschützt (GitOps / :ro-Mount). Änderungen laufen über Git.",
   "models.edit": "bearbeiten",
@@ -1214,7 +1214,7 @@ export const de: Record<MessageKey, string> = {
   "mcp.tools.refresh": "Discovery aktualisieren",
   "mcp.tools.refreshing": "Discovery läuft…",
   "mcp.tools.empty":
-    "Noch keine Tools im Katalog — aktualisieren Sie, um die tools/list des Upstreams abzurufen.",
+    "Noch keine Tools im Katalog — aktualisiere, um die tools/list des Upstreams abzurufen.",
   "mcp.tools.upstreamDown":
     "Der Upstream hat nicht geantwortet; der Katalog wird ohne Live-Beschreibungen angezeigt.",
   "mcp.tools.filter.all": "alle Status",
@@ -1296,7 +1296,7 @@ export const de: Record<MessageKey, string> = {
   "orgs.deleteBtn": "löschen",
   "orgs.deleteTitle": "Diese Organisation löschen",
   "orgs.deleteConfirm": "Organisation {id} löschen? Sie darf keine Teams und keine Benutzer mehr enthalten.",
-  "orgs.none": "Noch keine Organisationen. Legen Sie die erste an — jedes Team und jeder Benutzer braucht eine.",
+  "orgs.none": "Noch keine Organisationen. Lege die erste an — jedes Team und jeder Benutzer braucht eine.",
   "orgs.noMatch": "Keine Organisationen entsprechen dem Filter.",
   "orgs.filterPlaceholder": "Organisationen filtern…",
   "orgs.openTitle": "Organisation {name} öffnen",
@@ -1590,17 +1590,17 @@ export const de: Record<MessageKey, string> = {
   "users.inviteBtn": "einladen",
   "invite.title": "Passwort festlegen",
   "invite.hint":
-    "Legen Sie das Passwort für „{user}“ fest. Dieser Link ist gültig bis {at}.",
+    "Lege das Passwort für „{user}“ fest. Dieser Link ist gültig bis {at}.",
   "invite.username": "Benutzername",
   "invite.password": "neues Passwort (mindestens 12 Zeichen)",
   "invite.confirm": "Passwort wiederholen",
   "invite.mismatch": "Die Passwörter stimmen nicht überein.",
   "invite.submit": "Passwort festlegen",
   "invite.done":
-    "Ihr Passwort ist gesetzt. Melden Sie sich mit dem Benutzernamen „{user}“ an.",
+    "Dein Passwort ist gesetzt. Melde dich mit dem Benutzernamen „{user}“ an.",
   "invite.toLogin": "Zur Anmeldung",
   "invite.invalid":
-    "Dieser Einladungslink ist ungültig oder abgelaufen. Bitten Sie Ihre Administration um einen neuen.",
+    "Dieser Einladungslink ist ungültig oder abgelaufen. Bitte deine Administration um einen neuen.",
   "users.inviteBtnTitle":
     "Einen Link erstellen, mit dem der Benutzer sein Passwort selbst festlegt",
   "users.invite.sendTo": "zusätzlich an {email} senden",
@@ -1611,7 +1611,7 @@ export const de: Record<MessageKey, string> = {
   "users.invite.link": "Einladungslink",
   "users.invite.sent": "An {email} gesendet.",
   "users.invite.copyHint":
-    "Geben Sie diesen Link an den Benutzer weiter — er wird nur jetzt angezeigt.",
+    "Gib diesen Link an den Benutzer weiter — er wird nur jetzt angezeigt.",
   "users.invite.expires": "Gültig bis {at}.",
   "users.noMatch": "Keine Benutzer entsprechen dem Filter.",
   "users.none": "Noch keine Benutzer.",
@@ -1873,7 +1873,7 @@ export const de: Record<MessageKey, string> = {
   "cache.purged": "{n} gespeicherte Antworten entfernt.",
   "keyDetail.cache": "Antwort-Cache",
   "keyDetail.cacheHint":
-    "Ohne Zuweisung gilt die Cache-Richtlinie des Teams. Wählen Sie \"aus\" für Anwendungen, deren Prompts personenbezogene Daten enthalten.",
+    "Ohne Zuweisung gilt die Cache-Richtlinie des Teams. Wähle \"aus\" für Anwendungen, deren Prompts personenbezogene Daten enthalten.",
   "policies.toolIntro":
     "Benannte, versionierte Regeln dafür, wer welche freigegebenen MCP-Tools aufrufen darf. Org- und Team-Zuweisungen sind Obergrenzen — jede muss einen Aufruf erlauben; Key, Benutzer oder der Bereichs-Standard liefern die persönliche Ebene (erste Übereinstimmung gewinnt). Deny schlägt Allow; ein fehlender Abschnitt schränkt nichts ein, eine leere Allow-Liste erlaubt nichts. Speichern schreibt einen Entwurf; Aktivieren tauscht die ausgelieferte Version.",
   "policies.th.rules": "Regeln",
@@ -2081,11 +2081,11 @@ export const de: Record<MessageKey, string> = {
   "monitoring.loadError": "Daten konnten nicht geladen werden.",
   "monitoring.stale": "Zuvor geladene Daten sind möglicherweise veraltet.",
   "audit.exportScope":
-    "Exporte enthalten alle aufbewahrten Ereignisse innerhalb Ihrer Berechtigungen. Akteur- und Aktionsfilter gelten nur für diese Tabelle.",
+    "Exporte enthalten alle aufbewahrten Ereignisse innerhalb deiner Berechtigungen. Akteur- und Aktionsfilter gelten nur für diese Tabelle.",
   "audit.integrity": "Audit-Integrität",
   "audit.verify": "Integrität prüfen",
   "audit.integrityHint":
-    "Prüft die aufbewahrte Hashkette. Entfernte Historie lässt sich nur anhand eines externen Archivs prüfen. Bewahren Sie den Endhash extern auf, um spätere Kürzungen am Ende oder Änderungen der aufgezeichneten Kette erkennen zu können.",
+    "Prüft die aufbewahrte Hashkette. Entfernte Historie lässt sich nur anhand eines externen Archivs prüfen. Bewahre den Endhash extern auf, um spätere Kürzungen am Ende oder Änderungen der aufgezeichneten Kette erkennen zu können.",
   "audit.verified": "{n} verkettete Ereignisse geprüft.",
   "audit.broken": "Integritätsprüfung bei Ereignis {id} fehlgeschlagen.",
   "audit.unverifiable":
@@ -2548,7 +2548,7 @@ export const de: Record<MessageKey, string> = {
   "governance.structure.usersWithoutTeam": "Benutzer ohne Team: {count}",
   "governance.structure.expand": "{name} aufklappen",
   "governance.structure.collapse": "{name} zuklappen",
-  "governance.structure.empty": "Noch keine Organisationen — legen Sie eine an, um Teams und Benutzer zu strukturieren.",
+  "governance.structure.empty": "Noch keine Organisationen — lege eine an, um Teams und Benutzer zu strukturieren.",
   "governance.structure.openOrg": "Organisation {name} öffnen",
   "governance.users.total.one": "Benutzer",
   "governance.users.total.other": "Benutzer",
