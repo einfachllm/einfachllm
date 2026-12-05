@@ -951,7 +951,7 @@ export const en = {
   "settings.map.legend": "Square: identity and sign-in. Circle: a destination or sink. Diamond: agents. Dashed: not set up. Click a node to open where it is configured.",
   "settings.map.loadFailed": "The integration map could not read the active config.",
   "settings.everythingElse":
-    "SSO, SCIM, roles, guardrails and telemetry exporters are stored in the database: view them on the Config page, change them with einfachllm admin config-edit.",
+    "SSO, SCIM, roles, guardrails and telemetry exporters are stored in the database: view them on the Config page, change them with einfachllm admin config-edit metadata.json.",
   "settings.currency": "Currency",
   "settings.currencyHelp":
     "A label for prices, costs and budgets. Nothing is converted, so model prices must already be in this currency.",
@@ -1701,7 +1701,7 @@ export const en = {
   "policies.th.attachedTo": "attached to",
   "policies.unused": "unused",
   "policies.guardrailIntro":
-    "Content guardrail pipelines, with the teams attached to each. A team's assignment overrides the default; change definitions with einfachllm admin config-edit.",
+    "Content guardrail pipelines, with the teams attached to each. A team's assignment overrides the default; change definitions with einfachllm admin config-edit metadata.json.",
   "policies.noGuardrails": "No guardrail policies defined.",
   "policies.th.steps": "steps",
   "policies.guardrailEmpty": "no steps — explicit opt-out",
@@ -1709,7 +1709,7 @@ export const en = {
   "policies.guardrailHasKey": "api key set",
   "policies.accessTitle": "Access matrix",
   "policies.accessIntro":
-    "Effective role → permission grants. Builtin roles are fixed; custom roles live under access.custom_roles — change them with einfachllm admin config-edit.",
+    "Effective role → permission grants. Builtin roles are fixed; custom roles live under access.custom_roles — change them with einfachllm admin config-edit metadata.json.",
   "policies.noData": "No data.",
   "policies.th.permission": "permission",
   "policies.scope.all": "all",

@@ -966,7 +966,7 @@ export const de: Record<MessageKey, string> = {
   "settings.map.legend": "Quadrat: Identität und Anmeldung. Kreis: Ziel oder Empfänger. Raute: Agenten. Gestrichelt: nicht eingerichtet. Ein Klick auf einen Knoten öffnet die Stelle, wo er konfiguriert wird.",
   "settings.map.loadFailed": "Die Integrationskarte konnte die aktive Konfiguration nicht lesen.",
   "settings.everythingElse":
-    "SSO, SCIM, Rollen, Guardrails und Telemetrie-Exporter liegen in der Datenbank: ansehen auf der Config-Seite, ändern mit einfachllm admin config-edit.",
+    "SSO, SCIM, Rollen, Guardrails und Telemetrie-Exporter liegen in der Datenbank: ansehen auf der Config-Seite, ändern mit einfachllm admin config-edit metadata.json.",
   "settings.currency": "Währung",
   "settings.currencyHelp":
     "Ein Etikett für Preise, Kosten und Budgets. Es wird nichts umgerechnet, die Modellpreise müssen also bereits in dieser Währung stehen.",
@@ -1722,7 +1722,7 @@ export const de: Record<MessageKey, string> = {
   "policies.th.attachedTo": "zugewiesen an",
   "policies.unused": "nicht verwendet",
   "policies.guardrailIntro":
-    "Guardrail-Pipelines mit den Teams, die sie verwenden. Eine Team-Zuordnung überschreibt die Standard-Policy; Definitionen ändern mit einfachllm admin config-edit.",
+    "Guardrail-Pipelines mit den Teams, die sie verwenden. Eine Team-Zuordnung überschreibt die Standard-Policy; Definitionen ändern mit einfachllm admin config-edit metadata.json.",
   "policies.noGuardrails": "Keine Guardrail-Policies definiert.",
   "policies.th.steps": "Schritte",
   "policies.guardrailEmpty": "keine Schritte — explizites Opt-out",
@@ -1730,7 +1730,7 @@ export const de: Record<MessageKey, string> = {
   "policies.guardrailHasKey": "API-Key gesetzt",
   "policies.accessTitle": "Zugriffsmatrix",
   "policies.accessIntro":
-    "Effektive Rolle → Berechtigungs-Zuweisungen. Eingebaute Rollen sind fest; eigene Rollen liegen unter access.custom_roles — ändern mit einfachllm admin config-edit.",
+    "Effektive Rolle → Berechtigungs-Zuweisungen. Eingebaute Rollen sind fest; eigene Rollen liegen unter access.custom_roles — ändern mit einfachllm admin config-edit metadata.json.",
   "policies.noData": "Keine Daten.",
   "policies.th.permission": "Berechtigung",
   "policies.scope.all": "alle",
