@@ -85,12 +85,13 @@ Metrics (attributes: `model`, `provider`, `protocol`, `team`, `status`):
 | `einfachllm_sink_queue_depth` (`sink`) | gauge — background-sink queue fill |
 | `einfachllm_sink_dropped_total` (`sink`) | counter — items this sink lost: rejected by a full or closed queue, abandoned by a flush that exhausted its retries, or rejected by an exporter delivery. Shutdown-drain timeouts are logged but are not added to this counter |
 | `einfachllm_stranded_spend` | gauge — billed cost (in `runtime.currency`, default EUR) counted against the lifetime budgets that no `usage_logs` row will ever carry: a flush that failed permanently, or an event a full or closed queue dropped before any flush saw it. Non-zero means the ledger and the budgets have diverged on this pod. These causes also bump `einfachllm_sink_dropped_total{sink="usage"}` (which does not tell them apart); queue failures additionally log at every power of two |
+| `einfachllm_budget_spend_cache_total` (`result`: `hit`/`miss`/`coalesced`/`stale_fallback`/`unread`) | counter — per-pod budget spend cache lookups (`runtime.caches.budget_spend_ttl_seconds`): fresh cache hits, DB-fetched misses, singleflight-coalesced waiters, stale D8 fallbacks (including error-cooldown hits), and unread DB failures judged on local spend alone |
 
-The two response-cache rows and the last three rows are **Prometheus-only**:
+The two response-cache rows and the last four rows are **Prometheus-only**:
 the OTLP exporter defines ten instruments (`dataplane/src/otel.rs`) and
-neither the response-cache counters, the sink series nor
-`einfachllm_stranded_spend` is among them, so an OTLP-only deployment cannot
-alert on any of them.
+neither the response-cache counters, the sink series,
+`einfachllm_stranded_spend` nor `einfachllm_budget_spend_cache_total` is among
+them, so an OTLP-only deployment cannot alert on any of them.
 
 Six sinks report: `sink="usage"` (the write-behind usage meter),
 `sink="audit_logs"` and `sink="inference_audit"`, plus — only when

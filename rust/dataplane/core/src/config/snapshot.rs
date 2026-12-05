@@ -476,6 +476,10 @@ fn default_email_claim() -> String {
     "email".to_owned()
 }
 
+fn default_budget_spend_cache_ttl() -> f64 {
+    5.0
+}
+
 fn default_redis_timeout() -> f64 {
     0.25
 }
@@ -531,6 +535,10 @@ pub struct DpConfig {
     /// instant) is cached per pod (`settings.admin_principal_cache_ttl_seconds`);
     /// 0 disables the cache.
     pub admin_principal_cache_ttl_secs: f64,
+    /// How long a budget scope's DB spend reading is cached per pod
+    /// (`settings.budget_spend_cache_ttl_seconds`); 0 disables the TTL cache.
+    #[serde(default = "default_budget_spend_cache_ttl")]
+    pub budget_spend_cache_ttl_secs: f64,
     /// Shared rate-limit buckets: with a URL set every limiter meters through
     /// Redis, so a configured limit means one number across every replica —
     /// including during a rolling upgrade. Unset =
@@ -949,6 +957,10 @@ impl DpConfig {
             (
                 self.admin_principal_cache_ttl_secs,
                 "admin_principal_cache_ttl_secs",
+            ),
+            (
+                self.budget_spend_cache_ttl_secs,
+                "budget_spend_cache_ttl_secs",
             ),
             (self.budget_hold_secs, "budget_hold_secs"),
             (

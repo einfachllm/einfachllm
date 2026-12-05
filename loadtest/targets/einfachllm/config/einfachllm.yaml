@@ -59,6 +59,13 @@ routing:
       upstream_model: fake-fast
       input_price: 0.10
       output_price: 0.20
+    # The fast profile behind a high-ceiling budget policy (Scenario 09).
+    - name: fake-budgeted
+      provider: fake
+      upstream_model: fake-fast
+      input_price: 0.10
+      output_price: 0.20
+      budget_policy: budget-hotpath
 
   aliases:
     # Every fifth request on the first target fails; the gateway must fall
@@ -86,6 +93,12 @@ governance:
   model_rate_limits:
     fake-limited:
       total: 600
+  # Scenario 09: active rolling + calendar budget windows on fake-budgeted.
+  budget_policies:
+    budget-hotpath:
+      windows:
+        - { amount: 100000.0, period: day }
+        - { amount: 1000000.0, period: calendar_month }
 
 observability:
   # Every successful /v1 answer carries `Server-Timing: gateway;dur=…,

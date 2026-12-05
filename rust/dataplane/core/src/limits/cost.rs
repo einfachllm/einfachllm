@@ -249,25 +249,169 @@ impl BudgetReading {
     }
 }
 
-/// The last successfully read spend per `(scope, period, window anchor)`.
+/// Snapshot of [`SpendCache`] lookup outcomes for Prometheus exposition and
+/// tests. Every budget window evaluation increments exactly one counter.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SpendCacheStats {
+    /// Served fresh from the in-memory TTL cache (0 DB queries).
+    pub hits: u64,
+    /// Cache miss/expiry that executed a DB query and succeeded.
+    pub misses: u64,
+    /// Waited on an in-flight singleflight DB query that succeeded (0 extra DB queries).
+    pub coalesced: u64,
+    /// DB query failed (or in error cooldown) and served the last known cached spend.
+    pub stale_fallbacks: u64,
+    /// DB query failed with no last known spend (judged on local spend alone).
+    pub unread_reads: u64,
+}
+
+type CacheKey = (BudgetScope, Period, i64);
+
+/// Maximum cached `(scope, period, anchor)` entries per pod before stale and
+/// oldest entries are evicted.
+const SPEND_CACHE_MAX_ENTRIES: usize = 50_000;
+
+/// Maximum error-fallback cooldown so a DB outage does not trigger a retry
+/// storm on every request while still recovering promptly when Postgres returns.
+const ERROR_COOLDOWN_MAX: std::time::Duration = std::time::Duration::from_secs(1);
+
+#[derive(Clone, Copy, Debug)]
+struct CacheEntry {
+    /// Last successfully fetched spend, plus any locally committed flush deltas
+    /// applied since `fetched_at`.
+    spent: f64,
+    /// When `spent` was last fetched from the database.
+    fetched_at: std::time::Instant,
+    /// When a refresh failed while this entry was stale, serve `spent` without
+    /// re-querying until `retry_after`.
+    retry_after: Option<std::time::Instant>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum FlightOutcome {
+    Ok(f64),
+    Stale(f64),
+    Unread,
+}
+
+struct InFlight {
+    tx: tokio::sync::watch::Sender<Option<FlightOutcome>>,
+    /// Locally committed spend deltas applied while this DB fetch was in
+    /// flight, so a query that started before a flush cannot overwrite the
+    /// flushed delta with a stale pre-commit sum.
+    committed_during_flight: f64,
+    baseline_spent: Option<f64>,
+}
+
+impl std::fmt::Debug for InFlight {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InFlight")
+            .field("committed_during_flight", &self.committed_during_flight)
+            .field("baseline_spent", &self.baseline_spent)
+            .finish()
+    }
+}
+
+#[derive(Debug, Default)]
+struct CacheState {
+    seen: std::collections::HashMap<CacheKey, CacheEntry>,
+    in_flight: std::collections::HashMap<CacheKey, InFlight>,
+}
+
+/// Removes an in-flight singleflight entry if the leader future is dropped
+/// (cancelled or timed out) before publishing its outcome, so waiters wake up
+/// immediately and never hang.
+struct FlightGuard<'a> {
+    cache: &'a SpendCache,
+    key: &'a CacheKey,
+    tx: &'a tokio::sync::watch::Sender<Option<FlightOutcome>>,
+    armed: bool,
+}
+
+impl Drop for FlightGuard<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        if let Ok(mut state) = self.cache.state.lock() {
+            if state
+                .in_flight
+                .get(self.key)
+                .is_some_and(|flight| flight.tx.same_channel(self.tx))
+            {
+                state.in_flight.remove(self.key);
+            }
+        }
+    }
+}
+
+/// Short-TTL per-pod spend cache with in-flight coalescing (singleflight) and
+/// D8 error fallback, keyed by `(scope, period, window anchor)`.
 ///
-/// The plan's D8 fallback: when a window read fails, the pod compares against
-/// the last figure it saw for that scope and window instead of failing open.
 /// The scope's id is part of the key — one team's figure is never another's.
 /// A rolling window (`day`, `week`, `month`) is keyed by its period alone:
 /// its start moves every second, and the last figure for the same lookback is
 /// the closest honest number. A `calendar_month` is keyed by its month, so a
 /// figure from last month never stands in for this one.
-#[derive(Debug, Default)]
+///
+/// When `ttl == Duration::ZERO` (the `Default` for unit tests and when
+/// `budget_spend_ttl_seconds: 0`), every lookup queries the database live while
+/// still retaining the last known value for D8 error fallback.
+#[derive(Debug)]
 pub struct SpendCache {
-    seen: std::sync::Mutex<std::collections::HashMap<(BudgetScope, Period, i64), f64>>,
+    ttl_nanos: std::sync::atomic::AtomicU64,
+    max_entries: usize,
+    state: std::sync::Mutex<CacheState>,
+    hits: std::sync::atomic::AtomicU64,
+    misses: std::sync::atomic::AtomicU64,
+    coalesced: std::sync::atomic::AtomicU64,
+    stale_fallbacks: std::sync::atomic::AtomicU64,
     /// Windows whose read failed with no last known figure, so the window is
     /// judged on this pod's local spend alone (admitted or denied by
-    /// `BudgetReading::over`): the metric the plan asks for.
+    /// `BudgetReading::over`).
     unread_reads: std::sync::atomic::AtomicU64,
 }
 
+impl Default for SpendCache {
+    fn default() -> Self {
+        Self::new(std::time::Duration::ZERO)
+    }
+}
+
 impl SpendCache {
+    /// Build a cache with the given TTL (`Duration::ZERO` disables TTL hits).
+    pub fn new(ttl: std::time::Duration) -> Self {
+        Self::with_capacity(ttl, SPEND_CACHE_MAX_ENTRIES)
+    }
+
+    fn with_capacity(ttl: std::time::Duration, max_entries: usize) -> Self {
+        Self {
+            ttl_nanos: std::sync::atomic::AtomicU64::new(Self::encode_ttl(ttl)),
+            max_entries: max_entries.max(1),
+            state: std::sync::Mutex::new(CacheState::default()),
+            hits: std::sync::atomic::AtomicU64::new(0),
+            misses: std::sync::atomic::AtomicU64::new(0),
+            coalesced: std::sync::atomic::AtomicU64::new(0),
+            stale_fallbacks: std::sync::atomic::AtomicU64::new(0),
+            unread_reads: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    fn encode_ttl(ttl: std::time::Duration) -> u64 {
+        u64::try_from(ttl.as_nanos()).unwrap_or(u64::MAX)
+    }
+
+    /// Current TTL.
+    pub fn ttl(&self) -> std::time::Duration {
+        std::time::Duration::from_nanos(self.ttl_nanos.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    /// Update the TTL live on config reload without losing D8 fallback figures.
+    pub fn set_ttl(&self, ttl: std::time::Duration) {
+        self.ttl_nanos
+            .store(Self::encode_ttl(ttl), std::sync::atomic::Ordering::Relaxed);
+    }
+
     fn anchor(period: Period, since: DateTime<Utc>) -> i64 {
         match period {
             Period::Lifetime | Period::CalendarMonth => since.timestamp(),
@@ -275,24 +419,324 @@ impl SpendCache {
         }
     }
 
+    fn insert_entry(
+        seen: &mut std::collections::HashMap<CacheKey, CacheEntry>,
+        max_entries: usize,
+        ttl: std::time::Duration,
+        key: CacheKey,
+        entry: CacheEntry,
+    ) {
+        if !seen.contains_key(&key) && seen.len() >= max_entries {
+            let now_inst = entry.fetched_at;
+            let stale_cutoff = ttl
+                .saturating_mul(4)
+                .max(std::time::Duration::from_secs(300));
+            seen.retain(|_, existing| {
+                now_inst.saturating_duration_since(existing.fetched_at) < stale_cutoff
+            });
+            if seen.len() >= max_entries {
+                let drop_count = (max_entries / 10).max(1);
+                let mut by_age: Vec<(CacheKey, std::time::Instant)> = seen
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.fetched_at))
+                    .collect();
+                by_age.sort_by_key(|(_, fetched_at)| *fetched_at);
+                for (old_key, _) in by_age.into_iter().take(drop_count) {
+                    seen.remove(&old_key);
+                }
+            }
+        }
+        seen.insert(key, entry);
+    }
+
     /// Record a successful read.
     pub fn record(&self, scope: &BudgetScope, period: Period, since: DateTime<Utc>, spent: f64) {
-        let mut seen = self.seen.lock().expect("spend cache lock");
-        seen.insert((scope.clone(), period, Self::anchor(period, since)), spent);
+        let mut state = self.state.lock().expect("spend cache lock");
+        let ttl = self.ttl();
+        Self::insert_entry(
+            &mut state.seen,
+            self.max_entries,
+            ttl,
+            (scope.clone(), period, Self::anchor(period, since)),
+            CacheEntry {
+                spent,
+                fetched_at: std::time::Instant::now(),
+                retry_after: None,
+            },
+        );
     }
 
     /// The last figure for this scope and window, or `None` when this pod
     /// never read it.
     pub fn get(&self, scope: &BudgetScope, period: Period, since: DateTime<Utc>) -> Option<f64> {
-        let seen = self.seen.lock().expect("spend cache lock");
-        seen.get(&(scope.clone(), period, Self::anchor(period, since)))
-            .copied()
+        let state = self.state.lock().expect("spend cache lock");
+        state
+            .seen
+            .get(&(scope.clone(), period, Self::anchor(period, since)))
+            .map(|entry| entry.spent)
+    }
+
+    /// Add locally committed spend deltas (from a just-flushed usage batch) to
+    /// any matching cached entries without extending their `fetched_at` TTL.
+    ///
+    /// Called by `Meter` in `after_commit` right before `meter.forget(events)`
+    /// clears `pending`, so `cached + pending` never dips between a DB flush
+    /// and the next cache refresh.
+    pub fn apply_committed_deltas(&self, deltas: &[(BudgetScope, i64, f64)]) {
+        if deltas.is_empty() {
+            return;
+        }
+        let mut state = self.state.lock().expect("spend cache lock");
+        let state = &mut *state;
+        for (scope, month_anchor, delta) in deltas {
+            if *delta <= 0.0 || !delta.is_finite() {
+                continue;
+            }
+            for (period, anchor) in [
+                (Period::Lifetime, 0),
+                (Period::Day, 0),
+                (Period::Week, 0),
+                (Period::Month, 0),
+                (Period::CalendarMonth, *month_anchor),
+            ] {
+                let key = (scope.clone(), period, anchor);
+                if let Some(entry) = state.seen.get_mut(&key) {
+                    entry.spent += *delta;
+                }
+                if let Some(flight) = state.in_flight.get_mut(&key) {
+                    flight.committed_during_flight += *delta;
+                }
+            }
+        }
     }
 
     /// How many windows were judged unread (no DB figure, no last known
     /// spend) since the start.
     pub fn unread_reads(&self) -> u64 {
         self.unread_reads.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Snapshot of all lookup outcome counters for Prometheus exposition.
+    pub fn stats(&self) -> SpendCacheStats {
+        use std::sync::atomic::Ordering::Relaxed;
+        SpendCacheStats {
+            hits: self.hits.load(Relaxed),
+            misses: self.misses.load(Relaxed),
+            coalesced: self.coalesced.load(Relaxed),
+            stale_fallbacks: self.stale_fallbacks.load(Relaxed),
+            unread_reads: self.unread_reads.load(Relaxed),
+        }
+    }
+
+    async fn get_or_fetch<F, Fut>(
+        &self,
+        scope: &BudgetScope,
+        period: Period,
+        since: DateTime<Utc>,
+        fetch: F,
+    ) -> Option<f64>
+    where
+        F: Fn() -> Fut,
+        Fut: std::future::Future<Output = Result<f64, String>>,
+    {
+        use std::sync::atomic::Ordering::Relaxed;
+        let key = (scope.clone(), period, Self::anchor(period, since));
+        let ttl = self.ttl();
+
+        // TTL == 0 disables cache hits, error cooldown and coalescing: live DB
+        // query on every call, preserving D8 fallback on error.
+        if ttl.is_zero() {
+            return match fetch().await {
+                Ok(spent) => {
+                    self.misses.fetch_add(1, Relaxed);
+                    self.record(scope, period, since, spent);
+                    Some(spent)
+                }
+                Err(err) => match self.get(scope, period, since) {
+                    Some(spent) => {
+                        self.stale_fallbacks.fetch_add(1, Relaxed);
+                        eprintln!(
+                            "warning: budget window read failed for {} ({:?}), using the last \
+                             known spend {spent:.6}: {err}",
+                            scope.label(),
+                            period
+                        );
+                        Some(spent)
+                    }
+                    None => {
+                        self.unread_reads.fetch_add(1, Relaxed);
+                        eprintln!(
+                            "warning: budget window read failed for {} ({:?}) and this pod has \
+                             no last known spend, judging the window on its local spend: {err}",
+                            scope.label(),
+                            period
+                        );
+                        None
+                    }
+                },
+            };
+        }
+
+        loop {
+            enum Action {
+                Hit(f64),
+                StaleCooldown(f64),
+                Wait(tokio::sync::watch::Receiver<Option<FlightOutcome>>),
+                Lead(tokio::sync::watch::Sender<Option<FlightOutcome>>),
+            }
+
+            let action = {
+                let mut state = self.state.lock().expect("spend cache lock");
+                let now_inst = std::time::Instant::now();
+                if let Some(entry) = state.seen.get(&key) {
+                    if now_inst.saturating_duration_since(entry.fetched_at) < ttl {
+                        Action::Hit(entry.spent)
+                    } else if entry.retry_after.is_some_and(|until| now_inst < until) {
+                        Action::StaleCooldown(entry.spent)
+                    } else if let Some(flight) = state.in_flight.get(&key) {
+                        Action::Wait(flight.tx.subscribe())
+                    } else {
+                        let baseline_spent = Some(entry.spent);
+                        let (tx, _rx) = tokio::sync::watch::channel(None);
+                        state.in_flight.insert(
+                            key.clone(),
+                            InFlight {
+                                tx: tx.clone(),
+                                committed_during_flight: 0.0,
+                                baseline_spent,
+                            },
+                        );
+                        Action::Lead(tx)
+                    }
+                } else if let Some(flight) = state.in_flight.get(&key) {
+                    Action::Wait(flight.tx.subscribe())
+                } else {
+                    let (tx, _rx) = tokio::sync::watch::channel(None);
+                    state.in_flight.insert(
+                        key.clone(),
+                        InFlight {
+                            tx: tx.clone(),
+                            committed_during_flight: 0.0,
+                            baseline_spent: None,
+                        },
+                    );
+                    Action::Lead(tx)
+                }
+            };
+
+            match action {
+                Action::Hit(spent) => {
+                    self.hits.fetch_add(1, Relaxed);
+                    return Some(spent);
+                }
+                Action::StaleCooldown(spent) => {
+                    self.stale_fallbacks.fetch_add(1, Relaxed);
+                    return Some(spent);
+                }
+                Action::Wait(mut rx) => match rx.wait_for(|v| v.is_some()).await {
+                    Ok(val) => {
+                        let outcome = (*val).expect("wait_for guarantees Some");
+                        return match outcome {
+                            FlightOutcome::Ok(spent) => {
+                                self.coalesced.fetch_add(1, Relaxed);
+                                Some(spent)
+                            }
+                            FlightOutcome::Stale(spent) => {
+                                self.stale_fallbacks.fetch_add(1, Relaxed);
+                                Some(spent)
+                            }
+                            FlightOutcome::Unread => {
+                                self.unread_reads.fetch_add(1, Relaxed);
+                                None
+                            }
+                        };
+                    }
+                    Err(_) => {
+                        // Leader was cancelled before publishing; retry so a
+                        // remaining waiter becomes the new leader.
+                        continue;
+                    }
+                },
+                Action::Lead(tx) => {
+                    let mut guard = FlightGuard {
+                        cache: self,
+                        key: &key,
+                        tx: &tx,
+                        armed: true,
+                    };
+                    let result = fetch().await;
+                    let outcome = match result {
+                        Ok(spent) => {
+                            self.misses.fetch_add(1, Relaxed);
+                            let mut state = self.state.lock().expect("spend cache lock");
+                            let now_inst = std::time::Instant::now();
+                            let final_spent = match state.in_flight.remove(&key) {
+                                Some(flight) if flight.committed_during_flight > 0.0 => {
+                                    let floor = flight.baseline_spent.unwrap_or(0.0)
+                                        + flight.committed_during_flight;
+                                    spent.max(floor)
+                                }
+                                _ => spent,
+                            };
+                            Self::insert_entry(
+                                &mut state.seen,
+                                self.max_entries,
+                                ttl,
+                                key.clone(),
+                                CacheEntry {
+                                    spent: final_spent,
+                                    fetched_at: now_inst,
+                                    retry_after: None,
+                                },
+                            );
+                            FlightOutcome::Ok(final_spent)
+                        }
+                        Err(err) => {
+                            let cooldown = ttl.min(ERROR_COOLDOWN_MAX);
+                            let now_inst = std::time::Instant::now();
+                            let stale = {
+                                let mut state = self.state.lock().expect("spend cache lock");
+                                state.in_flight.remove(&key);
+                                if let Some(entry) = state.seen.get_mut(&key) {
+                                    entry.retry_after = Some(now_inst + cooldown);
+                                    Some(entry.spent)
+                                } else {
+                                    None
+                                }
+                            };
+                            match stale {
+                                Some(spent) => {
+                                    self.stale_fallbacks.fetch_add(1, Relaxed);
+                                    eprintln!(
+                                        "warning: budget window read failed for {} ({:?}), using the last \
+                                         known spend {spent:.6}: {err}",
+                                        scope.label(),
+                                        period
+                                    );
+                                    FlightOutcome::Stale(spent)
+                                }
+                                None => {
+                                    self.unread_reads.fetch_add(1, Relaxed);
+                                    eprintln!(
+                                        "warning: budget window read failed for {} ({:?}) and this pod has \
+                                         no last known spend, judging the window on its local spend: {err}",
+                                        scope.label(),
+                                        period
+                                    );
+                                    FlightOutcome::Unread
+                                }
+                            }
+                        }
+                    };
+                    guard.armed = false;
+                    let _ = tx.send(Some(outcome));
+                    return match outcome {
+                        FlightOutcome::Ok(spent) | FlightOutcome::Stale(spent) => Some(spent),
+                        FlightOutcome::Unread => None,
+                    };
+                }
+            }
+        }
     }
 }
 
@@ -318,8 +762,9 @@ pub async fn scope_spend(
     sum_cost(db, predicate, &binds, window_start(now, Some(period))).await
 }
 
-/// Read every window of one scope, falling back to the last known spend when
-/// a read fails (D8).
+/// Read every window of one scope — served from [`SpendCache`] when fresh,
+/// coalesced across concurrent callers on cold reads, parallelized across
+/// windows, and falling back to the last known spend when a read fails (D8).
 pub async fn read_scope(
     db: &crate::auth::Db,
     cache: &SpendCache,
@@ -327,43 +772,40 @@ pub async fn read_scope(
     windows: &[Window],
     now: DateTime<Utc>,
 ) -> ScopeReading {
-    let mut out = Vec::with_capacity(windows.len());
-    for window in windows {
-        let since = window_start(now, Some(window.period));
-        let spent = match scope_spend(db, &scope, window.period, now).await {
-            Ok(spent) => {
-                cache.record(&scope, window.period, since, spent);
-                Some(spent)
+    let out = if windows.len() <= 1 {
+        let mut out = Vec::with_capacity(windows.len());
+        for window in windows {
+            let since = window_start(now, Some(window.period));
+            let spent = cache
+                .get_or_fetch(&scope, window.period, since, || async {
+                    scope_spend(db, &scope, window.period, now)
+                        .await
+                        .map_err(|err| err.to_string())
+                })
+                .await;
+            out.push(WindowReading {
+                window: *window,
+                spent,
+            });
+        }
+        out
+    } else {
+        futures_util::future::join_all(windows.iter().copied().map(|window| {
+            let scope_ref = &scope;
+            async move {
+                let since = window_start(now, Some(window.period));
+                let spent = cache
+                    .get_or_fetch(scope_ref, window.period, since, || async {
+                        scope_spend(db, scope_ref, window.period, now)
+                            .await
+                            .map_err(|err| err.to_string())
+                    })
+                    .await;
+                WindowReading { window, spent }
             }
-            Err(err) => match cache.get(&scope, window.period, since) {
-                Some(spent) => {
-                    eprintln!(
-                        "warning: budget window read failed for {} ({:?}), using the last \
-                         known spend {spent:.6}: {err}",
-                        scope.label(),
-                        window.period
-                    );
-                    Some(spent)
-                }
-                None => {
-                    cache
-                        .unread_reads
-                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    eprintln!(
-                        "warning: budget window read failed for {} ({:?}) and this pod has \
-                         no last known spend, judging the window on its local spend: {err}",
-                        scope.label(),
-                        window.period
-                    );
-                    None
-                }
-            },
-        };
-        out.push(WindowReading {
-            window: *window,
-            spent,
-        });
-    }
+        }))
+        .await
+    };
     ScopeReading {
         scope,
         windows: out,
@@ -862,5 +1304,256 @@ mod tests {
         assert_eq!(Period::parse("lifetime"), Some(Period::Lifetime));
         assert_eq!(Period::parse("calendar_month"), Some(Period::CalendarMonth));
         assert_eq!(Period::parse("fortnight"), None);
+    }
+
+    #[tokio::test]
+    async fn ttl_hit_avoids_db_query_and_refreshes_after_expiry() {
+        let db = ledger().await;
+        let cache = SpendCache::new(std::time::Duration::from_millis(40));
+        let windows = [Window {
+            limit: 100.0,
+            period: Period::Day,
+        }];
+        spend(&db, "t", "m", 10.0, now() - chrono::Duration::hours(1)).await;
+        let first = read_scope(&db, &cache, model("m"), &windows, now()).await;
+        assert_eq!(first.windows[0].spent, Some(10.0));
+        assert_eq!(cache.stats().misses, 1);
+        assert_eq!(cache.stats().hits, 0);
+
+        // Mutate the DB: within TTL the cached value is served with 0 DB hits.
+        spend(&db, "t", "m", 25.0, now() - chrono::Duration::hours(1)).await;
+        let second = read_scope(&db, &cache, model("m"), &windows, now()).await;
+        assert_eq!(second.windows[0].spent, Some(10.0));
+        assert_eq!(cache.stats().misses, 1);
+        assert_eq!(cache.stats().hits, 1);
+
+        // After TTL expires, the fresh DB sum is read.
+        tokio::time::sleep(std::time::Duration::from_millis(55)).await;
+        let third = read_scope(&db, &cache, model("m"), &windows, now()).await;
+        assert_eq!(third.windows[0].spent, Some(35.0));
+        assert_eq!(cache.stats().misses, 2);
+        assert_eq!(cache.stats().hits, 1);
+    }
+
+    #[tokio::test]
+    async fn singleflight_coalesces_concurrent_misses_into_one_fetch() {
+        let cache = std::sync::Arc::new(SpendCache::new(std::time::Duration::from_secs(5)));
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let entered = std::sync::Arc::new(tokio::sync::Notify::new());
+        let release = std::sync::Arc::new(tokio::sync::Notify::new());
+
+        let mut handles = Vec::new();
+        for _ in 0..16 {
+            let cache = cache.clone();
+            let calls = calls.clone();
+            let entered = entered.clone();
+            let release = release.clone();
+            handles.push(tokio::spawn(async move {
+                cache
+                    .get_or_fetch(&model("hot"), Period::Day, now(), || {
+                        let calls = calls.clone();
+                        let entered = entered.clone();
+                        let release = release.clone();
+                        async move {
+                            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            entered.notify_one();
+                            release.notified().await;
+                            Ok(42.5)
+                        }
+                    })
+                    .await
+            }));
+        }
+
+        // Wait until the single leader is inside fetch, let waiters queue, then release.
+        entered.notified().await;
+        tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+        release.notify_waiters();
+
+        for h in handles {
+            assert_eq!(h.await.unwrap(), Some(42.5));
+        }
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let stats = cache.stats();
+        assert_eq!(stats.misses, 1);
+        assert_eq!(stats.coalesced, 15);
+        assert_eq!(stats.hits, 0);
+    }
+
+    #[tokio::test]
+    async fn singleflight_recovers_when_leader_is_cancelled() {
+        let cache = std::sync::Arc::new(SpendCache::new(std::time::Duration::from_secs(5)));
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let leader_started = std::sync::Arc::new(tokio::sync::Notify::new());
+
+        // Leader blocks forever until aborted.
+        let leader = {
+            let cache = cache.clone();
+            let calls = calls.clone();
+            let leader_started = leader_started.clone();
+            tokio::spawn(async move {
+                cache
+                    .get_or_fetch(&model("cancel"), Period::Day, now(), || {
+                        let calls = calls.clone();
+                        let leader_started = leader_started.clone();
+                        async move {
+                            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            leader_started.notify_one();
+                            std::future::pending::<Result<f64, String>>().await
+                        }
+                    })
+                    .await
+            })
+        };
+
+        leader_started.notified().await;
+
+        // Waiter subscribes to the leader's in-flight channel.
+        let waiter = {
+            let cache = cache.clone();
+            let calls = calls.clone();
+            tokio::spawn(async move {
+                cache
+                    .get_or_fetch(&model("cancel"), Period::Day, now(), || {
+                        let calls = calls.clone();
+                        async move {
+                            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            Ok(19.0)
+                        }
+                    })
+                    .await
+            })
+        };
+
+        tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+        leader.abort();
+        let _ = leader.await;
+
+        // Waiter must wake up, become the new leader, and succeed.
+        let result = tokio::time::timeout(std::time::Duration::from_secs(2), waiter)
+            .await
+            .expect("waiter must not hang after leader cancellation")
+            .unwrap();
+        assert_eq!(result, Some(19.0));
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn error_fallback_cooldown_avoids_hammering_db_on_outage() {
+        let cache = SpendCache::new(std::time::Duration::from_millis(30));
+        let since = window_start(now(), Some(Period::Day));
+        cache.record(&model("outage"), Period::Day, since, 50.0);
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+
+        let attempts = std::sync::atomic::AtomicUsize::new(0);
+        for _ in 0..5 {
+            let spent = cache
+                .get_or_fetch(&model("outage"), Period::Day, since, || async {
+                    attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    Err("db down".to_owned())
+                })
+                .await;
+            assert_eq!(spent, Some(50.0));
+        }
+        assert_eq!(
+            attempts.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "error cooldown should prevent re-querying Postgres on every request"
+        );
+        assert_eq!(cache.stats().stale_fallbacks, 5);
+    }
+
+    #[tokio::test]
+    async fn apply_committed_deltas_keeps_cached_spend_continuous_across_flush() {
+        let cache = SpendCache::new(std::time::Duration::from_secs(60));
+        let scope = BudgetScope::Team("t".into());
+        let day_since = window_start(now(), Some(Period::Day));
+        let month_since = window_start(now(), Some(Period::CalendarMonth));
+        let next_month_since = window_start(
+            Utc.with_ymd_and_hms(2026, 10, 1, 0, 0, 1).unwrap(),
+            Some(Period::CalendarMonth),
+        );
+
+        cache.record(&scope, Period::Day, day_since, 10.0);
+        cache.record(&scope, Period::CalendarMonth, month_since, 10.0);
+        cache.record(&scope, Period::CalendarMonth, next_month_since, 0.0);
+
+        cache.apply_committed_deltas(&[(scope.clone(), month_since.timestamp(), 2.5)]);
+
+        let day = cache
+            .get_or_fetch(&scope, Period::Day, day_since, || async {
+                panic!("should hit cache without querying DB")
+            })
+            .await;
+        let month = cache
+            .get_or_fetch(&scope, Period::CalendarMonth, month_since, || async {
+                panic!("should hit cache without querying DB")
+            })
+            .await;
+        let next_month = cache
+            .get_or_fetch(&scope, Period::CalendarMonth, next_month_since, || async {
+                panic!("should hit cache without querying DB")
+            })
+            .await;
+
+        assert_eq!(day, Some(12.5));
+        assert_eq!(month, Some(12.5));
+        assert_eq!(
+            next_month,
+            Some(0.0),
+            "other calendar months stay untouched"
+        );
+        assert_eq!(cache.stats().hits, 3);
+    }
+
+    #[tokio::test]
+    async fn apply_committed_deltas_during_in_flight_fetch_preserves_flushed_spend() {
+        let cache = std::sync::Arc::new(SpendCache::new(std::time::Duration::from_millis(20)));
+        let scope = BudgetScope::Team("race".into());
+        let since = window_start(now(), Some(Period::Day));
+        let month_anchor = window_start(now(), Some(Period::CalendarMonth)).timestamp();
+
+        cache.record(&scope, Period::Day, since, 10.0);
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+
+        let entered = std::sync::Arc::new(tokio::sync::Notify::new());
+        let release = std::sync::Arc::new(tokio::sync::Notify::new());
+        let fetch_task = {
+            let cache = cache.clone();
+            let scope = scope.clone();
+            let entered = entered.clone();
+            let release = release.clone();
+            tokio::spawn(async move {
+                cache
+                    .get_or_fetch(&scope, Period::Day, since, || {
+                        let entered = entered.clone();
+                        let release = release.clone();
+                        async move {
+                            entered.notify_one();
+                            release.notified().await;
+                            // Simulated pre-commit DB read that missed the 4.0 flush.
+                            Ok(10.0)
+                        }
+                    })
+                    .await
+            })
+        };
+
+        entered.notified().await;
+        cache.apply_committed_deltas(&[(scope.clone(), month_anchor, 4.0)]);
+        release.notify_one();
+
+        assert_eq!(fetch_task.await.unwrap(), Some(14.0));
+    }
+
+    #[test]
+    fn cache_evicts_oldest_entries_past_capacity() {
+        let cache = SpendCache::with_capacity(std::time::Duration::from_secs(60), 10);
+        let since = window_start(now(), Some(Period::Day));
+        for i in 0..15 {
+            cache.record(&model(&format!("m{i}")), Period::Day, since, i as f64);
+        }
+        let state = cache.state.lock().unwrap();
+        assert!(state.seen.len() <= 10, "len was {}", state.seen.len());
     }
 }

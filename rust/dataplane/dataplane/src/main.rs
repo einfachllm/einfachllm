@@ -1073,6 +1073,10 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
     let delegation = Arc::new(einfachllm_core::workload::WorkloadStore::new(
         client.clone(),
     ));
+    let spend_cache = Arc::new(einfachllm_core::limits::cost::SpendCache::new(
+        Duration::from_secs_f64(dp_config.budget_spend_cache_ttl_secs),
+    ));
+    meter.set_spend_cache(spend_cache.clone());
     let state = Arc::new(AppState {
         client,
         clients: std::sync::Mutex::new(HashMap::new()),
@@ -1094,7 +1098,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         // scope-id namespaces (`key:`/`team:`/`model:`/`provider:`) keep the
         // scopes disjoint either way.
         scoped_limiter: ScopedLimiter::new(limiter_store(&shared_buckets)),
-        spend_cache: einfachllm_core::limits::cost::SpendCache::default(),
+        spend_cache,
         cooldowns: cooldown_sync.clone(),
         audit,
         metrics: app_metrics,

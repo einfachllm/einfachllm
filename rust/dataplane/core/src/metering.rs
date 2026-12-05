@@ -557,6 +557,10 @@ pub struct Meter {
     /// deployment with no alert channel never sets it and the flush hook
     /// costs nothing.
     alerts: std::sync::OnceLock<Arc<crate::alerts::Alerts>>,
+    /// The pod's budget spend cache, so `after_commit` can fold committed
+    /// batch deltas into cached entries right before `meter.forget` drops
+    /// `pending` (keeping `cached + pending` continuous across flushes).
+    spend_cache: std::sync::OnceLock<Arc<crate::limits::cost::SpendCache>>,
     /// When each agent session's last served turn ended, per key: what the
     /// client's time between turns — its tool execution — is measured from.
     turn_ends: Mutex<HashMap<(String, String), chrono::DateTime<chrono::Utc>>>,
@@ -593,6 +597,12 @@ impl Meter {
     /// construction — a second call is ignored.
     pub fn set_alerts(&self, alerts: Arc<crate::alerts::Alerts>) {
         let _ = self.alerts.set(alerts);
+    }
+
+    /// Attach the budget spend cache so committed flushes fold their cost
+    /// deltas into cached entries before `pending` is cleared.
+    pub fn set_spend_cache(&self, cache: Arc<crate::limits::cost::SpendCache>) {
+        let _ = self.spend_cache.set(cache);
     }
 
     /// The alert evaluator's health, when one is configured.
@@ -790,6 +800,7 @@ impl Meter {
             stranded: Mutex::new(0.0),
             spans: std::sync::OnceLock::new(),
             alerts: std::sync::OnceLock::new(),
+            spend_cache: std::sync::OnceLock::new(),
             turn_ends: Mutex::new(HashMap::new()),
         });
         (meter, rx)
@@ -1029,6 +1040,7 @@ pub fn start(db: Arc<Db>) -> Arc<Meter> {
         stranded: Mutex::new(0.0),
         spans: std::sync::OnceLock::new(),
         alerts: std::sync::OnceLock::new(),
+        spend_cache: std::sync::OnceLock::new(),
         turn_ends: Mutex::new(HashMap::new()),
     });
     let flusher = meter.clone();
@@ -1120,6 +1132,48 @@ async fn after_commit(meter: &Meter, events: &[UsageEvent]) {
                 orgs.push(org.clone());
             }
         }
+    }
+    if let Some(cache) = meter.spend_cache.get() {
+        let mut by_scope: HashMap<(BudgetScope, i64), f64> = HashMap::new();
+        for event in events.iter().filter(|e| e.cost > 0.0 && e.cost.is_finite()) {
+            let month_anchor = crate::limits::cost::window_start(
+                event.ts,
+                Some(crate::limits::cost::Period::CalendarMonth),
+            )
+            .timestamp();
+            *by_scope
+                .entry((
+                    BudgetScope::Member {
+                        user: event.user_id.clone(),
+                        team: event.team_id.clone(),
+                    },
+                    month_anchor,
+                ))
+                .or_default() += event.cost;
+            *by_scope
+                .entry((BudgetScope::Team(event.team_id.clone()), month_anchor))
+                .or_default() += event.cost;
+            if let Some(org) = event.org_id.as_deref().filter(|o| !o.is_empty()) {
+                *by_scope
+                    .entry((BudgetScope::Org(org.to_owned()), month_anchor))
+                    .or_default() += event.cost;
+            }
+            if !event.model.is_empty() {
+                *by_scope
+                    .entry((BudgetScope::Model(event.model.clone()), month_anchor))
+                    .or_default() += event.cost;
+            }
+            if let Some(provider) = event.provider_id.as_deref().filter(|p| !p.is_empty()) {
+                *by_scope
+                    .entry((BudgetScope::Provider(provider.to_owned()), month_anchor))
+                    .or_default() += event.cost;
+            }
+        }
+        let deltas: Vec<(BudgetScope, i64, f64)> = by_scope
+            .into_iter()
+            .map(|((scope, anchor), delta)| (scope, anchor, delta))
+            .collect();
+        cache.apply_committed_deltas(&deltas);
     }
     meter.forget(events);
     // The same touched scopes feed the budget-alert evaluator (`on_flush` on
