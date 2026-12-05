@@ -376,7 +376,7 @@ Rows older than the cutoff are purged at startup and then daily, exactly like
 
 **System of record.** For AI Act retention, this table is the authoritative
 log: it rides the DB-backed sink (billing-grade flush/retry, audited purge,
-retention windows, and the integrity-checked export below). The planned
+retention windows, and the integrity-checked export below). The
 Langfuse content mirror ([observability.md](observability.md)) is
 observability-grade by contrast — its queue drops under overload and its
 deliveries are tolerated failures — so a copy there may be incomplete and
