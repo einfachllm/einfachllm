@@ -30,10 +30,10 @@ target_pre_up() {
 }
 
 target_mint_key() {
-  local resp
+  local resp team="${LOADTEST_TEAM:-loadtest}" user="${LOADTEST_USER:-loadtest-svc}"
   resp="$(curl -fsS -X POST "http://127.0.0.1:$GATEWAY_PORT/admin/keys" \
     -H "Authorization: Bearer $MASTER_KEY" -H 'Content-Type: application/json' \
-    -d "{\"team_id\":\"loadtest\",\"user_id\":\"loadtest-svc\",\"name\":\"loadtest-$(date -u +%Y%m%dT%H%M%SZ)\"}")" \
+    -d "{\"team_id\":\"$team\",\"user_id\":\"$user\",\"name\":\"loadtest-$(date -u +%Y%m%dT%H%M%SZ)\"}")" \
     || die "minting an API key failed (is the tenancy seeded? see targets/einfachllm/config/einfachllm.yaml)"
   python3 -c 'import json,sys; print(json.load(sys.stdin)["key"])' <<<"$resp"
 }

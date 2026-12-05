@@ -5403,6 +5403,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         "budget_spend_cache_ttl_seconds",
         Bounds {
             ge: Some(0.0),
+            le: Some(31_536_000.0),
             ..Bounds::default()
         },
     )

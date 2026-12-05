@@ -972,6 +972,13 @@ impl DpConfig {
                 return Err(format!("{name} must be a non-negative number"));
             }
         }
+        if std::time::Duration::try_from_secs_f64(self.budget_spend_cache_ttl_secs).is_err()
+            || self.budget_spend_cache_ttl_secs > 31_536_000.0
+        {
+            return Err(
+                "budget_spend_cache_ttl_secs must be within 0..=31536000 seconds".to_owned(),
+            );
+        }
         if self.circuit_breaker_error_ratio > 1.0 {
             return Err("circuit_breaker_error_ratio must be within 0..=1".to_owned());
         }

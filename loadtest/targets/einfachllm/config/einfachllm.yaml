@@ -120,6 +120,11 @@ tenancy:
     - id: loadtest
       org: loadtest
       name: Load Test Team
+    - id: loadtest-budgeted
+      org: loadtest
+      name: Load Test Budgeted Team
+      budget_policy: budget-hotpath
+      member_budget_policy: budget-hotpath
   users:
     - id: loadtest-svc
       org: loadtest
@@ -127,3 +132,9 @@ tenancy:
       role: member
       teams:
         - loadtest
+    - id: loadtest-budgeted-svc
+      org: loadtest
+      type: service
+      role: member
+      teams:
+        - loadtest-budgeted

@@ -661,16 +661,16 @@ impl Meter {
     }
 
     /// The soft budget check: every window of every scope in `reading`, its
-    /// persisted spend plus this process's local spend. `Err` names the
+    /// persisted spend (reconciled against any flush that committed after the
+    /// reading was taken) plus this process's local spend. `Err` names the
     /// first spent scope.
     pub fn admit(&self, reading: &BudgetReading) -> Result<(), ScopedCostExceeded> {
         if reading.is_empty() {
             return Ok(());
         }
-        match reading.over(|scope| self.local_spend(scope)) {
-            Some(denied) => Err(denied),
-            None => Ok(()),
-        }
+        let mut holds = self.holds.lock().expect("holds lock");
+        holds.sweep(Instant::now());
+        self.over_locked(&holds, reading)
     }
 
     /// `BudgetTracker.reserve`: hold `amount` against every scope in `scopes`
@@ -769,7 +769,14 @@ impl Meter {
             return Ok(());
         }
         let pending = self.pending.lock().expect("pending lock");
-        match reading.over(|scope| Self::pending_for(&pending, scope) + holds.held(scope)) {
+        let spend_cache = self.spend_cache.get();
+        match reading.over_with(
+            |scope, window| match spend_cache {
+                Some(cache) => cache.reconciled_spent(scope, window),
+                None => window.spent,
+            },
+            |scope| Self::pending_for(&pending, scope) + holds.held(scope),
+        ) {
             Some(denied) => Err(denied),
             None => Ok(()),
         }
@@ -1099,7 +1106,10 @@ async fn reconcile(db: &Db, meter: &Meter, unconfirmed: &mut Vec<(String, Vec<Us
         match batch_landed(db, &batch_id).await {
             Ok(true) => {
                 meter.unstrand(&events);
-                after_commit(meter, &events).await;
+                // Delayed confirmation: a prior DB refresh may already have
+                // included this batch, so invalidate the touched scopes instead
+                // of adding the delta again.
+                after_commit(meter, &events, None).await;
             }
             Ok(false) => {}
             // Still unanswerable: back of the queue, so the next flush asks
@@ -1115,12 +1125,12 @@ async fn reconcile(db: &Db, meter: &Meter, unconfirmed: &mut Vec<(String, Vec<Us
 /// committed and for a batch `reconcile` confirmed later.
 ///
 /// The key cache is deliberately not touched: a cached `Principal` carries
-/// no spend (budget windows are read from the ledger on every check, see
-/// `limits::cost::read_scope`), so there is nothing stale to drop. Dropping
-/// it anyway emptied the auth cache for every hot key on every flush and
-/// bumped its generation, which discards every fill in flight — under load
-/// the cache never warmed and each request re-ran the principal query.
-async fn after_commit(meter: &Meter, events: &[UsageEvent]) {
+/// no spend (budget windows are read via `limits::cost::read_scope`), so there
+/// is nothing stale to drop. Dropping it anyway emptied the auth cache for
+/// every hot key on every flush and bumped its generation, which discards every
+/// fill in flight — under load the cache never warmed and each request re-ran
+/// the principal query.
+async fn after_commit(meter: &Meter, events: &[UsageEvent], flush_start_seq: Option<u64>) {
     let mut teams: Vec<String> = Vec::new();
     let mut orgs: Vec<String> = Vec::new();
     for event in events.iter().filter(|e| e.cost > 0.0) {
@@ -1169,11 +1179,20 @@ async fn after_commit(meter: &Meter, events: &[UsageEvent]) {
                     .or_default() += event.cost;
             }
         }
-        let deltas: Vec<(BudgetScope, i64, f64)> = by_scope
-            .into_iter()
-            .map(|((scope, anchor), delta)| (scope, anchor, delta))
-            .collect();
-        cache.apply_committed_deltas(&deltas);
+        match flush_start_seq {
+            Some(start_seq) => {
+                let deltas: Vec<(BudgetScope, i64, f64)> = by_scope
+                    .into_iter()
+                    .map(|((scope, anchor), delta)| (scope, anchor, delta))
+                    .collect();
+                cache.apply_committed_deltas(start_seq, &deltas);
+            }
+            None => {
+                let scopes: Vec<BudgetScope> =
+                    by_scope.into_keys().map(|(scope, _)| scope).collect();
+                cache.invalidate_scopes(&scopes);
+            }
+        }
     }
     meter.forget(events);
     // The same touched scopes feed the budget-alert evaluator (`on_flush` on
@@ -1213,6 +1232,10 @@ async fn flush(
     if events.is_empty() {
         return;
     }
+    // Mark the flush active against SpendCache before the first write attempt
+    // so concurrent DB refreshes know a commit is in flight and will neither
+    // cache an ambiguous snapshot nor be double-counted by `after_commit`.
+    let flush_guard = meter.spend_cache.get().map(|cache| cache.begin_flush());
     // One id for the batch, not one per attempt: every retry writes the same
     // marker, which is what lets the database recognize a redo.
     let batch_id = uuid::Uuid::new_v4().to_string();
@@ -1257,7 +1280,9 @@ async fn flush(
         }
     }
     match outcome {
-        Ok(()) => after_commit(meter, &events).await,
+        Ok(()) => {
+            after_commit(meter, &events, flush_guard.as_ref().map(|g| g.start_seq())).await;
+        }
         Err(err) => {
             eprintln!(
                 "usage flush failed after {FLUSH_RETRIES} attempts, dropping {} events: {err}",
@@ -1871,6 +1896,8 @@ mod tests {
                     },
                     spent: Some(0.4),
                 }],
+                commit_seq: 0,
+                month_anchor: 0,
             }],
         }
     }
@@ -2294,6 +2321,8 @@ mod tests {
                     },
                     spent: Some(0.0),
                 }],
+                commit_seq: 0,
+                month_anchor: 0,
             }],
         };
         let hold = meter
@@ -2316,6 +2345,8 @@ mod tests {
                     },
                     spent: Some(0.0),
                 }],
+                commit_seq: 0,
+                month_anchor: 0,
             }],
         };
         meter
@@ -2862,6 +2893,67 @@ mod tests {
         assert_eq!(
             row.get::<String, _>("tried_targets"),
             r#"[{"provider_id":"down","upstream_model":"m-down","status":503}]"#
+        );
+    }
+
+    #[tokio::test]
+    async fn retained_reading_reconciles_intervening_flush_on_admit_and_reserve() {
+        let meter = Meter::detached();
+        let cache = Arc::new(crate::limits::cost::SpendCache::new(Duration::from_secs(
+            60,
+        )));
+        meter.set_spend_cache(cache.clone());
+        let p = budgeted();
+        let team = BudgetScope::Team(p.team_id.clone());
+        let now = chrono::Utc::now();
+        let day_since =
+            crate::limits::cost::window_start(now, Some(crate::limits::cost::Period::Day));
+        let month_anchor = crate::limits::cost::window_start(
+            now,
+            Some(crate::limits::cost::Period::CalendarMonth),
+        )
+        .timestamp();
+
+        // Cache holds 90.0; a retained reading captured at commit_seq 0 sees 90.0.
+        cache.record(&team, crate::limits::cost::Period::Day, day_since, 90.0);
+        let retained = BudgetReading {
+            scopes: vec![crate::limits::cost::ScopeReading {
+                scope: team.clone(),
+                windows: vec![crate::limits::cost::WindowReading {
+                    window: crate::limits::cost::Window {
+                        limit: 100.0,
+                        period: crate::limits::cost::Period::Day,
+                    },
+                    spent: Some(90.0),
+                }],
+                commit_seq: cache.commit_seq(),
+                month_anchor,
+            }],
+        };
+
+        // Before the flush, 90.0 < 100.0 admits.
+        assert!(meter.admit(&retained).is_ok());
+
+        // An intervening flush commits +10.0 to SpendCache (now 100.0) and
+        // clears pending (0.0) while `retained` still carries spent = 90.0.
+        let flush = cache.begin_flush();
+        cache.apply_committed_deltas(flush.start_seq(), &[(team.clone(), month_anchor, 10.0)]);
+        drop(flush);
+
+        // Both admit and reserve must reconcile the retained reading against
+        // SpendCache and refuse (100.0 + 0.0 >= 100.0).
+        assert_eq!(
+            meter.admit(&retained).map_err(|d| d.scope),
+            Err("team"),
+            "admit must reconcile retained reading after intervening flush"
+        );
+        assert_eq!(
+            meter
+                .reserve(&p.key_id, caller_scopes(&p, ""), &retained, 1.0, 300.0)
+                .map(|_| ())
+                .map_err(|d| d.scope),
+            Err("team"),
+            "reserve must reconcile retained reading after intervening flush"
         );
     }
 }

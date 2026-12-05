@@ -1074,7 +1074,8 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         client.clone(),
     ));
     let spend_cache = Arc::new(einfachllm_core::limits::cost::SpendCache::new(
-        Duration::from_secs_f64(dp_config.budget_spend_cache_ttl_secs),
+        Duration::try_from_secs_f64(dp_config.budget_spend_cache_ttl_secs)
+            .map_err(|_| "budget_spend_cache_ttl_secs must be a valid Duration".to_owned())?,
     ));
     meter.set_spend_cache(spend_cache.clone());
     let state = Arc::new(AppState {

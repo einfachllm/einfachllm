@@ -1,9 +1,11 @@
-// Scenario 09: non-streamed chat completions on a budgeted model at a constant
+// Scenario 09: non-streamed chat completions on a budgeted path at a constant
 // rate — exercises the budget admission hot path (SpendCache + singleflight +
 // Meter holds) without tripping the ceiling.
 //
 // `fake-budgeted` carries a high-ceiling `budget_policy` with rolling (`day`)
 // and calendar (`calendar_month`) windows (`targets/einfachllm/config/einfachllm.yaml`).
+// To exercise team + member + model budgets together (as in issue #46), run with:
+//   LOADTEST_TEAM=loadtest-budgeted LOADTEST_USER=loadtest-budgeted-svc ./run.sh run 09 -p small
 // Compare `runtime.caches.budget_spend_ttl_seconds: 0` (live SUM(cost) per
 // request) against the default `5.0` to measure Postgres CPU and p99 latency.
 //
