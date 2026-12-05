@@ -160,6 +160,10 @@ export function CatalogEntryForm({
   const [fallback, setFallback] = useState(editing ? policyFlag(existing, "fallback") : true);
   const [localFirst, setLocalFirst] = useState(policyFlag(existing, "local_first"));
   const [allowNonEu, setAllowNonEu] = useState(policyFlag(existing, "allow_non_eu"));
+  // Pin a conversation to the target holding its prompt cache. Read from the
+  // stored entry like the other flags — a new alias starts off (the schema's
+  // default), and an edit must not silently reset a flag that was set by API.
+  const [sessionAffinity, setSessionAffinity] = useState(policyFlag(existing, "session_affinity"));
 
   const number = (raw: string): number | undefined => {
     if (raw.trim() === "") return undefined;
@@ -219,9 +223,14 @@ export function CatalogEntryForm({
         ? { model: target.model, weight: Math.max(1, Number(target.weight) || 1) }
         : target.model,
     );
-    // Only the three flags this form renders. The server merges `policy` one
-    // level deep, so session_affinity — which is not on this form — survives.
-    alias.policy = { fallback, local_first: localFirst, allow_non_eu: allowNonEu };
+    // Only the flags this form renders. The server merges `policy` one level
+    // deep, so a flag that is not here would survive an edit.
+    alias.policy = {
+      fallback,
+      local_first: localFirst,
+      allow_non_eu: allowNonEu,
+      session_affinity: sessionAffinity,
+    };
     if (limitPolicy.trim()) alias.limit_policy = limitPolicy.trim();
     else remove.push("limit_policy");
     if (budgetPolicy.trim()) alias.budget_policy = budgetPolicy.trim();
@@ -519,6 +528,12 @@ export function CatalogEntryForm({
                 checked={allowNonEu}
                 onChange={setAllowNonEu}
                 hint={t("modelForms.allowNonEuHint")}
+              />
+              <Check
+                label={t("modelForms.sessionAffinity")}
+                checked={sessionAffinity}
+                onChange={setSessionAffinity}
+                hint={t("modelForms.sessionAffinityHint")}
               />
             </div>
           </div>

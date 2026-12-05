@@ -601,6 +601,9 @@ export const de: Record<MessageKey, string> = {
   "modelForms.allowNonEu": "Nicht-EU erlauben",
   "modelForms.allowNonEuHint":
     "Targets mit region: other zulassen (Schlüssel-/Org-Limits gelten weiterhin)",
+  "modelForms.sessionAffinity": "Session-Affinität",
+  "modelForms.sessionAffinityHint":
+    "eine Konversation auf dem Target halten, das ihren Prompt-Cache besitzt, damit der gecachte Prefix des Providers weiter trifft statt im Round-Robin verloren zu gehen",
   "modelForms.validating": "Validiert…",
   "modelForms.saveFailed": "Speichern fehlgeschlagen",
   "modelForms.savedNoReload":
