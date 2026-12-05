@@ -98,9 +98,17 @@ export function Login({
   const ssoError = new URLSearchParams(window.location.search).get("sso_error");
   // The first method the deployment offers — except on a fresh install, where
   // no account exists yet and the banner sends the operator to the master key.
-  const [mode, setMode] = useState<Mode>(
+  const [picked, setMode] = useState<Mode>(
     passwordLogin && !(firstRun && masterKeyConfigured && masterKeyLogin) ? "user" : "master",
   );
+  // The setup flags can change after mount (a refetch behind cached data):
+  // a pick whose method is no longer offered falls back to one that is.
+  const mode: Mode =
+    (picked === "user" && !passwordLogin) || (picked === "master" && !masterKeyLogin)
+      ? passwordLogin
+        ? "user"
+        : "master"
+      : picked;
   const [secret, setSecret] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");

@@ -22,7 +22,7 @@ const models = [
 ];
 
 async function fixture(t, { catalog, passwordLogin = true, masterKeyLogin = true, sso = false, masterTotp = true, master = "token" }) {
-  const state = { reads: [], fail: false, logins: [] };
+  const state = { reads: [], fail: false, logins: [], masterKeyLogin };
   const server = createServer(async (req, res) => {
     const { pathname } = new URL(req.url, "http://localhost");
     state.reads.push(pathname);
@@ -33,7 +33,7 @@ async function fixture(t, { catalog, passwordLogin = true, masterKeyLogin = true
     if (pathname === "/admin/session") return json({ authenticated: false });
     if (pathname === "/admin/setup-status") {
       return json({ first_run: false, master_key_configured: true, sso_enabled: sso,
-        password_login: passwordLogin, master_key_login: masterKeyLogin, webauthn_enabled: false, model_catalog: catalog });
+        password_login: passwordLogin, master_key_login: state.masterKeyLogin, webauthn_enabled: false, model_catalog: catalog });
     }
     if (pathname === "/admin/public/models") {
       if (!catalog) return res.writeHead(404).end();
@@ -287,6 +287,24 @@ test("with password login off the username/password form is gone", { timeout: 30
   assert.equal(await f.page.getByPlaceholder("username").count(), 0);
   // The remaining local method, the master key, is preselected.
   await f.page.getByPlaceholder("master key", { exact: true }).waitFor();
+  assert.deepEqual(f.errors, []);
+});
+
+test("a method switched off while the page is open is not left selected", { timeout: 30_000 }, async t => {
+  const f = await fixture(t, { catalog: false });
+  await f.open();
+  await f.page.getByRole("button", { name: "Master key", exact: true }).click();
+  await f.page.getByPlaceholder("master key", { exact: true }).waitFor();
+  // The operator turns master-key login off; the page refetches its options
+  // (here on reconnect) while still showing the master-key form.
+  f.state.masterKeyLogin = false;
+  const reads = f.state.reads.filter(p => p === "/admin/setup-status").length;
+  await f.page.context().setOffline(true);
+  await f.page.context().setOffline(false);
+  await f.page.waitForFunction(() => !document.querySelector('input[placeholder="master key"]'));
+  assert.ok(f.state.reads.filter(p => p === "/admin/setup-status").length > reads);
+  await f.page.getByPlaceholder("username").waitFor();
+  assert.equal(await f.page.getByRole("button", { name: "Master key", exact: true }).count(), 0);
   assert.deepEqual(f.errors, []);
 });
 
