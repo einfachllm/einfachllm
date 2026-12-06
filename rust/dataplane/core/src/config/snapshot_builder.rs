@@ -491,6 +491,7 @@ pub fn build_snapshot(config: &Config, database_url: &str) -> Json {
             "tpm_default_max_completion_tokens": settings.tpm_default_max_completion_tokens,
             "key_cache_ttl_secs": settings.key_cache_ttl_seconds,
             "admin_principal_cache_ttl_secs": settings.admin_principal_cache_ttl_seconds,
+            "budget_spend_cache_ttl_secs": settings.budget_spend_cache_ttl_seconds,
             "rate_limit_redis_url": settings.rate_limit_redis_url,
             "rate_limit_redis_timeout_secs": settings.rate_limit_redis_timeout_seconds,
             "provider_cooldown_sync_secs": settings.provider_cooldown_sync_seconds,

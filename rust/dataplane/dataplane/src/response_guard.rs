@@ -1598,7 +1598,7 @@ mod tests {
             scoped_limiter: einfachllm_core::limits::scoped::ScopedLimiter::new(Box::new(
                 einfachllm_core::limits::store::MemoryBucketStore::new(),
             )),
-            spend_cache: einfachllm_core::limits::cost::SpendCache::default(),
+            spend_cache: Arc::new(einfachllm_core::limits::cost::SpendCache::default()),
             cooldowns: None,
             audit: einfachllm_core::audit::start(db.clone()),
             metrics: einfachllm_core::metrics::Metrics::default(),
