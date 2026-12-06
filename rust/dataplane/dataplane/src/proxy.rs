@@ -222,6 +222,9 @@ pub struct AppState {
     /// without a master key, and then nothing is cached — stored answers are
     /// never kept in the clear.
     pub response_cache: Option<Arc<einfachllm_core::response_cache::Cipher>>,
+    /// Bounded process-local L1 cache for exact responses and semantic vector
+    /// partitions (`einfachllm_core::response_cache::ResponseCacheL1`).
+    pub response_cache_l1: Arc<einfachllm_core::response_cache::ResponseCacheL1>,
     /// The SIEM forwarder, when configured — owned here alongside the audit
     /// sink that feeds it, so `/metrics` and `/health/ready` can report it.
     pub siem: Option<Arc<einfachllm_core::siem::Siem>>,
@@ -4005,23 +4008,29 @@ pub async fn chat_completions(
     let client_wants_usage = pre.client_wants_usage;
     // The response cache: after every admission check and the request
     // guardrails (the key hashes the redacted body), before any provider is
-    // asked. A hit releases the budget hold and is answered from storage.
+    // asked. Stage 1 is exact-match (L1 in-memory -> DB); Stage 2 (when the
+    // policy configures `semantic`) embeds the final user message via a
+    // configured gateway embedding model and searches the hard-partitioned
+    // context bucket. A hit releases the budget hold and answers from cache.
     let cache = cache_plan(&state, &config, &headers, &ctx.principal, &model, &payload);
-    if let Some(plan) = cache.as_ref().filter(|plan| plan.read) {
-        let cipher = state
-            .response_cache
-            .as_ref()
-            .expect("a plan needs the cipher");
-        match einfachllm_core::response_cache::lookup(
-            &state.db,
-            cipher,
-            &plan.scope,
-            &plan.key,
-            chrono::Utc::now().timestamp(),
-        )
-        .await
-        {
-            Ok(Some(stored)) => {
+    let mut computed_semantic: Option<(String, Vec<f32>)> = None;
+    if let Some(plan) = cache.as_ref() {
+        let now = chrono::Utc::now().timestamp();
+        if plan.read {
+            let cipher = state
+                .response_cache
+                .as_ref()
+                .expect("a plan needs the cipher");
+            if let Ok(Some(stored)) = einfachllm_core::response_cache::lookup_with_l1(
+                &state.db,
+                Some(&state.response_cache_l1),
+                cipher,
+                &plan.scope,
+                &plan.key,
+                now,
+            )
+            .await
+            {
                 drop(hold);
                 return serve_cached(
                     &state,
@@ -4029,14 +4038,64 @@ pub async fn chat_completions(
                     &ctx,
                     &model,
                     stored,
+                    CacheHitKind::Exact,
                     stream,
                     client_wants_usage,
                 )
                 .await;
             }
-            Ok(None) => state.metrics.record_response_cache(&model, "miss", None),
-            // An unreadable cache is a miss, never a failed request.
-            Err(_) => state.metrics.record_response_cache(&model, "miss", None),
+        }
+        // Stage 2: semantic lookup on exact miss (or pre-embed for write when
+        // `no-cache` skipped reads). On any embedding failure we fail open to a
+        // normal miss so semantic caching never breaks chat availability.
+        if let Some((sem_input, sem_cfg)) = plan.semantic.as_ref() {
+            if plan.read || plan.write {
+                if let Some(query_vec) = embed_for_semantic_cache(
+                    &state,
+                    &config,
+                    &ctx.principal,
+                    &sem_cfg.embedding_model,
+                    &sem_input.query_text,
+                )
+                .await
+                {
+                    if plan.read {
+                        let cipher = state
+                            .response_cache
+                            .as_ref()
+                            .expect("a plan needs the cipher");
+                        if let Ok(Some(hit)) = einfachllm_core::response_cache::lookup_semantic(
+                            &state.db,
+                            Some(&state.response_cache_l1),
+                            cipher,
+                            &plan.scope,
+                            &sem_input.context_hash,
+                            &query_vec,
+                            sem_cfg.similarity_threshold,
+                            now,
+                        )
+                        .await
+                        {
+                            drop(hold);
+                            return serve_cached(
+                                &state,
+                                &config,
+                                &ctx,
+                                &model,
+                                hit.stored,
+                                CacheHitKind::Semantic(hit.similarity),
+                                stream,
+                                client_wants_usage,
+                            )
+                            .await;
+                        }
+                    }
+                    computed_semantic = Some((sem_input.context_hash.clone(), query_vec));
+                }
+            }
+        }
+        if plan.read {
+            state.metrics.record_response_cache(&model, "miss", None);
         }
     }
     let cache_header = cache.as_ref().map(CachePlan::header);
@@ -4144,7 +4203,17 @@ pub async fn chat_completions(
     // refuse is never stored, and a redacted one is stored redacted.
     if let (Some(plan), Some(answer)) = (cache.filter(|plan| plan.write), released.as_ref()) {
         if status.is_success() && einfachllm_core::response_cache::cacheable_response(answer) {
-            store_cached(&state, &plan, &model, answer, tokens_in, tokens_out, cost).await;
+            store_cached(
+                &state,
+                &plan,
+                &model,
+                answer,
+                tokens_in,
+                tokens_out,
+                cost,
+                computed_semantic.as_ref(),
+            )
+            .await;
         }
     }
     with_cache_header(
@@ -4160,6 +4229,12 @@ pub async fn chat_completions(
     )
 }
 
+#[derive(Clone, Copy)]
+enum CacheHitKind {
+    Exact,
+    Semantic(f32),
+}
+
 /// What the response cache does for one chat request
 /// (`einfachllm_core::response_cache`): where it looks, under which key, and
 /// whether the client let it read or write.
@@ -4168,6 +4243,10 @@ struct CachePlan {
     key: String,
     read: bool,
     write: bool,
+    semantic: Option<(
+        einfachllm_core::response_cache::SemanticInput,
+        einfachllm_core::policy::cache::SemanticCacheConfig,
+    )>,
 }
 
 impl CachePlan {
@@ -4199,6 +4278,10 @@ fn cache_plan(
     let scope = einfachllm_core::response_cache::resolve(principal, &config.cache_policies)?;
     let routing = config.route_fingerprint(model, principal.allow_non_eu);
     let key = einfachllm_core::response_cache::cache_key(&scope, model, &routing, payload)?;
+    let semantic = scope.body.semantic.clone().and_then(|cfg| {
+        einfachllm_core::response_cache::extract_semantic_input(&scope, model, &routing, payload)
+            .map(|input| (input, cfg))
+    });
     let directives: Vec<String> = headers
         .get_all(header::CACHE_CONTROL)
         .iter()
@@ -4213,7 +4296,111 @@ fn cache_plan(
         key,
         read: !no_store && !has("no-cache"),
         write: !no_store,
+        semantic,
     })
+}
+
+/// Compute a normalized embedding vector for `text` using a configured
+/// OpenAI-wire embedding model in the gateway catalog, obeying `allow_non_eu`,
+/// provider cooldowns, and the egress guard. Falls back across eligible
+/// targets on failure and returns `None` if all fail (fail-open).
+async fn embed_for_semantic_cache(
+    state: &Arc<AppState>,
+    config: &DpConfig,
+    principal: &Principal,
+    embedding_model: &str,
+    text: &str,
+) -> Option<Vec<f32>> {
+    let model_cfg = config.models.get(embedding_model)?;
+    let targets: Vec<&Target> = model_cfg
+        .targets
+        .iter()
+        .filter(|t| {
+            region_eligible(principal, model_cfg, &t.region)
+                && t.protocol.openai_wire()
+                && (t.capabilities.is_empty() || t.capabilities.iter().any(|c| c == "embeddings"))
+        })
+        .collect();
+    if targets.is_empty() {
+        return None;
+    }
+    for target in targets {
+        let parked = state
+            .health
+            .lock()
+            .expect("health lock")
+            .parked_remaining(&target.provider_id)
+            .is_some();
+        if parked {
+            continue;
+        }
+        let client = client_for(state, target);
+        let body = serde_json::json!({
+            "model": target.upstream_model,
+            "input": text,
+        });
+        let mut request = match target.protocol {
+            Protocol::OpenAi => client
+                .post(format!("{}/v1/embeddings", base_url(target)))
+                .json(&body),
+            Protocol::Azure => {
+                let Ok(credential) =
+                    azure::auth_header(&state.azure_tokens, &state.client, target).await
+                else {
+                    continue;
+                };
+                client
+                    .post(azure::endpoint_url(base_url(target), "/v1/embeddings"))
+                    .header(credential.0, credential.1)
+                    .json(&body)
+            }
+            Protocol::Vertex => {
+                let Some(sa_json) = target.google_service_account_json.as_deref() else {
+                    continue;
+                };
+                let Ok(credential) =
+                    vertex::auth_header(&state.vertex_tokens, &state.client, target, sa_json).await
+                else {
+                    continue;
+                };
+                client
+                    .post(vertex::openai_endpoint(base_url(target), "/v1/embeddings"))
+                    .header(credential.0, credential.1)
+                    .json(&body)
+            }
+            _ => continue,
+        };
+        if let Some(key) = &target.api_key {
+            if target.protocol == Protocol::OpenAi {
+                request = request.bearer_auth(key);
+            }
+        }
+        let Ok(Ok(resp)) = tokio::time::timeout(Duration::from_secs(3), request.send()).await
+        else {
+            continue;
+        };
+        if !resp.status().is_success() {
+            continue;
+        }
+        let Ok(parsed) = resp.json::<serde_json::Value>().await else {
+            continue;
+        };
+        let Some(raw) = parsed
+            .pointer("/data/0/embedding")
+            .and_then(serde_json::Value::as_array)
+            .and_then(|arr| {
+                arr.iter()
+                    .map(|v| v.as_f64().map(|n| n as f32))
+                    .collect::<Option<Vec<f32>>>()
+            })
+        else {
+            continue;
+        };
+        if let Some(normalized) = einfachllm_core::response_cache::normalize_l2(&raw) {
+            return Some(normalized);
+        }
+    }
+    None
 }
 
 /// Mark a response with the cache outcome, when a plan applied.
@@ -4226,10 +4413,11 @@ fn with_cache_header(mut response: Response, value: Option<&'static str>) -> Res
     response
 }
 
-/// Store an answer before it is relayed, so the next identical request
-/// finds it. Only for a team or key that opted in, and only on a miss. A
-/// failed write is a miss next time, never an error now: the client gets
-/// its answer either way.
+/// Store an answer before it is relayed, so the next identical or semantically
+/// equivalent request finds it. Only for a team or key that opted in, and only
+/// on a miss. A failed write is a miss next time, never an error now: the
+/// client gets its answer either way.
+#[allow(clippy::too_many_arguments)]
 async fn store_cached(
     state: &Arc<AppState>,
     plan: &CachePlan,
@@ -4238,12 +4426,15 @@ async fn store_cached(
     tokens_in: i64,
     tokens_out: i64,
     cost: f64,
+    semantic: Option<&(String, Vec<f32>)>,
 ) {
     let Some(cipher) = state.response_cache.as_ref() else {
         return;
     };
-    match einfachllm_core::response_cache::store(
+    let sem_ref = semantic.map(|(ch, vec)| (ch.as_str(), vec.as_slice()));
+    match einfachllm_core::response_cache::store_with_semantic(
         &state.db,
+        Some(&state.response_cache_l1),
         cipher,
         &plan.scope,
         model,
@@ -4253,6 +4444,7 @@ async fn store_cached(
         tokens_out,
         cost,
         chrono::Utc::now().timestamp(),
+        sem_ref,
     )
     .await
     {
@@ -4266,15 +4458,17 @@ async fn store_cached(
 
 /// Answer a chat request from a stored answer: a fresh id and timestamp,
 /// usage zero (no provider was asked), the response guardrails applied as
-/// to any answer, and `x-einfachllm-cache: hit`. A streaming request gets
-/// the answer as one content chunk, the finish chunk, the usage chunk when
-/// the client asked for it, and `[DONE]`.
+/// to any answer, and `x-einfachllm-cache: hit` (or `semantic-hit`). A
+/// streaming request gets the answer as one content chunk, the finish chunk,
+/// the usage chunk when the client asked for it, and `[DONE]`.
+#[allow(clippy::too_many_arguments)]
 async fn serve_cached(
     state: &Arc<AppState>,
     config: &Arc<DpConfig>,
     ctx: &RequestCtx,
     model: &str,
     stored: einfachllm_core::response_cache::Stored,
+    hit_kind: CacheHitKind,
     stream: bool,
     client_wants_usage: bool,
 ) -> Response {
@@ -4304,9 +4498,13 @@ async fn serve_cached(
         Ok(guarded) => guarded,
         Err(refusal) => return refusal,
     };
+    let (metric_label, header_val, similarity_hdr) = match hit_kind {
+        CacheHitKind::Exact => ("hit", "hit", None),
+        CacheHitKind::Semantic(sim) => ("semantic_hit", "semantic-hit", Some(format!("{sim:.4}"))),
+    };
     state.metrics.record_response_cache(
         model,
-        "hit",
+        metric_label,
         Some((stored.tokens_in + stored.tokens_out, stored.cost)),
     );
     // A hit is a served request: its usage row has no provider, no tokens
@@ -4337,7 +4535,10 @@ async fn serve_cached(
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, content_type)
             .header("x-request-id", ctx.request_id.as_str())
-            .header("x-einfachllm-cache", "hit");
+            .header("x-einfachllm-cache", header_val);
+        if let Some(sim) = similarity_hdr.as_deref() {
+            builder = builder.header("x-einfachllm-cache-similarity", sim);
+        }
         if let Some(timing) = ctx.server_timing() {
             builder = builder.header("server-timing", timing);
         }

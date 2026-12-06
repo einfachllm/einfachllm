@@ -1355,6 +1355,8 @@ struct BodyRequest {
     max_entries: Option<i64>,
     #[serde(default)]
     share: Option<einfachllm_core::policy::cache::Share>,
+    #[serde(default)]
+    semantic: Option<einfachllm_core::policy::cache::SemanticCacheConfig>,
 }
 
 impl BodyRequest {
@@ -1370,8 +1372,10 @@ impl BodyRequest {
             self.period.is_some(),
         ];
         let has_rate = rate_fields.into_iter().any(|set| set);
-        let has_cache =
-            self.ttl_seconds.is_some() || self.max_entries.is_some() || self.share.is_some();
+        let has_cache = self.ttl_seconds.is_some()
+            || self.max_entries.is_some()
+            || self.share.is_some()
+            || self.semantic.is_some();
         if has_cache && self.kind.as_deref() != Some(KIND_CACHE) {
             return Err(
                 "ttl_seconds, max_entries and share belong to a cache policy: set kind to cache"
@@ -1386,7 +1390,7 @@ impl BodyRequest {
                     || self.windows.is_some()
                 {
                     return Err(
-                        "a cache policy carries ttl_seconds, max_entries and share only".to_owned(),
+                        "a cache policy carries ttl_seconds, max_entries, share and optional semantic only".to_owned(),
                     );
                 }
                 let (Some(ttl_seconds), Some(max_entries)) = (self.ttl_seconds, self.max_entries)
@@ -1398,6 +1402,7 @@ impl BodyRequest {
                         ttl_seconds,
                         max_entries,
                         share: self.share.unwrap_or_default(),
+                        semantic: self.semantic.clone(),
                     },
                 ))
             }
@@ -1503,6 +1508,8 @@ struct CreatePolicyRequest {
     max_entries: Option<i64>,
     #[serde(default)]
     share: Option<einfachllm_core::policy::cache::Share>,
+    #[serde(default)]
+    semantic: Option<einfachllm_core::policy::cache::SemanticCacheConfig>,
 }
 
 impl CreatePolicyRequest {
@@ -1520,6 +1527,7 @@ impl CreatePolicyRequest {
             ttl_seconds: self.ttl_seconds,
             max_entries: self.max_entries,
             share: self.share,
+            semantic: self.semantic.clone(),
         };
         draft.body()
     }

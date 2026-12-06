@@ -27,6 +27,18 @@ gateway behaves exactly as before: every admitted request reaches a provider.
    - `share` — `key` (default): answers stay with one application key and
      the keys it is rotated into. `team`: every key of the team shares them.
      Answers are never shared across teams.
+   - `semantic` (optional) — enables two-stage **exact → semantic** matching
+     on exact misses:
+     - `embedding_model` — name or alias of an embedding model already
+       configured in the gateway catalog (OpenAI-compatible `/v1/embeddings`
+       wire protocol; honors `allow_non_eu` and provider cooldowns).
+     - `similarity_threshold` — minimum cosine similarity in `0.70..=0.999`
+       (default `0.95`).
+     - `max_embed_chars` — skip semantic lookup/storage when the final user
+       message exceeds this length (`16..=32768`, default `4000`, guards
+       against long RAG prompts diluting similarity).
+     - `max_temperature` — skip semantic lookup/storage when `temperature`
+       exceeds this value (`0.0..=2.0`, default `0.3`).
 
    Like every policy kind it is versioned: edit a draft, activate it, roll
    back. An attached policy without an active version caches nothing.
@@ -61,22 +73,27 @@ gateway behaves exactly as before: every admitted request reaches a provider.
   answer they refuse is not stored, one they redact is stored redacted. A streamed
   request can still be **served** from an answer stored by an earlier
   non-streamed one: the replay is sent as server-sent events.
-- The key is the team, the sharing scope, the model name the client asked
-  for, the model's routing, and the request body without `stream`,
-  `stream_options`, `user` and `store`. The routing part covers how a target
-  is chosen — `fallback`, `routing` strategy, `local_first`,
+- **Stage 1 (exact match):** The key is the team, the sharing scope, the model
+  name the client asked for, the model's routing, and the request body without
+  `stream`, `stream_options`, `user` and `store`. The routing part covers how a
+  target is chosen — `fallback`, `routing` strategy, `local_first`,
   `session_affinity`, the alias's and the caller's region ceiling — and every
   target's provider, base URL, region, kind, upstream model, protocol,
   parameter drops/overrides, weight, prices, context window and
-  capabilities. The match is exact: only the order of JSON object keys is
-  ignored — every string, including its case and whitespace, must be the
-  same. So `How do I reset my password?` and `how do i reset my password?`
-  are two entries. A routing change (`local_first` switched on, another
-  upstream model, a parameter override …) starts a new set of entries;
-  answers stored under the old routing are no longer served and age out.
-  Live signals are not part of the key: with several eligible targets
-  (fallback, load balancing, health demotion), a hit replays whichever of
-  them answered first.
+  capabilities. Only the order of JSON object keys is ignored — every string,
+  including its case and whitespace, must be the same. A routing change
+  starts a new set of entries; answers stored under the old routing are no
+  longer served and age out.
+- **Stage 2 (semantic match, opt-in via `semantic`):** Runs only on an exact
+  miss (so exact hits incur zero embedding calls). Everything except the final
+  `user` message — system prompt, prior turns, model, routing fingerprint,
+  `embedding_model`, and generation parameters — is hard-partitioned into
+  `context_hash`. Only the final plain-text `user` message is embedded and
+  compared via cosine similarity inside `(team_id, scope_kind, scope_id,
+  context_hash)`. Requests with `tools`/`functions`/`tool_choice`, multimodal
+  user content, `temperature > max_temperature`, or user text longer than
+  `max_embed_chars` skip semantic matching. Any embedding failure fails open to
+  a normal miss.
 - Delegated (on-behalf-of) and agent-chain calls are never cached.
 
 ## What a hit does
@@ -86,7 +103,9 @@ rate limits, budgets) and the input guardrails, exactly like a miss — the
 cache never lets a request skip a check. Then:
 
 - The stored answer is returned with a fresh `id` (`chatcmpl-cache-…`), a
-  fresh `created`, zero `usage` and the header `x-einfachllm-cache: hit`.
+  fresh `created`, zero `usage` and the header `x-einfachllm-cache: hit`
+  (exact) or `x-einfachllm-cache: semantic-hit` plus
+  `x-einfachllm-cache-similarity: <score>` (semantic).
 - Output guardrails run on the replay.
 - No provider is called and no cost is booked: the budget hold is released
   and the usage row has no provider, no tokens and no cost, only what the
@@ -112,11 +131,18 @@ header:
 ## Storage and privacy
 
 Answers are stored in the gateway's own database (table `response_cache`),
-the same Postgres or SQLite that holds everything else — no new service.
+the same Postgres or SQLite that holds everything else — no external vector
+database or new service. A bounded process-local L1 cache (4,096 entries) sits
+in front of the database for sub-millisecond exact hits and in-memory semantic
+cosine scans; on PostgreSQL, purges broadcast `response_cache.purge` over
+`einfachllm_events` so peer pods evict their L1 immediately.
+
 Each answer body is encrypted with AES-256-GCM under a key derived from
-`EINFACHLLM_MASTER_KEY`, bound to its cache key. The prompt itself is not
-stored: the cache key is a SHA-256 hash. Rotating the master key makes every
-stored answer unreadable; they are treated as misses and age out.
+`EINFACHLLM_MASTER_KEY`, bound to its cache key. When semantic matching is
+enabled, the L2-normalized `f32` embedding vector is likewise encrypted with
+AES-256-GCM bound to `context_hash` before storage. The raw prompt text is not
+stored. Rotating the master key makes every stored answer and embedding
+unreadable; they are treated as misses and age out.
 
 Stored answers are content. Enabling a cache policy means the gateway keeps
 model output, which is a deliberate exception to the content-free default
@@ -153,8 +179,9 @@ button for each. Attachment changes are audited as `team.cache_policy` and
 ## Metrics
 
 - `einfachllm_response_cache_total{model, result}` — `result` is `hit`,
-  `miss` (looked up, not found) or `stored` (an answer was written). A
-  request that skipped the lookup (`Cache-Control`) counts no `miss`.
+  `semantic_hit`, `miss` (looked up, not found) or `stored` (an answer was
+  written). A request that skipped the lookup (`Cache-Control`) counts no
+  `miss`.
 - `einfachllm_response_cache_saved_tokens_total{model}` and
   `einfachllm_response_cache_saved_cost_total{model}` — the tokens and cost
   the original answer took, counted again on every hit: what the cache saved.
@@ -172,6 +199,6 @@ pods.
 
 ## Not (yet) covered
 
-Semantic matching (answering paraphrases), `/v1/messages`, `/v1/responses`,
-embeddings, and storing streamed answers. Provider-side prompt caching is
-separate and unaffected — see [api.md](api.md#caching).
+`/v1/messages`, `/v1/responses`, `/v1/embeddings`, and storing streamed
+answers. Provider-side prompt caching is separate and unaffected — see
+[api.md](api.md#caching).
