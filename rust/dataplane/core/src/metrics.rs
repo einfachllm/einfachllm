@@ -151,6 +151,9 @@ struct Inner {
     /// See `set_stranded_spend`. A plain gauge, not per-scope: the scopes are
     /// tenancy identifiers and this series is scraped by anyone.
     stranded_spend: f64,
+    /// `einfachllm_budget_spend_cache_total{result}`: budget spend cache
+    /// lookup outcomes per pod.
+    budget_spend_cache: crate::limits::cost::SpendCacheStats,
 }
 
 /// Prometheus exposition label escaping: backslash, quote, newline.
@@ -340,6 +343,12 @@ impl Metrics {
     pub fn set_stranded_spend(&self, cost: f64) {
         let mut inner = self.inner.lock().expect("metrics lock");
         inner.stranded_spend = cost;
+    }
+
+    /// Snapshot of the pod's budget spend cache counters (`SpendCache::stats`).
+    pub fn set_budget_spend_cache_stats(&self, stats: crate::limits::cost::SpendCacheStats) {
+        let mut inner = self.inner.lock().expect("metrics lock");
+        inner.budget_spend_cache = stats;
     }
 
     fn write_histogram(
@@ -576,6 +585,18 @@ impl Metrics {
              einfachllm_stranded_spend {}",
             inner.stranded_spend
         );
+        let cache = inner.budget_spend_cache;
+        let _ = writeln!(
+            out,
+            "# HELP einfachllm_budget_spend_cache_total Budget spend cache lookups by outcome (hit, miss, coalesced, stale_fallback, unread).\n\
+             # TYPE einfachllm_budget_spend_cache_total counter\n\
+             einfachllm_budget_spend_cache_total{{result=\"hit\"}} {}\n\
+             einfachllm_budget_spend_cache_total{{result=\"miss\"}} {}\n\
+             einfachllm_budget_spend_cache_total{{result=\"coalesced\"}} {}\n\
+             einfachllm_budget_spend_cache_total{{result=\"stale_fallback\"}} {}\n\
+             einfachllm_budget_spend_cache_total{{result=\"unread\"}} {}",
+            cache.hits, cache.misses, cache.coalesced, cache.stale_fallbacks, cache.unread_reads
+        );
         out
     }
 }
@@ -659,6 +680,21 @@ mod tests {
         assert!(text.contains("einfachllm_stranded_spend 0"));
         metrics.set_stranded_spend(1.5);
         assert!(metrics.render().contains("einfachllm_stranded_spend 1.5"));
+        metrics.set_budget_spend_cache_stats(crate::limits::cost::SpendCacheStats {
+            hits: 42,
+            misses: 3,
+            coalesced: 7,
+            stale_fallbacks: 1,
+            unread_reads: 0,
+        });
+        let rendered = metrics.render();
+        assert!(rendered.contains("einfachllm_budget_spend_cache_total{result=\"hit\"} 42"));
+        assert!(rendered.contains("einfachllm_budget_spend_cache_total{result=\"miss\"} 3"));
+        assert!(rendered.contains("einfachllm_budget_spend_cache_total{result=\"coalesced\"} 7"));
+        assert!(
+            rendered.contains("einfachllm_budget_spend_cache_total{result=\"stale_fallback\"} 1")
+        );
+        assert!(rendered.contains("einfachllm_budget_spend_cache_total{result=\"unread\"} 0"));
         assert!(text.contains("einfachllm_sink_dropped_total{sink=\"audit_logs\"} 0"));
     }
 
