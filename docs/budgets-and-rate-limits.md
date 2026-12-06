@@ -66,14 +66,22 @@ named, versioned **`budget` policies** on the **Policies** page
 
 ### Spend reads & in-flight reservations
 
-Persisted spend is read live from Postgres (no cache —
-`runtime.caches.budget_spend_ttl_seconds` is ignored):
+Persisted spend is cached per pod for `runtime.caches.budget_spend_ttl_seconds`
+(default `5.0`; `0` disables TTL caching and queries Postgres live on every
+request):
 
 - Team/org `lifetime`: running `spend` counter (not pruned by usage retention).
 - Member `lifetime`: period-less `SUM(cost)` over retained `usage_logs` for `(user_id, team_id)`.
 - All other windows: indexed windowed `SUM(cost)` over `usage_logs`.
+- **Singleflight & parallel cold reads:** concurrent cache misses for the same
+  `(scope, period, anchor)` share one in-flight DB query, and cold reads across
+  scopes and windows run in parallel.
+- **Flush continuity:** when the background usage writer commits a batch and
+  clears its local pending delta, the committed deltas are folded into matching
+  cached entries without extending their TTL, so `cached + local` never dips
+  between flushes.
 
-On top of persisted spend, each pod adds:
+On top of cached persisted spend, each pod adds:
 
 1. **Unflushed deltas** — completed requests whose usage batch has not yet flushed.
 2. **In-flight holds** — worst-case cost reserved for concurrent in-flight requests
@@ -83,8 +91,12 @@ On top of persisted spend, each pod adds:
 
 **DB read failure fallback:** each pod retains the last spend read per
 (scope, window) and compares that value plus local deltas/holds on DB errors
-(`calendar_month` only within the same month). A window never read on this pod
-is admitted with a stderr warning.
+(`calendar_month` only within the same month), applying a short cooldown (up to
+1 s) so an outage does not trigger a retry storm. A window never read on this
+pod is judged on local spend alone with a stderr warning.
+
+Lookups are exposed via `einfachllm_budget_spend_cache_total{result}` (`hit`,
+`miss`, `coalesced`, `stale_fallback`, `unread`).
 
 ### How cost is computed
 
