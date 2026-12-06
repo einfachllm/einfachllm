@@ -33,8 +33,8 @@ const entry = (fields) => ({
 });
 const catalog = [
   entry({ name: "mistral/large", provider: "mistral", input_price: 2, output_price: 6, context_length: 128000, capabilities: ["tools"], cache_ratio: 0.1 }),
-  entry({ name: "mistral-small", provider: "mistral", input_price: 0.2, output_price: 0.6, context_length: 32000 }),
-  entry({ name: "llama-local", provider: "ollama", region: "local", input_price: 0, output_price: 0 }),
+  entry({ name: "mistral-small", provider: "mistral", input_price: 0.2, output_price: 0.6, context_length: 32000, capabilities: ["embeddings"] }),
+  entry({ name: "llama-local", provider: "ollama", region: "local", input_price: 0, output_price: 0, capabilities: ["vision"] }),
   entry({ name: "smart", kind: "alias", region: null, protocol: null, routing: "priority", allow_non_eu: false, fallback: true,
     targets: [{ model: "mistral/large", weight: 1 }, { model: "llama-local", weight: 1 }] }),
 ];
@@ -178,6 +178,7 @@ test("an end user sees the catalog and details without usage, links or edit cont
   await goto("models");
   await page.getByRole("link", { name: "mistral-small", exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "requests", exact: true }).count(), 0);
+  assert.ok((await page.getByRole("group", { name: "Model type" }).getByRole("button").count()) > 0);
   assert.equal(await page.getByRole("button", { name: "edit", exact: true }).count(), 0);
   await page.getByRole("link", { name: "mistral-small", exact: true }).click();
   await page.getByText("Pricing (per 1M tokens)", { exact: true }).waitFor();
@@ -192,11 +193,20 @@ test("models and providers summarise the catalog and filter by quick chip", asyn
   const { page, goto } = await fixture(t);
   await goto("models");
   await page.locator(".kpi").getByText("3 models · 1 alias", { exact: true }).waitFor();
-  await page.locator(".kpi").getByText("4 of 4 entries", { exact: true }).waitFor();
+  assert.equal(await page.locator(".kpi").getByText("4 of 4 entries", { exact: true }).count(), 0);
   await page.locator(".kpi").getByText("€2.00", { exact: true }).waitFor();
+  const typeTabs = page.getByRole("group", { name: "Model type" });
+  assert.deepEqual(await typeTabs.getByRole("button").allTextContents(),
+    ["All (4)", "Text Generation (2)", "Embeddings (1)", "Image (0)", "Audio (0)", "Video (0)", "Utility (2)"]);
+  await typeTabs.getByRole("button", { name: "Embeddings (1)" }).click();
+  await page.waitForURL(/type=embeddings/);
+  await order(page, ["mistral-small"]);
+  await typeTabs.getByRole("button", { name: "Utility (2)" }).click();
+  await order(page, ["mistral/large", "smart"]);
+  await typeTabs.getByRole("button", { name: "All (4)" }).click();
   const modelChips = page.getByRole("group", { name: "Quick filter" });
   assert.deepEqual(await modelChips.getByRole("button").allTextContents(),
-    ["All (4)", "Models (3)", "Aliases (1)", "EU-suitable (4)", "No requests in window (1)"]);
+    ["All (4)", "Models (3)", "Aliases (1)", "No requests in window (1)"]);
   await modelChips.getByRole("button", { name: "No requests in window (1)" }).click();
   await page.waitForURL(/view=unused/);
   await order(page, ["llama-local"]);
@@ -223,7 +233,7 @@ test("without analytics the models list offers no usage-based filter", async (t)
   await page.getByRole("link", { name: "llama-local", exact: true }).waitFor();
   const chips = page.getByRole("group", { name: "Quick filter" });
   assert.deepEqual(await chips.getByRole("button").allTextContents(),
-    ["All (4)", "Models (3)", "Aliases (1)", "EU-suitable (4)"]);
+    ["All (4)", "Models (3)", "Aliases (1)"]);
   // The URL's unknown filter reads as "all".
   assert.equal(await chips.getByRole("button", { name: "All (4)" }).getAttribute("aria-pressed"), "true");
 });
