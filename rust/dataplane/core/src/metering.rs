@@ -18,7 +18,7 @@
 //! concurrent requests on a nearly exhausted key cannot all read the same
 //! pre-request spend and all pass.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -1049,9 +1049,13 @@ impl Meter {
     }
 }
 
-const FLUSH_MAX_BATCH: usize = 256;
+const FLUSH_MAX_BATCH: usize = 1024;
 const FLUSH_INTERVAL: Duration = Duration::from_millis(500);
-/// ~256 flush batches of headroom before events are dropped (bounded memory
+/// How often expired `usage_flushes` markers are pruned. Kept off the hot
+/// `write_batch` transaction so concurrent pods do not contend on `DELETE`
+/// during every flush.
+const FLUSH_MARKER_PRUNE_INTERVAL: Duration = Duration::from_secs(300);
+/// ~64 full flush batches of headroom before events are dropped (bounded memory
 /// under a DB stall; a UsageEvent is a few hundred bytes, so this is ~20 MB
 /// worst case).
 const QUEUE_CAPACITY: usize = 65_536;
@@ -1074,6 +1078,11 @@ pub fn start(db: Arc<Db>) -> Arc<Meter> {
         let mut batch: Vec<UsageEvent> = Vec::new();
         let mut unconfirmed: Vec<(String, Vec<UsageEvent>)> = Vec::new();
         let mut tick = tokio::time::interval(FLUSH_INTERVAL);
+        let mut prune_tick = tokio::time::interval_at(
+            tokio::time::Instant::now() + FLUSH_MARKER_PRUNE_INTERVAL,
+            FLUSH_MARKER_PRUNE_INTERVAL,
+        );
+        prune_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 received = rx.recv() => match received {
@@ -1094,6 +1103,11 @@ pub fn start(db: Arc<Db>) -> Arc<Meter> {
                         flush(&db, &flusher, &mut batch, &mut unconfirmed).await;
                     }
                 }
+                _ = prune_tick.tick() => {
+                    if let Err(err) = prune_flush_markers(&db).await {
+                        eprintln!("usage flush marker prune failed: {err}");
+                    }
+                }
             }
         }
     });
@@ -1104,6 +1118,28 @@ pub fn start(db: Arc<Db>) -> Arc<Meter> {
 /// delete the billing batch.
 const FLUSH_RETRIES: usize = 3;
 const FLUSH_RETRY_BACKOFF: Duration = Duration::from_secs(1);
+/// Short jittered backoff bounds for Postgres deadlock (`40P01`) and
+/// serialization (`40001`) errors, which unambiguously rolled back and should
+/// retry quickly without stalling the flusher for a full second.
+const CONTENTION_BACKOFF_MIN_MS: u64 = 20;
+const CONTENTION_BACKOFF_MAX_MS: u64 = 100;
+
+fn is_pg_retryable_contention(err: &sqlx::Error) -> bool {
+    matches!(
+        err,
+        sqlx::Error::Database(db_err)
+            if matches!(db_err.code().as_deref(), Some("40P01" | "40001"))
+    )
+}
+
+fn contention_retry_backoff(attempt: usize) -> Duration {
+    use rand::Rng;
+    let mut byte = [0u8; 1];
+    rand::rng().fill_bytes(&mut byte);
+    let span = CONTENTION_BACKOFF_MAX_MS - CONTENTION_BACKOFF_MIN_MS + 1;
+    let base = CONTENTION_BACKOFF_MIN_MS + (u64::from(byte[0]) % span);
+    Duration::from_millis(base.saturating_mul((attempt as u64).saturating_add(1)))
+}
 /// Batches whose last write was ambiguous (committed or not, the database
 /// could not say) and are re-asked about on later flushes. Bounded: past
 /// this, the oldest stays stranded, which over-counts rather than forgives.
@@ -1253,28 +1289,39 @@ async fn flush(
     // marker, which is what lets the database recognize a redo.
     let batch_id = uuid::Uuid::new_v4().to_string();
     let mut outcome = Err(sqlx::Error::Io(std::io::ErrorKind::Other.into()));
+    let mut last_was_contention = false;
     for attempt in 0..FLUSH_RETRIES {
         // A failed write does not mean the batch did not land. A commit can
         // succeed and have its acknowledgement lost on the way back, and then
         // redoing it inserts every usage row twice and adds every spend delta
         // twice — permanently over-charging a budget to recover from a
         // network blip. So a retry asks first whether the work is already
-        // there. If the question itself cannot be answered the retry still
-        // proceeds: the marker's primary key aborts the redo on its own, and
-        // this lookup only decides whether that abort is reported as a loss
-        // or as the success it actually is (the tail check below asks once
-        // more after the last attempt, and remembers a question the database
-        // could not answer).
-        if attempt > 0 && batch_landed(db, &batch_id).await.unwrap_or(false) {
+        // there (unless Postgres explicitly rolled back with 40P01/40001).
+        // If the question itself cannot be answered the retry still proceeds:
+        // the marker's primary key aborts the redo on its own, and this lookup
+        // only decides whether that abort is reported as a loss or as the
+        // success it actually is (the tail check below asks once more after
+        // the last attempt, and remembers a question the database could not
+        // answer).
+        if attempt > 0 && !last_was_contention && batch_landed(db, &batch_id).await.unwrap_or(false)
+        {
             outcome = Ok(());
             break;
         }
         outcome = write_batch(db, &events, &batch_id).await;
-        if outcome.is_ok() {
-            break;
-        }
-        if attempt + 1 < FLUSH_RETRIES {
-            tokio::time::sleep(FLUSH_RETRY_BACKOFF).await;
+        match &outcome {
+            Ok(()) => break,
+            Err(err) => {
+                last_was_contention = is_pg_retryable_contention(err);
+                if attempt + 1 < FLUSH_RETRIES {
+                    let delay = if last_was_contention {
+                        contention_retry_backoff(attempt)
+                    } else {
+                        FLUSH_RETRY_BACKOFF
+                    };
+                    tokio::time::sleep(delay).await;
+                }
+            }
         }
     }
     // The last attempt's commit is ambiguous in exactly the same way, and no
@@ -1285,7 +1332,7 @@ async fn flush(
     // database cannot even answer the question, the batch is kept aside and
     // asked about again on the next flush (`reconcile`).
     let mut unanswered = false;
-    if outcome.is_err() {
+    if outcome.is_err() && !last_was_contention {
         match batch_landed(db, &batch_id).await {
             Ok(true) => outcome = Ok(()),
             Ok(false) => {}
@@ -1324,17 +1371,18 @@ async fn flush(
     }
 }
 
-/// Per-scope spend deltas: (key, team, org), so a batch does one UPDATE each.
+/// Per-scope spend deltas: (key, team, org), ordered deterministically by id
+/// so every replica acquires row locks in the same order.
 type ScopeDeltas<'a> = (
-    HashMap<&'a str, f64>,
-    HashMap<&'a str, f64>,
-    HashMap<&'a str, f64>,
+    BTreeMap<&'a str, f64>,
+    BTreeMap<&'a str, f64>,
+    BTreeMap<&'a str, f64>,
 );
 
 fn spend_deltas(events: &[UsageEvent]) -> ScopeDeltas<'_> {
-    let mut keys: HashMap<&str, f64> = HashMap::new();
-    let mut teams: HashMap<&str, f64> = HashMap::new();
-    let mut orgs: HashMap<&str, f64> = HashMap::new();
+    let mut keys: BTreeMap<&str, f64> = BTreeMap::new();
+    let mut teams: BTreeMap<&str, f64> = BTreeMap::new();
+    let mut orgs: BTreeMap<&str, f64> = BTreeMap::new();
     for event in events.iter().filter(|e| e.cost > 0.0) {
         *keys.entry(&event.key_id).or_default() += event.cost;
         *teams.entry(&event.team_id).or_default() += event.cost;
@@ -1415,9 +1463,29 @@ async fn batch_landed(db: &Db, batch_id: &str) -> Result<bool, sqlx::Error> {
 /// growing without bound.
 const FLUSH_MARKER_RETENTION: Duration = Duration::from_secs(3600);
 
+async fn prune_flush_markers(db: &Db) -> Result<(), sqlx::Error> {
+    let cutoff =
+        chrono::Utc::now() - chrono::Duration::from_std(FLUSH_MARKER_RETENTION).expect("in range");
+    match db {
+        Db::Sqlite(pool) => {
+            sqlx::query("DELETE FROM usage_flushes WHERE ts < ?1")
+                .bind(cutoff.format("%Y-%m-%d %H:%M:%S%.6f").to_string())
+                .execute(pool)
+                .await?;
+        }
+        Db::Postgres(pool) => {
+            sqlx::query("DELETE FROM usage_flushes WHERE ts < $1::timestamptz")
+                .bind(cutoff.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string())
+                .execute(pool)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
 /// The most parameters one multi-row `INSERT` binds: well under SQLite's
 /// 32766 and Postgres' 65535, so a statement is never refused for its size.
-/// A full batch of usage rows (256 × 48) fits in one statement.
+/// Larger batches split cleanly across a handful of chunked statements.
 const MAX_BINDS_PER_INSERT: usize = 16_384;
 const USAGE_COLUMN_COUNT: usize = 48;
 const OUTCOME_COLUMN_COUNT: usize = 15;
@@ -1568,10 +1636,62 @@ macro_rules! insert_rows {
     }};
 }
 
+/// Bulk spend updates for Postgres: one round trip per scope table regardless
+/// of key/team/org fan-out. `WITH locked AS MATERIALIZED (... ORDER BY id FOR
+/// UPDATE)` forces every replica to acquire row locks in Postgres's
+/// deterministic `id` order before applying the `UPDATE`, preventing AB-BA
+/// deadlocks (`40P01`) across concurrent pods.
+const PG_UPDATE_API_KEY_SPEND: &str = "\
+    WITH locked AS MATERIALIZED (\
+        SELECT id FROM api_keys WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE\
+    ) \
+    UPDATE api_keys AS t \
+    SET spend = t.spend + v.delta \
+    FROM unnest($1::text[], $2::float8[]) AS v(id, delta) \
+    JOIN locked ON locked.id = v.id \
+    WHERE t.id = v.id";
+
+const PG_UPDATE_TEAM_SPEND: &str = "\
+    WITH locked AS MATERIALIZED (\
+        SELECT id FROM teams WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE\
+    ) \
+    UPDATE teams AS t \
+    SET spend = t.spend + v.delta \
+    FROM unnest($1::text[], $2::float8[]) AS v(id, delta) \
+    JOIN locked ON locked.id = v.id \
+    WHERE t.id = v.id";
+
+const PG_UPDATE_ORG_SPEND: &str = "\
+    WITH locked AS MATERIALIZED (\
+        SELECT id FROM organizations WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE\
+    ) \
+    UPDATE organizations AS t \
+    SET spend = t.spend + v.delta \
+    FROM unnest($1::text[], $2::float8[]) AS v(id, delta) \
+    JOIN locked ON locked.id = v.id \
+    WHERE t.id = v.id";
+
+async fn apply_pg_spend_deltas(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    sql: &'static str,
+    deltas: &BTreeMap<&str, f64>,
+) -> Result<(), sqlx::Error> {
+    if deltas.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<&str> = deltas.keys().copied().collect();
+    let amounts: Vec<f64> = deltas.values().copied().collect();
+    sqlx::query(sql)
+        .bind(&ids)
+        .bind(&amounts)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 async fn write_batch(db: &Db, events: &[UsageEvent], batch_id: &str) -> Result<(), sqlx::Error> {
     let (keys, teams, orgs) = spend_deltas(events);
     let now = chrono::Utc::now();
-    let cutoff = now - chrono::Duration::from_std(FLUSH_MARKER_RETENTION).expect("in range");
     match db {
         Db::Sqlite(pool) => {
             let mut tx = pool.begin().await?;
@@ -1580,10 +1700,6 @@ async fn write_batch(db: &Db, events: &[UsageEvent], batch_id: &str) -> Result<(
             sqlx::query("INSERT INTO usage_flushes (id, ts) VALUES (?1, ?2)")
                 .bind(batch_id)
                 .bind(now.format("%Y-%m-%d %H:%M:%S%.6f").to_string())
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("DELETE FROM usage_flushes WHERE ts < ?1")
-                .bind(cutoff.format("%Y-%m-%d %H:%M:%S%.6f").to_string())
                 .execute(&mut *tx)
                 .await?;
             // Stored naive; the gateway treats SQLite datetimes as UTC.
@@ -1620,33 +1736,11 @@ async fn write_batch(db: &Db, events: &[UsageEvent], batch_id: &str) -> Result<(
                 .bind(now.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string())
                 .execute(&mut *tx)
                 .await?;
-            sqlx::query("DELETE FROM usage_flushes WHERE ts < $1::timestamptz")
-                .bind(cutoff.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string())
-                .execute(&mut *tx)
-                .await?;
             let stamps = stamps(events, "%Y-%m-%d %H:%M:%S%.6f+00:00");
             insert_rows!(tx, sqlx::Postgres, "::timestamptz", events, &stamps);
-            for (id, delta) in keys {
-                sqlx::query("UPDATE api_keys SET spend = spend + $1 WHERE id = $2")
-                    .bind(delta)
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-            for (id, delta) in teams {
-                sqlx::query("UPDATE teams SET spend = spend + $1 WHERE id = $2")
-                    .bind(delta)
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-            for (id, delta) in orgs {
-                sqlx::query("UPDATE organizations SET spend = spend + $1 WHERE id = $2")
-                    .bind(delta)
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await?;
-            }
+            apply_pg_spend_deltas(&mut tx, PG_UPDATE_API_KEY_SPEND, &keys).await?;
+            apply_pg_spend_deltas(&mut tx, PG_UPDATE_TEAM_SPEND, &teams).await?;
+            apply_pg_spend_deltas(&mut tx, PG_UPDATE_ORG_SPEND, &orgs).await?;
             tx.commit().await
         }
     }
@@ -2714,20 +2808,34 @@ mod tests {
     /// add up. Run on both dialects: their statements differ in the
     /// timestamp cast.
     async fn a_batch_larger_than_one_statement_round_trips(db: &Db) {
-        let seed = match db {
-            Db::Sqlite(_) => {
+        let (seed_orgs, seed_teams, seed_keys) = match db {
+            Db::Sqlite(_) => (
+                "INSERT INTO organizations (id, name, allow_non_eu, spend) \
+                 VALUES ('o1', 'Org 1', 0, 0.0), ('o2', 'Org 2', 0, 1.0)",
+                "INSERT INTO teams (id, org_id, name, spend) \
+                 VALUES ('t1', 'o1', 'Team 1', 0.0), ('t2', 'o2', 'Team 2', 2.0)",
                 "INSERT INTO api_keys (id, team_id, user_id, hashed_key, prefix, \
                  name, allowed_models, spend, allow_non_eu, revoked) \
-                 VALUES ('k', 't', 'u', 'h', 'ein_', 'n', '[]', 0.0, 0, 0)"
-            }
-            Db::Postgres(_) => {
+                 VALUES ('k1', 't1', 'u', 'h1', 'ein_', 'n1', '[]', 0.0, 0, 0), \
+                        ('k2', 't1', 'u', 'h2', 'ein_', 'n2', '[]', 0.5, 0, 0), \
+                        ('k3', 't2', 'u', 'h3', 'ein_', 'n3', '[]', 0.0, 0, 0)",
+            ),
+            Db::Postgres(_) => (
+                "INSERT INTO organizations (id, name, allow_non_eu, spend) \
+                 VALUES ('o1', 'Org 1', false, 0.0), ('o2', 'Org 2', false, 1.0)",
+                "INSERT INTO teams (id, org_id, name, spend) \
+                 VALUES ('t1', 'o1', 'Team 1', 0.0), ('t2', 'o2', 'Team 2', 2.0)",
                 "INSERT INTO api_keys (id, team_id, user_id, hashed_key, prefix, \
                  name, allowed_models, spend, allow_non_eu, revoked) \
-                 VALUES ('k', 't', 'u', 'h', 'ein_', 'n', '[]', 0.0, false, false)"
-            }
+                 VALUES ('k1', 't1', 'u', 'h1', 'ein_', 'n1', '[]', 0.0, false, false), \
+                        ('k2', 't1', 'u', 'h2', 'ein_', 'n2', '[]', 0.5, false, false), \
+                        ('k3', 't2', 'u', 'h3', 'ein_', 'n3', '[]', 0.0, false, false)",
+            ),
         };
         let mut tx = crate::dbx::begin(db).await.expect("begin");
-        tx.execute(seed, &[]).await.expect("key");
+        tx.execute(seed_orgs, &[]).await.expect("orgs");
+        tx.execute(seed_teams, &[]).await.expect("teams");
+        tx.execute(seed_keys, &[]).await.expect("keys");
         tx.commit().await.expect("commit");
 
         // More usage rows and outcomes than one statement carries.
@@ -2735,12 +2843,25 @@ mod tests {
         let per_event = 3;
         assert!(n * per_event > MAX_BINDS_PER_INSERT / OUTCOME_COLUMN_COUNT);
         let now = chrono::Utc::now();
+        let mut expected_k = [0.0, 0.5, 0.0];
+        let mut expected_t = [0.0, 2.0];
+        let mut expected_o = [0.0, 1.0];
         let events: Vec<UsageEvent> = (0..n)
             .map(|i| {
                 let mut e = turn(now, i as i64);
-                e.team_id = "t".to_owned();
+                let (key, team, org, ki, ti) = match i % 3 {
+                    0 => ("k3", "t2", "o2", 2, 1),
+                    1 => ("k1", "t1", "o1", 0, 0),
+                    _ => ("k2", "t1", "o1", 1, 0),
+                };
+                e.key_id = key.to_owned();
+                e.team_id = team.to_owned();
+                e.org_id = Some(org.to_owned());
                 e.request_id = format!("r{i:05}");
                 e.cost = 0.5;
+                expected_k[ki] += 0.5;
+                expected_t[ti] += 0.5;
+                expected_o[ti] += 0.5;
                 e.tool_calls = vec!["a".to_owned(), "b".to_owned(), "a".to_owned()];
                 e.tool_results = (0..per_event)
                     .map(|j| outcome(&format!("t{j}"), j == 1, per_event as i64))
@@ -2812,8 +2933,46 @@ mod tests {
             .collect();
         assert_eq!(calls, want);
 
-        let spend = rows("SELECT spend FROM api_keys WHERE id = 'k'").await[0].opt_f64("spend");
-        assert_eq!(spend, Some(0.5 * n as f64));
+        let key_spends: Vec<(String, Option<f64>)> =
+            rows("SELECT id, spend FROM api_keys ORDER BY id")
+                .await
+                .iter()
+                .map(|r| (r.string_("id"), r.opt_f64("spend")))
+                .collect();
+        assert_eq!(
+            key_spends,
+            vec![
+                ("k1".to_owned(), Some(expected_k[0])),
+                ("k2".to_owned(), Some(expected_k[1])),
+                ("k3".to_owned(), Some(expected_k[2])),
+            ]
+        );
+        let team_spends: Vec<(String, Option<f64>)> =
+            rows("SELECT id, spend FROM teams ORDER BY id")
+                .await
+                .iter()
+                .map(|r| (r.string_("id"), r.opt_f64("spend")))
+                .collect();
+        assert_eq!(
+            team_spends,
+            vec![
+                ("t1".to_owned(), Some(expected_t[0])),
+                ("t2".to_owned(), Some(expected_t[1])),
+            ]
+        );
+        let org_spends: Vec<(String, Option<f64>)> =
+            rows("SELECT id, spend FROM organizations ORDER BY id")
+                .await
+                .iter()
+                .map(|r| (r.string_("id"), r.opt_f64("spend")))
+                .collect();
+        assert_eq!(
+            org_spends,
+            vec![
+                ("o1".to_owned(), Some(expected_o[0])),
+                ("o2".to_owned(), Some(expected_o[1])),
+            ]
+        );
     }
 
     #[tokio::test]
@@ -2980,5 +3139,78 @@ mod tests {
             Err("team"),
             "reserve must reconcile retained reading after intervening flush"
         );
+    }
+
+    #[test]
+    fn spend_deltas_aggregates_and_orders_by_id() {
+        let make = |k: &str, t: &str, o: Option<&str>, cost: f64| {
+            let mut e = UsageEvent::blank();
+            e.key_id = k.to_owned();
+            e.team_id = t.to_owned();
+            e.org_id = o.map(str::to_owned);
+            e.cost = cost;
+            e
+        };
+        let events = vec![
+            make("k3", "t2", Some("o2"), 1.0),
+            make("k1", "t1", Some("o1"), 2.0),
+            make("k2", "t1", Some("o1"), 0.5),
+            make("k1", "t1", Some("o1"), 0.25),
+            make("k0", "t0", Some("o0"), 0.0),
+        ];
+        let (keys, teams, orgs) = spend_deltas(&events);
+        assert_eq!(
+            keys.into_iter().collect::<Vec<_>>(),
+            vec![("k1", 2.25), ("k2", 0.5), ("k3", 1.0)]
+        );
+        assert_eq!(
+            teams.into_iter().collect::<Vec<_>>(),
+            vec![("t1", 2.75), ("t2", 1.0)]
+        );
+        assert_eq!(
+            orgs.into_iter().collect::<Vec<_>>(),
+            vec![("o1", 2.75), ("o2", 1.0)]
+        );
+    }
+
+    #[tokio::test]
+    async fn prune_flush_markers_removes_only_expired_markers() {
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        let db = Db::Sqlite(pool.clone());
+        crate::schema::migrate(&db).await.expect("schema");
+        let now = chrono::Utc::now();
+        let expired = now - chrono::Duration::hours(2);
+        let fresh = now - chrono::Duration::minutes(10);
+        for (id, ts) in [("old-1", expired), ("fresh-1", fresh)] {
+            sqlx::query("INSERT INTO usage_flushes (id, ts) VALUES (?1, ?2)")
+                .bind(id)
+                .bind(ts.format("%Y-%m-%d %H:%M:%S%.6f").to_string())
+                .execute(&pool)
+                .await
+                .expect("seed marker");
+        }
+
+        prune_flush_markers(&db).await.expect("prune");
+
+        let remaining: Vec<String> = sqlx::query_scalar("SELECT id FROM usage_flushes ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .expect("select");
+        assert_eq!(remaining, vec!["fresh-1".to_owned()]);
+    }
+
+    #[test]
+    fn contention_backoff_is_bounded_and_non_contention_is_not_classified() {
+        assert!(!is_pg_retryable_contention(&sqlx::Error::Io(
+            std::io::ErrorKind::ConnectionReset.into()
+        )));
+        for attempt in 0..FLUSH_RETRIES {
+            let scale = (attempt as u64) + 1;
+            for _ in 0..32 {
+                let d = contention_retry_backoff(attempt);
+                assert!(d >= Duration::from_millis(CONTENTION_BACKOFF_MIN_MS * scale));
+                assert!(d <= Duration::from_millis(CONTENTION_BACKOFF_MAX_MS * scale));
+            }
+        }
     }
 }
