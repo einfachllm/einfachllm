@@ -210,23 +210,60 @@ async fn connect_db(url: &str, create_if_missing: bool) -> Result<Db, String> {
             .map_err(|e| format!("sqlite connect failed: {e}"))?;
         Ok(Db::Sqlite(pool))
     } else if url.starts_with("postgres") {
-        // Every session in UTC: `date_trunc` and `to_char` render a
-        // timestamptz in the session's zone, and the rollup's bucket keys,
-        // its watermark and the stats windows are all UTC. A server whose
-        // `timezone` is anything else would key rolled-up hours two hours
-        // off the raw tail and merge them wrong.
-        let options = url
-            .parse::<PgConnectOptions>()
-            .map_err(|e| format!("bad postgres URL: {e}"))?
-            .options([("TimeZone", "UTC")]);
-        let pool = PgPoolOptions::new()
-            .max_connections(max_connections)
-            .connect_with(options)
-            .await
-            .map_err(|e| format!("postgres connect failed: {e}"))?;
-        Ok(Db::Postgres(pool))
+        Ok(Db::Postgres(connect_pg_pool(url, max_connections).await?))
     } else {
         Err(format!("unsupported database URL scheme in {url:?}"))
+    }
+}
+
+fn pg_connect_options(url: &str) -> Result<PgConnectOptions, String> {
+    // Every session in UTC: `date_trunc` and `to_char` render a
+    // timestamptz in the session's zone, and the rollup's bucket keys,
+    // its watermark and the stats windows are all UTC. A server whose
+    // `timezone` is anything else would key rolled-up hours two hours
+    // off the raw tail and merge them wrong.
+    let mut options = url
+        .parse::<PgConnectOptions>()
+        .map_err(|e| format!("bad postgres URL: {e}"))?
+        .options([("TimeZone", "UTC")]);
+    // Optional override for PgBouncer < 1.21 in transaction-pooling mode
+    // (`DP_DB_STATEMENT_CACHE_CAPACITY=0`).
+    if let Ok(raw) = std::env::var("DP_DB_STATEMENT_CACHE_CAPACITY") {
+        let cap: usize = raw
+            .parse()
+            .map_err(|e| format!("bad DP_DB_STATEMENT_CACHE_CAPACITY: {e}"))?;
+        options = options.statement_cache_capacity(cap);
+    }
+    Ok(options)
+}
+
+async fn connect_pg_pool(url: &str, max_connections: u32) -> Result<sqlx::PgPool, String> {
+    let options = pg_connect_options(url)?;
+    PgPoolOptions::new()
+        .max_connections(max_connections)
+        .connect_with(options)
+        .await
+        .map_err(|e| format!("postgres connect failed: {e}"))
+}
+
+/// Dedicated small Postgres pool for the usage flusher and spend-delta folder
+/// so request-path read spikes on the main pool cannot starve `pool.begin()`.
+/// SQLite reuses the shared pool (a second SQLite pool to the same file risks
+/// `SQLITE_BUSY` and breaks `:memory:` databases).
+async fn connect_metering_db(url: &str, shared: &Arc<Db>) -> Result<Arc<Db>, String> {
+    match shared.as_ref() {
+        Db::Sqlite(_) => Ok(shared.clone()),
+        Db::Postgres(_) => {
+            let max_connections: u32 = env_or("DP_DB_METERING_CONNECTIONS", "2")
+                .parse()
+                .map_err(|e| format!("bad DP_DB_METERING_CONNECTIONS: {e}"))?;
+            if max_connections == 0 {
+                return Ok(shared.clone());
+            }
+            Ok(Arc::new(Db::Postgres(
+                connect_pg_pool(url, max_connections).await?,
+            )))
+        }
     }
 }
 
@@ -904,7 +941,8 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
     let admin_principals = Arc::new(einfachllm_core::adminauth::PrincipalCache::with_ttl(
         Duration::from_secs_f64(dp_config.admin_principal_cache_ttl_secs),
     ));
-    let meter = metering::start(db.clone());
+    let metering_db = connect_metering_db(&db_url, &db).await?;
+    let meter = metering::start(metering_db);
     let audit = audit::start(db.clone());
     // The redaction patterns are compiled once here, like the gateway's
     // callback, which is built in the lifespan and not rebuilt on reload.
