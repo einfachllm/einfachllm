@@ -4989,8 +4989,7 @@ fn validate_scim(input: &Value) -> Result<ScimConfig, VErrs> {
 
 /// `SettingsConfig`, validated; the snapshot builder reads every field the
 /// gateway's `build_snapshot` reads, and the reload summary compares the
-/// restart-only sections. Only `budget_spend_cache_ttl_seconds` (a
-/// knob without an effect here) is validated and dropped.
+/// restart-only sections.
 #[derive(Clone, Debug)]
 pub struct SettingsConfig {
     pub end_user_header: String,
@@ -4999,6 +4998,7 @@ pub struct SettingsConfig {
     pub key_cache_ttl_seconds: f64,
     pub tenancy_cache_ttl_seconds: f64,
     pub admin_principal_cache_ttl_seconds: f64,
+    pub budget_spend_cache_ttl_seconds: f64,
     pub mcp_tools_list_ttl_seconds: f64,
     pub a2a_card_ttl_seconds: f64,
     pub a2a_public_base_url: Option<String>,
@@ -5397,12 +5397,13 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         },
     )
     .unwrap_or(0.25);
-    let _spend_cache = f_opt_f64_bounded(
+    let budget_spend_cache_ttl_seconds = f_opt_f64_bounded(
         &mut errs,
         entries,
         "budget_spend_cache_ttl_seconds",
         Bounds {
             ge: Some(0.0),
+            le: Some(31_536_000.0),
             ..Bounds::default()
         },
     )
@@ -5761,6 +5762,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         key_cache_ttl_seconds,
         tenancy_cache_ttl_seconds,
         admin_principal_cache_ttl_seconds,
+        budget_spend_cache_ttl_seconds,
         mcp_tools_list_ttl_seconds,
         a2a_card_ttl_seconds,
         a2a_public_base_url,
