@@ -1672,6 +1672,13 @@ pub async fn delete_team(
         && einfachllm_core::response_cache::purge_team(&mut tx, &team_id)
             .await
             .is_ok()
+        && einfachllm_core::events::notify(
+            &mut tx,
+            einfachllm_core::events::RESPONSE_CACHE_PURGE,
+            Some(&einfachllm_core::response_cache::ResponseCacheL1::team_purge_payload(&team_id)),
+        )
+        .await
+        .is_ok()
         && tx
             .execute("DELETE FROM teams WHERE id = ?", &[Val::str(&team_id)])
             .await
@@ -1695,6 +1702,7 @@ pub async fn delete_team(
     {
         return resp;
     }
+    state.response_cache_l1.purge_team(&team_id);
     ctx.json(serde_json::json!({"id": team_id, "revoked_keys": revoked_keys}))
 }
 

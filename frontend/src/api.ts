@@ -988,10 +988,18 @@ export interface ToolAccessPolicy {
 // across the team's keys. Answers never cross teams.
 export type CacheShare = "key" | "team";
 
+export interface SemanticCacheConfig {
+  embedding_model: string;
+  similarity_threshold: number;
+  max_embed_chars: number;
+  max_temperature: number;
+}
+
 export interface CacheBody {
   ttl_seconds: number;
   max_entries: number;
   share: CacheShare;
+  semantic?: SemanticCacheConfig | null;
 }
 
 export interface CacheVersion extends Omit<ToolAccessVersion, "body"> {

@@ -369,36 +369,136 @@ function CacheBodyForm({
 }) {
   const t = useT();
   const int = (v: string) => (v === "" ? 0 : Math.trunc(Number(v)));
+  const float = (v: string, fallback: number) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  const sem = body.semantic ?? null;
+  const setSemantic = (enabled: boolean) => {
+    if (!enabled) {
+      const next: CacheBody = {
+        ttl_seconds: body.ttl_seconds,
+        max_entries: body.max_entries,
+        share: body.share,
+      };
+      onChange(next);
+      return;
+    }
+    onChange({
+      ...body,
+      semantic: sem ?? {
+        embedding_model: "",
+        similarity_threshold: 0.95,
+        max_embed_chars: 4000,
+        max_temperature: 0.3,
+      },
+    });
+  };
   return (
-    <div className="grid max-w-xl grid-cols-1 gap-3 sm:grid-cols-3">
-      <Field label={t("cache.ttl")}>
-        <Input
-          type="number"
-          min={60}
-          value={body.ttl_seconds}
-          disabled={disabled}
-          onChange={(e) => onChange({ ...body, ttl_seconds: int(e.target.value) })}
-        />
-      </Field>
-      <Field label={t("cache.maxEntries")}>
-        <Input
-          type="number"
-          min={1}
-          value={body.max_entries}
-          disabled={disabled}
-          onChange={(e) => onChange({ ...body, max_entries: int(e.target.value) })}
-        />
-      </Field>
-      <Field label={t("cache.share")}>
-        <Select
-          value={body.share}
-          disabled={disabled}
-          onChange={(e) => onChange({ ...body, share: e.target.value === "team" ? "team" : "key" })}
-        >
-          <option value="key">{t("cache.shareKey")}</option>
-          <option value="team">{t("cache.shareTeam")}</option>
-        </Select>
-      </Field>
+    <div className="space-y-4">
+      <div className="grid max-w-xl grid-cols-1 gap-3 sm:grid-cols-3">
+        <Field label={t("cache.ttl")}>
+          <Input
+            type="number"
+            min={60}
+            value={body.ttl_seconds}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...body, ttl_seconds: int(e.target.value) })}
+          />
+        </Field>
+        <Field label={t("cache.maxEntries")}>
+          <Input
+            type="number"
+            min={1}
+            value={body.max_entries}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...body, max_entries: int(e.target.value) })}
+          />
+        </Field>
+        <Field label={t("cache.share")}>
+          <Select
+            value={body.share}
+            disabled={disabled}
+            onChange={(e) =>
+              onChange({ ...body, share: e.target.value === "team" ? "team" : "key" })
+            }
+          >
+            <option value="key">{t("cache.shareKey")}</option>
+            <option value="team">{t("cache.shareTeam")}</option>
+          </Select>
+        </Field>
+      </div>
+      <div className="max-w-xl rounded-lg border border-line-soft p-3">
+        <label className="flex items-center gap-2 text-xs font-medium text-ink">
+          <input
+            type="checkbox"
+            checked={sem !== null}
+            disabled={disabled}
+            onChange={(e) => setSemantic(e.target.checked)}
+          />
+          {t("cache.semantic")}
+        </label>
+        <p className="mt-1 text-xs text-slate-500">{t("cache.semanticHint")}</p>
+        {sem && (
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label={t("cache.embeddingModel")}>
+              <Input
+                type="text"
+                value={sem.embedding_model}
+                placeholder={t("cache.embeddingModelPlaceholder")}
+                disabled={disabled}
+                onChange={(e) =>
+                  onChange({ ...body, semantic: { ...sem, embedding_model: e.target.value } })
+                }
+              />
+            </Field>
+            <Field label={t("cache.similarityThreshold")}>
+              <Input
+                type="number"
+                step="0.01"
+                min={0.7}
+                max={0.999}
+                value={sem.similarity_threshold}
+                disabled={disabled}
+                onChange={(e) =>
+                  onChange({
+                    ...body,
+                    semantic: { ...sem, similarity_threshold: float(e.target.value, 0.95) },
+                  })
+                }
+              />
+            </Field>
+            <Field label={t("cache.maxEmbedChars")}>
+              <Input
+                type="number"
+                min={16}
+                max={32768}
+                value={sem.max_embed_chars}
+                disabled={disabled}
+                onChange={(e) =>
+                  onChange({ ...body, semantic: { ...sem, max_embed_chars: int(e.target.value) } })
+                }
+              />
+            </Field>
+            <Field label={t("cache.maxTemperature")}>
+              <Input
+                type="number"
+                step="0.05"
+                min={0}
+                max={2}
+                value={sem.max_temperature}
+                disabled={disabled}
+                onChange={(e) =>
+                  onChange({
+                    ...body,
+                    semantic: { ...sem, max_temperature: float(e.target.value, 0.3) },
+                  })
+                }
+              />
+            </Field>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -411,6 +511,11 @@ function CacheDiffTable({
   draft: CacheBody | undefined;
 }) {
   const t = useT();
+  const semanticText = (b: CacheBody | undefined) => {
+    if (!b) return "—";
+    if (!b.semantic) return t("cache.semanticOff");
+    return `${b.semantic.embedding_model} (>= ${b.semantic.similarity_threshold})`;
+  };
   const rows: { label: string; text: (b: CacheBody | undefined) => string }[] = [
     { label: t("cache.ttl"), text: (b) => (b ? ttlText(b.ttl_seconds) : "—") },
     { label: t("cache.maxEntries"), text: (b) => (b ? num.format(b.max_entries) : "—") },
@@ -418,6 +523,7 @@ function CacheDiffTable({
       label: t("cache.share"),
       text: (b) => (b ? (b.share === "team" ? t("cache.shareTeam") : t("cache.shareKey")) : "—"),
     },
+    { label: t("cache.semantic"), text: semanticText },
   ];
   return (
     <div className="mt-3">

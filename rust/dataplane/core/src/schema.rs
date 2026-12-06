@@ -836,6 +836,21 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                    ALTER COLUMN tokens_cloud TYPE bigint; \
                    ALTER TABLE webauthn_credentials ALTER COLUMN sign_count TYPE bigint",
     },
+    Migration {
+        // Semantic response caching: optional hard-partitioned context hash
+        // (system prompt, prior turns, model, routing, generation params) and
+        // AES-256-GCM sealed L2-normalized f32 embedding of the final user
+        // query. Exact-only rows leave both NULL.
+        id: "c9e4a1f7b302",
+        sqlite: "ALTER TABLE response_cache ADD COLUMN context_hash VARCHAR; \
+                 ALTER TABLE response_cache ADD COLUMN embedding TEXT; \
+                 CREATE INDEX ix_response_cache_semantic \
+                 ON response_cache (team_id, scope_kind, scope_id, context_hash, expires_at)",
+        postgres: "ALTER TABLE response_cache ADD COLUMN context_hash character varying; \
+                   ALTER TABLE response_cache ADD COLUMN embedding text; \
+                   CREATE INDEX ix_response_cache_semantic \
+                   ON response_cache (team_id, scope_kind, scope_id, context_hash, expires_at)",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]

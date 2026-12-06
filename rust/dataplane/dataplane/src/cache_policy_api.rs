@@ -278,9 +278,17 @@ pub async fn purge_team_cache(
         Ok(removed) => removed,
         Err(_) => return abort(tx, ctx.db_error()).await,
     };
+    let purge_payload = response_cache::ResponseCacheL1::team_purge_payload(&team_id);
+    if events::notify(&mut tx, events::RESPONSE_CACHE_PURGE, Some(&purge_payload))
+        .await
+        .is_err()
+    {
+        return abort(tx, ctx.db_error()).await;
+    }
     if tx.commit().await.is_err() {
         return ctx.db_error();
     }
+    state.response_cache_l1.purge_team(&team_id);
     ctx.audit(&state, "response_cache.purge", &team_id, Some(&team_id));
     ctx.json(json!({"id": team_id, "removed": removed}))
 }
@@ -307,9 +315,17 @@ pub async fn purge_key_cache(
         Ok(removed) => removed,
         Err(_) => return abort(tx, ctx.db_error()).await,
     };
+    let purge_payload = response_cache::ResponseCacheL1::key_purge_payload(&team_id, &lineage);
+    if events::notify(&mut tx, events::RESPONSE_CACHE_PURGE, Some(&purge_payload))
+        .await
+        .is_err()
+    {
+        return abort(tx, ctx.db_error()).await;
+    }
     if tx.commit().await.is_err() {
         return ctx.db_error();
     }
+    state.response_cache_l1.purge_key(&team_id, &lineage);
     ctx.audit(&state, "response_cache.purge", &key_id, Some(&team_id));
     ctx.json(json!({"id": key_id, "removed": removed}))
 }

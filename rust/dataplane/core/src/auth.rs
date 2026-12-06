@@ -744,6 +744,7 @@ pub fn spawn_revocation_listener(
     pg_url: Option<String>,
     config_reload: Arc<tokio::sync::Notify>,
     on_mcp_oauth: PeerEventHook,
+    on_response_cache_purge: PeerEventHook,
 ) {
     let Db::Postgres(_) = db else { return };
     let Some(url) = pg_url else { return };
@@ -762,6 +763,7 @@ pub fn spawn_revocation_listener(
                             &principals,
                             &config_reload,
                             on_mcp_oauth.as_ref(),
+                            on_response_cache_purge.as_ref(),
                         )
                         .await;
                     }
@@ -780,6 +782,7 @@ pub fn spawn_revocation_listener(
                                     &principals,
                                     &config_reload,
                                     on_mcp_oauth.as_ref(),
+                                    on_response_cache_purge.as_ref(),
                                 )
                                 .await;
                                 continue;
@@ -811,6 +814,9 @@ pub fn spawn_revocation_listener(
                             Some(PeerEvent::McpOauthChanged(payload)) => {
                                 on_mcp_oauth(Some(&payload))
                             }
+                            Some(PeerEvent::ResponseCachePurge(payload)) => {
+                                on_response_cache_purge(Some(&payload))
+                            }
                             None => {}
                         }
                     }
@@ -837,10 +843,12 @@ async fn dropped_connection(
     principals: &crate::adminauth::PrincipalCache,
     config_reload: &tokio::sync::Notify,
     on_mcp_oauth: &(dyn Fn(Option<&str>) + Send + Sync),
+    on_response_cache_purge: &(dyn Fn(Option<&str>) + Send + Sync),
 ) {
     cache.clear().await;
     principals.clear().await;
     on_mcp_oauth(None);
+    on_response_cache_purge(None);
     config_reload.notify_one();
 }
 
@@ -853,6 +861,7 @@ enum PeerEvent {
     TenancyChanged,
     ConfigReload,
     McpOauthChanged(String),
+    ResponseCachePurge(String),
 }
 
 /// `None` for an unparseable payload, an unknown type, a `key.revoke` or
@@ -874,6 +883,7 @@ fn parse_event(payload: &str) -> Option<PeerEvent> {
         "tenancy.changed" => Some(PeerEvent::TenancyChanged),
         "config.reload" => Some(PeerEvent::ConfigReload),
         "mcp.oauth.changed" => id().map(PeerEvent::McpOauthChanged),
+        "response_cache.purge" => id().map(PeerEvent::ResponseCachePurge),
         _ => None,
     }
 }
@@ -903,6 +913,10 @@ mod peer_event_tests {
         assert_eq!(
             parse_event(&from_peer("config.reload", None)),
             Some(PeerEvent::ConfigReload)
+        );
+        assert_eq!(
+            parse_event(&from_peer("response_cache.purge", Some(r#"{"team":"t1"}"#))),
+            Some(PeerEvent::ResponseCachePurge(r#"{"team":"t1"}"#.into()))
         );
         assert_eq!(
             parse_event(&from_peer(
