@@ -1148,7 +1148,7 @@ pub fn start(db: Arc<Db>) -> Arc<Meter> {
                             }
                             MeterMsg::Drain(ack) => {
                                 flush(&db, &flusher, &mut batch, &mut unconfirmed).await;
-                                if let Err(err) = fold_spend_deltas_all(&db).await {
+                                if let Err(err) = fold_spend_deltas_for_drain(&db).await {
                                     eprintln!("spend delta fold on drain failed: {err}");
                                 }
                                 let _ = ack.send(());
@@ -1395,7 +1395,6 @@ async fn flush(
     // marker, which is what lets the database recognize a redo.
     let batch_id = uuid::Uuid::new_v4().to_string();
     let mut outcome: Result<FlushTiming, sqlx::Error>;
-    let mut last_was_contention = false;
     // Attempts spent on each kind of failure; the loop ends when either
     // budget is exhausted or the write succeeds.
     let mut ambiguous_failures = 0usize;
@@ -1415,22 +1414,17 @@ async fn flush(
         // the last attempt, and remembers a question the database could not
         // answer).
         //
-        // A contention error says nothing about an *earlier* ambiguous
-        // attempt either way, but it cannot follow one that committed: the
-        // marker INSERT is the attempt's first statement, so had the earlier
-        // attempt landed this one would have failed there with a unique
-        // violation, never reaching a statement that can deadlock.
-        if attempts > 0
-            && !last_was_contention
-            && batch_landed(db, &batch_id).await.unwrap_or(false)
-        {
+        // A contention error does not rule out an earlier committed attempt:
+        // a table lock can abort the marker INSERT with `55P03` before its
+        // unique check runs, so run the lookup after every failed attempt.
+        if attempts > 0 && batch_landed(db, &batch_id).await.unwrap_or(false) {
             outcome = Ok(FlushTiming::default());
             break;
         }
         attempts += 1;
         outcome = write_batch(db, &events, &batch_id).await;
         let Err(err) = &outcome else { break };
-        last_was_contention = is_pg_retryable_contention(err);
+        let last_was_contention = is_pg_retryable_contention(err);
         let delay = if last_was_contention {
             contention_failures += 1;
             if contention_failures >= CONTENTION_RETRIES {
@@ -1454,7 +1448,7 @@ async fn flush(
     // database cannot even answer the question, the batch is kept aside and
     // asked about again on the next flush (`reconcile`).
     let mut unanswered = false;
-    if outcome.is_err() && !last_was_contention {
+    if outcome.is_err() {
         match batch_landed(db, &batch_id).await {
             Ok(true) => outcome = Ok(FlushTiming::default()),
             Ok(false) => {}
@@ -2128,29 +2122,56 @@ async fn stage_spend_deltas_sqlite(
     Ok(())
 }
 
+/// Result of a single `spend_deltas` fold attempt: distinguishes an empty
+/// table (`Folded(0)`) from another replica currently holding the Postgres
+/// advisory lock (`Busy`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FoldOutcome {
+    Folded(usize),
+    Busy,
+}
+
+/// How long `Meter::drain` retries acquiring the advisory fold lock before
+/// giving up (bounds graceful shutdown latency under contention).
+const DRAIN_FOLD_BUDGET: Duration = Duration::from_secs(5);
+const DRAIN_FOLD_RETRY_BACKOFF: Duration = Duration::from_millis(50);
+
 /// Fold one chunk (up to `SPEND_FOLD_BATCH_LIMIT`) of staged `spend_deltas`
-/// rows into `api_keys.spend`, `teams.spend`, and `organizations.spend`.
+/// rows (optionally bounded to `id <= max_id`) into `api_keys.spend`,
+/// `teams.spend`, and `organizations.spend`.
 ///
 /// On Postgres, `pg_try_advisory_xact_lock` ensures at most one pod folds at
 /// a time (zero write-write contention on hot team/org rows) and is released
 /// automatically on commit/rollback (safe under PgBouncer transaction pooling).
-pub async fn fold_spend_deltas(db: &Db) -> Result<usize, sqlx::Error> {
+async fn fold_spend_deltas_up_to(db: &Db, max_id: Option<i64>) -> Result<FoldOutcome, sqlx::Error> {
     use sqlx::Row;
     match db {
         Db::Sqlite(pool) => {
             let mut tx = pool.begin().await?;
-            let claimed = sqlx::query(
-                "DELETE FROM spend_deltas \
-                 WHERE id IN (SELECT id FROM spend_deltas ORDER BY id LIMIT ?1) \
-                 RETURNING scope, scope_id, delta",
-            )
-            .bind(SPEND_FOLD_BATCH_LIMIT)
-            .fetch_all(&mut *tx)
-            .await?;
+            let claimed = if let Some(cutoff) = max_id {
+                sqlx::query(
+                    "DELETE FROM spend_deltas \
+                     WHERE id IN (SELECT id FROM spend_deltas WHERE id <= ?1 ORDER BY id LIMIT ?2) \
+                     RETURNING scope, scope_id, delta",
+                )
+                .bind(cutoff)
+                .bind(SPEND_FOLD_BATCH_LIMIT)
+                .fetch_all(&mut *tx)
+                .await?
+            } else {
+                sqlx::query(
+                    "DELETE FROM spend_deltas \
+                     WHERE id IN (SELECT id FROM spend_deltas ORDER BY id LIMIT ?1) \
+                     RETURNING scope, scope_id, delta",
+                )
+                .bind(SPEND_FOLD_BATCH_LIMIT)
+                .fetch_all(&mut *tx)
+                .await?
+            };
             let count = claimed.len();
             if count == 0 {
                 tx.commit().await?;
-                return Ok(0);
+                return Ok(FoldOutcome::Folded(0));
             }
             let mut keys: BTreeMap<String, f64> = BTreeMap::new();
             let mut teams: BTreeMap<String, f64> = BTreeMap::new();
@@ -2188,7 +2209,7 @@ pub async fn fold_spend_deltas(db: &Db) -> Result<usize, sqlx::Error> {
                     .await?;
             }
             tx.commit().await?;
-            Ok(count)
+            Ok(FoldOutcome::Folded(count))
         }
         Db::Postgres(pool) => {
             let mut tx = pool.begin().await?;
@@ -2198,20 +2219,32 @@ pub async fn fold_spend_deltas(db: &Db) -> Result<usize, sqlx::Error> {
                 .await?;
             if !acquired {
                 tx.rollback().await?;
-                return Ok(0);
+                return Ok(FoldOutcome::Busy);
             }
-            let claimed = sqlx::query(
-                "DELETE FROM spend_deltas \
-                 WHERE id IN (SELECT id FROM spend_deltas ORDER BY id LIMIT $1) \
-                 RETURNING scope, scope_id, delta",
-            )
-            .bind(SPEND_FOLD_BATCH_LIMIT)
-            .fetch_all(&mut *tx)
-            .await?;
+            let claimed = if let Some(cutoff) = max_id {
+                sqlx::query(
+                    "DELETE FROM spend_deltas \
+                     WHERE id IN (SELECT id FROM spend_deltas WHERE id <= $1 ORDER BY id LIMIT $2) \
+                     RETURNING scope, scope_id, delta",
+                )
+                .bind(cutoff)
+                .bind(SPEND_FOLD_BATCH_LIMIT)
+                .fetch_all(&mut *tx)
+                .await?
+            } else {
+                sqlx::query(
+                    "DELETE FROM spend_deltas \
+                     WHERE id IN (SELECT id FROM spend_deltas ORDER BY id LIMIT $1) \
+                     RETURNING scope, scope_id, delta",
+                )
+                .bind(SPEND_FOLD_BATCH_LIMIT)
+                .fetch_all(&mut *tx)
+                .await?
+            };
             let count = claimed.len();
             if count == 0 {
                 tx.commit().await?;
-                return Ok(0);
+                return Ok(FoldOutcome::Folded(0));
             }
             let mut keys: BTreeMap<String, f64> = BTreeMap::new();
             let mut teams: BTreeMap<String, f64> = BTreeMap::new();
@@ -2231,21 +2264,109 @@ pub async fn fold_spend_deltas(db: &Db) -> Result<usize, sqlx::Error> {
             apply_pg_spend_deltas(&mut tx, PG_UPDATE_TEAM_SPEND, &teams).await?;
             apply_pg_spend_deltas(&mut tx, PG_UPDATE_ORG_SPEND, &orgs).await?;
             tx.commit().await?;
-            Ok(count)
+            Ok(FoldOutcome::Folded(count))
         }
     }
 }
 
-/// Drain every pending chunk in `spend_deltas`.
+/// Fold one chunk of staged `spend_deltas`.
+pub async fn fold_spend_deltas(db: &Db) -> Result<FoldOutcome, sqlx::Error> {
+    fold_spend_deltas_up_to(db, None).await
+}
+
+/// Drain every pending chunk in `spend_deltas` for the periodic background
+/// folder; returns immediately if another replica holds the fold lock.
 async fn fold_spend_deltas_all(db: &Db) -> Result<usize, sqlx::Error> {
     let mut total = 0usize;
     loop {
-        let n = fold_spend_deltas(db).await?;
-        total += n;
-        if n < SPEND_FOLD_BATCH_LIMIT as usize {
-            return Ok(total);
+        match fold_spend_deltas_up_to(db, None).await? {
+            FoldOutcome::Busy => return Ok(total),
+            FoldOutcome::Folded(n) => {
+                total += n;
+                if n < SPEND_FOLD_BATCH_LIMIT as usize {
+                    return Ok(total);
+                }
+            }
         }
     }
+}
+
+/// Synchronous fold for `Meter::drain`: captures the highest `spend_deltas.id`
+/// committed so far (so drain does not loop indefinitely on rows arriving from
+/// peer replicas) and retries `FoldOutcome::Busy` within `DRAIN_FOLD_BUDGET`.
+async fn fold_spend_deltas_for_drain(db: &Db) -> Result<usize, sqlx::Error> {
+    let cutoff: Option<i64> = match db {
+        Db::Sqlite(pool) => {
+            sqlx::query_scalar("SELECT MAX(id) FROM spend_deltas")
+                .fetch_one(pool)
+                .await?
+        }
+        Db::Postgres(pool) => {
+            sqlx::query_scalar("SELECT MAX(id) FROM spend_deltas")
+                .fetch_one(pool)
+                .await?
+        }
+    };
+    let Some(max_id) = cutoff else {
+        return Ok(0);
+    };
+    let deadline = Instant::now() + DRAIN_FOLD_BUDGET;
+    let mut total = 0usize;
+    loop {
+        match fold_spend_deltas_up_to(db, Some(max_id)).await? {
+            FoldOutcome::Busy => {
+                if Instant::now() >= deadline {
+                    eprintln!(
+                        "spend delta fold on drain timed out waiting for fold lock \
+                         (cutoff id={max_id}, folded={total})"
+                    );
+                    return Ok(total);
+                }
+                tokio::time::sleep(DRAIN_FOLD_RETRY_BACKOFF).await;
+            }
+            FoldOutcome::Folded(n) => {
+                total += n;
+                if n < SPEND_FOLD_BATCH_LIMIT as usize {
+                    return Ok(total);
+                }
+            }
+        }
+    }
+}
+
+/// Atomically claim and remove every pending `spend_deltas` row for
+/// `(scope, scope_id)` inside the caller's entity-deletion transaction,
+/// returning the summed pending delta.
+///
+/// On Postgres this acquires the transaction-scoped `SPEND_FOLD_LOCK_KEY`
+/// advisory lock first so any in-flight `fold_spend_deltas` commits before
+/// the caller re-reads the entity's base `spend` column, and no new fold can
+/// race the deletion. Removing the rows inside the delete transaction also
+/// prevents old spend from attaching to a replacement entity if the same ID
+/// is recreated later.
+pub async fn drain_scope_spend_deltas(
+    tx: &mut crate::dbx::Tx,
+    scope: &str,
+    scope_id: &str,
+) -> Result<f64, sqlx::Error> {
+    if tx.is_postgres() {
+        tx.execute(
+            "SELECT pg_advisory_xact_lock(?)",
+            &[crate::dbx::Val::OptI64(Some(SPEND_FOLD_LOCK_KEY))],
+        )
+        .await?;
+    }
+    let rows = tx
+        .fetch_all(
+            "DELETE FROM spend_deltas WHERE scope = ? AND scope_id = ? RETURNING delta",
+            &[crate::dbx::Val::str(scope), crate::dbx::Val::str(scope_id)],
+        )
+        .await?;
+    let total = rows
+        .iter()
+        .map(|row| row.opt_f64("delta").unwrap_or(0.0))
+        .sum();
+    Ok(total)
 }
 
 async fn write_batch(
@@ -3429,6 +3550,10 @@ mod tests {
                 e.org_id = Some(org.to_owned());
                 e.request_id = format!("r{i:05}");
                 e.cost = 0.5;
+                e.price_input = Some(1.25);
+                e.price_output = Some(7.5);
+                e.price_cached_input = None;
+                e.price_cache_write = (i % 2 == 0).then_some(2.0);
                 expected_k[ki] += 0.5;
                 expected_t[ti] += 0.5;
                 expected_o[ti] += 0.5;
@@ -3443,20 +3568,49 @@ mod tests {
 
         let rows =
             |sql: &'static str| async move { crate::dbx::all_rows(db, sql).await.expect(sql) };
-        let usage: Vec<(String, i64)> =
-            rows("SELECT request_id, latency_ms FROM usage_logs ORDER BY id")
-                .await
-                .iter()
-                .map(|r| {
-                    (
-                        r.string_("request_id"),
-                        r.opt_i64("latency_ms").unwrap_or(-1),
-                    )
-                })
-                .collect();
-        let want: Vec<(String, i64)> = events
+        let usage: Vec<(
+            String,
+            i64,
+            Option<f64>,
+            Option<f64>,
+            Option<f64>,
+            Option<f64>,
+        )> = rows(
+            "SELECT request_id, latency_ms, price_input, price_output, \
+             price_cached_input, price_cache_write FROM usage_logs ORDER BY id",
+        )
+        .await
+        .iter()
+        .map(|r| {
+            (
+                r.string_("request_id"),
+                r.opt_i64("latency_ms").unwrap_or(-1),
+                r.opt_f64("price_input"),
+                r.opt_f64("price_output"),
+                r.opt_f64("price_cached_input"),
+                r.opt_f64("price_cache_write"),
+            )
+        })
+        .collect();
+        let want: Vec<(
+            String,
+            i64,
+            Option<f64>,
+            Option<f64>,
+            Option<f64>,
+            Option<f64>,
+        )> = events
             .iter()
-            .map(|e| (e.request_id.clone(), e.latency_ms))
+            .map(|e| {
+                (
+                    e.request_id.clone(),
+                    e.latency_ms,
+                    e.price_input,
+                    e.price_output,
+                    e.price_cached_input,
+                    e.price_cache_write,
+                )
+            })
             .collect();
         assert_eq!(usage, want);
 
@@ -4062,7 +4216,7 @@ mod tests {
 
         // First fold drains all 3 rows and bumps the base counters.
         let folded = fold_spend_deltas(&db).await.expect("fold");
-        assert_eq!(folded, 3);
+        assert_eq!(folded, FoldOutcome::Folded(3));
         let team_folded: f64 = sqlx::query_scalar("SELECT spend FROM teams WHERE id = 't1'")
             .fetch_one(&pool)
             .await
@@ -4080,11 +4234,44 @@ mod tests {
         assert_eq!(key_folded, 1.25);
 
         // Second fold is a no-op and does not double-count.
-        assert_eq!(fold_spend_deltas(&db).await.expect("second fold"), 0);
+        assert_eq!(
+            fold_spend_deltas(&db).await.expect("second fold"),
+            FoldOutcome::Folded(0)
+        );
         let team_after: f64 = sqlx::query_scalar("SELECT spend FROM teams WHERE id = 't1'")
             .fetch_one(&pool)
             .await
             .unwrap();
         assert_eq!(team_after, 2.75);
+
+        // Draining a scope on delete claims its pending deltas without
+        // touching other scopes, so tombstones record exact spend and an
+        // ID-reused replacement starts at 0.
+        let mut e2 = UsageEvent::blank();
+        e2.key_id = "k1".into();
+        e2.team_id = "t1".into();
+        e2.org_id = Some("o1".into());
+        e2.user_id = "u1".into();
+        e2.model = "m".into();
+        e2.request_id = "r2".into();
+        e2.cost = 0.40;
+        write_batch(&db, &[e2], "b2").await.expect("write_batch b2");
+
+        let mut tx = crate::dbx::begin(&db).await.expect("begin");
+        let drained = drain_scope_spend_deltas(&mut tx, "team", "t1")
+            .await
+            .expect("drain team");
+        tx.commit().await.expect("commit");
+        assert!((drained - 0.40).abs() < 1e-12);
+        // Only the key and org deltas remain to fold; team's delta is gone.
+        assert_eq!(
+            fold_spend_deltas(&db).await.expect("fold rest"),
+            FoldOutcome::Folded(2)
+        );
+        let team_unchanged: f64 = sqlx::query_scalar("SELECT spend FROM teams WHERE id = 't1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(team_unchanged, 2.75);
     }
 }

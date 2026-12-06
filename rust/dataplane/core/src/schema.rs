@@ -841,9 +841,9 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
         // `organizations.spend` / `api_keys.spend` rows. Stage per-batch spend
         // increments in an append-only `spend_deltas` table (zero write-write
         // row-lock contention) and fold them from a single advisory-locked
-        // task. On Postgres, also widen `usage_logs.id` and its sequence to
-        // `bigint` (int4 overflows in ~12 hours at 50k req/s) and lower
-        // `fillfactor` on the spend-counter tables so folded updates stay HOT.
+        // task. On Postgres, also lower `fillfactor` on the spend-counter
+        // tables (metadata-only `reloptions` change, no rewrite) so folded
+        // updates stay HOT.
         id: "7a4e91c3b208",
         sqlite: "CREATE TABLE spend_deltas ( \
                  id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, \
@@ -857,8 +857,6 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                    scope_id VARCHAR NOT NULL, \
                    delta DOUBLE PRECISION NOT NULL); \
                    CREATE INDEX ix_spend_deltas_scope_id ON spend_deltas (scope, scope_id); \
-                   ALTER SEQUENCE usage_logs_id_seq AS bigint; \
-                   ALTER TABLE usage_logs ALTER COLUMN id TYPE bigint; \
                    ALTER TABLE teams SET (fillfactor = 70); \
                    ALTER TABLE organizations SET (fillfactor = 70); \
                    ALTER TABLE api_keys SET (fillfactor = 70)",

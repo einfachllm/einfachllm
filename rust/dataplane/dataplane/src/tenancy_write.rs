@@ -968,13 +968,16 @@ pub async fn delete_org(
             ),
         );
     }
-    if tx
-        .execute(
-            "DELETE FROM organizations WHERE id = ?",
-            &[Val::str(&org_id)],
-        )
+    if einfachllm_core::metering::drain_scope_spend_deltas(&mut tx, "org", &org_id)
         .await
         .is_err()
+        || tx
+            .execute(
+                "DELETE FROM organizations WHERE id = ?",
+                &[Val::str(&org_id)],
+            )
+            .await
+            .is_err()
     {
         tx.rollback().await;
         return ctx.db_error();
@@ -1635,6 +1638,33 @@ pub async fn delete_team(
             return ctx.db_error();
         }
     };
+    let pending_spend = match einfachllm_core::metering::drain_scope_spend_deltas(
+        &mut tx, "team", &team_id,
+    )
+    .await
+    {
+        Ok(delta) => delta,
+        Err(_) => {
+            tx.rollback().await;
+            return ctx.db_error();
+        }
+    };
+    // Re-read base spend after acquiring the fold lock so any fold that
+    // committed just before `drain_scope_spend_deltas` is included.
+    let base_spend = match tx
+        .fetch_optional(
+            "SELECT spend FROM teams WHERE id = ?",
+            &[Val::str(&team_id)],
+        )
+        .await
+    {
+        Ok(Some(row)) => row.opt_f64("spend").unwrap_or(0.0),
+        Ok(None) => team.opt_f64("spend").unwrap_or(0.0),
+        Err(_) => {
+            tx.rollback().await;
+            return ctx.db_error();
+        }
+    };
     let ts = tx.ts_placeholder();
     let tombstone = format!(
         "INSERT INTO deleted_entities (kind, entity_id, name, team_id, org_id, user_id, \
@@ -1648,7 +1678,7 @@ pub async fn delete_team(
         // A team tombstone is scoped to itself.
         Val::str(&team_id),
         Val::str(team.string_("org_id")),
-        Val::F64(team.opt_f64("spend").unwrap_or(0.0)),
+        Val::F64(base_spend + pending_spend),
         Val::str(ctx.principal.actor()),
         tx.ts_value(Utc::now()),
     ];
