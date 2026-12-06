@@ -1060,8 +1060,22 @@ const FLUSH_MARKER_PRUNE_INTERVAL: Duration = Duration::from_secs(300);
 /// worst case).
 const QUEUE_CAPACITY: usize = 65_536;
 
+/// PROTOTYPE: the backlog the request path feeds and the flusher drains. A
+/// separate forwarder task copies the hot request-path channel into this
+/// backlog *without ever touching the database*, so a flush that stalls on a
+/// lock (or spends its contention-retry budget) can never stop the request
+/// path from being drained. The old design flushed inline on the same task
+/// that read the channel, so one stalled flush backed the channel up to
+/// QUEUE_CAPACITY in a few seconds and rows were dropped.
+///
+/// Sized well above the burst a multi-second flush can accumulate
+/// (~14k events/s/pod × a few seconds), still bounded so a truly stuck
+/// database cannot OOM the process.
+const BACKLOG_CAPACITY: usize = 262_144;
+
 pub fn start(db: Arc<Db>) -> Arc<Meter> {
     let (tx, mut rx) = mpsc::channel::<MeterMsg>(QUEUE_CAPACITY);
+    let (btx, mut brx) = mpsc::channel::<MeterMsg>(BACKLOG_CAPACITY);
     let meter = Arc::new(Meter {
         tx,
         pending: Mutex::new(PendingSpend::default()),
@@ -1073,6 +1087,31 @@ pub fn start(db: Arc<Db>) -> Arc<Meter> {
         spend_cache: std::sync::OnceLock::new(),
         turn_ends: Mutex::new(HashMap::new()),
     });
+
+    // Forwarder: the ONLY reader of the request-path channel. It never blocks
+    // on the database; it just moves messages into the backlog. If the backlog
+    // itself is full (a truly stuck DB), it applies backpressure to the
+    // request path via the bounded send, which is the correct behaviour — but
+    // a normal multi-second flush stall is absorbed by BACKLOG_CAPACITY.
+    tokio::spawn(async move {
+        while let Some(msg) = rx.recv().await {
+            match msg {
+                MeterMsg::Event(event) => {
+                    // send().await parks this forwarder (not the request path)
+                    // until the flusher makes room; the request path keeps
+                    // filling its own QUEUE_CAPACITY channel meanwhile.
+                    if btx.send(MeterMsg::Event(event)).await.is_err() {
+                        return;
+                    }
+                }
+                MeterMsg::Drain(ack) => {
+                    // Propagate the drain behind every event already queued.
+                    let _ = btx.send(MeterMsg::Drain(ack)).await;
+                }
+            }
+        }
+    });
+
     let flusher = meter.clone();
     tokio::spawn(async move {
         let mut batch: Vec<UsageEvent> = Vec::new();
@@ -1086,7 +1125,7 @@ pub fn start(db: Arc<Db>) -> Arc<Meter> {
         let mut pruning: Option<tokio::task::JoinHandle<()>> = None;
         loop {
             tokio::select! {
-                received = rx.recv() => match received {
+                received = brx.recv() => match received {
                     Some(MeterMsg::Event(event)) => {
                         batch.push(*event);
                         if batch.len() >= FLUSH_MAX_BATCH {
