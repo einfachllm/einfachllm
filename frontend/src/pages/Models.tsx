@@ -4,11 +4,11 @@ import { Link, useNavigate } from "react-router-dom";
 import { type ConfigItem, type HealthMap, type ModelCatalogEntry, api } from "../api";
 import { DataTable, type Column } from "../components/DataTable";
 import { Button, Card, CopyButton, Input, Kpi, Seg, Tag, Th, THead } from "../components/ui";
-import { QuickFilters, useQuickFilter } from "../components/QuickFilters";
+import { chipCls, QuickFilters, useQuickFilter } from "../components/QuickFilters";
 import { ConfigWriteNotice } from "../components/ConfigWriteNotice";
 import { CatalogEntryForm } from "../components/ModelForms";
 import { ChooseModels } from "../components/ChooseModels";
-import { ms, num, useMoney } from "../lib/format";
+import { ms, useMoney } from "../lib/format";
 import { useT, useTn, type MessageKey } from "../lib/i18n";
 import { publish, writeErrorMessage } from "../lib/publish";
 import { USAGE_WINDOWS, useTopUsage, type UsageWindow } from "../lib/usage";
@@ -303,9 +303,39 @@ function modelColumns(
 
 const DEFAULT_COLUMNS = ["name", "region", "provider", "input", "output", "context", "requests", "cost"];
 
-/** EU-suitable: an EU or local model, or an alias that cannot leave the EU. */
-function euSuitable(e: ModelCatalogEntry): boolean {
-  return e.kind === "alias" ? e.allow_non_eu === false : e.region !== "other";
+// Model types map to the catalog's `capabilities` (core's CAPABILITIES). A
+// capability signal is used when present; untagged models count as text
+// generation — the default a chat completion request targets. Aliases inherit
+// the type of the models they route to, so a type filter shows an alias when
+// any of its targets matches.
+type ModelType = "text" | "embeddings" | "image" | "audio" | "video" | "utility";
+
+const MODEL_TYPES: ModelType[] = ["text", "embeddings", "image", "audio", "video", "utility"];
+
+const TYPE_CAPABILITIES: Record<ModelType, string[]> = {
+  text: [], // the fallback type, matched when no other type capability applies
+  embeddings: ["embeddings"],
+  image: ["images"], // `vision` is an input modality, not image generation
+  audio: ["audio", "transcriptions"],
+  video: [], // no dedicated capability; matched by name hint only
+  utility: ["rerank", "tools", "json_schema", "reasoning", "responses", "cost", "latency"],
+};
+
+function modelTypes(e: ModelCatalogEntry, byName: Map<string, ModelCatalogEntry>): ModelType[] {
+  if (e.kind === "alias") {
+    const types = new Set<ModelType>();
+    for (const target of e.targets) {
+      const t = byName.get(target.model);
+      if (t) for (const type of modelTypes(t, byName)) types.add(type);
+    }
+    return [...types];
+  }
+  const caps = new Set(e.capabilities.map((c) => c.toLowerCase()));
+  const types = MODEL_TYPES.filter((type) =>
+    type !== "text" && type !== "video" && TYPE_CAPABILITIES[type].some((c) => caps.has(c)),
+  );
+  if (/\bvideo\b/i.test(e.name)) types.push("video");
+  return types.length ? types : ["text"];
 }
 
 // Quick filters. "Unused" needs a known zero from the usage ranking: a model
@@ -314,7 +344,6 @@ const QUICK_FILTERS = {
   all: () => true,
   models: ({ e }: ModelRow) => e.kind === "model",
   aliases: ({ e }: ModelRow) => e.kind === "alias",
-  eu: ({ e }: ModelRow) => euSuitable(e),
   unused: ({ requests }: ModelRow) => requests === 0,
 };
 type QuickFilter = keyof typeof QUICK_FILTERS;
@@ -341,8 +370,11 @@ export function Models() {
   // Without analytics there is no usage to call a model unused by.
   const filters: Partial<typeof QUICK_FILTERS> & Pick<typeof QUICK_FILTERS, "all"> = canAnalytics
     ? QUICK_FILTERS
-    : { all: QUICK_FILTERS.all, models: QUICK_FILTERS.models, aliases: QUICK_FILTERS.aliases, eu: QUICK_FILTERS.eu };
+    : { all: QUICK_FILTERS.all, models: QUICK_FILTERS.models, aliases: QUICK_FILTERS.aliases };
   const [view, setView] = useQuickFilter(filters as Record<QuickFilter, (row: ModelRow) => boolean>);
+  const [type, setType] = useUrlParam<ModelType | "all">("type", "all", {
+    allowed: ["all", ...MODEL_TYPES],
+  });
   const [usageWindow, setUsageWindow] = useUrlParam<UsageWindow>("window", "30d", {
     allowed: USAGE_WINDOWS,
   });
@@ -382,7 +414,11 @@ export function Models() {
       avgLatency: u ? u.avg_latency_ms : null,
     };
   });
-  const rows = matching.filter(QUICK_FILTERS[view]);
+  const byName = new Map((catalog.data ?? []).map((e) => [e.name, e]));
+  const typed = type === "all"
+    ? matching
+    : matching.filter(({ e }) => modelTypes(e, byName).includes(type));
+  const rows = typed.filter(QUICK_FILTERS[view]);
   const all = catalog.data ?? [];
   const modelCount = all.filter((e) => e.kind === "model").length;
   // Cost over the rows the ranking knows; unknown rows add nothing.
@@ -428,10 +464,6 @@ export function Models() {
             label={t("models.kpi.catalog")}
             value={`${tn("models.kpi.modelCount", modelCount)} · ${tn("models.kpi.aliasCount", all.length - modelCount)}`}
           />
-          <Kpi
-            label={t("models.kpi.eu")}
-            value={t("models.kpi.euValue", { n: num.format(all.filter(euSuitable).length), total: all.length })}
-          />
           {windowCost != null && (
             <Kpi label={t("models.kpi.cost", { window: usageWindow })} value={money(windowCost)} />
           )}
@@ -439,6 +471,23 @@ export function Models() {
       )}
       <Card>
         <p className="mb-3 text-xs text-slate-500">{t("models.intro")}</p>
+        <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label={t("models.typeFilter")}>
+          {(["all", ...MODEL_TYPES] as const).map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={type === key}
+              className={chipCls(type === key)}
+              onClick={() => setType(key)}
+            >
+              {t(`models.type.${key}`, {
+                n: key === "all"
+                  ? matching.length
+                  : matching.filter(({ e }) => modelTypes(e, byName).includes(key)).length,
+              })}
+            </button>
+          ))}
+        </div>
         <QuickFilters
           label={t("models.quickFilter")}
           filters={filters as Record<QuickFilter, (row: ModelRow) => boolean>}
