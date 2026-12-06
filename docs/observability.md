@@ -222,7 +222,7 @@ background task; a failed POST is logged and counted as drops (telemetry is
 not billing), and a `207` partial success counts the rejected requests the
 same way. Queue depth and drops ride the `sink="langfuse"` series.
 
-### Prompt/response content: three switches, planned
+### Prompt/response content: three switches
 
 By design the exporter carries no prompt or response text — it is the one
 place request data can leave an EU deployment. Three opt-in switches change
@@ -232,13 +232,13 @@ that, and content leaves only when **all three** are on for a request:
    [compliance.md](compliance.md). It stores the prompt and response in the
    gateway's own `inference_audit` table. Capture alone never exports:
    while the two switches below are off, nothing leaves the deployment.
-2. **Export** (planned, not yet implemented):
+2. **Export**:
    `observability.exporters.langfuse.include_content` (default `false`) —
    the deployment's switch. It attaches captured content to the generation
    as `input`/`output` so it is visible in Langfuse alongside the usage
    fields. It is read from the live config at delivery time (per batch),
    so `POST /admin/reload` switches it immediately.
-3. **Team grant** (planned, not yet implemented):
+3. **Team grant**:
    `allow_content_export_langfuse` on the team (default `false`) — the
    content owner's consent. Capture is a key-**or**-team opt-in; the grant
    is a team-only ceiling, so no single key can export content the team
@@ -434,7 +434,7 @@ An exporter is a sink fed by the completed-request event in
 `rust/dataplane/core/src/metering.rs`. Follow the built-ins (`otel.rs` in the
 binary crate, `langfuse.rs` in `einfachllm-core`): enqueue from the event, do
 network I/O in a background task, never fail into the request path, keep
-the payload content-free (the planned Langfuse content mirror is the one
+the payload content-free (the Langfuse content mirror is the one
 deliberate exception, gated by the three switches described in the Langfuse
 section) — and expose queue depth plus drops via
 `sink_stats()` wired into `/metrics` and `/health/ready` under the

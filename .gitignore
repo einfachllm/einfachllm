@@ -35,3 +35,8 @@ frontend/dist/
 site/.vitepress/dist/
 site/.vitepress/cache/
 site/reference/
+
+# Local-only working papers: analyses, comparisons and implementation plans.
+# Not product documentation (docs/ is the published operator reference) and
+# never part of a commit or release.
+private/planning/
