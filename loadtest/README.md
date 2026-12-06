@@ -114,6 +114,7 @@ file lists its knobs and defaults.
 | `06-spike` | 10× jump and recovery | fake-fast | rate before/spike/after |
 | `07-limits` | per-model rate limit correctness under load | fake-limited | constant rate |
 | `08-failover` | fallback with a 20%-failing first target | fake-failover | constant rate |
+| `09-budget-hotpath` | budget admission overhead with active rolling + calendar windows | fake-budgeted | constant rate |
 
 `./run.sh suite -p PROFILE` runs 00-04 and 06-08 one after another, each with
 its defaults. Add `--with-soak` to include 05.

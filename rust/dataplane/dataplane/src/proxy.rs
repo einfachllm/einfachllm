@@ -118,10 +118,10 @@ pub struct AppState {
     /// Named limit policies across the key, member, team, model and provider
     /// scopes (`settings.limit_policies`).
     pub scoped_limiter: ScopedLimiter,
-    /// The last known spend per `(scope, window)`, for the budget check's
-    /// D8 fallback: a failed window read compares against the figure this pod
-    /// saw last instead of failing open.
-    pub spend_cache: cost::SpendCache,
+    /// Short-TTL per-pod spend cache with singleflight coalescing and D8
+    /// error fallback, shared with `meter` so committed flushes fold their
+    /// cost deltas in before `pending` is cleared.
+    pub spend_cache: Arc<cost::SpendCache>,
     /// Cross-pod replication of provider parks and breaker opens; `None`
     /// without a shared store, and cooldowns stay per-process.
     pub cooldowns: Option<Arc<CooldownSync>>,
@@ -2434,12 +2434,20 @@ pub(crate) async fn check_budgets(
             catalog.budget_for_model(model),
         );
     }
-    let mut reading = cost::BudgetReading::default();
-    for (scope, windows) in wanted {
-        reading
-            .scopes
-            .push(cost::read_scope(&state.db, &state.spend_cache, scope, &windows, now).await);
-    }
+    let scopes = if wanted.len() <= 1 {
+        let mut scopes = Vec::with_capacity(wanted.len());
+        for (scope, windows) in wanted {
+            scopes
+                .push(cost::read_scope(&state.db, &state.spend_cache, scope, &windows, now).await);
+        }
+        scopes
+    } else {
+        futures_util::future::join_all(wanted.into_iter().map(|(scope, windows)| async move {
+            cost::read_scope(&state.db, &state.spend_cache, scope, &windows, now).await
+        }))
+        .await
+    };
+    let reading = cost::BudgetReading { scopes };
     state.meter.admit(&reading)?;
     Ok(reading)
 }
@@ -6765,6 +6773,9 @@ pub async fn metrics(State(state): State<Arc<AppState>>, headers: HeaderMap) -> 
     state
         .metrics
         .set_stranded_spend(state.meter.stranded_spend());
+    state
+        .metrics
+        .set_budget_spend_cache_stats(state.spend_cache.stats());
     let (depth, dropped) = state.audit.sink_stats();
     state
         .metrics
