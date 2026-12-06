@@ -33,6 +33,7 @@ pub struct Applied {
     pub changed: bool,
     pub ttl_changed: bool,
     pub admin_ttl_changed: bool,
+    pub spend_ttl_changed: bool,
 }
 
 /// Swap `new` in. The snapshot is built first, so a config the builder
@@ -56,6 +57,14 @@ pub async fn apply(state: &AppState, new: Config) -> Result<Applied, String> {
         }
         changed
     };
+    let new_spend_ttl = Duration::try_from_secs_f64(new.settings.budget_spend_cache_ttl_seconds)
+        .map_err(|_| "budget_spend_cache_ttl_seconds must be a valid Duration".to_owned())?;
+    let spend_ttl_changed = old.settings.budget_spend_cache_ttl_seconds
+        != new.settings.budget_spend_cache_ttl_seconds
+        || state.spend_cache.ttl() != new_spend_ttl;
+    if spend_ttl_changed {
+        state.spend_cache.set_ttl(new_spend_ttl);
+    }
     let ttl_changed = old.settings.key_cache_ttl_seconds != new.settings.key_cache_ttl_seconds;
     if ttl_changed {
         state
@@ -86,6 +95,7 @@ pub async fn apply(state: &AppState, new: Config) -> Result<Applied, String> {
         changed,
         ttl_changed,
         admin_ttl_changed,
+        spend_ttl_changed,
     })
 }
 
@@ -457,6 +467,9 @@ pub async fn summary(state: &AppState, applied: &Applied) -> Result<Json, sqlx::
     }
     if applied.admin_ttl_changed {
         rebuilt.push("admin_principal_cache");
+    }
+    if applied.spend_ttl_changed {
+        rebuilt.push("spend_cache");
     }
     rebuilt.push("budget_limits");
     if state.budget_alerts {
