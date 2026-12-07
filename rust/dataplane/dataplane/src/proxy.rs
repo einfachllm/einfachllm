@@ -223,9 +223,8 @@ pub struct AppState {
     /// never kept in the clear.
     pub response_cache: Option<Arc<einfachllm_core::response_cache::Cipher>>,
     /// The bounded process-local cache of decrypted answers in front of the
-    /// `response_cache` table. Reads and writes always pass through it, so
-    /// the table stays the source of truth and an invalidation here or on a
-    /// peer pod is reflected everywhere.
+    /// `response_cache` table (`ResponseCacheL1`): every lookup and write
+    /// passes through it, and purges reach it on every pod.
     pub response_cache_l1: Arc<einfachllm_core::response_cache::ResponseCacheL1>,
     /// The SIEM forwarder, when configured — owned here alongside the audit
     /// sink that feeds it, so `/metrics` and `/health/ready` can report it.
@@ -4011,9 +4010,6 @@ pub async fn chat_completions(
     // The response cache: after every admission check and the request
     // guardrails (the key hashes the redacted body), before any provider is
     // asked. A hit releases the budget hold and is answered from storage.
-    // The process-local L1 sits in front of the table; it is told about every
-    // purge, local or from a peer pod, and never serves a row the table no
-    // longer holds.
     let cache = cache_plan(&state, &config, &headers, &ctx.principal, &model, &payload);
     if let Some(plan) = cache.as_ref().filter(|plan| plan.read) {
         let cipher = state
@@ -4284,7 +4280,7 @@ async fn serve_cached(
     config: &Arc<DpConfig>,
     ctx: &RequestCtx,
     model: &str,
-    stored: std::sync::Arc<einfachllm_core::response_cache::Stored>,
+    stored: einfachllm_core::response_cache::Stored,
     stream: bool,
     client_wants_usage: bool,
 ) -> Response {
@@ -4292,10 +4288,7 @@ async fn serve_cached(
     let created = chrono::Utc::now().timestamp();
     let zero_usage =
         serde_json::json!({"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0});
-    // A copy, not the L1 entry's own body: the replay carries a fresh `id`,
-    // `created` and zero `usage`, and L1 holds the stored answer behind an
-    // `Arc` that other requests may be reading.
-    let mut body = stored.body.clone();
+    let mut body = stored.body;
     body["id"] = serde_json::json!(id);
     body["created"] = serde_json::json!(created);
     body["usage"] = zero_usage.clone();
@@ -6789,6 +6782,9 @@ pub async fn metrics(State(state): State<Arc<AppState>>, headers: HeaderMap) -> 
     state
         .metrics
         .set_budget_spend_cache_stats(state.spend_cache.stats());
+    state
+        .metrics
+        .set_response_cache_l1_stats(state.response_cache_l1.stats());
     let (depth, dropped) = state.audit.sink_stats();
     state
         .metrics

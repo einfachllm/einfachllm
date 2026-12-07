@@ -28,16 +28,15 @@
 //!   scope keeps at most `max_entries` rows, the oldest dropped first.
 //!   Expired rows are deleted by the periodic sweep and when their scope is
 //!   written.
-//! - **L1.** A bounded process-local map of decrypted answers sits in front of
-//!   the table, so a hot repeat costs a mutex and a clone instead of a query
-//!   and an AES-GCM open. Every invalidation — a purge here, a purge on a peer
-//!   pod, a dropped listener connection — bumps a generation counter, and a
-//!   fill that started before a bump is dropped rather than published, so L1
-//!   can never resurrect a row that was deleted while its read was in flight.
+//! - **L1.** A bounded process-local cache of decrypted answers sits in front
+//!   of the table ([`ResponseCacheL1`]): bounded in bytes, in age
+//!   ([`L1_MAX_AGE_SECONDS`]) and fenced against admin purges and team
+//!   deletions, which are broadcast to the peer pods.
 
-use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::collections::HashMap;
+use std::hash::{BuildHasher, RandomState};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 
 use aws_lc_rs::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM, NONCE_LEN};
 use aws_lc_rs::hkdf::{Salt, HKDF_SHA256};
@@ -54,17 +53,6 @@ use crate::policy::cache::{CacheBody, Share, CACHE_OFF};
 /// The largest answer that is stored. A longer one is served normally and
 /// simply not cached.
 pub const MAX_STORED_BYTES: usize = 256 * 1024;
-
-/// The most answers one gateway instance keeps decrypted in memory. The
-/// table remains the source of truth; L1 is a bounded read-through cache, so
-/// a scope holding more rows than this simply falls back to the database.
-pub const L1_MAX_ENTRIES: usize = 4_096;
-
-/// The most serialized answer bytes one gateway instance keeps decrypted in
-/// memory. Without this bound the entry count alone would allow
-/// `L1_MAX_ENTRIES * MAX_STORED_BYTES` — a gibibyte of bodies, several times
-/// that once parsed — in a gateway process.
-pub const L1_MAX_BYTES: usize = 256 * 1024 * 1024;
 
 /// The request fields that never change the answer, dropped from the key.
 const IGNORED_FIELDS: &[&str] = &["stream", "stream_options", "user", "store"];
@@ -223,376 +211,406 @@ pub struct Stored {
     pub cost: f64,
 }
 
-/// One decrypted answer in the process-local L1 cache.
+/// How long one pod serves an answer from L1 before it reads the table again,
+/// whatever the row's own expiry. This is the bound on every way an
+/// invalidation can fail to arrive: a listener connection that went
+/// half-open without an error (no client-side TCP keepalive), a peer still
+/// on a release that publishes no purge events during a rolling upgrade, or
+/// a refresh (`Cache-Control: no-cache`) written by another pod. Within it a
+/// pod may serve the answer the row held when it was read — a valid answer to
+/// the identical request — but never one an admin purge or a team deletion
+/// removed: those are broadcast and fenced (see [`ResponseCacheL1`]).
+pub const L1_MAX_AGE_SECONDS: i64 = 30;
+
+/// The most memory one gateway process spends on decrypted answers: each
+/// entry is charged its exact plaintext length plus [`L1_ENTRY_OVERHEAD`].
+/// Sized well below the chart's default container limit.
+pub const L1_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+/// How many answers L1 is sized for up front; the byte bound decides.
+const L1_ESTIMATED_ENTRIES: usize = 4_096;
+
+/// What an entry costs beyond its body: the key, the scope ids and the
+/// cache's own bookkeeping.
+const L1_ENTRY_OVERHEAD: u64 = 256;
+
+/// How many independent invalidation epochs teams and key scopes hash onto.
+/// Two teams sharing a stripe only cost each other a re-read on a purge.
+const L1_STRIPES: usize = 1_024;
+
+/// The invalidation epochs a fill read before it went to the database. An
+/// entry keeps the ticket it was filled under and is served only while all
+/// three epochs are still current, so a purge that lands at any point after
+/// the ticket was taken — before the insert, during it, or after it — makes
+/// the entry unservable. No lock spans the read and the insert.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ticket {
+    global: u64,
+    team: u64,
+    scope: u64,
+}
+
+/// One decrypted answer in L1: the plaintext JSON, parsed per hit, so the
+/// charge is exact and a hit never shares mutable state with another request.
 #[derive(Clone)]
 struct L1Entry {
-    team_id: String,
+    team_id: Arc<str>,
     scope_kind: &'static str,
-    scope_id: String,
+    scope_id: Arc<str>,
+    /// The earlier of the row's expiry and the fill time plus
+    /// [`L1_MAX_AGE_SECONDS`].
     expires_at: i64,
-    stored: Arc<Stored>,
-    /// What this answer is charged against the byte budget: the length of its
-    /// serialized body, which is the figure [`MAX_STORED_BYTES`] bounds.
-    bytes: usize,
+    ticket: Ticket,
+    plain: Arc<[u8]>,
+    tokens_in: i64,
+    tokens_out: i64,
+    cost: f64,
 }
 
-#[derive(Default)]
-struct L1Inner {
-    /// Live answers by cache key.
-    entries: HashMap<String, L1Entry>,
-    /// Insertion order of the keys in `entries`, oldest first. A key appears
-    /// at most once: overwriting an entry moves its record to the back.
-    order: VecDeque<String>,
-    /// The sum of `bytes` over `entries`.
-    bytes: usize,
+#[derive(Clone)]
+struct L1Weighter;
+
+impl quick_cache::Weighter<String, L1Entry> for L1Weighter {
+    fn weight(&self, key: &String, entry: &L1Entry) -> u64 {
+        (entry.plain.len() + key.len() + entry.team_id.len() + entry.scope_id.len()) as u64
+            + L1_ENTRY_OVERHEAD
+    }
 }
 
-/// Drop every eviction-queue record whose entry is gone. Called after any
-/// eviction so `order` can never hold a key `entries` no longer has — the
-/// queue is bounded by the entries it describes, not by how often they were
-/// rewritten or invalidated.
-fn prune_order(guard: &mut L1Inner) {
-    let L1Inner { entries, order, .. } = guard;
-    order.retain(|key| entries.contains_key(key));
-}
-
-/// Drop the entries `keep` rejects, keeping the byte total and the eviction
-/// queue in step with what is left.
-fn evict_locked(guard: &mut L1Inner, keep: impl Fn(&str, &L1Entry) -> bool) {
-    guard.entries.retain(|key, entry| keep(key, entry));
-    let kept: usize = guard.entries.values().map(|entry| entry.bytes).sum();
-    guard.bytes = kept;
-    prune_order(guard);
-}
-
-/// What an answer is charged against [`L1_MAX_BYTES`]: its serialized length,
-/// the same figure [`MAX_STORED_BYTES`] bounds. A body that fails to
-/// serialize is charged nothing rather than guessed at; it cannot be stored
-/// either way, since [`store`] refuses it.
-fn body_bytes(stored: &Stored) -> usize {
-    serde_json::to_vec(&stored.body)
-        .map(|v| v.len())
-        .unwrap_or(0)
+/// What L1 holds and how it has fared, for `/metrics`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct L1Stats {
+    pub entries: u64,
+    pub bytes: u64,
+    pub hits: u64,
+    pub misses: u64,
+    /// Answers read from the table, or written, and published to L1.
+    pub fills: u64,
+    /// Entries or fills refused because an invalidation overtook them.
+    pub stale: u64,
+    /// Whether L1 is serving: off on PostgreSQL until the peer listener is
+    /// subscribed, and again whenever it loses its connection.
+    pub enabled: bool,
 }
 
 /// The process-local read-through cache in front of the `response_cache`
 /// table.
 ///
-/// A hit here costs a mutex and an `Arc` clone; the table costs a query plus
-/// an AES-GCM open. The table stays the source of truth: L1 only ever holds a
-/// row the database returned, and it is bounded twice — to
-/// [`L1_MAX_ENTRIES`] answers and to [`L1_MAX_BYTES`] of stored bodies, so a
-/// scope filling it with maximum-size answers cannot grow the process without
-/// limit.
+/// A hit costs a sharded lookup and a JSON parse of the plaintext; the table
+/// costs a query plus an AES-GCM open. The table stays the source of truth:
+/// L1 only holds what the database returned or what this process just
+/// committed, for at most [`L1_MAX_AGE_SECONDS`], within [`L1_MAX_BYTES`].
+/// Eviction is the cache's own (CLOCK-Pro, scan-resistant), not insertion
+/// order.
 ///
-/// Every invalidation bumps `generation`. A caller reads the generation
-/// *before* it touches the database and passes that value to [`Self::put`],
-/// which drops the fill if an invalidation happened in between. Without that
-/// fence a read that started before a purge would republish the deleted
-/// answer after the purge cleared L1, and the pod would serve it until the
-/// row's original expiry.
+/// **Invalidation.** An admin purge or a team deletion removes rows that must
+/// not be served again. The deleting transaction broadcasts
+/// `response_cache.purge` to the peers and commits in a task of its own
+/// ([`commit_and_purge`]), so the local purge runs even when the request is
+/// cancelled. A purge bumps the epoch of the team's (or the key scope's)
+/// stripe; every entry carries the [`Ticket`] its fill took *before* reading
+/// the database, and an entry whose ticket is behind is never served. A read
+/// that started before the purge therefore cannot republish the deleted row,
+/// and an invalidation of one team only ever costs the teams sharing its
+/// stripe a re-read.
+///
+/// **Listener health.** On PostgreSQL a pod learns of peers' purges only
+/// through its `LISTEN` connection, so L1 starts disabled there and is
+/// enabled only once the subscription stands; losing the connection disables
+/// it again and the resubscription clears it, since every event in the gap
+/// is lost.
 pub struct ResponseCacheL1 {
-    max_entries: usize,
-    max_bytes: usize,
-    generation: AtomicU64,
-    inner: Mutex<L1Inner>,
+    cache: quick_cache::sync::Cache<String, L1Entry, L1Weighter>,
+    max_age: i64,
+    enabled: AtomicBool,
+    global: AtomicU64,
+    team_epochs: Box<[AtomicU64]>,
+    scope_epochs: Box<[AtomicU64]>,
+    stripes: RandomState,
+    hits: AtomicU64,
+    misses: AtomicU64,
+    fills: AtomicU64,
+    stale: AtomicU64,
 }
 
 impl Default for ResponseCacheL1 {
+    /// Enabled at once: for SQLite, where there are no peers to listen to.
     fn default() -> Self {
-        Self::new(L1_MAX_ENTRIES, L1_MAX_BYTES)
+        Self::new(L1_MAX_BYTES, L1_MAX_AGE_SECONDS, true)
     }
 }
 
 impl ResponseCacheL1 {
-    pub fn new(max_entries: usize, max_bytes: usize) -> Self {
+    /// `max_bytes` 0 keeps nothing; `enabled` false serves nothing until
+    /// [`Self::listener_up`].
+    pub fn new(max_bytes: u64, max_age_seconds: i64, enabled: bool) -> Self {
+        let epochs = || (0..L1_STRIPES).map(|_| AtomicU64::new(0)).collect();
         Self {
-            max_entries: max_entries.max(1),
-            max_bytes: max_bytes.max(1),
-            generation: AtomicU64::new(0),
-            inner: Mutex::new(L1Inner::default()),
+            cache: quick_cache::sync::Cache::with_weighter(
+                L1_ESTIMATED_ENTRIES,
+                max_bytes,
+                L1Weighter,
+            ),
+            max_age: max_age_seconds.max(0),
+            enabled: AtomicBool::new(enabled),
+            global: AtomicU64::new(0),
+            team_epochs: epochs(),
+            scope_epochs: epochs(),
+            stripes: RandomState::new(),
+            hits: AtomicU64::new(0),
+            misses: AtomicU64::new(0),
+            fills: AtomicU64::new(0),
+            stale: AtomicU64::new(0),
         }
     }
 
-    /// The invalidation generation to read before a database read whose
-    /// result will be offered to [`Self::put`].
-    pub fn generation(&self) -> u64 {
-        self.generation.load(Ordering::Acquire)
+    /// L1 for a PostgreSQL deployment: disabled until the peer listener has
+    /// subscribed, because until then a peer's purge would not reach it.
+    pub fn awaiting_listener() -> Self {
+        Self::new(L1_MAX_BYTES, L1_MAX_AGE_SECONDS, false)
+    }
+
+    fn team_stripe(&self, team_id: &str) -> &AtomicU64 {
+        let index = self.stripes.hash_one(("team", team_id)) as usize % L1_STRIPES;
+        &self.team_epochs[index]
+    }
+
+    fn scope_stripe(&self, team_id: &str, kind: &str, scope_id: &str) -> &AtomicU64 {
+        let index = self.stripes.hash_one((team_id, kind, scope_id)) as usize % L1_STRIPES;
+        &self.scope_epochs[index]
+    }
+
+    /// The epochs to take before a database read whose result will be
+    /// offered to [`Self::put`].
+    pub fn ticket(&self, scope: &Scope) -> Ticket {
+        Ticket {
+            global: self.global.load(Ordering::Acquire),
+            team: self.team_stripe(&scope.team_id).load(Ordering::Acquire),
+            scope: self
+                .scope_stripe(&scope.team_id, scope.share.as_str(), &scope.scope_id)
+                .load(Ordering::Acquire),
+        }
+    }
+
+    fn is_enabled(&self) -> bool {
+        self.enabled.load(Ordering::Acquire)
     }
 
     /// The live answer for `key`, if L1 holds one for this scope. A row of
-    /// another team or another scope is never served, and an expired one
+    /// another team or scope is never served; an expired or invalidated one
     /// reads as a miss and is dropped.
-    pub fn get(&self, scope: &Scope, key: &str, now: i64) -> Option<Arc<Stored>> {
-        let mut guard = self.lock();
-        let entry = guard.entries.get(key)?;
-        if entry.team_id != scope.team_id
-            || entry.scope_kind != scope.share.as_str()
-            || entry.scope_id != scope.scope_id
-            || entry.expires_at <= now
-        {
-            // An expired entry is not worth a slot; a foreign one is not ours
-            // to touch.
-            if entry.team_id == scope.team_id && entry.expires_at <= now {
-                let entry = guard.entries.remove(key)?;
-                guard.bytes = guard.bytes.saturating_sub(entry.bytes);
-                prune_order(&mut guard);
-            }
+    pub fn get(&self, scope: &Scope, key: &str, now: i64) -> Option<Stored> {
+        if !self.is_enabled() {
             return None;
         }
-        Some(Arc::clone(&entry.stored))
+        let Some(entry) = self.cache.get(key) else {
+            self.misses.fetch_add(1, Ordering::Relaxed);
+            return None;
+        };
+        let ours = *entry.team_id == *scope.team_id
+            && entry.scope_kind == scope.share.as_str()
+            && *entry.scope_id == *scope.scope_id;
+        if !ours {
+            // The key hashes the scope, so this cannot happen short of a
+            // collision; never serve it, never touch another tenant's entry.
+            self.misses.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
+        let parsed = (entry.expires_at > now && entry.ticket == self.ticket(scope))
+            .then(|| serde_json::from_slice::<Value>(&entry.plain).ok())
+            .flatten();
+        let Some(body) = parsed else {
+            self.stale.fetch_add(1, Ordering::Relaxed);
+            self.misses.fetch_add(1, Ordering::Relaxed);
+            self.cache.remove(key);
+            return None;
+        };
+        self.hits.fetch_add(1, Ordering::Relaxed);
+        Some(Stored {
+            body,
+            tokens_in: entry.tokens_in,
+            tokens_out: entry.tokens_out,
+            cost: entry.cost,
+        })
     }
 
-    /// Publish an answer read from the database. `generation` is the value
-    /// [`Self::generation`] returned before that read started: if any
-    /// invalidation ran since, the answer is dropped rather than published.
-    /// Returns `false` when the fill was fenced out.
+    /// Publish an answer read from (or just committed to) the table.
+    /// `ticket` is what [`Self::ticket`] returned before that read or write
+    /// started; a fill an invalidation has already overtaken is refused here,
+    /// and one it overtakes later is refused at [`Self::get`]. Returns whether
+    /// the answer was published.
+    #[allow(clippy::too_many_arguments)]
     pub fn put(
         &self,
         scope: &Scope,
         key: &str,
-        stored: Stored,
-        expires_at: i64,
-        generation: u64,
+        plain: &[u8],
+        tokens_in: i64,
+        tokens_out: i64,
+        cost: f64,
+        row_expires_at: i64,
+        now: i64,
+        ticket: Ticket,
     ) -> bool {
-        let mut guard = self.lock();
-        if self.generation.load(Ordering::Acquire) != generation {
+        if !self.is_enabled() {
             return false;
         }
-        let bytes = body_bytes(&stored);
-        self.insert_locked(&mut guard, scope, key, Arc::new(stored), expires_at, bytes);
-        true
-    }
-    /// Apply this process's own committed write to L1 in one critical
-    /// section: fence out fills that read the previous row, drop the scope
-    /// when the write trimmed rows, then publish the row just written.
-    ///
-    /// `generation` is the value [`Self::generation`] returned before the
-    /// transaction committed. Holding the lock across the check and the
-    /// mutation is what makes the fence airtight — no purge can slip between
-    /// them.
-    ///
-    /// When the generation moved, an invalidation ran while this write was in
-    /// flight, and it may or may not have covered this key: invalidations are
-    /// scoped, the generation is global. The body this write replaced is then
-    /// no longer provably absent from L1, so the key is *evicted* rather than
-    /// left in place — returning without touching it would keep serving the
-    /// answer the database no longer holds.
-    ///
-    /// The generation always advances on a successful update, because a fill
-    /// that started before this write may hold the body it replaced; without
-    /// the bump that fill would republish the stale answer over the fresh one.
-    pub fn apply_write(
-        &self,
-        scope: &Scope,
-        key: &str,
-        stored: Stored,
-        expires_at: i64,
-        generation: u64,
-        trimmed: bool,
-    ) -> bool {
-        let mut guard = self.lock();
-        if self.generation.load(Ordering::Acquire) != generation {
-            let kind = scope.share.as_str();
-            self.generation.fetch_add(1, Ordering::AcqRel);
-            evict_locked(&mut guard, |candidate, entry| {
-                !(candidate == key
-                    || (trimmed
-                        && entry.team_id == scope.team_id
-                        && entry.scope_kind == kind
-                        && entry.scope_id == scope.scope_id))
-            });
+        if ticket != self.ticket(scope) {
+            self.stale.fetch_add(1, Ordering::Relaxed);
             return false;
         }
-        self.generation.fetch_add(1, Ordering::AcqRel);
-        if trimmed {
-            let kind = scope.share.as_str();
-            evict_locked(&mut guard, |_, entry| {
-                !(entry.team_id == scope.team_id
-                    && entry.scope_kind == kind
-                    && entry.scope_id == scope.scope_id)
-            });
+        let expires_at = row_expires_at.min(now.saturating_add(self.max_age));
+        if expires_at <= now {
+            return false;
         }
-        let bytes = body_bytes(&stored);
-        self.insert_locked(&mut guard, scope, key, Arc::new(stored), expires_at, bytes);
-        true
-    }
-
-    fn insert_locked(
-        &self,
-        guard: &mut L1Inner,
-        scope: &Scope,
-        key: &str,
-        stored: Arc<Stored>,
-        expires_at: i64,
-        bytes: usize,
-    ) {
-        // An overwrite refreshes the entry and moves it to the back of the
-        // eviction queue. Removing the old record first keeps exactly one
-        // record per live key, so the queue cannot outgrow `entries` however
-        // often the same key is rewritten.
-        if let Some(old) = guard.entries.remove(key) {
-            guard.bytes = guard.bytes.saturating_sub(old.bytes);
-            guard.order.retain(|k| k != key);
-        }
-        // Two bounds, oldest first: the entry count, and the bytes those
-        // entries hold. The second is what keeps a scope filling the cache
-        // with maximum-size answers from growing the process without limit.
-        while guard.entries.len() >= self.max_entries
-            || (guard.bytes + bytes > self.max_bytes && !guard.entries.is_empty())
-        {
-            let Some(oldest) = guard.order.pop_front() else {
-                break;
-            };
-            if let Some(evicted) = guard.entries.remove(&oldest) {
-                guard.bytes = guard.bytes.saturating_sub(evicted.bytes);
-            }
-        }
-        guard.bytes = guard.bytes.saturating_add(bytes);
-        guard.entries.insert(
+        self.cache.insert(
             key.to_owned(),
             L1Entry {
-                team_id: scope.team_id.clone(),
+                team_id: Arc::from(scope.team_id.as_str()),
                 scope_kind: scope.share.as_str(),
-                scope_id: scope.scope_id.clone(),
+                scope_id: Arc::from(scope.scope_id.as_str()),
                 expires_at,
-                stored,
-                bytes,
+                ticket,
+                plain: Arc::from(plain),
+                tokens_in,
+                tokens_out,
+                cost,
             },
         );
-        guard.order.push_back(key.to_owned());
+        self.fills.fetch_add(1, Ordering::Relaxed);
+        true
     }
 
-    fn invalidate_locked(&self, guard: &mut L1Inner, keep: impl Fn(&str, &L1Entry) -> bool) {
-        // Bump first, under the same lock the fills take: a fill that has
-        // not taken the lock yet sees the new generation and is dropped.
-        self.generation.fetch_add(1, Ordering::AcqRel);
-        evict_locked(guard, keep);
-    }
-
-    /// The L1 lock. A panic while it was held must not take the cache down for
-    /// the rest of the process: a poisoned map is still a valid map, and every
-    /// path here only reads and evicts.
-    fn lock(&self) -> std::sync::MutexGuard<'_, L1Inner> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    /// Drop every entry of `team_id` and fence out fills that started before
-    /// this call.
+    /// Make every answer of `team_id` unservable, then free their memory.
     pub fn purge_team(&self, team_id: &str) {
-        let mut guard = self.lock();
-        self.invalidate_locked(&mut guard, |_, entry| entry.team_id != team_id);
+        self.team_stripe(team_id).fetch_add(1, Ordering::AcqRel);
+        self.cache.retain(|_, entry| *entry.team_id != *team_id);
     }
 
-    /// Drop the `share: key` entries of one key's rotation lineage, and fence
-    /// out fills that started before this call.
+    /// Make the `share: key` answers of one key's rotation lineage
+    /// unservable, then free their memory. The team's shared answers stay.
     pub fn purge_key(&self, team_id: &str, lineage_id: &str) {
         let kind = Share::Key.as_str();
-        let mut guard = self.lock();
-        self.invalidate_locked(&mut guard, |_, entry| {
-            !(entry.team_id == team_id && entry.scope_kind == kind && entry.scope_id == lineage_id)
+        self.scope_stripe(team_id, kind, lineage_id)
+            .fetch_add(1, Ordering::AcqRel);
+        self.cache.retain(|_, entry| {
+            !(*entry.team_id == *team_id
+                && entry.scope_kind == kind
+                && *entry.scope_id == *lineage_id)
         });
     }
 
-    /// Drop every entry of one sharing scope, and fence out fills that
-    /// started before this call. A trim removes rows of exactly one scope, so
-    /// this is what a trim broadcasts: purging the whole team instead would
-    /// throw away the unrelated `share: key` scopes of that team on every
-    /// write once a scope sits at its bound.
-    pub fn purge_scope(&self, team_id: &str, kind: &str, scope_id: &str) {
-        let mut guard = self.lock();
-        self.invalidate_locked(&mut guard, |_, entry| {
-            !(entry.team_id == team_id && entry.scope_kind == kind && entry.scope_id == scope_id)
-        });
-    }
-
-    /// Drop one answer of `team_id`, and fence out fills that started before
-    /// this call. The team is part of the identity so a peer event can never
-    /// evict another tenant's row that happens to share the cache key.
-    pub fn forget(&self, team_id: &str, key: &str) {
-        let mut guard = self.lock();
-        self.invalidate_locked(&mut guard, |candidate, entry| {
-            !(candidate == key && entry.team_id == team_id)
-        });
-    }
-
-    /// Drop everything and fence out fills that started before this call.
+    /// Make everything unservable and drop it.
     pub fn clear(&self) {
-        let mut guard = self.lock();
-        self.invalidate_locked(&mut guard, |_, _| false);
+        self.global.fetch_add(1, Ordering::AcqRel);
+        self.cache.clear();
     }
 
-    /// How many answers L1 holds.
-    pub fn len(&self) -> usize {
-        self.lock().entries.len()
+    /// The peer listener is subscribed: drop whatever was filled while it was
+    /// not (a peer's purge in that gap is lost), then serve again.
+    pub fn listener_up(&self) {
+        self.clear();
+        self.enabled.store(true, Ordering::Release);
     }
 
-    /// The serialized bytes L1 currently holds.
-    pub fn bytes(&self) -> usize {
-        self.lock().bytes
+    /// The peer listener lost its connection: stop serving and filling until
+    /// it has subscribed again.
+    pub fn listener_down(&self) {
+        self.enabled.store(false, Ordering::Release);
+        self.clear();
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    /// Encode a peer-invalidation payload for a team purge.
-    pub fn team_purge_payload(team_id: &str) -> String {
-        serde_json::json!({"team": team_id}).to_string()
-    }
-
-    /// Encode a peer-invalidation payload for a key-scoped purge.
-    pub fn key_purge_payload(team_id: &str, lineage_id: &str) -> String {
-        serde_json::json!({"team": team_id, "lineage": lineage_id}).to_string()
-    }
-
-    /// Encode a peer-invalidation payload for one sharing scope. A trim
-    /// removes rows of exactly one scope, so this is what a trim broadcasts.
-    pub fn scope_purge_payload(team_id: &str, kind: &str, scope_id: &str) -> String {
-        serde_json::json!({"team": team_id, "kind": kind, "scope": scope_id}).to_string()
-    }
-
-    /// Encode a peer-invalidation payload for one replaced answer. A write
-    /// that replaces an existing row invalidates exactly that row on the
-    /// peers; clearing the whole scope would throw away every unrelated hot
-    /// entry a scope keeps.
-    pub fn row_purge_payload(team_id: &str, key: &str) -> String {
-        serde_json::json!({"team": team_id, "key": key}).to_string()
-    }
-
-    /// React to a `response_cache.purge` event from a peer pod (`Some(json)`)
-    /// or to a dropped Postgres listener connection (`None`, full clear).
-    /// An unreadable payload clears everything: a partial eviction on a
-    /// payload this pod cannot parse would leave the purged rows served.
-    pub fn apply_peer_invalidation(&self, payload: Option<&str>) {
-        let Some(raw) = payload else {
-            self.clear();
-            return;
-        };
-        let Ok(parsed) = serde_json::from_str::<Value>(raw) else {
-            self.clear();
-            return;
-        };
-        let Some(team) = parsed.get("team").and_then(Value::as_str) else {
-            self.clear();
-            return;
-        };
-        // Each shape is checked on its own; anything that does not read as the
-        // narrower one falls through to the broader eviction, never to none.
-        if let Some(key) = parsed.get("key").and_then(Value::as_str) {
-            self.forget(team, key);
-        } else if let (Some(kind), Some(scope_id)) = (
-            parsed.get("kind").and_then(Value::as_str),
-            parsed.get("scope").and_then(Value::as_str),
-        ) {
-            self.purge_scope(team, kind, scope_id);
-        } else if let Some(lineage) = parsed.get("lineage").and_then(Value::as_str) {
-            self.purge_key(team, lineage);
-        } else {
-            self.purge_team(team);
+    /// React to a `response_cache.purge` event from a peer pod. An unreadable
+    /// payload clears everything: a narrower eviction on a payload this pod
+    /// cannot read would leave the purged rows served.
+    pub fn apply_peer_invalidation(&self, payload: &str) {
+        match L1Purge::from_payload(payload) {
+            Some(purge) => purge.apply(self),
+            None => self.clear(),
         }
+    }
+
+    pub fn stats(&self) -> L1Stats {
+        L1Stats {
+            entries: self.cache.len() as u64,
+            bytes: self.cache.weight(),
+            hits: self.hits.load(Ordering::Relaxed),
+            misses: self.misses.load(Ordering::Relaxed),
+            fills: self.fills.load(Ordering::Relaxed),
+            stale: self.stale.load(Ordering::Relaxed),
+            enabled: self.is_enabled(),
+        }
+    }
+}
+
+/// Stored answers removed by an admin purge or a team deletion, as the
+/// deleting transaction broadcasts them and as L1 applies them.
+#[derive(Clone, Debug, PartialEq)]
+pub enum L1Purge {
+    Team(String),
+    Key { team_id: String, lineage_id: String },
+}
+
+impl L1Purge {
+    /// The `response_cache.purge` event payload.
+    pub fn payload(&self) -> String {
+        match self {
+            L1Purge::Team(team_id) => serde_json::json!({"team": team_id}),
+            L1Purge::Key {
+                team_id,
+                lineage_id,
+            } => serde_json::json!({"team": team_id, "lineage": lineage_id}),
+        }
+        .to_string()
+    }
+
+    /// The purge a payload names, or `None` when it names none: no team.
+    pub fn from_payload(payload: &str) -> Option<Self> {
+        let parsed = serde_json::from_str::<Value>(payload).ok()?;
+        let team_id = parsed.get("team")?.as_str()?.to_owned();
+        Some(match parsed.get("lineage").and_then(Value::as_str) {
+            Some(lineage) => L1Purge::Key {
+                team_id,
+                lineage_id: lineage.to_owned(),
+            },
+            None => L1Purge::Team(team_id),
+        })
+    }
+
+    pub fn apply(&self, l1: &ResponseCacheL1) {
+        match self {
+            L1Purge::Team(team_id) => l1.purge_team(team_id),
+            L1Purge::Key {
+                team_id,
+                lineage_id,
+            } => l1.purge_key(team_id, lineage_id),
+        }
+    }
+}
+
+/// Commit a transaction that deleted stored answers (and queued their
+/// `response_cache.purge` event), then apply the purge to this process's L1.
+///
+/// Both run in a task of their own: the caller is a request future that a
+/// client disconnect can cancel at any await, and a commit interrupted there
+/// may still land. Detached, the local purge runs exactly when — and only
+/// if — the commit succeeded, so neither a cancelled request nor an early
+/// eviction can leave this pod serving what the commit deleted.
+pub async fn commit_and_purge(
+    tx: dbx::Tx,
+    l1: &Arc<ResponseCacheL1>,
+    purge: L1Purge,
+) -> Result<(), sqlx::Error> {
+    let l1 = Arc::clone(l1);
+    let task = tokio::spawn(async move {
+        tx.commit().await?;
+        purge.apply(&l1);
+        Ok(())
+    });
+    match task.await {
+        Ok(result) => result,
+        Err(err) if err.is_panic() => std::panic::resume_unwind(err.into_panic()),
+        Err(_) => Err(sqlx::Error::WorkerCrashed),
     }
 }
 
@@ -604,19 +622,13 @@ pub async fn lookup(
     scope: &Scope,
     key: &str,
     now: i64,
-) -> Result<Option<Arc<Stored>>, sqlx::Error> {
+) -> Result<Option<Stored>, sqlx::Error> {
     lookup_with_l1(db, None, cipher, scope, key, now).await
 }
 
-/// The lookup, with the process-local L1 cache in front when one is given.
-///
-/// The generation is read before the query and handed to the fill, so an
-/// answer deleted between the two never reaches L1: a purge that commits
-/// while this read is in flight clears L1 and bumps the generation, and the
-/// fill below is fenced out.
-///
-/// The answer comes back behind an `Arc`, so an L1 hit shares the entry's
-/// body instead of deep-cloning a parsed `Value` under the lock.
+/// [`lookup`], with the process-local L1 in front when one is given. The
+/// ticket is taken before the query, so a purge that commits while this read
+/// is in flight keeps what it read from ever being served from L1.
 pub async fn lookup_with_l1(
     db: &Db,
     l1: Option<&ResponseCacheL1>,
@@ -624,13 +636,11 @@ pub async fn lookup_with_l1(
     scope: &Scope,
     key: &str,
     now: i64,
-) -> Result<Option<Arc<Stored>>, sqlx::Error> {
-    let generation = l1.map(ResponseCacheL1::generation);
-    if let Some(l1) = l1 {
-        if let Some(hit) = l1.get(scope, key, now) {
-            return Ok(Some(hit));
-        }
+) -> Result<Option<Stored>, sqlx::Error> {
+    if let Some(hit) = l1.and_then(|l1| l1.get(scope, key, now)) {
+        return Ok(Some(hit));
     }
+    let ticket = l1.map(|l1| l1.ticket(scope));
     let rows = dbx::all_rows_with(
         db,
         "SELECT body, tokens_in, tokens_out, cost, expires_at FROM response_cache \
@@ -645,10 +655,10 @@ pub async fn lookup_with_l1(
     let Some(row) = rows.into_iter().next() else {
         return Ok(None);
     };
-    let Some(body) = cipher
-        .open(key, &row.string_("body"))
-        .and_then(|plain| serde_json::from_slice::<Value>(&plain).ok())
-    else {
+    let Some(plain) = cipher.open(key, &row.string_("body")) else {
+        return Ok(None);
+    };
+    let Ok(body) = serde_json::from_slice::<Value>(&plain) else {
         return Ok(None);
     };
     let stored = Stored {
@@ -657,16 +667,20 @@ pub async fn lookup_with_l1(
         tokens_out: row.opt_i64("tokens_out").unwrap_or(0),
         cost: row.opt_f64("cost").unwrap_or(0.0),
     };
-    if let (Some(l1), Some(generation)) = (l1, generation) {
+    if let (Some(l1), Some(ticket)) = (l1, ticket) {
         l1.put(
             scope,
             key,
-            stored.clone(),
+            &plain,
+            stored.tokens_in,
+            stored.tokens_out,
+            stored.cost,
             row.opt_i64("expires_at").unwrap_or(now),
-            generation,
+            now,
+            ticket,
         );
     }
-    Ok(Some(Arc::new(stored)))
+    Ok(Some(stored))
 }
 
 /// Why an answer was not stored.
@@ -706,12 +720,13 @@ pub async fn store(
     .await
 }
 
-/// [`store`], with the process-local L1 cache updated after the commit.
+/// [`store`], publishing the committed answer to this process's L1.
 ///
-/// Every write that replaces an existing row or trims the scope broadcasts a
-/// `response_cache.purge` event inside the same transaction, so a peer pod
-/// evicts what this write invalidated instead of serving it until the row's
-/// expiry. Without `l1` the write is the plain table write.
+/// A write broadcasts nothing: the rows it replaces or trims held valid
+/// answers to their own identical requests, so a peer serving one of them for
+/// up to [`L1_MAX_AGE_SECONDS`] is not stale in any sense that matters, and a
+/// `NOTIFY` here would serialize every cache write's commit on PostgreSQL's
+/// global notification-queue lock. Only purges are broadcast.
 #[allow(clippy::too_many_arguments)]
 pub async fn store_with_l1(
     db: &Db,
@@ -732,14 +747,9 @@ pub async fn store_with_l1(
     }
     let sealed = cipher.seal(key, &plain);
     let kind = scope.share.as_str();
-    let generation = l1.map(ResponseCacheL1::generation);
-    // Armed before the transaction opens: if this future is cancelled after
-    // the commit — a client disconnect drops it at its next pending await —
-    // the row stays written while L1 would keep the body it replaced. The
-    // guard evicts the key on drop, which is the safe direction: the next
-    // request re-reads the table. On the normal path it is disarmed by
-    // `apply_write` publishing the fresh row.
-    let mut guard = l1.map(|l1| DropKey::new(l1, &scope.team_id, key));
+    // Before the transaction: a purge committing while this write is in
+    // flight may have deleted the row again, so it must fence the fill.
+    let ticket = l1.map(|l1| l1.ticket(scope));
     let mut tx = dbx::begin(db).await?;
     tx.execute(
         "INSERT INTO response_cache (cache_key, team_id, scope_kind, scope_id, model, policy, \
@@ -765,16 +775,15 @@ pub async fn store_with_l1(
         ],
     )
     .await?;
-    let expired = tx
-        .execute(
-            "DELETE FROM response_cache WHERE scope_kind = ? AND scope_id = ? AND expires_at <= ?",
-            &[
-                Val::str(kind),
-                Val::str(&scope.scope_id),
-                Val::OptI64(Some(now)),
-            ],
-        )
-        .await?;
+    tx.execute(
+        "DELETE FROM response_cache WHERE scope_kind = ? AND scope_id = ? AND expires_at <= ?",
+        &[
+            Val::str(kind),
+            Val::str(&scope.scope_id),
+            Val::OptI64(Some(now)),
+        ],
+    )
+    .await?;
     // Keep exactly the `max_entries` newest rows. Newest is `created_at`
     // descending, the row just written first among equal timestamps (so a
     // write never evicts itself), then `cache_key` descending — a total
@@ -794,7 +803,6 @@ pub async fn store_with_l1(
             ],
         )
         .await?;
-    let mut trimmed = expired;
     if let Some(cutoff) = cutoff {
         let at = cutoff.opt_i64("created_at").unwrap_or(now);
         let last = cutoff.string_("cache_key");
@@ -820,92 +828,23 @@ pub async fn store_with_l1(
         if last != key {
             params.push(Val::str(&last));
         }
-        trimmed += tx.execute(&sql, &params).await?;
-    }
-    // A peer pod holds the rows this write replaced or trimmed in its own L1
-    // and would keep serving them. The event rides the same transaction, so
-    // it is delivered exactly when the delete becomes visible.
-    //
-    // The row purge is unconditional: whether this write *replaced* an
-    // existing row cannot be decided by a read taken before the `INSERT`.
-    // Two concurrent writers both see no row, and the second one's
-    // `ON CONFLICT DO UPDATE` still overwrites the first one's committed
-    // body. A write always invalidates whatever a peer holds for its key, so
-    // the event always goes. A trim removes rows of exactly one scope, so it
-    // broadcasts that scope rather than the whole team — otherwise every store
-    // into a full `share: team` scope would wipe the unrelated key scopes of
-    // that team on every pod.
-    let row_payload = ResponseCacheL1::row_purge_payload(&scope.team_id, key);
-    crate::events::notify(
-        &mut tx,
-        crate::events::RESPONSE_CACHE_PURGE,
-        Some(&row_payload),
-    )
-    .await?;
-    if trimmed > 0 {
-        let payload = ResponseCacheL1::scope_purge_payload(&scope.team_id, kind, &scope.scope_id);
-        crate::events::notify(&mut tx, crate::events::RESPONSE_CACHE_PURGE, Some(&payload)).await?;
+        tx.execute(&sql, &params).await?;
     }
     tx.commit().await?;
-    if let (Some(l1), Some(generation)) = (l1, generation) {
-        // Disarms the guard: L1 now holds the row this write committed.
-        if let Some(guard) = guard.take() {
-            guard.disarm();
-        }
-        l1.apply_write(
+    if let (Some(l1), Some(ticket)) = (l1, ticket) {
+        l1.put(
             scope,
             key,
-            Stored {
-                body: body.clone(),
-                tokens_in,
-                tokens_out,
-                cost,
-            },
+            &plain,
+            tokens_in,
+            tokens_out,
+            cost,
             now.saturating_add(scope.body.ttl_seconds),
-            generation,
-            trimmed > 0,
+            now,
+            ticket,
         );
     }
     Ok(())
-}
-
-/// Evict one answer from L1 when a write future is dropped before it could
-/// publish its own row.
-///
-/// A handler that stores an answer is a cancellable future: a client that
-/// disconnects drops it at its next pending await, and the commit is already
-/// durable at that point. Without this guard L1 would keep serving the body
-/// the write replaced until its own expiry — on SQLite for up to
-/// `ttl_seconds`, since there is no listener to deliver the peer event back to
-/// this pod.
-struct DropKey<'a> {
-    l1: &'a ResponseCacheL1,
-    team_id: String,
-    key: String,
-    armed: bool,
-}
-
-impl<'a> DropKey<'a> {
-    fn new(l1: &'a ResponseCacheL1, team_id: &str, key: &str) -> Self {
-        Self {
-            l1,
-            team_id: team_id.to_owned(),
-            key: key.to_owned(),
-            armed: true,
-        }
-    }
-
-    fn disarm(mut self) {
-        self.armed = false;
-    }
-}
-
-impl Drop for DropKey<'_> {
-    fn drop(&mut self) {
-        if self.armed {
-            self.l1.forget(&self.team_id, &self.key);
-        }
-    }
 }
 
 /// Delete every stored answer of a team. Returns the rows removed.
@@ -1349,376 +1288,226 @@ mod tests {
         assert_eq!(rows[0].string_("cache_key"), "key-e");
     }
 
-    fn stored(text: &str) -> Stored {
-        Stored {
-            body: json!({"choices": [{"finish_reason": "stop",
-                "message": {"role": "assistant", "content": text}}]}),
-            tokens_in: 1,
-            tokens_out: 2,
-            cost: 0.5,
-        }
+    fn answer(text: &str) -> Vec<u8> {
+        serde_json::to_vec(&json!({"choices": [{"finish_reason": "stop",
+            "message": {"role": "assistant", "content": text}}]}))
+        .unwrap()
+    }
+
+    /// Fill `l1` with `text` under `key`, as a read that just found the row.
+    fn fill(l1: &ResponseCacheL1, s: &Scope, key: &str, text: &str) -> bool {
+        let ticket = l1.ticket(s);
+        l1.put(s, key, &answer(text), 1, 2, 0.5, 5_000, 1_000, ticket)
+    }
+
+    fn hit(l1: &ResponseCacheL1, s: &Scope, key: &str) -> Option<String> {
+        l1.get(s, key, 1_001)
+            .map(|stored| answer_text(&stored.body).to_owned())
     }
 
     #[test]
-    fn l1_serves_only_its_own_team_and_live_rows() {
-        let l1 = ResponseCacheL1::new(8, L1_MAX_BYTES);
+    fn l1_serves_only_its_own_scope_and_live_rows() {
+        let l1 = ResponseCacheL1::default();
         let s = scope(Share::Key, "k1");
-        assert!(l1.put(&s, "key-1", stored("one"), 2000, l1.generation()));
-        assert_eq!(answer_text(&l1.get(&s, "key-1", 1000).unwrap().body), "one");
-        // Expired: a miss, not a stale answer.
-        assert!(l1.get(&s, "key-1", 2000).is_none());
-        // The same key under another team is never served.
+        assert!(fill(&l1, &s, "key-1", "one"));
+        assert_eq!(hit(&l1, &s, "key-1").as_deref(), Some("one"));
+        let got = l1.get(&s, "key-1", 1_001).unwrap();
+        assert_eq!((got.tokens_in, got.tokens_out, got.cost), (1, 2, 0.5));
+        // The same key under another team or scope is never served.
         let mut other = s.clone();
         other.team_id = "team-b".to_owned();
-        assert!(l1.get(&other, "key-1", 1000).is_none());
-        // Unknown key.
-        assert!(l1.get(&s, "key-2", 1000).is_none());
-    }
-
-    #[test]
-    fn a_fill_started_before_an_invalidation_is_dropped() {
-        let l1 = ResponseCacheL1::new(8, L1_MAX_BYTES);
-        let s = scope(Share::Key, "k1");
-        // The read started at this generation...
-        let before = l1.generation();
-        // ...and a purge commits while it is in flight.
-        l1.purge_team("team-a");
-        // The answer the read produced must not reach L1.
-        assert!(!l1.put(&s, "key-1", stored("deleted"), 2000, before));
-        assert!(l1.get(&s, "key-1", 1000).is_none());
-        // A read that starts after the purge is published normally.
-        let after = l1.generation();
-        assert!(l1.put(&s, "key-1", stored("fresh"), 2000, after));
-        assert_eq!(
-            answer_text(&l1.get(&s, "key-1", 1000).unwrap().body),
-            "fresh"
+        assert!(hit(&l1, &other, "key-1").is_none());
+        assert!(hit(&l1, &scope(Share::Key, "k2"), "key-1").is_none());
+        assert!(
+            hit(&l1, &s, "key-1").is_some(),
+            "a foreign probe evicts nothing"
         );
+        // Expired: a miss that gives the slot back.
+        assert!(l1.get(&s, "key-1", 5_000).is_none());
+        assert_eq!(l1.stats().entries, 0);
     }
 
     #[test]
-    fn every_invalidation_kind_fences_and_scopes_its_eviction() {
-        let l1 = ResponseCacheL1::new(16, L1_MAX_BYTES);
+    fn an_entry_lives_at_most_the_l1_max_age() {
+        let l1 = ResponseCacheL1::default();
+        let s = scope(Share::Key, "k1");
+        let ticket = l1.ticket(&s);
+        // The row lives an hour; L1 keeps it for L1_MAX_AGE_SECONDS only.
+        assert!(l1.put(
+            &s,
+            "key-1",
+            &answer("one"),
+            1,
+            1,
+            0.0,
+            1_000 + 3_600,
+            1_000,
+            ticket
+        ));
+        assert!(l1
+            .get(&s, "key-1", 1_000 + L1_MAX_AGE_SECONDS - 1)
+            .is_some());
+        assert!(l1.get(&s, "key-1", 1_000 + L1_MAX_AGE_SECONDS).is_none());
+        // A row already expired is not published at all.
+        let ticket = l1.ticket(&s);
+        assert!(!l1.put(&s, "key-2", &answer("two"), 1, 1, 0.0, 1_000, 1_000, ticket));
+    }
+
+    #[test]
+    fn a_purge_overtaking_a_fill_keeps_it_unservable_whenever_it_lands() {
+        let l1 = ResponseCacheL1::default();
+        let s = scope(Share::Team, "team-a");
+        // The purge lands between the ticket and the insert: refused.
+        let ticket = l1.ticket(&s);
+        l1.purge_team("team-a");
+        assert!(!l1.put(
+            &s,
+            "key-1",
+            &answer("deleted"),
+            1,
+            1,
+            0.0,
+            5_000,
+            1_000,
+            ticket
+        ));
+        assert!(hit(&l1, &s, "key-1").is_none());
+        // The purge lands after the insert: the entry is never served.
+        let ticket = l1.ticket(&s);
+        assert!(l1.put(
+            &s,
+            "key-1",
+            &answer("deleted"),
+            1,
+            1,
+            0.0,
+            5_000,
+            1_000,
+            ticket
+        ));
+        let ticket_before_purge = ticket;
+        l1.purge_team("team-a");
+        // Even re-inserted with the old ticket (a slow fill), it stays dead.
+        l1.cache.insert(
+            "key-1".to_owned(),
+            L1Entry {
+                team_id: Arc::from("team-a"),
+                scope_kind: s.share.as_str(),
+                scope_id: Arc::from("team-a"),
+                expires_at: 5_000,
+                ticket: ticket_before_purge,
+                plain: Arc::from(answer("deleted").as_slice()),
+                tokens_in: 1,
+                tokens_out: 1,
+                cost: 0.0,
+            },
+        );
+        assert!(hit(&l1, &s, "key-1").is_none());
+        // A read that starts after the purge is published normally.
+        assert!(fill(&l1, &s, "key-1", "fresh"));
+        assert_eq!(hit(&l1, &s, "key-1").as_deref(), Some("fresh"));
+        assert!(l1.stats().stale >= 2);
+    }
+
+    #[test]
+    fn each_purge_reaches_exactly_its_scope() {
+        let l1 = ResponseCacheL1::default();
         let key_scope = scope(Share::Key, "lineage-1");
         let other_key = scope(Share::Key, "lineage-2");
         let team_scope = scope(Share::Team, "team-a");
         let mut foreign = scope(Share::Key, "lineage-1");
         foreign.team_id = "team-b".to_owned();
-        let gen = l1.generation();
-        for (scope_, key) in [
+        for (s, key) in [
             (&key_scope, "a"),
             (&other_key, "b"),
             (&team_scope, "c"),
             (&foreign, "d"),
         ] {
-            assert!(l1.put(scope_, key, stored(key), 2000, gen));
+            assert!(fill(&l1, s, key, key));
         }
-
-        // A single-row forget drops exactly that row, and only this team's.
-        l1.forget("team-a", "a");
-        assert!(l1.get(&key_scope, "a", 1000).is_none());
-        assert_eq!(l1.len(), 3);
-        // The fill that read it before the forget is fenced out.
-        assert!(!l1.put(&key_scope, "a", stored("a"), 2000, gen));
-
-        // A key purge drops one lineage and leaves the team's shared rows.
-        let gen = l1.generation();
-        assert!(l1.put(&key_scope, "a", stored("a"), 2000, gen));
-        l1.purge_key("team-a", "lineage-1");
-        assert!(l1.get(&key_scope, "a", 1000).is_none());
-        assert!(l1.get(&other_key, "b", 1000).is_some());
-        assert!(l1.get(&team_scope, "c", 1000).is_some());
-
-        // A team purge drops that team only.
-        l1.purge_team("team-a");
-        assert!(l1.get(&other_key, "b", 1000).is_none());
-        assert!(l1.get(&team_scope, "c", 1000).is_none());
-        assert!(l1.get(&foreign, "d", 1000).is_some());
-
-        // A full clear drops the rest.
-        l1.clear();
-        assert!(l1.is_empty());
-    }
-
-    #[test]
-    fn overwriting_a_key_keeps_one_order_record_and_stays_bounded() {
-        let l1 = ResponseCacheL1::new(2, L1_MAX_BYTES);
-        let s = scope(Share::Key, "k1");
-        // `Cache-Control: no-cache` refreshes rewrite one key again and again.
-        for round in 0..50 {
-            let gen = l1.generation();
-            assert!(l1.put(&s, "key-1", stored(&format!("v{round}")), 2000, gen));
+        // A key purge drops one lineage and leaves the team's other answers.
+        L1Purge::Key {
+            team_id: "team-a".into(),
+            lineage_id: "lineage-1".into(),
         }
-        // One key, one record: the queue did not grow with the rewrites.
-        assert_eq!(l1.len(), 1);
-        assert_eq!(l1.inner.lock().unwrap().order.len(), 1);
-        assert_eq!(answer_text(&l1.get(&s, "key-1", 1000).unwrap().body), "v49");
-        // Distinct keys still evict oldest-first at the bound.
-        let gen = l1.generation();
-        l1.put(&s, "key-2", stored("two"), 2000, gen);
-        let gen = l1.generation();
-        l1.put(&s, "key-3", stored("three"), 2000, gen);
-        assert_eq!(l1.len(), 2);
-        assert!(l1.get(&s, "key-1", 1000).is_none());
-        assert!(l1.get(&s, "key-2", 1000).is_some());
-        assert!(l1.get(&s, "key-3", 1000).is_some());
-        // Eviction leaves no dangling order record either.
-        assert_eq!(l1.inner.lock().unwrap().order.len(), 2);
-    }
-
-    #[test]
-    fn a_write_fences_stale_fills_and_clears_a_trimmed_scope() {
-        let l1 = ResponseCacheL1::new(16, L1_MAX_BYTES);
-        let s = scope(Share::Key, "k1");
-        let gen = l1.generation();
-        assert!(l1.put(&s, "key-1", stored("old"), 2000, gen));
-        // A fill that read the row this write is about to replace.
-        let stale = l1.generation();
-        // The write commits: it replaces the row without trimming.
-        assert!(l1.apply_write(&s, "key-1", stored("new"), 2000, stale, false));
-        assert_eq!(answer_text(&l1.get(&s, "key-1", 1000).unwrap().body), "new");
-        // The stale fill is fenced out, so it cannot republish the old body.
-        assert!(!l1.put(&s, "key-1", stored("old"), 2000, stale));
-        assert_eq!(answer_text(&l1.get(&s, "key-1", 1000).unwrap().body), "new");
-
-        // A trimming write drops the whole scope, then publishes its own row.
-        let gen = l1.generation();
-        assert!(l1.put(&s, "key-2", stored("two"), 2000, gen));
-        let before = l1.generation();
-        assert!(l1.apply_write(&s, "key-3", stored("three"), 2000, before, true));
-        assert!(l1.get(&s, "key-1", 1000).is_none());
-        assert!(l1.get(&s, "key-2", 1000).is_none());
-        assert_eq!(
-            answer_text(&l1.get(&s, "key-3", 1000).unwrap().body),
-            "three"
-        );
-        // A purge between the commit and the L1 update wins.
-        let stale = l1.generation();
-        l1.purge_team("team-a");
-        assert!(!l1.apply_write(&s, "key-4", stored("four"), 2000, stale, false));
-        assert!(l1.get(&s, "key-4", 1000).is_none());
-    }
-
-    #[test]
-    fn a_write_fenced_by_an_unrelated_invalidation_evicts_its_own_key() {
-        // The generation is global, the invalidations are scoped: an
-        // invalidation for *another* scope moves the generation without
-        // touching this key. A write that only returned would then leave the
-        // body it replaced in L1, and the table's newer body would never be
-        // served.
-        let l1 = ResponseCacheL1::new(16, L1_MAX_BYTES);
-        let s = scope(Share::Key, "k1");
-        let other = scope(Share::Key, "k2");
-        let gen = l1.generation();
-        assert!(l1.put(&s, "key-1", stored("old"), 2000, gen));
-
-        // This write read the generation before its transaction opened.
-        let stale = l1.generation();
-        // An unrelated key's write commits and bumps the generation.
-        assert!(l1.apply_write(&other, "key-9", stored("nine"), 2000, stale, false));
-        // Now the first write commits its replacement. It is fenced, so it
-        // publishes nothing — but it must not leave the replaced body behind.
-        assert!(!l1.apply_write(&s, "key-1", stored("new"), 2000, stale, false));
+        .apply(&l1);
+        assert!(hit(&l1, &key_scope, "a").is_none());
+        assert!(hit(&l1, &other_key, "b").is_some());
+        assert!(hit(&l1, &team_scope, "c").is_some());
         assert!(
-            l1.get(&s, "key-1", 1000).is_none(),
-            "the replaced answer must not survive a fenced write"
+            hit(&l1, &foreign, "d").is_some(),
+            "another team's lineage-1 stays"
         );
-        // The next lookup reads the table and serves the fresh body.
-        assert!(l1.get(&other, "key-9", 1000).is_some());
+        // A team purge drops that team only.
+        L1Purge::Team("team-a".into()).apply(&l1);
+        assert!(hit(&l1, &other_key, "b").is_none());
+        assert!(hit(&l1, &team_scope, "c").is_none());
+        assert!(hit(&l1, &foreign, "d").is_some());
+        l1.clear();
+        assert_eq!(l1.stats().entries, 0);
     }
 
     #[test]
-    fn a_trimming_write_fenced_by_an_unrelated_invalidation_evicts_its_scope() {
-        let l1 = ResponseCacheL1::new(16, L1_MAX_BYTES);
+    fn peer_payloads_round_trip_and_unreadable_ones_clear() {
+        for purge in [
+            L1Purge::Team("t1".into()),
+            L1Purge::Key {
+                team_id: "t1".into(),
+                lineage_id: "l1".into(),
+            },
+        ] {
+            assert_eq!(L1Purge::from_payload(&purge.payload()), Some(purge));
+        }
+        let l1 = ResponseCacheL1::default();
         let s = scope(Share::Key, "k1");
-        let other = scope(Share::Key, "k2");
-        let gen = l1.generation();
-        assert!(l1.put(&s, "key-1", stored("one"), 2000, gen));
-        assert!(l1.put(&other, "key-9", stored("nine"), 2000, gen));
+        for payload in ["not json", r#"{"lineage":"k1"}"#, r#"{"team":7}"#] {
+            assert!(fill(&l1, &s, "key-1", "one"));
+            l1.apply_peer_invalidation(payload);
+            assert!(hit(&l1, &s, "key-1").is_none(), "{payload} must clear");
+        }
+    }
 
-        let stale = l1.generation();
-        assert!(l1.apply_write(&other, "key-8", stored("eight"), 2000, stale, false));
-        // The trim removed rows from `s`'s scope, so the whole scope goes even
-        // though the unrelated write moved the generation.
-        assert!(!l1.apply_write(&s, "key-2", stored("two"), 2000, stale, true));
-        assert!(l1.get(&s, "key-1", 1000).is_none());
-        assert!(l1.get(&s, "key-2", 1000).is_none());
-        // The unrelated scope keeps what it has.
-        assert!(l1.get(&other, "key-9", 1000).is_some());
+    #[test]
+    fn l1_serves_nothing_until_the_listener_stands() {
+        let l1 = ResponseCacheL1::awaiting_listener();
+        let s = scope(Share::Key, "k1");
+        // A read taken while the listener is down...
+        let ticket = l1.ticket(&s);
+        assert!(!l1.put(&s, "key-1", &answer("one"), 1, 1, 0.0, 5_000, 1_000, ticket));
+        assert!(!l1.stats().enabled);
+        l1.listener_up();
+        // ...cannot be published once it is up: the subscription cleared L1.
+        assert!(!l1.put(&s, "key-1", &answer("one"), 1, 1, 0.0, 5_000, 1_000, ticket));
+        assert!(fill(&l1, &s, "key-1", "one"));
+        assert!(hit(&l1, &s, "key-1").is_some());
+        // Losing the connection stops serving at once.
+        l1.listener_down();
+        assert!(hit(&l1, &s, "key-1").is_none());
+        assert!(!fill(&l1, &s, "key-1", "one"));
+        l1.listener_up();
+        assert!(hit(&l1, &s, "key-1").is_none(), "nothing survives the gap");
     }
 
     #[test]
     fn the_byte_budget_bounds_l1_however_large_the_answers_are() {
-        // One answer is small; the budget only fits a handful of them. The
-        // entry bound alone would hold hundreds here.
-        let answer = |text: &str| Stored {
-            body: json!({"choices": [{"finish_reason": "stop",
-                "message": {"role": "assistant", "content": text}}]}),
-            tokens_in: 1,
-            tokens_out: 1,
-            cost: 0.0,
-        };
-        let one = body_bytes(&answer("x"));
-        let l1 = ResponseCacheL1::new(1_000, one * 3);
+        let l1 = ResponseCacheL1::new(1024 * 1024, L1_MAX_AGE_SECONDS, true);
         let s = scope(Share::Key, "k1");
-        for i in 0..10 {
-            let gen = l1.generation();
-            assert!(l1.put(&s, &format!("key-{i}"), answer("x"), 2000, gen));
+        let big = "x".repeat(64 * 1024);
+        for i in 0..64 {
+            assert!(fill(&l1, &s, &format!("key-{i}"), &big));
         }
-        assert!(
-            l1.len() <= 3,
-            "the byte budget bounds L1, got {} entries",
-            l1.len()
-        );
-        assert!(l1.bytes() <= one * 3);
-        // The newest survives, the oldest went first.
-        assert!(l1.get(&s, "key-9", 1000).is_some());
-        assert!(l1.get(&s, "key-0", 1000).is_none());
-        // An entry larger than the whole budget is still stored, alone: a
-        // cache that refused it would never serve it, and the eviction loop
-        // stops at an empty map rather than spinning.
-        let gen = l1.generation();
-        assert!(l1.put(&s, "huge", answer(&"y".repeat(one * 2)), 2000, gen));
-        assert_eq!(l1.len(), 1);
-    }
-
-    #[test]
-    fn an_expired_entry_is_dropped_on_read() {
-        let l1 = ResponseCacheL1::new(16, L1_MAX_BYTES);
-        let s = scope(Share::Key, "k1");
-        let gen = l1.generation();
-        assert!(l1.put(&s, "key-1", stored("one"), 2000, gen));
-        assert!(l1.get(&s, "key-1", 2000).is_none());
-        assert_eq!(l1.len(), 0, "the expired entry gives its slot back");
-        assert_eq!(l1.bytes(), 0);
-    }
-
-    #[test]
-    fn a_scope_purge_leaves_the_other_scopes_of_the_team_alone() {
-        let l1 = ResponseCacheL1::new(16, L1_MAX_BYTES);
-        let team_scope = scope(Share::Team, "team-a");
-        let key_scope = scope(Share::Key, "lineage-1");
-        let gen = l1.generation();
-        assert!(l1.put(&team_scope, "a", stored("a"), 2000, gen));
-        assert!(l1.put(&key_scope, "b", stored("b"), 2000, gen));
-        // A trim of the team's shared scope broadcasts exactly that scope.
-        l1.apply_peer_invalidation(Some(&ResponseCacheL1::scope_purge_payload(
-            "team-a",
-            Share::Team.as_str(),
-            "team-a",
-        )));
-        assert!(l1.get(&team_scope, "a", 1000).is_none());
-        assert!(
-            l1.get(&key_scope, "b", 1000).is_some(),
-            "an unrelated key scope of the team must survive a scope purge"
-        );
-        // A key purge is still keyed by lineage.
-        l1.apply_peer_invalidation(Some(&ResponseCacheL1::key_purge_payload(
-            "team-a",
-            "lineage-1",
-        )));
-        assert!(l1.get(&key_scope, "b", 1000).is_none());
+        let stats = l1.stats();
+        assert!(stats.bytes <= 1024 * 1024, "{stats:?}");
+        assert!(stats.entries < 64, "{stats:?}");
     }
 
     #[tokio::test]
-    async fn a_cancelled_write_evicts_the_answer_it_replaced() {
-        // What the Drop guard exists for: a write future cancelled after its
-        // commit leaves the row replaced but L1 holding the old body.
-        let c = Cipher::from_master("drop-guard-master").unwrap();
-        let db = sqlite().await;
-        let l1 = ResponseCacheL1::new(8, L1_MAX_BYTES);
-        let s = scope(Share::Key, "k1");
-        let answer = |text: &str| {
-            json!({"choices": [{"finish_reason": "stop",
-                "message": {"role": "assistant", "content": text}}]})
-        };
-        store_with_l1(
-            &db,
-            Some(&l1),
-            &c,
-            &s,
-            "m",
-            "key-1",
-            &answer("one"),
-            1,
-            1,
-            0.0,
-            1000,
-        )
-        .await
-        .unwrap();
-        assert_eq!(answer_text(&l1.get(&s, "key-1", 1001).unwrap().body), "one");
-
-        // A write future that is dropped before it can publish: the guard is
-        // armed before the transaction opens, so dropping it evicts the key.
-        let guard = DropKey::new(&l1, "team-a", "key-1");
-        drop(guard);
-        assert!(
-            l1.get(&s, "key-1", 1001).is_none(),
-            "a cancelled write must not leave the replaced answer in L1"
-        );
-        // A disarmed guard (the normal path, where `apply_write` ran) does
-        // nothing on drop.
-        let gen = l1.generation();
-        assert!(l1.put(&s, "key-1", stored("fresh"), 5000, gen));
-        let guard = DropKey::new(&l1, "team-a", "key-1");
-        guard.disarm();
-        assert_eq!(
-            answer_text(&l1.get(&s, "key-1", 1001).unwrap().body),
-            "fresh"
-        );
-    }
-
-    #[test]
-    fn peer_payloads_evict_exactly_what_they_name() {
-        let l1 = ResponseCacheL1::new(16, L1_MAX_BYTES);
-        let key_scope = scope(Share::Key, "lineage-1");
-        let team_scope = scope(Share::Team, "team-a");
-        let gen = l1.generation();
-        l1.put(&key_scope, "a", stored("a"), 2000, gen);
-        l1.put(&team_scope, "b", stored("b"), 2000, gen);
-
-        // One replaced row: only that row goes.
-        l1.apply_peer_invalidation(Some(&ResponseCacheL1::row_purge_payload("team-a", "a")));
-        assert!(l1.get(&key_scope, "a", 1000).is_none());
-        assert!(l1.get(&team_scope, "b", 1000).is_some());
-
-        // A key purge, a team purge, then a full clear.
-        let gen = l1.generation();
-        l1.put(&key_scope, "a", stored("a"), 2000, gen);
-        l1.apply_peer_invalidation(Some(&ResponseCacheL1::key_purge_payload(
-            "team-a",
-            "lineage-1",
-        )));
-        assert!(l1.get(&key_scope, "a", 1000).is_none());
-        assert!(l1.get(&team_scope, "b", 1000).is_some());
-
-        l1.apply_peer_invalidation(Some(&ResponseCacheL1::team_purge_payload("team-a")));
-        assert!(l1.is_empty());
-
-        // A dropped listener connection and an unreadable payload both clear.
-        let gen = l1.generation();
-        l1.put(&key_scope, "a", stored("a"), 2000, gen);
-        l1.apply_peer_invalidation(None);
-        assert!(l1.is_empty());
-        let gen = l1.generation();
-        l1.put(&key_scope, "a", stored("a"), 2000, gen);
-        l1.apply_peer_invalidation(Some("not json"));
-        assert!(l1.is_empty());
-        // A payload without a team is not trusted either.
-        let gen = l1.generation();
-        l1.put(&key_scope, "a", stored("a"), 2000, gen);
-        l1.apply_peer_invalidation(Some(r#"{"key":"a"}"#));
-        assert!(l1.is_empty());
-    }
-
-    #[tokio::test]
-    async fn l1_serves_a_repeat_without_touching_the_database() {
+    async fn l1_reads_through_and_a_write_publishes_what_it_committed() {
         let c = Cipher::from_master("l1-test-master").unwrap();
         let db = sqlite().await;
-        let l1 = ResponseCacheL1::new(8, L1_MAX_BYTES);
+        let l1 = ResponseCacheL1::default();
         let s = scope(Share::Key, "k1");
-        let answer = json!({"choices": [{"finish_reason": "stop",
-            "message": {"role": "assistant", "content": "one"}}]});
+        let body = |text: &str| serde_json::from_slice::<Value>(&answer(text)).unwrap();
         store_with_l1(
             &db,
             Some(&l1),
@@ -1726,142 +1515,67 @@ mod tests {
             &s,
             "m",
             "key-1",
-            &answer,
+            &body("one"),
             10,
             5,
             0.25,
-            1000,
+            1_000,
         )
         .await
         .unwrap();
-        // Delete the row behind L1's back, without telling L1. A lookup that
-        // went to the database would now miss; a read-through cache answers
-        // from L1, which is the property this pins.
+        // Delete the row behind L1's back: the hit comes from L1.
         let mut tx = dbx::begin(&db).await.unwrap();
         purge_key(&mut tx, "team-a", "k1").await.unwrap();
         tx.commit().await.unwrap();
-        let hit = lookup_with_l1(&db, Some(&l1), &c, &s, "key-1", 1001)
+        let got = lookup_with_l1(&db, Some(&l1), &c, &s, "key-1", 1_001)
             .await
             .unwrap()
-            .expect("L1 answers without consulting the table");
-        assert_eq!(answer_text(&hit.body), "one");
-        // Once L1 is told, the same lookup misses.
-        l1.purge_key("team-a", "k1");
-        assert!(lookup_with_l1(&db, Some(&l1), &c, &s, "key-1", 1001)
-            .await
-            .unwrap()
-            .is_none());
-    }
-
-    #[tokio::test]
-    async fn a_purge_during_a_lookup_never_reaches_l1() {
-        let c = Cipher::from_master("fence-test-master").unwrap();
-        let db = sqlite().await;
-        let l1 = ResponseCacheL1::new(8, L1_MAX_BYTES);
-        let s = scope(Share::Key, "k1");
-        let answer = json!({"choices": [{"finish_reason": "stop",
-            "message": {"role": "assistant", "content": "one"}}]});
-        store(&db, &c, &s, "m", "key-1", &answer, 1, 1, 0.0, 1000)
+            .expect("served from L1");
+        assert_eq!(answer_text(&got.body), "one");
+        assert_eq!((got.tokens_in, got.tokens_out, got.cost), (10, 5, 0.25));
+        // A table read fills L1 too.
+        l1.clear();
+        store(&db, &c, &s, "m", "key-2", &body("two"), 1, 1, 0.0, 1_000)
             .await
             .unwrap();
-
-        // Reproduce the race the fence exists for: the generation is read,
-        // the row is deleted, and only then does the read finish and try to
-        // publish what it saw.
-        let generation = l1.generation();
-        let mut tx = dbx::begin(&db).await.unwrap();
-        purge_key(&mut tx, "team-a", "k1").await.unwrap();
-        tx.commit().await.unwrap();
-        l1.purge_key("team-a", "k1");
-        assert!(!l1.put(&s, "key-1", stored("deleted"), 5000, generation));
-        assert!(l1.get(&s, "key-1", 1001).is_none());
-        // And the next lookup genuinely misses.
-        assert!(lookup_with_l1(&db, Some(&l1), &c, &s, "key-1", 1001)
+        assert!(hit(&l1, &s, "key-2").is_none());
+        lookup_with_l1(&db, Some(&l1), &c, &s, "key-2", 1_001)
             .await
             .unwrap()
-            .is_none());
+            .unwrap();
+        assert_eq!(hit(&l1, &s, "key-2").as_deref(), Some("two"));
     }
 
     #[tokio::test]
-    async fn a_write_that_trims_tells_the_peers() {
-        // The event is queued inside the transaction; on SQLite `notify` is a
-        // no-op, so what this pins is the local half: after a trimming write
-        // L1 holds nothing the table no longer has, and the survivors are read
-        // back through the table.
-        let c = Cipher::from_master("trim-test-master").unwrap();
+    async fn commit_and_purge_purges_only_after_a_commit() {
         let db = sqlite().await;
-        let l1 = ResponseCacheL1::new(8, L1_MAX_BYTES);
-        let s = scope(Share::Key, "k1"); // max_entries = 2
-        let answer = |text: &str| {
-            json!({"choices": [{"finish_reason": "stop",
-                "message": {"role": "assistant", "content": text}}]})
-        };
-        store_with_l1(
-            &db,
-            Some(&l1),
-            &c,
-            &s,
-            "m",
-            "key-1",
-            &answer("one"),
-            1,
-            1,
-            0.0,
-            1000,
-        )
-        .await
-        .unwrap();
-        store_with_l1(
-            &db,
-            Some(&l1),
-            &c,
-            &s,
-            "m",
-            "key-2",
-            &answer("two"),
-            1,
-            1,
-            0.0,
-            1010,
-        )
-        .await
-        .unwrap();
-        store_with_l1(
-            &db,
-            Some(&l1),
-            &c,
-            &s,
-            "m",
-            "key-3",
-            &answer("three"),
-            1,
-            1,
-            0.0,
-            1020,
-        )
-        .await
-        .unwrap();
-        // The trim dropped key-1 from the table, and L1 dropped the whole
-        // scope with it: it cannot tell which rows the trim removed, so it
-        // gives up every entry rather than risk serving a deleted one.
-        assert!(l1.get(&s, "key-1", 1030).is_none());
-        assert!(l1.get(&s, "key-2", 1030).is_none());
-        assert_eq!(
-            answer_text(&l1.get(&s, "key-3", 1030).unwrap().body),
-            "three"
+        let l1 = Arc::new(ResponseCacheL1::default());
+        let s = scope(Share::Team, "team-a");
+        assert!(fill(&l1, &s, "key-1", "one"));
+        let mut tx = dbx::begin(&db).await.unwrap();
+        purge_team(&mut tx, "team-a").await.unwrap();
+        commit_and_purge(tx, &l1, L1Purge::Team("team-a".into()))
+            .await
+            .unwrap();
+        assert!(hit(&l1, &s, "key-1").is_none());
+
+        // A request cancelled while the commit is in flight: the detached
+        // task still commits and purges.
+        assert!(fill(&l1, &s, "key-1", "one"));
+        let tx = dbx::begin(&db).await.unwrap();
+        let mut pending = Box::pin(commit_and_purge(tx, &l1, L1Purge::Team("team-a".into())));
+        // Poll once so the task is spawned, then drop the request future.
+        let _ = futures_util::poll!(pending.as_mut());
+        drop(pending);
+        for _ in 0..100 {
+            if hit(&l1, &s, "key-1").is_none() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(
+            hit(&l1, &s, "key-1").is_none(),
+            "the detached commit purged"
         );
-        // The survivor is still in the table, so the next lookup refills it.
-        let hit = lookup_with_l1(&db, Some(&l1), &c, &s, "key-2", 1030)
-            .await
-            .unwrap()
-            .expect("key-2 survives the trim");
-        assert_eq!(answer_text(&hit.body), "two");
-        assert!(l1.get(&s, "key-2", 1030).is_some());
-        // And the trimmed row stays gone on both sides.
-        assert!(lookup_with_l1(&db, Some(&l1), &c, &s, "key-1", 1030)
-            .await
-            .unwrap()
-            .is_none());
-        assert!(l1.get(&s, "key-1", 1030).is_none());
     }
 }

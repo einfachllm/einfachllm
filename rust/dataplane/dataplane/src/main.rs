@@ -1175,7 +1175,13 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         a2a_cards: std::sync::Mutex::new(HashMap::new()),
         inference_audit: inference_audit.clone(),
         response_cache: einfachllm_core::response_cache::Cipher::from_env().map(Arc::new),
-        response_cache_l1: Arc::new(einfachllm_core::response_cache::ResponseCacheL1::default()),
+        // On PostgreSQL the L1 serves only once the peer listener below has
+        // subscribed: until then a peer pod's purge could not reach it.
+        response_cache_l1: Arc::new(if db_url.starts_with("postgres") {
+            einfachllm_core::response_cache::ResponseCacheL1::awaiting_listener()
+        } else {
+            einfachllm_core::response_cache::ResponseCacheL1::default()
+        }),
         siem,
         langfuse,
         trusted_hosts: einfachllm_core::clientip::TrustedHosts::new(&args.trusted_proxies),
@@ -1185,7 +1191,6 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         server_timing,
     });
     let state_for_events = Arc::clone(&state);
-    let l1_for_events = Arc::clone(&state.response_cache_l1);
     spawn_revocation_listener(
         &state.db,
         state.cache.clone(),
@@ -1193,7 +1198,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         db_url.starts_with("postgres").then(|| db_url.clone()),
         reload_signal.clone(),
         Arc::new(move |payload| mcp_oauth::apply_peer_invalidation(&state_for_events, payload)),
-        Arc::new(move |payload| l1_for_events.apply_peer_invalidation(payload)),
+        Arc::clone(&state.response_cache_l1),
     );
     // Workload issuers' key sets before the first request: an issuer that
     // cannot be fetched now refuses its tokens until a refresh succeeds.

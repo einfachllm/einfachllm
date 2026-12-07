@@ -154,6 +154,9 @@ struct Inner {
     /// `einfachllm_budget_spend_cache_total{result}`: budget spend cache
     /// lookup outcomes per pod.
     budget_spend_cache: crate::limits::cost::SpendCacheStats,
+    /// `einfachllm_response_cache_l1_*`: the process-local response cache,
+    /// copied from `ResponseCacheL1::stats` on every scrape.
+    response_cache_l1: crate::response_cache::L1Stats,
 }
 
 /// Prometheus exposition label escaping: backslash, quote, newline.
@@ -346,6 +349,11 @@ impl Metrics {
     }
 
     /// Snapshot of the pod's budget spend cache counters (`SpendCache::stats`).
+    pub fn set_response_cache_l1_stats(&self, stats: crate::response_cache::L1Stats) {
+        let mut inner = self.inner.lock().expect("metrics lock");
+        inner.response_cache_l1 = stats;
+    }
+
     pub fn set_budget_spend_cache_stats(&self, stats: crate::limits::cost::SpendCacheStats) {
         let mut inner = self.inner.lock().expect("metrics lock");
         inner.budget_spend_cache = stats;
@@ -596,6 +604,32 @@ impl Metrics {
              einfachllm_budget_spend_cache_total{{result=\"stale_fallback\"}} {}\n\
              einfachllm_budget_spend_cache_total{{result=\"unread\"}} {}",
             cache.hits, cache.misses, cache.coalesced, cache.stale_fallbacks, cache.unread_reads
+        );
+        let l1 = inner.response_cache_l1;
+        let _ = writeln!(
+            out,
+            "# HELP einfachllm_response_cache_l1_total Response cache L1 lookups and fills by outcome (hit, miss, fill, stale).\n\
+             # TYPE einfachllm_response_cache_l1_total counter\n\
+             einfachllm_response_cache_l1_total{{result=\"hit\"}} {}\n\
+             einfachllm_response_cache_l1_total{{result=\"miss\"}} {}\n\
+             einfachllm_response_cache_l1_total{{result=\"fill\"}} {}\n\
+             einfachllm_response_cache_l1_total{{result=\"stale\"}} {}\n\
+             # HELP einfachllm_response_cache_l1_entries Answers held in the response cache L1.\n\
+             # TYPE einfachllm_response_cache_l1_entries gauge\n\
+             einfachllm_response_cache_l1_entries {}\n\
+             # HELP einfachllm_response_cache_l1_bytes Bytes charged to the response cache L1.\n\
+             # TYPE einfachllm_response_cache_l1_bytes gauge\n\
+             einfachllm_response_cache_l1_bytes {}\n\
+             # HELP einfachllm_response_cache_l1_enabled Whether the response cache L1 serves (0 while the PostgreSQL peer listener is not subscribed).\n\
+             # TYPE einfachllm_response_cache_l1_enabled gauge\n\
+             einfachllm_response_cache_l1_enabled {}",
+            l1.hits,
+            l1.misses,
+            l1.fills,
+            l1.stale,
+            l1.entries,
+            l1.bytes,
+            u8::from(l1.enabled)
         );
         out
     }

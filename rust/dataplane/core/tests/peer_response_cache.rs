@@ -6,9 +6,10 @@
 //! what a second pod is.
 //!
 //! The gap this closes: `response_cache.rs`'s unit tests run on SQLite, where
-//! `events::notify` is a no-op and no listener exists, so the three payload
-//! shapes (`row`, `scope`, `team`/`key`) and the listener-drop clear were
-//! never exercised over a real channel.
+//! `events::notify` is a no-op and no listener exists. Here the peer runs the
+//! gateway's own `auth::spawn_revocation_listener`, so the event parsing, the
+//! purge payloads, the listener-health gate and the reconnect clear are all
+//! exercised over a real `LISTEN`/`NOTIFY` channel.
 //!
 //! Ignored by default and gated on `POSTGRES_URL`, like the other
 //! service-gated tests.
@@ -16,15 +17,16 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use einfachllm_core::auth::Db;
+use einfachllm_core::adminauth::PrincipalCache;
+use einfachllm_core::auth::{spawn_revocation_listener, Db, KeyCache};
 use einfachllm_core::dbx;
 use einfachllm_core::events;
 use einfachllm_core::policy::cache::{CacheBody, Share};
 use einfachllm_core::response_cache::{
-    lookup_with_l1, store_with_l1, Cipher, ResponseCacheL1, Scope, Stored,
+    commit_and_purge, lookup_with_l1, purge_key, purge_team, store_with_l1, Cipher, L1Purge,
+    ResponseCacheL1, Scope, Stored,
 };
 use serde_json::json;
-use sqlx::postgres::PgListener;
 
 #[path = "../../dataplane/tests/support/pg_url.rs"]
 mod pg_url;
@@ -102,169 +104,242 @@ fn text(stored: &Stored) -> &str {
         .unwrap_or("")
 }
 
-/// The peer pod: a `LISTEN` on the gateway's channel, applying every event it
-/// receives to its own L1, exactly as `auth::spawn_revocation_listener` does.
-async fn listen_and_apply(l1: Arc<ResponseCacheL1>, channel: &str) -> tokio::task::JoinHandle<()> {
-    let mut listener = PgListener::connect(channel).await.expect("listener");
-    listener.listen(events::CHANNEL).await.expect("listen");
-    tokio::spawn(async move {
-        loop {
-            match listener.try_recv().await {
-                Ok(Some(event)) => {
-                    if let Ok(msg) = serde_json::from_str::<serde_json::Value>(event.payload()) {
-                        let payload = msg.get("payload").and_then(serde_json::Value::as_str);
-                        l1.apply_peer_invalidation(payload);
-                    }
-                }
-                // The connection went away and came back: every event in the
-                // gap is lost, so the peer must clear.
-                Ok(None) => l1.apply_peer_invalidation(None),
-                Err(_) => break,
-            }
+/// The peer pod: the gateway's own listener, feeding the peer's L1.
+fn spawn_peer(db: &Db, fresh_url: &str) -> Arc<ResponseCacheL1> {
+    let l1 = Arc::new(ResponseCacheL1::awaiting_listener());
+    spawn_revocation_listener(
+        db,
+        Arc::new(KeyCache::new(Duration::from_secs(60))),
+        Arc::new(PrincipalCache::new()),
+        Some(fresh_url.to_owned()),
+        Arc::new(tokio::sync::Notify::new()),
+        Arc::new(|_| {}),
+        Arc::clone(&l1),
+    );
+    l1
+}
+
+/// Wait, boundedly, until `done` holds: delivery over the channel is
+/// asynchronous, and a fixed sleep is either slow or flaky.
+async fn eventually(what: &str, done: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if done() {
+            return;
         }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("timed out waiting until {what}");
+}
+
+/// A purge the way the admin handlers run it: the rows go, the event rides
+/// the same transaction, and the writer's own L1 is purged after the commit.
+async fn admin_purge(db: &Db, writer_l1: &Arc<ResponseCacheL1>, purge: L1Purge) {
+    let mut tx = dbx::begin(db).await.expect("begin");
+    match &purge {
+        L1Purge::Team(team_id) => purge_team(&mut tx, team_id).await.map(drop),
+        L1Purge::Key {
+            team_id,
+            lineage_id,
+        } => purge_key(&mut tx, team_id, lineage_id).await.map(drop),
+    }
+    .expect("delete");
+    // `events::notify` stamps this process's origin, and the listener skips
+    // its own process's events — right for a pod, but here the writer and
+    // the peer share one process. Publish as another pod would.
+    let message = json!({
+        "type": events::RESPONSE_CACHE_PURGE,
+        "payload": purge.payload(),
+        "origin": "writer-pod",
     })
+    .to_string();
+    tx.execute(
+        "SELECT pg_notify(?::text, ?::text)",
+        &[dbx::Val::str(events::CHANNEL), dbx::Val::Str(message)],
+    )
+    .await
+    .expect("notify");
+    commit_and_purge(tx, writer_l1, purge)
+        .await
+        .expect("commit");
 }
 
-/// Wait until the peer has applied what the writer published. `pg_notify` is
-/// transactional, so the event cannot arrive before the commit; this only
-/// waits for the delivery itself.
-async fn settle() {
-    tokio::time::sleep(Duration::from_millis(250)).await;
-}
-
-#[tokio::test]
-#[ignore = "needs POSTGRES_URL"]
-async fn a_peer_pod_evicts_what_a_write_or_purge_invalidated() {
-    let (pool, db, fresh_url) = fresh_db("cache").await;
-    let cipher = Cipher::from_master("peer-cache-master").unwrap();
-    let writer_l1 = ResponseCacheL1::default();
-    let peer_l1 = Arc::new(ResponseCacheL1::default());
-    // The peer listens on the same database the writer publishes on.
-    let peer = listen_and_apply(Arc::clone(&peer_l1), &fresh_url).await;
-    let s = scope(Share::Key, "lineage-1");
-    let now = 1_000;
-
-    // 1. A store on the writer fills the peer's L1 through a lookup, then the
-    // writer overwrites the row: the row payload must evict exactly that key.
+#[allow(clippy::too_many_arguments)]
+async fn put(
+    db: &Db,
+    l1: &ResponseCacheL1,
+    cipher: &Cipher,
+    s: &Scope,
+    key: &str,
+    body: &str,
+    now: i64,
+) {
     store_with_l1(
-        &db,
-        Some(&writer_l1),
-        &cipher,
-        &s,
+        db,
+        Some(l1),
+        cipher,
+        s,
         "m",
-        "key-1",
-        &answer("first"),
+        key,
+        &answer(body),
         1,
         1,
         0.0,
         now,
     )
     .await
-    .expect("store first");
-    let hit = lookup_with_l1(&db, Some(&peer_l1), &cipher, &s, "key-1", now + 1)
-        .await
-        .expect("peer lookup")
-        .expect("peer fills its L1");
-    assert_eq!(text(&hit), "first");
+    .expect("store");
+}
 
-    store_with_l1(
+async fn read(
+    db: &Db,
+    l1: &ResponseCacheL1,
+    cipher: &Cipher,
+    s: &Scope,
+    key: &str,
+    now: i64,
+) -> Option<String> {
+    lookup_with_l1(db, Some(l1), cipher, s, key, now)
+        .await
+        .expect("lookup")
+        .map(|stored| text(&stored).to_owned())
+}
+
+#[tokio::test]
+#[ignore = "needs POSTGRES_URL"]
+async fn a_peer_pod_serves_only_while_subscribed_and_evicts_what_a_purge_deleted() {
+    let (pool, db, fresh_url) = fresh_db("cache").await;
+    let cipher = Cipher::from_master("peer-cache-master").unwrap();
+    let writer_l1 = Arc::new(ResponseCacheL1::default());
+    let peer_l1 = spawn_peer(&db, &fresh_url);
+    let key_scope = scope(Share::Key, "lineage-1");
+    let team_scope = scope(Share::Team, "team-a");
+    let now = chrono_now();
+
+    // 0. L1 serves only once the listener stands.
+    eventually("the peer listener subscribed", || peer_l1.stats().enabled).await;
+
+    // 1. The peer fills its L1 from the table. A later overwrite by another
+    // pod broadcasts nothing: the peer may serve the answer it read for up to
+    // L1_MAX_AGE_SECONDS, a valid answer to the identical request.
+    put(&db, &writer_l1, &cipher, &key_scope, "key-1", "first", now).await;
+    put(
         &db,
-        Some(&writer_l1),
+        &writer_l1,
         &cipher,
-        &s,
-        "m",
+        &team_scope,
+        "team-key",
+        "shared",
+        now,
+    )
+    .await;
+    assert_eq!(
+        read(&db, &peer_l1, &cipher, &key_scope, "key-1", now + 1)
+            .await
+            .as_deref(),
+        Some("first")
+    );
+    assert_eq!(
+        read(&db, &peer_l1, &cipher, &team_scope, "team-key", now + 1)
+            .await
+            .as_deref(),
+        Some("shared")
+    );
+    put(
+        &db,
+        &writer_l1,
+        &cipher,
+        &key_scope,
         "key-1",
-        &answer("second"),
-        1,
-        1,
-        0.0,
+        "second",
         now + 2,
     )
-    .await
-    .expect("store second");
-    settle().await;
-    assert!(
-        peer_l1.get(&s, "key-1", now + 3).is_none(),
-        "a write that replaced the row must evict it on the peer"
-    );
-    // The table holds the new body, so the next lookup serves it.
-    let hit = lookup_with_l1(&db, Some(&peer_l1), &cipher, &s, "key-1", now + 3)
-        .await
-        .expect("peer relookup")
-        .expect("row still stored");
-    assert_eq!(text(&hit), "second");
+    .await;
+    assert_eq!(peer_l1.stats().entries, 2);
 
-    // 2. A trim invalidates the scope: the peer must drop that scope, and keep
-    // the unrelated scope of the same team.
-    let team_scope = scope(Share::Team, "team-a");
-    store_with_l1(
+    // 2. A key purge evicts that lineage on both pods, and only it.
+    admin_purge(
         &db,
-        Some(&writer_l1),
-        &cipher,
-        &team_scope,
-        "m",
-        "team-key",
-        &answer("shared"),
-        1,
-        1,
-        0.0,
-        now + 4,
+        &writer_l1,
+        L1Purge::Key {
+            team_id: "team-a".into(),
+            lineage_id: "lineage-1".into(),
+        },
     )
-    .await
-    .expect("store team scope");
-    // The store published a row purge for `team-key`; let it land before the
-    // peer fills its own L1 from the table, or the fill would be evicted by
-    // an event that was already in flight.
-    settle().await;
-    lookup_with_l1(
+    .await;
+    assert!(
+        writer_l1.get(&key_scope, "key-1", now + 3).is_none(),
+        "the writer purged its own L1"
+    );
+    eventually("the key purge reached the peer", || {
+        peer_l1.get(&key_scope, "key-1", now + 3).is_none()
+    })
+    .await;
+    assert!(
+        peer_l1.get(&team_scope, "team-key", now + 3).is_some(),
+        "the team's shared answers survive a key purge"
+    );
+    assert_eq!(
+        read(&db, &peer_l1, &cipher, &key_scope, "key-1", now + 3).await,
+        None,
+        "the rows are gone"
+    );
+
+    // 3. A team purge drops the team on the peer.
+    admin_purge(&db, &writer_l1, L1Purge::Team("team-a".into())).await;
+    eventually("the team purge reached the peer", || {
+        peer_l1.get(&team_scope, "team-key", now + 4).is_none()
+    })
+    .await;
+    assert_eq!(
+        read(&db, &peer_l1, &cipher, &team_scope, "team-key", now + 4).await,
+        None
+    );
+
+    // 4. A dropped listener connection: the peer stops serving, resubscribes
+    // and comes back empty, because every event in the gap is lost.
+    put(
         &db,
-        Some(&peer_l1),
+        &writer_l1,
         &cipher,
         &team_scope,
         "team-key",
+        "again",
         now + 5,
     )
-    .await
-    .expect("peer fills team scope")
-    .expect("team row");
-    // A scope purge of the key scope must leave the team's own scope alone.
-    let mut tx = dbx::begin(&db).await.expect("begin");
-    let payload = ResponseCacheL1::scope_purge_payload("team-a", Share::Key.as_str(), "lineage-1");
-    events::notify(&mut tx, events::RESPONSE_CACHE_PURGE, Some(&payload))
-        .await
-        .expect("notify");
-    tx.commit().await.expect("commit");
-    settle().await;
-    assert!(peer_l1.get(&s, "key-1", now + 6).is_none());
+    .await;
     assert!(
-        peer_l1.get(&team_scope, "team-key", now + 6).is_some(),
-        "an unrelated scope of the same team survives a scope purge"
+        read(&db, &peer_l1, &cipher, &team_scope, "team-key", now + 5)
+            .await
+            .is_some()
+    );
+    assert_eq!(peer_l1.stats().entries, 1);
+    let killed: Vec<(bool,)> = sqlx::query_as(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
+         WHERE datname = current_database() AND query ILIKE 'LISTEN%'",
+    )
+    .fetch_all(&pool)
+    .await
+    .expect("terminate the listener");
+    assert!(!killed.is_empty(), "the peer's listener backend was found");
+    eventually("the peer cleared its L1 on the dropped connection", || {
+        peer_l1.stats().entries == 0
+    })
+    .await;
+    eventually("the peer resubscribed", || peer_l1.stats().enabled).await;
+    assert_eq!(
+        read(&db, &peer_l1, &cipher, &team_scope, "team-key", now + 6)
+            .await
+            .as_deref(),
+        Some("again")
     );
 
-    // 3. A team purge drops everything of the team on the peer.
-    let mut tx = dbx::begin(&db).await.expect("begin");
-    let payload = ResponseCacheL1::team_purge_payload("team-a");
-    events::notify(&mut tx, events::RESPONSE_CACHE_PURGE, Some(&payload))
-        .await
-        .expect("notify");
-    tx.commit().await.expect("commit");
-    settle().await;
-    assert!(peer_l1.get(&team_scope, "team-key", now + 7).is_none());
-
-    // 4. A dropped listener connection clears the peer's whole cache.
-    lookup_with_l1(
-        &db,
-        Some(&peer_l1),
-        &cipher,
-        &team_scope,
-        "team-key",
-        now + 8,
-    )
-    .await
-    .expect("peer refills");
-    peer_l1.apply_peer_invalidation(None);
-    assert!(peer_l1.is_empty(), "a dropped connection clears the peer");
-
-    peer.abort();
     pool.close().await;
+}
+
+/// Real wall-clock seconds: the rows' expiry is checked by the database too.
+fn chrono_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("after the epoch")
+        .as_secs() as i64
 }

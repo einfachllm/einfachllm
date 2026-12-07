@@ -719,6 +719,11 @@ pub async fn principal_by_hash(
     Ok(principal)
 }
 
+/// Callback invoked when a peer pod publishes a cache-invalidation event
+/// (`Some(payload)`) or when the Postgres listener reconnects after a gap
+/// (`None`, indicating a full cache flush).
+pub type PeerEventHook = Arc<dyn Fn(Option<&str>) + Send + Sync>;
+
 /// Cross-pod cache invalidation: LISTEN on the gateway's `einfachllm_events`
 /// channel. `key.revoke` (payload = the hashed key) drops that entry;
 /// `tenancy.changed` and `user.disable` clear the whole cache — team/org
@@ -732,11 +737,9 @@ pub async fn principal_by_hash(
 /// published itself are skipped — it already acted on them locally.
 /// Postgres only; reconnects with backoff, and a missed event degrades to
 /// TTL staleness.
-/// Callback invoked when a peer pod publishes a cache-invalidation event
-/// (`Some(payload)`) or when the Postgres listener reconnects after a gap
-/// (`None`, indicating a full cache flush).
-pub type PeerEventHook = Arc<dyn Fn(Option<&str>) + Send + Sync>;
-
+/// `response_cache.purge` evicts a purged team's or key's answers from the
+/// response cache's L1, which serves only while this listener is subscribed
+/// (`ResponseCacheL1::listener_up` / `listener_down`).
 pub fn spawn_revocation_listener(
     db: &Db,
     cache: Arc<KeyCache>,
@@ -744,7 +747,7 @@ pub fn spawn_revocation_listener(
     pg_url: Option<String>,
     config_reload: Arc<tokio::sync::Notify>,
     on_mcp_oauth: PeerEventHook,
-    on_response_cache_purge: PeerEventHook,
+    response_cache_l1: Arc<crate::response_cache::ResponseCacheL1>,
 ) {
     let Db::Postgres(_) = db else { return };
     let Some(url) = pg_url else { return };
@@ -753,27 +756,29 @@ pub fn spawn_revocation_listener(
         loop {
             match PgListener::connect(&url).await {
                 Ok(mut listener) => {
+                    // A lost connection surfaces as `Ok(None)` at once rather
+                    // than after sqlx's own reconnect loop, so the response
+                    // cache stops serving for the whole outage, not only
+                    // after it.
+                    listener.eager_reconnect(false);
                     if listener.listen(crate::events::CHANNEL).await.is_err() {
                         tokio::time::sleep(Duration::from_secs(5)).await;
                         continue;
                     }
-                    // Every successful subscription, the first included: the
-                    // response cache has no TTL backstop, so an entry filled
-                    // while this pod could not listen may already have been
-                    // purged by a peer. The key and principal caches keep
-                    // their TTLs, so only a reconnect flushes those.
-                    on_response_cache_purge(None);
                     if connected_before {
                         dropped_connection(
                             &cache,
                             &principals,
                             &config_reload,
                             on_mcp_oauth.as_ref(),
-                            on_response_cache_purge.as_ref(),
                         )
                         .await;
                     }
                     connected_before = true;
+                    // Subscribed: from here on a peer's purge reaches this
+                    // pod, so the response cache may serve — after dropping
+                    // whatever it was filled with while that was not so.
+                    response_cache_l1.listener_up();
                     // `try_recv`, not `recv`: `recv` loops over `try_recv`
                     // internally and swallows a dropped connection, so the
                     // reconnect would be invisible here and the events sent
@@ -783,17 +788,23 @@ pub fn spawn_revocation_listener(
                         let event = match listener.try_recv().await {
                             Ok(Some(event)) => event,
                             Ok(None) => {
+                                response_cache_l1.listener_down();
                                 dropped_connection(
                                     &cache,
                                     &principals,
                                     &config_reload,
                                     on_mcp_oauth.as_ref(),
-                                    on_response_cache_purge.as_ref(),
                                 )
                                 .await;
-                                continue;
+                                // Resubscribe through the outer loop, which
+                                // re-enables the response cache once the
+                                // `LISTEN` stands again.
+                                break;
                             }
-                            Err(_) => break,
+                            Err(_) => {
+                                response_cache_l1.listener_down();
+                                break;
+                            }
                         };
                         match parse_event(event.payload()) {
                             Some(PeerEvent::KeyRevoke(hashed)) => cache.invalidate(&hashed).await,
@@ -821,7 +832,7 @@ pub fn spawn_revocation_listener(
                                 on_mcp_oauth(Some(&payload))
                             }
                             Some(PeerEvent::ResponseCachePurge(payload)) => {
-                                on_response_cache_purge(Some(&payload))
+                                response_cache_l1.apply_peer_invalidation(&payload)
                             }
                             None => {}
                         }
@@ -849,12 +860,10 @@ async fn dropped_connection(
     principals: &crate::adminauth::PrincipalCache,
     config_reload: &tokio::sync::Notify,
     on_mcp_oauth: &(dyn Fn(Option<&str>) + Send + Sync),
-    on_response_cache_purge: &(dyn Fn(Option<&str>) + Send + Sync),
 ) {
     cache.clear().await;
     principals.clear().await;
     on_mcp_oauth(None);
-    on_response_cache_purge(None);
     config_reload.notify_one();
 }
 
@@ -872,30 +881,24 @@ enum PeerEvent {
 
 /// `None` for an unparseable payload, an unknown type, a `key.revoke` or
 /// `user.disable` without its id, and anything this process published.
-///
-/// A `response_cache.purge` is the one event the publisher acts on as well:
-/// it evicts its own L1 from the request handler right after the commit, and
-/// that handler is a cancellable future. A client that disconnects at the
-/// wrong moment would otherwise leave the origin pod serving answers for a
-/// team that no longer exists. Applying an eviction twice is a no-op, so the
-/// duplicate costs nothing.
 fn parse_event(payload: &str) -> Option<PeerEvent> {
     let msg = serde_json::from_str::<serde_json::Value>(payload).ok()?;
-    let own = msg.get("origin").and_then(|o| o.as_str()) == Some(crate::events::origin());
+    if msg.get("origin").and_then(|o| o.as_str()) == Some(crate::events::origin()) {
+        return None;
+    }
     let id = || {
         msg.get("payload")
             .and_then(|p| p.as_str())
             .map(str::to_owned)
     };
     match msg.get("type").and_then(|t| t.as_str())? {
-        "response_cache.purge" => id().map(PeerEvent::ResponseCachePurge),
-        _ if own => None,
         "key.revoke" => id().map(PeerEvent::KeyRevoke),
         "user.disable" => id().map(PeerEvent::UserDisable),
         "session.revoke" => id().map(PeerEvent::SessionRevoke),
         "tenancy.changed" => Some(PeerEvent::TenancyChanged),
         "config.reload" => Some(PeerEvent::ConfigReload),
         "mcp.oauth.changed" => id().map(PeerEvent::McpOauthChanged),
+        "response_cache.purge" => id().map(PeerEvent::ResponseCachePurge),
         _ => None,
     }
 }
@@ -949,24 +952,6 @@ mod peer_event_tests {
         })
         .to_string();
         assert_eq!(parse_event(&own), None);
-        // The publisher evicts its own L1 too: a disconnect right after the
-        // commit can cancel the handler that would have done it.
-        let own_purge = serde_json::json!({
-            "type": "response_cache.purge",
-            "payload": r#"{"team":"t1"}"#,
-            "origin": crate::events::origin(),
-        })
-        .to_string();
-        assert_eq!(
-            parse_event(&own_purge),
-            Some(PeerEvent::ResponseCachePurge(r#"{"team":"t1"}"#.into()))
-        );
-        // ...but never another kind of its own event.
-        let own_revoke = serde_json::json!({
-            "type": "key.revoke", "payload": "abc", "origin": crate::events::origin(),
-        })
-        .to_string();
-        assert_eq!(parse_event(&own_revoke), None);
     }
 }
 

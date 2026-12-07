@@ -108,12 +108,42 @@ pub(crate) struct RevokedKey {
 pub(crate) async fn finish(
     state: &Arc<AppState>,
     ctx: &WriteCtx,
+    tx: Tx,
+    action: &str,
+    target: &str,
+    team_id: Option<&str>,
+    revoked: &[RevokedKey],
+    principal_ids: &[String],
+) -> Result<(), Response> {
+    finish_purging(
+        state,
+        ctx,
+        tx,
+        action,
+        target,
+        team_id,
+        revoked,
+        principal_ids,
+        None,
+    )
+    .await
+}
+
+/// [`finish`] for a write that also deleted stored response-cache answers:
+/// their `response_cache.purge` event rides the same transaction, and the
+/// commit and this pod's L1 purge run in a task a client disconnect cannot
+/// cancel (`response_cache::commit_and_purge`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn finish_purging(
+    state: &Arc<AppState>,
+    ctx: &WriteCtx,
     mut tx: Tx,
     action: &str,
     target: &str,
     team_id: Option<&str>,
     revoked: &[RevokedKey],
     principal_ids: &[String],
+    purge: Option<einfachllm_core::response_cache::L1Purge>,
 ) -> Result<(), Response> {
     if events::notify(&mut tx, events::TENANCY_CHANGED, Some(target))
         .await
@@ -122,7 +152,24 @@ pub(crate) async fn finish(
         tx.rollback().await;
         return Err(ctx.db_error());
     }
-    if tx.commit().await.is_err() {
+    if let Some(purge) = &purge {
+        let payload = purge.payload();
+        if events::notify(&mut tx, events::RESPONSE_CACHE_PURGE, Some(&payload))
+            .await
+            .is_err()
+        {
+            tx.rollback().await;
+            return Err(ctx.db_error());
+        }
+    }
+    let committed = match purge {
+        Some(purge) => {
+            einfachllm_core::response_cache::commit_and_purge(tx, &state.response_cache_l1, purge)
+                .await
+        }
+        None => tx.commit().await,
+    };
+    if committed.is_err() {
         return Err(ctx.db_error());
     }
     state.cache.clear().await;
@@ -1706,20 +1753,6 @@ pub async fn delete_team(
         && einfachllm_core::response_cache::purge_team(&mut tx, &team_id)
             .await
             .is_ok()
-        // Queued inside the transaction: the peers evict their L1 exactly when
-        // these rows go away. The publishing pod applies it too (see
-        // `auth::parse_event`), because the local purge below runs in the
-        // request future and a client disconnect can cancel it right after
-        // the commit.
-        && einfachllm_core::events::notify(
-            &mut tx,
-            einfachllm_core::events::RESPONSE_CACHE_PURGE,
-            Some(&einfachllm_core::response_cache::ResponseCacheL1::team_purge_payload(
-                &team_id,
-            )),
-        )
-        .await
-        .is_ok()
         && tx
             .execute("DELETE FROM teams WHERE id = ?", &[Val::str(&team_id)])
             .await
@@ -1729,12 +1762,7 @@ pub async fn delete_team(
         return ctx.db_error();
     }
     let revoked_keys = live.len();
-    // Armed before `finish` commits, so a client that disconnects anywhere
-    // after the commit cannot leave this pod serving the deleted team's
-    // answers. A team id can be reused, and a new team of that id must never
-    // be served the old team's answers.
-    let _purge = PurgeTeamOnDrop(Arc::clone(&state.response_cache_l1), team_id.clone());
-    if let Err(resp) = finish(
+    if let Err(resp) = finish_purging(
         &state,
         &ctx,
         tx,
@@ -1743,30 +1771,15 @@ pub async fn delete_team(
         Some(&team_id),
         &live,
         &member_ids,
+        Some(einfachllm_core::response_cache::L1Purge::Team(
+            team_id.clone(),
+        )),
     )
     .await
     {
         return resp;
     }
     ctx.json(serde_json::json!({"id": team_id, "revoked_keys": revoked_keys}))
-}
-
-/// Evict a deleted team's answers from L1 when the handler is dropped,
-/// whatever ended it.
-///
-/// `delete_team` is a request future: a client that disconnects cancels it at
-/// its next pending await, and `finish` has already committed by then. On
-/// SQLite the event queued in the transaction is a no-op and no listener
-/// exists, so nothing else would evict the deleted team's answers.
-struct PurgeTeamOnDrop(
-    Arc<einfachllm_core::response_cache::ResponseCacheL1>,
-    String,
-);
-
-impl Drop for PurgeTeamOnDrop {
-    fn drop(&mut self) {
-        self.0.purge_team(&self.1);
-    }
 }
 
 // --------------------------------------------------------------------------- //

@@ -12,10 +12,11 @@
 //! 3. `Cache-Control: no-cache` refreshes the stored answer, and the next
 //!    plain request serves the refreshed body, not the one L1 held before.
 //! 4. Rewriting one entry many times does not push the other scope's entry out
-//!    of the bounded L1 (the eviction queue holds one record per live key).
+//!    of the bounded L1.
 //! 5. A key's `off` attachment stops its team policy from applying.
-//! 6. Deleting the team removes its stored answers and the next request is a
-//!    miss.
+//! 6. Deleting the team removes its stored answers: a team recreated under the
+//!    same id, with the same `share: team` policy and so the same cache key,
+//!    misses.
 
 #[path = "support/gateway.rs"]
 mod gateway;
@@ -237,11 +238,7 @@ tenancy:
     assert_eq!(answer_of(&b4), format!("call #3 for {question}"));
     assert_eq!(upstream.chat_calls.load(Ordering::SeqCst), 3);
 
-    // 5. Rewriting one entry must not lose an unrelated hot entry. With a
-    // per-scope bound of 100 a queue that grew on every overwrite would still
-    // answer from the map here, so this guards the rewrite path; the queue
-    // bound itself is pinned by the unit test
-    // `overwriting_a_key_keeps_one_order_record_and_stays_bounded`.
+    // 5. Rewriting one entry must not lose an unrelated hot entry.
     let other = ask(&other_key, question).send().await.expect("other");
     assert_eq!(cache_header(&other), "miss");
     let other_first: Value = other.json().await.expect("other json");
@@ -278,9 +275,55 @@ tenancy:
     assert_eq!(cache_header(&opted_out_again), "<none>");
     assert_eq!(upstream.chat_calls.load(Ordering::SeqCst), before + 1);
 
-    // 7. Deleting the team removes its stored answers. The two application
-    // keys are live, so the delete needs `?cascade=true`; the id is then free
-    // and must never be served the deleted team's answers.
+    // 7. Deleting the team removes its stored answers. Switch the team to a
+    // `share: team` policy first: its cache key names the team, not the key,
+    // so a recreated team of the same id asking the same question computes
+    // the very same key — the only way a leak of the deleted team's answers
+    // could show. Then the two application keys are live, so the delete
+    // needs `?cascade=true`.
+    let team_policy: Value = admin(http.post(format!("{}/admin/api/policies", gw.base)))
+        .json(&json!({
+            "name": "l1-team",
+            "kind": "cache",
+            "ttl_seconds": 3600,
+            "max_entries": 100,
+            "share": "team"
+        }))
+        .send()
+        .await
+        .expect("create team policy")
+        .error_for_status()
+        .expect("team policy 2xx")
+        .json()
+        .await
+        .expect("team policy json");
+    let team_policy_id = team_policy["id"].as_str().expect("team policy id");
+    admin(http.post(format!(
+        "{}/admin/api/policies/{team_policy_id}/activate",
+        gw.base
+    )))
+    .json(&json!({}))
+    .send()
+    .await
+    .expect("activate team policy")
+    .error_for_status()
+    .expect("activate team policy 2xx");
+    admin(http.put(format!("{}/admin/api/teams/team-l1/cache-policy", gw.base)))
+        .json(&json!({"policy": "l1-team"}))
+        .send()
+        .await
+        .expect("attach team policy")
+        .error_for_status()
+        .expect("attach team policy 2xx");
+    let shared = ask(&app_key, question).send().await.expect("shared miss");
+    assert_eq!(cache_header(&shared), "miss");
+    let shared_hit = ask(&app_key, question).send().await.expect("shared hit");
+    assert_eq!(
+        cache_header(&shared_hit),
+        "hit",
+        "the team-shared answer is cached"
+    );
+    let before = upstream.chat_calls.load(Ordering::SeqCst);
     let deleted: Value =
         admin(http.delete(format!("{}/admin/api/teams/team-l1?cascade=true", gw.base)))
             .send()
@@ -337,7 +380,7 @@ tenancy:
     // pins is that a reused id does not serve the deleted team's answers, and
     // that needs the cache to apply again.
     admin(http.put(format!("{}/admin/api/teams/team-l1/cache-policy", gw.base)))
-        .json(&json!({"policy": "l1-cache"}))
+        .json(&json!({"policy": "l1-team"}))
         .send()
         .await
         .expect("re-attach")
@@ -350,7 +393,7 @@ tenancy:
         "miss",
         "a reused team id must not be served the deleted team's answers"
     );
-    assert_eq!(upstream.chat_calls.load(Ordering::SeqCst), before + 2);
+    assert_eq!(upstream.chat_calls.load(Ordering::SeqCst), before + 1);
 
     mock_handle.abort();
 }
