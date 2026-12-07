@@ -36,13 +36,22 @@ const catalog = [
   entry({ name: "mistral-small", provider: "mistral", input_price: 0.2, output_price: 0.6, context_length: 32000, capabilities: ["embeddings"] }),
   entry({ name: "llama-local", provider: "ollama", region: "local", input_price: 0, output_price: 0, capabilities: ["vision"] }),
   entry({ name: "smart", kind: "alias", region: null, protocol: null, routing: "priority", allow_non_eu: false, fallback: true,
+    local_first: false,
     targets: [{ model: "mistral/large", weight: 1 }, { model: "llama-local", weight: 1 }] }),
+];
+// The raw alias entry the edit form prefills from — the catalog view is derived,
+// so only this one round-trips what a save writes. `session_affinity` is set
+// here and nowhere else: the catalog does not carry it, which is exactly why
+// the form has to read the stored entry.
+const rawAliases = [
+  { name: "smart", routing: "priority", targets: ["mistral/large", "llama-local"],
+    policy: { fallback: true, local_first: false, allow_non_eu: false, session_affinity: true } },
 ];
 const usage = (key, name, requests, cost) => ({ [key]: name, requests, tokens: requests * 100, tokens_in: 0, tokens_out: 0, cached_tokens: 0,
   cache_write_tokens: 0, reasoning_tokens: 0, cost, avg_latency_ms: 300, avg_ttft_ms: 100 });
 
 async function fixture(t, permissions = admin) {
-  const state = { reads: [] };
+  const state = { reads: [], writes: [], aliases: structuredClone(rawAliases), revision: 1, reloads: 0 };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
     const path = url.pathname;
@@ -58,7 +67,30 @@ async function fixture(t, permissions = admin) {
     if (path === "/admin/api/providers/health") return json({ mistral: { status: "ok", latency_ms: 80 }, scaleway: { status: "auth_error" }, ollama: { status: "unreachable" } });
     if (path === "/admin/api/providers/mistral/models") return json({ status: "ok", latency_ms: 90, models: ["mistral-large-latest", "mistral-medium-latest"] });
     if (path === "/admin/api/model-catalog") return json(catalog);
+    if (path === "/admin/reload") {
+      state.reloads += 1;
+      return json({ status: "reloaded", tenancy_warnings: [] });
+    }
     if (path === "/admin/api/config/items/providers") return json({ section: "providers", key_field: "id", writable: true, revision: "1", items: rawProviders });
+    if (path === "/admin/api/config/items/aliases") {
+      return json({ section: "aliases", key_field: "name", writable: true, revision: String(state.revision), items: state.aliases });
+    }
+    if (path === "/admin/api/config/items/aliases/smart" && req.method === "PATCH") {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      const body = JSON.parse(raw);
+      state.writes.push(body);
+      if (body.revision !== String(state.revision)) return json({ error: { message: "metadata changed; reload and retry" } }, 409);
+      // The server merges `policy` one level deep, like config_api's items_update.
+      const target = state.aliases[0];
+      for (const [field, value] of Object.entries(body.entry)) {
+        if (value && typeof value === "object" && !Array.isArray(value) && target[field]) Object.assign(target[field], value);
+        else target[field] = value;
+      }
+      for (const field of body.remove ?? []) delete target[field];
+      state.revision += 1;
+      return json({ status: "saved", key: "smart" });
+    }
     if (path.startsWith("/admin/api/config/items/")) return json({ writable: true, revision: "1", items: [] });
     if (path === "/admin/api/stats/top/providers") {
       if (!permissions["analytics:read"]) return json({ error: { message: "forbidden" } }, 403);
@@ -107,6 +139,12 @@ async function order(page, expected) {
     await new Promise((done) => setTimeout(done, 50));
   }
   assert.deepEqual(await names(), expected);
+}
+
+// A write is a fetch the page does not wait on: poll for it rather than racing.
+async function until(predicate) {
+  for (let i = 0; i < 100 && !predicate(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(predicate());
 }
 
 test("providers list shows key source, models and usage, sorts, and opens a provider", async (t) => {
@@ -252,5 +290,54 @@ test("add model form groups identity, policies, collapsible pricing, and capabil
   await page.getByText("3 selected", { exact: true }).waitFor();
   await page.getByText("Provider: mistral · 3 capabilities", { exact: true }).waitFor();
   await screenshot(page, "add-model-form");
+});
+
+// The alias form carries session_affinity: it prefills from the stored entry
+// and writes it back with the other flags.
+test("the alias form round-trips session affinity", async (t) => {
+  const { page, goto, state } = await fixture(t);
+  await goto("models/smart");
+  await page.getByText("Routing", { exact: true }).waitFor();
+
+  await page.getByRole("button", { name: "edit", exact: true }).click();
+  const pin = page.getByRole("checkbox", { name: "session affinity", exact: true });
+  await pin.waitFor();
+  // Prefilled from the stored entry, not defaulted to off: an edit that
+  // rendered it unchecked would silently switch the pin off on save.
+  assert.equal(await pin.isChecked(), true);
+  await screenshot(page, "alias-form-session-affinity");
+
+  await pin.uncheck();
+  await page.getByRole("button", { name: "Save and apply", exact: true }).click();
+  // The save and the publish are two calls: wait for both, not just the first.
+  await until(() => state.writes.length === 1 && state.reloads === 1);
+  // Written with the other flags, so the one-level-deep server merge keeps them.
+  assert.deepEqual(state.writes[0].entry.policy, {
+    fallback: true, local_first: false, allow_non_eu: false, session_affinity: false,
+  });
+  assert.deepEqual(state.aliases[0].policy, {
+    fallback: true, local_first: false, allow_non_eu: false, session_affinity: false,
+  });
+
+  // Reopening shows the saved value, so the checkbox never lies about the pin.
+  await page.getByRole("button", { name: "edit", exact: true }).click();
+  assert.equal(await page.getByRole("checkbox", { name: "session affinity", exact: true }).isChecked(), false);
+  await page.getByRole("checkbox", { name: "session affinity", exact: true }).check();
+  await page.getByRole("button", { name: "Save and apply", exact: true }).click();
+  await until(() => state.writes.length === 2 && state.reloads === 2);
+  assert.equal(state.writes[1].entry.policy.session_affinity, true);
+  // The revision moved with each save, so the second was never stale.
+  assert.deepEqual(state.writes.map((w) => w.revision), ["1", "2"]);
+});
+
+// A new alias starts unpinned — the schema default — rather than inheriting
+// whatever the previously edited entry had.
+test("a new alias offers session affinity unchecked", async (t) => {
+  const { page, goto } = await fixture(t);
+  await goto("models");
+  await page.getByRole("button", { name: "+ alias", exact: true }).click();
+  const pin = page.getByRole("checkbox", { name: "session affinity", exact: true });
+  await pin.waitFor();
+  assert.equal(await pin.isChecked(), false);
 });
 

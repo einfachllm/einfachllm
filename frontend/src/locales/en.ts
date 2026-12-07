@@ -587,6 +587,9 @@ export const en = {
   "modelForms.allowNonEu": "allow non-EU",
   "modelForms.allowNonEuHint":
     "permit region: other targets (key/org ceilings still apply)",
+  "modelForms.sessionAffinity": "session affinity",
+  "modelForms.sessionAffinityHint":
+    "keep a conversation on the target that holds its prompt cache, so the provider's cached prefix keeps hitting instead of being lost to round-robin",
   "modelForms.validating": "Validating…",
   "modelForms.saveFailed": "Save failed",
   "modelForms.savedNoReload":
