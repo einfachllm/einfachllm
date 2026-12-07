@@ -836,6 +836,31 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                    ALTER COLUMN tokens_cloud TYPE bigint; \
                    ALTER TABLE webauthn_credentials ALTER COLUMN sign_count TYPE bigint",
     },
+    Migration {
+        // Multi-pod usage flushes contended on the shared `teams.spend` /
+        // `organizations.spend` / `api_keys.spend` rows. Stage per-batch spend
+        // increments in an append-only `spend_deltas` table (zero write-write
+        // row-lock contention) and fold them from a single advisory-locked
+        // task. On Postgres, also lower `fillfactor` on the spend-counter
+        // tables (metadata-only `reloptions` change, no rewrite) so folded
+        // updates stay HOT.
+        id: "7a4e91c3b208",
+        sqlite: "CREATE TABLE spend_deltas ( \
+                 id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, \
+                 scope VARCHAR NOT NULL, \
+                 scope_id VARCHAR NOT NULL, \
+                 delta FLOAT NOT NULL); \
+                 CREATE INDEX ix_spend_deltas_scope_id ON spend_deltas (scope, scope_id)",
+        postgres: "CREATE TABLE spend_deltas ( \
+                   id BIGSERIAL NOT NULL PRIMARY KEY, \
+                   scope VARCHAR NOT NULL, \
+                   scope_id VARCHAR NOT NULL, \
+                   delta DOUBLE PRECISION NOT NULL); \
+                   CREATE INDEX ix_spend_deltas_scope_id ON spend_deltas (scope, scope_id); \
+                   ALTER TABLE teams SET (fillfactor = 70); \
+                   ALTER TABLE organizations SET (fillfactor = 70); \
+                   ALTER TABLE api_keys SET (fillfactor = 70)",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]
