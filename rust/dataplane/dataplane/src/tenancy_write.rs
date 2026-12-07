@@ -90,6 +90,7 @@ fn cleared_value(_field: &str) -> Val {
 
 /// A key revoked by a membership loss, kept for the post-commit cache and
 /// audit pass.
+#[derive(Clone)]
 pub(crate) struct RevokedKey {
     pub(crate) id: String,
     pub(crate) team_id: String,
@@ -108,12 +109,43 @@ pub(crate) struct RevokedKey {
 pub(crate) async fn finish(
     state: &Arc<AppState>,
     ctx: &WriteCtx,
+    tx: Tx,
+    action: &str,
+    target: &str,
+    team_id: Option<&str>,
+    revoked: &[RevokedKey],
+    principal_ids: &[String],
+) -> Result<(), Response> {
+    finish_purging(
+        state,
+        ctx,
+        tx,
+        action,
+        target,
+        team_id,
+        revoked,
+        principal_ids,
+        None,
+    )
+    .await
+}
+
+/// [`finish`] for a write that also deleted stored response-cache answers:
+/// their `response_cache.purge` event rides the same transaction, and the
+/// commit together with this pod's local cache invalidations (L1, key and
+/// principal caches) and audit writes run in a task a client disconnect cannot
+/// cancel.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn finish_purging(
+    state: &Arc<AppState>,
+    ctx: &WriteCtx,
     mut tx: Tx,
     action: &str,
     target: &str,
     team_id: Option<&str>,
     revoked: &[RevokedKey],
     principal_ids: &[String],
+    purge: Option<einfachllm_core::response_cache::L1Purge>,
 ) -> Result<(), Response> {
     if events::notify(&mut tx, events::TENANCY_CHANGED, Some(target))
         .await
@@ -122,24 +154,60 @@ pub(crate) async fn finish(
         tx.rollback().await;
         return Err(ctx.db_error());
     }
-    if tx.commit().await.is_err() {
-        return Err(ctx.db_error());
+    if let Some(purge) = &purge {
+        let payload = purge.payload();
+        if events::notify(&mut tx, events::RESPONSE_CACHE_PURGE, Some(&payload))
+            .await
+            .is_err()
+        {
+            tx.rollback().await;
+            return Err(ctx.db_error());
+        }
     }
-    state.cache.clear().await;
-    for key in revoked {
-        state.cache.invalidate(&key.hashed_key).await;
-        ctx.audit(
-            state,
-            "key.revoke.membership_loss",
-            &format!("{} ({})", key.id, key.team_id),
-            Some(&key.team_id),
-        );
+    let state = Arc::clone(state);
+    let actor = ctx.principal.actor();
+    let request_id = ctx.request_id.clone();
+    let action = action.to_owned();
+    let target = target.to_owned();
+    let team_id = team_id.map(str::to_owned);
+    let revoked = revoked.to_vec();
+    let principal_ids = principal_ids.to_vec();
+    let task = tokio::spawn(async move {
+        tx.commit().await?;
+        if let Some(purge) = purge {
+            purge.apply(&state.response_cache_l1);
+        }
+        state.cache.clear().await;
+        for key in &revoked {
+            state.cache.invalidate(&key.hashed_key).await;
+            state.audit.record(einfachllm_core::audit::AuditEvent {
+                status: "success",
+                actor: actor.clone(),
+                action: "key.revoke.membership_loss".to_owned(),
+                target: format!("{} ({})", key.id, key.team_id),
+                request_id: request_id.clone(),
+                team_id: Some(key.team_id.clone()),
+            });
+        }
+        for user_id in &principal_ids {
+            state.admin_principals.invalidate(user_id).await;
+        }
+        state.audit.record(einfachllm_core::audit::AuditEvent {
+            status: "success",
+            actor,
+            action,
+            target,
+            request_id,
+            team_id,
+        });
+        Ok::<(), sqlx::Error>(())
+    });
+    match task.await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(_)) => Err(ctx.db_error()),
+        Err(err) if err.is_panic() => std::panic::resume_unwind(err.into_panic()),
+        Err(_) => Err(ctx.db_error()),
     }
-    for user_id in principal_ids {
-        state.admin_principals.invalidate(user_id).await;
-    }
-    ctx.audit(state, action, target, team_id);
-    Ok(())
 }
 
 /// The custom-role table the RBAC helpers take, from the snapshot.
@@ -1715,7 +1783,7 @@ pub async fn delete_team(
         return ctx.db_error();
     }
     let revoked_keys = live.len();
-    if let Err(resp) = finish(
+    if let Err(resp) = finish_purging(
         &state,
         &ctx,
         tx,
@@ -1724,6 +1792,9 @@ pub async fn delete_team(
         Some(&team_id),
         &live,
         &member_ids,
+        Some(einfachllm_core::response_cache::L1Purge::Team(
+            team_id.clone(),
+        )),
     )
     .await
     {

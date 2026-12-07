@@ -1639,6 +1639,7 @@ mod tests {
             a2a_cards: std::sync::Mutex::new(HashMap::new()),
             inference_audit: einfachllm_core::inference_audit::start(db.clone(), &[]),
             response_cache: None,
+            response_cache_l1: Arc::new(einfachllm_core::response_cache::ResponseCacheL1::default()),
             siem: None,
             langfuse: None,
             trusted_hosts: einfachllm_core::clientip::TrustedHosts::new(&[]),
