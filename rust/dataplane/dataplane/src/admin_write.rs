@@ -1987,6 +1987,24 @@ pub async fn delete_key(
         Ok(row) => row.map(|row| row.string_("org_id")),
         Err(_) => return abort(tx, ctx.db_error()).await,
     };
+    let pending_spend =
+        match einfachllm_core::metering::drain_scope_spend_deltas(&mut tx, "key", &key.id).await {
+            Ok(delta) => delta,
+            Err(_) => return abort(tx, ctx.db_error()).await,
+        };
+    // Re-read base spend after acquiring the fold lock so any fold that
+    // committed just before `drain_scope_spend_deltas` is included.
+    let base_spend = match tx
+        .fetch_optional(
+            "SELECT spend FROM api_keys WHERE id = ?",
+            &[Val::str(&key.id)],
+        )
+        .await
+    {
+        Ok(Some(row)) => row.opt_f64("spend").unwrap_or(0.0),
+        Ok(None) => key.spend,
+        Err(_) => return abort(tx, ctx.db_error()).await,
+    };
     let lineage = key.lineage_id.clone().unwrap_or_else(|| key.id.clone());
     // Written in the same transaction as the delete: an async write could be
     // dropped, and this is the last remaining copy of the key's name.
@@ -2005,7 +2023,7 @@ pub async fn delete_key(
         Val::str(&key.user_id),
         Val::str(&key.prefix),
         Val::str(&lineage),
-        Val::F64(key.spend),
+        Val::F64(base_spend + pending_spend),
         Val::str(ctx.principal.actor()),
         tx.ts_value(Utc::now()),
     ];
