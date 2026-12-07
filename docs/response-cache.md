@@ -118,6 +118,35 @@ Each answer body is encrypted with AES-256-GCM under a key derived from
 stored: the cache key is a SHA-256 hash. Rotating the master key makes every
 stored answer unreadable; they are treated as misses and age out.
 
+A bounded process-local L1 cache of decrypted answers sits in front of the
+table, so a hot repeat skips the query and the AES-GCM open. The table stays
+the source of truth: L1 holds only what the database returned or what this
+pod just wrote, and it is bounded three ways:
+
+- **Memory** — 64 MiB per process, each answer charged its exact plaintext
+  size; eviction is scan-resistant (CLOCK-Pro), not insertion order.
+- **Age** — an answer is served from L1 for at most 30 seconds (or less, if
+  its row expires sooner), then re-read from the table. This bounds every way
+  a pod can miss an update: a refresh (`Cache-Control: no-cache`) or an
+  overwrite written by another pod, a listener connection that went half-open
+  without an error, or a peer still running a release without L1 during a
+  rolling upgrade. Within those 30 seconds a pod may serve the answer the row
+  held when it read it — a valid answer to the identical request.
+- **Purges** — an admin purge or a team deletion is never served from L1
+  afterwards, on any pod. The deleting transaction broadcasts
+  `response_cache.purge` on `einfachllm_events`, so peers evict exactly when
+  the rows go away, and the publishing pod commits and evicts in a task a
+  client disconnect cannot cancel. Each L1 entry remembers the invalidation
+  epochs its read started under, so a read that was in flight during the
+  purge can never republish the deleted answer.
+
+On PostgreSQL a pod hears its peers' purges only through its `LISTEN`
+connection, so L1 serves nothing until that subscription stands, stops
+serving the moment the connection drops, and starts empty after the
+resubscription. Writes broadcast nothing: a `NOTIFY` per cache write would
+serialize every write's commit on PostgreSQL's notification-queue lock. On
+SQLite there are no peers, and the local purge is the whole mechanism.
+
 Stored answers are content. Enabling a cache policy means the gateway keeps
 model output, which is a deliberate exception to the content-free default
 ([compliance.md](compliance.md)). Use `share: key` and the per-key `off`
@@ -150,6 +179,12 @@ sure nothing new is written. The team and key detail pages in the SPA have a
 button for each. Attachment changes are audited as `team.cache_policy` and
 `key.cache_policy`.
 
+A purge also clears the process-local L1 of every pod, the publishing one
+included (see [Storage and privacy](#storage-and-privacy)). Deleting a team
+does the same, so a team recreated under the same id is not served the
+deleted team's answers once its pods have received the purge event —
+normally milliseconds after the commit.
+
 ## Metrics
 
 - `einfachllm_response_cache_total{model, result}` — `result` is `hit`,
@@ -158,6 +193,13 @@ button for each. Attachment changes are audited as `team.cache_policy` and
 - `einfachllm_response_cache_saved_tokens_total{model}` and
   `einfachllm_response_cache_saved_cost_total{model}` — the tokens and cost
   the original answer took, counted again on every hit: what the cache saved.
+- `einfachllm_response_cache_l1_total{result}` — the per-pod L1: `hit`,
+  `miss`, `fill` (an answer published to L1) and `stale` (an entry or fill
+  refused because a purge or the age bound overtook it). The table-level
+  `hit` above counts L1 hits too.
+- `einfachllm_response_cache_l1_entries`, `einfachllm_response_cache_l1_bytes`
+  — what L1 holds; `einfachllm_response_cache_l1_enabled` — `0` while a
+  PostgreSQL pod's peer listener is not subscribed and L1 is bypassed.
 
 Every hit is also a usage row: a served request (`status` `success`) with no
 provider, no tokens and no cost, flagged `response_cache_hit` and carrying
