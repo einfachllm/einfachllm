@@ -43,6 +43,11 @@ pub const CONFIG_RELOAD: &str = "config.reload";
 /// An MCP server's deployment or per-user OAuth token changed (connected or
 /// disconnected); peers drop their cached token and MCP session.
 pub const MCP_OAUTH_CHANGED: &str = "mcp.oauth.changed";
+/// Stored answers of a team, a key's own scope or a single cache key were
+/// removed or replaced (a purge, a team deletion, or a write that overwrote
+/// or trimmed rows); peers evict the matching entries from their
+/// process-local L1 response cache.
+pub const RESPONSE_CACHE_PURGE: &str = "response_cache.purge";
 
 /// This process's publisher id (`events.ORIGIN`): 8 random bytes as hex, so a
 /// pod can ignore the events it published itself.

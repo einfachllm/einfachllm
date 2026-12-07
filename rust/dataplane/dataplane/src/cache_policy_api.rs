@@ -278,6 +278,20 @@ pub async fn purge_team_cache(
         Ok(removed) => removed,
         Err(_) => return abort(tx, ctx.db_error()).await,
     };
+    // Queued inside the transaction: `pg_notify` delivers on commit, so a peer
+    // pod evicts its L1 exactly when the rows go away, never before.
+    let purge_payload = response_cache::ResponseCacheL1::team_purge_payload(&team_id);
+    if events::notify(&mut tx, events::RESPONSE_CACHE_PURGE, Some(&purge_payload))
+        .await
+        .is_err()
+    {
+        return abort(tx, ctx.db_error()).await;
+    }
+    // Armed before the commit await, so a client that disconnects mid-commit
+    // cannot leave this pod serving answers the commit just deleted. On
+    // SQLite there is no listener to deliver the event back, so nothing else
+    // would evict them.
+    let _purge = PurgeOnDrop::team(Arc::clone(&state.response_cache_l1), &team_id);
     if tx.commit().await.is_err() {
         return ctx.db_error();
     }
@@ -307,9 +321,58 @@ pub async fn purge_key_cache(
         Ok(removed) => removed,
         Err(_) => return abort(tx, ctx.db_error()).await,
     };
+    // Queued inside the transaction, like the team purge above.
+    let purge_payload = response_cache::ResponseCacheL1::key_purge_payload(&team_id, &lineage);
+    if events::notify(&mut tx, events::RESPONSE_CACHE_PURGE, Some(&purge_payload))
+        .await
+        .is_err()
+    {
+        return abort(tx, ctx.db_error()).await;
+    }
+    let _purge = PurgeOnDrop::key(Arc::clone(&state.response_cache_l1), &team_id, &lineage);
     if tx.commit().await.is_err() {
         return ctx.db_error();
     }
     ctx.audit(&state, "response_cache.purge", &key_id, Some(&team_id));
     ctx.json(json!({"id": key_id, "removed": removed}))
+}
+
+/// Evict from L1 when a purge handler is dropped, whatever ended it.
+///
+/// These handlers are request futures: a client that disconnects cancels one
+/// at its next pending await, and the commit is already durable by then. On
+/// SQLite the event published inside the transaction is a no-op and there is
+/// no listener, so a handler cancelled between the commit and its own
+/// eviction would keep serving the purged answers until their expiry.
+struct PurgeOnDrop {
+    l1: Arc<response_cache::ResponseCacheL1>,
+    team_id: String,
+    lineage: Option<String>,
+}
+
+impl PurgeOnDrop {
+    fn team(l1: Arc<response_cache::ResponseCacheL1>, team_id: &str) -> Self {
+        Self {
+            l1,
+            team_id: team_id.to_owned(),
+            lineage: None,
+        }
+    }
+
+    fn key(l1: Arc<response_cache::ResponseCacheL1>, team_id: &str, lineage: &str) -> Self {
+        Self {
+            l1,
+            team_id: team_id.to_owned(),
+            lineage: Some(lineage.to_owned()),
+        }
+    }
+}
+
+impl Drop for PurgeOnDrop {
+    fn drop(&mut self) {
+        match &self.lineage {
+            Some(lineage) => self.l1.purge_key(&self.team_id, lineage),
+            None => self.l1.purge_team(&self.team_id),
+        }
+    }
 }

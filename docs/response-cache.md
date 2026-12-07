@@ -118,6 +118,20 @@ Each answer body is encrypted with AES-256-GCM under a key derived from
 stored: the cache key is a SHA-256 hash. Rotating the master key makes every
 stored answer unreadable; they are treated as misses and age out.
 
+A bounded process-local L1 cache of decrypted answers sits in front of the
+table, so a hot repeat costs a mutex instead of a query and an AES-GCM open.
+It is bounded twice — to 4,096 answers and to 256 MiB of stored bodies — and
+the table stays the source of truth: L1 holds only what the database returned.
+Every invalidation — a purge here, a purge on a peer pod, a dropped listener
+connection — bumps a generation counter that fences out any fill that started
+before it, so a read that began before a purge cannot republish the deleted
+answer afterwards. On PostgreSQL, purges and writes that replace or trim rows
+broadcast `response_cache.purge` on `einfachllm_events` inside the same
+transaction that deletes them, so peer pods evict their L1 exactly when the
+rows go away; a pod whose listener connection drops clears its whole L1. On
+SQLite there is no listener and no peers, so the local purge is the whole
+mechanism.
+
 Stored answers are content. Enabling a cache policy means the gateway keeps
 model output, which is a deliberate exception to the content-free default
 ([compliance.md](compliance.md)). Use `share: key` and the per-key `off`
@@ -149,6 +163,13 @@ afterwards (in the same scope). Detach the policy first, then purge, to be
 sure nothing new is written. The team and key detail pages in the SPA have a
 button for each. Attachment changes are audited as `team.cache_policy` and
 `key.cache_policy`.
+
+A purge also clears the process-local L1 of every pod, the publishing one
+included: the peer event is queued inside the deleting transaction and applied
+locally right after the commit. Deleting a team does the same, so a reused team
+id can never be served the deleted team's answers. On SQLite the event is a
+no-op and no listener exists, so the local eviction is the whole mechanism —
+which is why it runs from a drop guard rather than from the handler's tail.
 
 ## Metrics
 
