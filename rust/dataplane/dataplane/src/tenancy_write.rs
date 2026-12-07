@@ -1609,6 +1609,37 @@ pub async fn delete_team(
             ),
         );
     }
+    // Acquire the fold lock and drain pending deltas *before* locking
+    // `api_keys` rows in the cascade loop so our lock order
+    // (`SPEND_FOLD_LOCK_KEY` -> `api_keys` -> `teams`) matches
+    // `fold_spend_deltas` and cannot deadlock with it.
+    let pending_spend = match einfachllm_core::metering::drain_scope_spend_deltas(
+        &mut tx, "team", &team_id,
+    )
+    .await
+    {
+        Ok(delta) => delta,
+        Err(_) => {
+            tx.rollback().await;
+            return ctx.db_error();
+        }
+    };
+    // Re-read base spend after acquiring the fold lock so any fold that
+    // committed just before `drain_scope_spend_deltas` is included.
+    let base_spend = match tx
+        .fetch_optional(
+            "SELECT spend FROM teams WHERE id = ?",
+            &[Val::str(&team_id)],
+        )
+        .await
+    {
+        Ok(Some(row)) => row.opt_f64("spend").unwrap_or(0.0),
+        Ok(None) => team.opt_f64("spend").unwrap_or(0.0),
+        Err(_) => {
+            tx.rollback().await;
+            return ctx.db_error();
+        }
+    };
     for key in &live {
         let revoked = tx
             .execute(
@@ -1633,33 +1664,6 @@ pub async fn delete_team(
         .await
     {
         Ok(rows) => rows.iter().map(|row| row.string_("user_id")).collect(),
-        Err(_) => {
-            tx.rollback().await;
-            return ctx.db_error();
-        }
-    };
-    let pending_spend = match einfachllm_core::metering::drain_scope_spend_deltas(
-        &mut tx, "team", &team_id,
-    )
-    .await
-    {
-        Ok(delta) => delta,
-        Err(_) => {
-            tx.rollback().await;
-            return ctx.db_error();
-        }
-    };
-    // Re-read base spend after acquiring the fold lock so any fold that
-    // committed just before `drain_scope_spend_deltas` is included.
-    let base_spend = match tx
-        .fetch_optional(
-            "SELECT spend FROM teams WHERE id = ?",
-            &[Val::str(&team_id)],
-        )
-        .await
-    {
-        Ok(Some(row)) => row.opt_f64("spend").unwrap_or(0.0),
-        Ok(None) => team.opt_f64("spend").unwrap_or(0.0),
         Err(_) => {
             tx.rollback().await;
             return ctx.db_error();
