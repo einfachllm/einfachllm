@@ -782,8 +782,8 @@ pub fn spawn_revocation_listener(
                     // `try_recv`, not `recv`: `recv` loops over `try_recv`
                     // internally and swallows a dropped connection, so the
                     // reconnect would be invisible here and the events sent
-                    // during the gap lost in silence. `Ok(None)` is sqlx
-                    // telling us the connection went away and came back.
+                    // during the gap lost in silence. With `eager_reconnect(false)`,
+                    // `Ok(None)` signals that the connection dropped.
                     loop {
                         let event = match listener.try_recv().await {
                             Ok(Some(event)) => event,
@@ -803,6 +803,7 @@ pub fn spawn_revocation_listener(
                             }
                             Err(_) => {
                                 response_cache_l1.listener_down();
+                                tokio::time::sleep(Duration::from_secs(1)).await;
                                 break;
                             }
                         };

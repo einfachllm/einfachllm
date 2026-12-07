@@ -348,12 +348,13 @@ impl Metrics {
         inner.stranded_spend = cost;
     }
 
-    /// Snapshot of the pod's budget spend cache counters (`SpendCache::stats`).
+    /// Snapshot of the pod's response cache L1 counters (`ResponseCacheL1::stats`).
     pub fn set_response_cache_l1_stats(&self, stats: crate::response_cache::L1Stats) {
         let mut inner = self.inner.lock().expect("metrics lock");
         inner.response_cache_l1 = stats;
     }
 
+    /// Snapshot of the pod's budget spend cache counters (`SpendCache::stats`).
     pub fn set_budget_spend_cache_stats(&self, stats: crate::limits::cost::SpendCacheStats) {
         let mut inner = self.inner.lock().expect("metrics lock");
         inner.budget_spend_cache = stats;

@@ -286,7 +286,7 @@ pub struct L1Stats {
     pub misses: u64,
     /// Answers read from the table, or written, and published to L1.
     pub fills: u64,
-    /// Entries or fills refused because an invalidation overtook them.
+    /// Entries or fills refused because a purge or the age bound overtook them.
     pub stale: u64,
     /// Whether L1 is serving: off on PostgreSQL until the peer listener is
     /// subscribed, and again whenever it loses its connection.
@@ -422,7 +422,11 @@ impl ResponseCacheL1 {
         let Some(body) = parsed else {
             self.stale.fetch_add(1, Ordering::Relaxed);
             self.misses.fetch_add(1, Ordering::Relaxed);
-            self.cache.remove(key);
+            self.cache.remove_if(key, |current| {
+                current.ticket == entry.ticket
+                    && current.expires_at == entry.expires_at
+                    && Arc::ptr_eq(&current.plain, &entry.plain)
+            });
             return None;
         };
         self.hits.fetch_add(1, Ordering::Relaxed);

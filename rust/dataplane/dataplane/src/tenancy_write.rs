@@ -90,6 +90,7 @@ fn cleared_value(_field: &str) -> Val {
 
 /// A key revoked by a membership loss, kept for the post-commit cache and
 /// audit pass.
+#[derive(Clone)]
 pub(crate) struct RevokedKey {
     pub(crate) id: String,
     pub(crate) team_id: String,
@@ -131,8 +132,9 @@ pub(crate) async fn finish(
 
 /// [`finish`] for a write that also deleted stored response-cache answers:
 /// their `response_cache.purge` event rides the same transaction, and the
-/// commit and this pod's L1 purge run in a task a client disconnect cannot
-/// cancel (`response_cache::commit_and_purge`).
+/// commit together with this pod's local cache invalidations (L1, key and
+/// principal caches) and audit writes run in a task a client disconnect cannot
+/// cancel.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn finish_purging(
     state: &Arc<AppState>,
@@ -162,31 +164,50 @@ pub(crate) async fn finish_purging(
             return Err(ctx.db_error());
         }
     }
-    let committed = match purge {
-        Some(purge) => {
-            einfachllm_core::response_cache::commit_and_purge(tx, &state.response_cache_l1, purge)
-                .await
+    let state = Arc::clone(state);
+    let actor = ctx.principal.actor();
+    let request_id = ctx.request_id.clone();
+    let action = action.to_owned();
+    let target = target.to_owned();
+    let team_id = team_id.map(str::to_owned);
+    let revoked = revoked.to_vec();
+    let principal_ids = principal_ids.to_vec();
+    let task = tokio::spawn(async move {
+        tx.commit().await?;
+        if let Some(purge) = purge {
+            purge.apply(&state.response_cache_l1);
         }
-        None => tx.commit().await,
-    };
-    if committed.is_err() {
-        return Err(ctx.db_error());
+        state.cache.clear().await;
+        for key in &revoked {
+            state.cache.invalidate(&key.hashed_key).await;
+            state.audit.record(einfachllm_core::audit::AuditEvent {
+                status: "success",
+                actor: actor.clone(),
+                action: "key.revoke.membership_loss".to_owned(),
+                target: format!("{} ({})", key.id, key.team_id),
+                request_id: request_id.clone(),
+                team_id: Some(key.team_id.clone()),
+            });
+        }
+        for user_id in &principal_ids {
+            state.admin_principals.invalidate(user_id).await;
+        }
+        state.audit.record(einfachllm_core::audit::AuditEvent {
+            status: "success",
+            actor,
+            action,
+            target,
+            request_id,
+            team_id,
+        });
+        Ok::<(), sqlx::Error>(())
+    });
+    match task.await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(_)) => Err(ctx.db_error()),
+        Err(err) if err.is_panic() => std::panic::resume_unwind(err.into_panic()),
+        Err(_) => Err(ctx.db_error()),
     }
-    state.cache.clear().await;
-    for key in revoked {
-        state.cache.invalidate(&key.hashed_key).await;
-        ctx.audit(
-            state,
-            "key.revoke.membership_loss",
-            &format!("{} ({})", key.id, key.team_id),
-            Some(&key.team_id),
-        );
-    }
-    for user_id in principal_ids {
-        state.admin_principals.invalidate(user_id).await;
-    }
-    ctx.audit(state, action, target, team_id);
-    Ok(())
 }
 
 /// The custom-role table the RBAC helpers take, from the snapshot.
