@@ -181,13 +181,22 @@ impl BudgetScope {
 
     /// The running spend counter a lifetime window reads instead of an
     /// unbounded `SUM`, where the scope has one. A team's and an org's
-    /// `spend` columns are bumped on every flush and never pruned — the
+    /// `spend` columns are folded from `spend_deltas` and never pruned — the
     /// usage-retention sweep would otherwise forget old spend and loosen a
-    /// lifetime ceiling over time.
+    /// lifetime ceiling over time. Summing any not-yet-folded rows in
+    /// `spend_deltas` keeps the reading exact between fold ticks.
     fn lifetime_counter(&self) -> Option<(&'static str, &str)> {
         match self {
-            BudgetScope::Team(id) => Some(("SELECT spend FROM teams WHERE id = ?", id)),
-            BudgetScope::Org(id) => Some(("SELECT spend FROM organizations WHERE id = ?", id)),
+            BudgetScope::Team(id) => Some((
+                "SELECT t.spend + COALESCE((SELECT SUM(delta) FROM spend_deltas \
+                 WHERE scope = 'team' AND scope_id = t.id), 0.0) AS spend FROM teams t WHERE t.id = ?",
+                id,
+            )),
+            BudgetScope::Org(id) => Some((
+                "SELECT o.spend + COALESCE((SELECT SUM(delta) FROM spend_deltas \
+                 WHERE scope = 'org' AND scope_id = o.id), 0.0) AS spend FROM organizations o WHERE o.id = ?",
+                id,
+            )),
             _ => None,
         }
     }
@@ -1393,6 +1402,8 @@ mod tests {
              provider_id TEXT, cost REAL NOT NULL, ts TEXT NOT NULL, shadow INTEGER NOT NULL)",
             "CREATE TABLE teams (id TEXT PRIMARY KEY, spend REAL NOT NULL)",
             "CREATE TABLE organizations (id TEXT PRIMARY KEY, spend REAL NOT NULL)",
+            "CREATE TABLE spend_deltas (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, \
+             scope_id TEXT NOT NULL, delta REAL NOT NULL)",
         ] {
             sqlx::query(sql).execute(&pool).await.unwrap();
         }
