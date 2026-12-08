@@ -105,8 +105,6 @@ struct KeySpec {
     #[serde(default)]
     ip_allowlist: Vec<String>,
     #[serde(default)]
-    allow_non_eu: bool,
-    #[serde(default)]
     expires_at: Option<String>,
     /// A workload binding instead of a secret: the agent's workload token
     /// (a Kubernetes ServiceAccount token) is its credential.
@@ -153,6 +151,9 @@ pub async fn put_agent(
             StatusCode::FORBIDDEN,
             "provisioning an agent requires global tenancy:write and keys:write",
         );
+    }
+    if let Some(resp) = crate::admin_write::removed_region_field(&ctx) {
+        return resp;
     }
     let Ok(body) = ctx.parse::<AgentPut>() else {
         return invalid_body(&ctx);
@@ -257,7 +258,6 @@ pub async fn put_agent(
         allowed_mcp_tools: &key.allowed_mcp_tools,
         allowed_a2a_agents: &key.allowed_a2a_agents,
         ip_allowlist: &key.ip_allowlist,
-        allow_non_eu: key.allow_non_eu,
         audit_content: false,
         risk_class: None,
         use_case: None,

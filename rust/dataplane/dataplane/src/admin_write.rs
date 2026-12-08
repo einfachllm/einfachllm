@@ -243,6 +243,20 @@ fn removed_field(ctx: &WriteCtx, fields: &[&str], what: &str, field: &str) -> Op
     ))
 }
 
+/// The retired `allow_non_eu` switch (on keys, agents and orgs): refused by
+/// name, so a client written against an older release is told what replaced
+/// it — an organization's region list, or the deployment default.
+pub(crate) fn removed_region_field(ctx: &WriteCtx) -> Option<Response> {
+    let body: Value = serde_json::from_slice(&ctx.body).ok()?;
+    body.as_object()?.contains_key("allow_non_eu").then(|| {
+        ctx.detail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "allow_non_eu was removed: regions are opened per organization \
+             (allowed_regions) or deployment-wide (settings open_regions)",
+        )
+    })
+}
+
 pub(crate) fn invalid_body(ctx: &WriteCtx) -> Response {
     ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, "invalid request body")
 }
@@ -594,8 +608,6 @@ struct CreateKeyRequest {
     #[serde(default)]
     allowed_a2a_agents: Vec<String>,
     #[serde(default)]
-    allow_non_eu: bool,
-    #[serde(default)]
     ip_allowlist: Vec<String>,
     #[serde(default)]
     audit_content: bool,
@@ -888,6 +900,9 @@ pub async fn create_key(State(state): State<Arc<AppState>>, req: Request) -> Res
     if let Some(resp) = removed_key_policy_field(&ctx) {
         return resp;
     }
+    if let Some(resp) = removed_region_field(&ctx) {
+        return resp;
+    }
     let Ok(body) = ctx.parse::<CreateKeyRequest>() else {
         return invalid_body(&ctx);
     };
@@ -932,12 +947,6 @@ pub async fn create_key(State(state): State<Arc<AppState>>, req: Request) -> Res
             return ctx.detail(
                 StatusCode::FORBIDDEN,
                 "self-service keys cannot bind a delegation client",
-            );
-        }
-        if body.allow_non_eu {
-            return ctx.detail(
-                StatusCode::FORBIDDEN,
-                "self-service keys cannot enable non-EU routing",
             );
         }
         if body.risk_class.is_some() || body.use_case.is_some() {
@@ -1073,7 +1082,6 @@ pub async fn create_key(State(state): State<Arc<AppState>>, req: Request) -> Res
         allowed_mcp_tools: &body.allowed_mcp_tools,
         allowed_a2a_agents: &body.allowed_a2a_agents,
         ip_allowlist: &body.ip_allowlist,
-        allow_non_eu: body.allow_non_eu,
         audit_content: body.audit_content,
         risk_class: body.risk_class.as_deref(),
         use_case: body.use_case.as_deref(),
@@ -1116,7 +1124,6 @@ pub(crate) struct NewKey<'a> {
     pub(crate) allowed_mcp_tools: &'a [String],
     pub(crate) allowed_a2a_agents: &'a [String],
     pub(crate) ip_allowlist: &'a [String],
-    pub(crate) allow_non_eu: bool,
     pub(crate) audit_content: bool,
     pub(crate) risk_class: Option<&'a str>,
     pub(crate) use_case: Option<&'a str>,
@@ -1170,7 +1177,8 @@ pub(crate) async fn insert_key(
         Val::str(dbx::json_list(key.allowed_mcp_servers)),
         Val::str(dbx::json_list(key.allowed_mcp_tools)),
         Val::str(dbx::json_list(key.allowed_a2a_agents)),
-        Val::Bool(key.allow_non_eu),
+        // Retired column, kept NOT NULL; the org's `allowed_regions` is read.
+        Val::Bool(false),
         Val::Bool(key.audit_content),
         Val::opt_str(key.risk_class.map(str::to_owned)),
         Val::opt_str(key.use_case.map(str::to_owned)),

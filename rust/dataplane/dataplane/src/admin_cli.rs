@@ -124,8 +124,6 @@ pub enum AdminCommand {
         /// retired: a key carries no rate policy (refused with the replacement)
         #[arg(long, hide = true)]
         limit_policy: Option<String>,
-        #[arg(long)]
-        allow_non_eu: bool,
         #[arg(long, default_value = "")]
         allowed_models: String,
     },
@@ -772,7 +770,6 @@ pub fn run(command: AdminCommand, req: &mut dyn Requester, out: &mut dyn Write) 
             name,
             budget,
             limit_policy,
-            allow_non_eu,
             allowed_models,
         } => {
             retired_key_limits(budget.as_deref(), limit_policy.as_deref())?;
@@ -785,9 +782,6 @@ pub fn run(command: AdminCommand, req: &mut dyn Requester, out: &mut dyn Write) 
                 .collect();
             if !allowed_models.is_empty() {
                 body["allowed_models"] = json!(models);
-            }
-            if allow_non_eu {
-                body["allow_non_eu"] = json!(true);
             }
             let resp = req.request("POST", "/admin/keys", Some(&body), true, false)?;
             w(
@@ -1498,7 +1492,7 @@ fn sync_org(
             "POST",
             "/admin/api/orgs",
             Some(&json!({
-                "id": org.id, "name": org.name, "allow_non_eu": org.allow_non_eu,
+                "id": org.id, "name": org.name, "allowed_regions": org.allowed_regions,
                 "budget_policy": org.budget_policy, "limit_policy": org.limit_policy,
             })),
             true,
@@ -1512,8 +1506,18 @@ fn sync_org(
     if current.get("name") != Some(&json!(org.name)) {
         patch.insert("name".to_owned(), json!(org.name));
     }
-    if current.get("allow_non_eu") != Some(&json!(org.allow_non_eu)) {
-        patch.insert("allow_non_eu".to_owned(), json!(org.allow_non_eu));
+    // Compared in the API's canonical form (display order, no duplicates),
+    // so a seed listing `[eu, local]` is not a change every run.
+    let wanted = org.allowed_regions.as_deref().map(|names| {
+        einfachllm_core::region::RegionSet::parse(names)
+            .unwrap_or_default()
+            .names()
+    });
+    if current.get("allowed_regions") != Some(&json!(wanted)) {
+        match wanted {
+            None => patch.insert("clear_allowed_regions".to_owned(), json!(true)),
+            Some(names) => patch.insert("allowed_regions".to_owned(), json!(names)),
+        };
     }
     // The money ceiling is a `budget` policy reference now, cleared by its
     // own explicit flag (a JSON null is indistinguishable from absent here).
@@ -2230,7 +2234,7 @@ users:
 ";
 
     fn org_out() -> Value {
-        json!({"id": "acme", "name": "ACME GmbH", "allow_non_eu": false,
+        json!({"id": "acme", "name": "ACME GmbH", "allowed_regions": null,
                "budget_policy": null, "limit_policy": null, "spend": 0.0})
     }
 
@@ -2279,7 +2283,7 @@ users:
         assert_eq!(
             writes[0].2,
             Some(
-                json!({"id": "acme", "name": "ACME GmbH", "allow_non_eu": false,
+                json!({"id": "acme", "name": "ACME GmbH", "allowed_regions": null,
                        "budget_policy": null, "limit_policy": null})
             )
         );

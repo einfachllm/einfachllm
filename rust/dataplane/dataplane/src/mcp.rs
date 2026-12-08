@@ -41,6 +41,7 @@ use einfachllm_core::auth::Principal;
 use einfachllm_core::config::snapshot::{McpOAuth, McpServer};
 use einfachllm_core::config::DpConfig;
 use einfachllm_core::mcp_catalog::{Catalog, ToolStatus};
+use einfachllm_core::region::RegionSet;
 use einfachllm_core::tool_outcomes::ToolOutcome;
 use futures_util::StreamExt as _;
 use tokio::io::AsyncBufReadExt as _;
@@ -514,7 +515,7 @@ fn server_policy_denial(
 /// effective set ([`effective_servers`]) narrowed by the tool-access
 /// policies' `servers` sections ([`server_policy_denial`]).
 fn reachable_servers<'a>(cfg: &'a DpConfig, p: &Principal) -> Vec<&'a McpServer> {
-    effective_servers(&cfg.mcp_registry, p)
+    effective_servers(&cfg.mcp_registry, p, cfg.open_region_set())
         .into_iter()
         .filter(|s| {
             server_policy_denial(
@@ -563,10 +564,10 @@ fn forget_tools_cache(state: &AppState, server_id: &str) {
 /// exhaustive, so a server passing both is in the effective set and never
 /// lands here — but a future filter that withholds one earns its own slug
 /// instead of a mislabeled denial.
-fn denial_reason(server: &McpServer, p: &Principal) -> &'static str {
+fn denial_reason(server: &McpServer, p: &Principal, open: RegionSet) -> &'static str {
     if !p.allowed_mcp_servers.is_empty() && !p.allowed_mcp_servers.contains(&server.id) {
         "allowlist"
-    } else if !p.allow_non_eu && server.region == "other" {
+    } else if !p.regions.allows(open, &server.region) {
         "region"
     } else {
         "reach"
@@ -574,12 +575,17 @@ fn denial_reason(server: &McpServer, p: &Principal) -> &'static str {
 }
 
 /// The servers this key may reach: its allowlist (empty = all the tenant may
-/// use, not none) intersected with the sovereignty ceiling.
-fn effective_servers<'a>(servers: &'a [McpServer], p: &Principal) -> Vec<&'a McpServer> {
+/// use, not none) intersected with the regions open to the caller's org
+/// (its own list, or `open`, the deployment default).
+fn effective_servers<'a>(
+    servers: &'a [McpServer],
+    p: &Principal,
+    open: RegionSet,
+) -> Vec<&'a McpServer> {
     servers
         .iter()
         .filter(|s| p.allowed_mcp_servers.is_empty() || p.allowed_mcp_servers.contains(&s.id))
-        .filter(|s| p.allow_non_eu || s.region != "other")
+        .filter(|s| p.regions.allows(open, &s.region))
         .collect()
 }
 
@@ -619,7 +625,7 @@ impl Refusal {
 /// the policy of the authenticated key's team — never client input — over
 /// the text `extractor` names. `Ok` is the value to pass on (redacted, or as
 /// it was); `Err` the in-band refusal. Fails closed exactly like `/v1`: a
-/// missing policy, an egress step without `allow_non_eu`, or a step that
+/// missing policy, an egress step whose region is not open to the org, or a step that
 /// cannot run refuses — at the argument stage the call then reaches no
 /// upstream, at the result stage the result is withheld. Audit rows carry
 /// category and count, never the text.
@@ -664,7 +670,11 @@ async fn guard(
             ));
         }
     };
-    if policies.iter().any(|p| p.has_egress()) && !principal.allow_non_eu {
+    let open = state.current_config().open_region_set();
+    if policies
+        .iter()
+        .any(|p| p.egress_blocked(|region| principal.regions.allows(open, region)))
+    {
         proxy::audit_denial(
             state,
             principal,
@@ -674,7 +684,7 @@ async fn guard(
         );
         return Err(refuse(
             INTERNAL_ERROR,
-            "external (SaaS) guardrail forbidden by key/org policy".to_owned(),
+            "external (SaaS) guardrail region is not open to this organization".to_owned(),
         ));
     }
     let mut current = value.clone();
@@ -2962,7 +2972,7 @@ fn resolve<'a>(
         };
         // Past the key's allowlist and region, the one remaining filter is
         // the policies' `servers` sections: its layer is the audit reason.
-        let reason = match denial_reason(configured, p) {
+        let reason = match denial_reason(configured, p, cfg.open_region_set()) {
             "reach" => server_policy_denial(
                 &cfg.tool_access_policies,
                 cfg.default_tool_access_policy.as_deref(),
@@ -4056,24 +4066,32 @@ mod tests {
         einfachllm_core::auth::testutil::principal()
     }
 
-    #[test]
-    fn an_empty_allowlist_means_every_server_not_none() {
-        let servers = vec![server("a", "eu"), server("b", "eu")];
-        assert_eq!(effective_servers(&servers, &principal()).len(), 2);
+    /// The deployment default: on-prem and Europe open.
+    fn open() -> RegionSet {
+        RegionSet::parse(&["local", "eu"]).unwrap()
+    }
+
+    fn every_region() -> einfachllm_core::region::RegionCeiling {
+        einfachllm_core::region::RegionCeiling::own(RegionSet::all())
     }
 
     #[test]
-    fn a_non_eu_server_needs_the_key_and_org_ceiling() {
-        let servers = vec![server("eu-one", "eu"), server("us-one", "other")];
-        let ids: Vec<&str> = effective_servers(&servers, &principal())
+    fn an_empty_allowlist_means_every_server_not_none() {
+        let servers = vec![server("a", "eu"), server("b", "eu")];
+        assert_eq!(effective_servers(&servers, &principal(), open()).len(), 2);
+    }
+
+    #[test]
+    fn a_server_outside_the_open_regions_needs_the_org_list() {
+        let servers = vec![server("eu-one", "eu"), server("us-one", "north_america")];
+        let ids: Vec<&str> = effective_servers(&servers, &principal(), open())
             .iter()
             .map(|s| s.id.as_str())
             .collect();
-        assert_eq!(ids, vec!["eu-one"], "other is gated by default");
+        assert_eq!(ids, vec!["eu-one"], "north_america is closed by default");
         let mut cleared = principal();
-        // `allow_non_eu` on the principal is already the key AND the org.
-        cleared.allow_non_eu = true;
-        assert_eq!(effective_servers(&servers, &cleared).len(), 2);
+        cleared.regions = every_region();
+        assert_eq!(effective_servers(&servers, &cleared, open()).len(), 2);
     }
 
     /// The denial reason mirrors the effective-set filters: every withheld
@@ -4082,30 +4100,40 @@ mod tests {
     /// catch-all is unreachable today and stays a fallback, not a reason.
     #[test]
     fn denial_reasons_mirror_the_effective_set_filters() {
-        let servers = vec![server("eu-one", "eu"), server("us-one", "other")];
+        let servers = vec![server("eu-one", "eu"), server("us-one", "north_america")];
         let mut p = principal();
         p.allowed_mcp_servers = vec!["eu-one".to_owned()];
-        assert_eq!(denial_reason(&servers[0], &p), "reach", "in the set");
-        assert_eq!(denial_reason(&servers[1], &p), "allowlist");
+        assert_eq!(
+            denial_reason(&servers[0], &p, open()),
+            "reach",
+            "in the set"
+        );
+        assert_eq!(denial_reason(&servers[1], &p, open()), "allowlist");
         p.allowed_mcp_servers = vec![];
-        assert_eq!(denial_reason(&servers[1], &p), "region");
-        p.allow_non_eu = true;
-        assert_eq!(denial_reason(&servers[1], &p), "reach", "in the set");
+        assert_eq!(denial_reason(&servers[1], &p, open()), "region");
+        p.regions = every_region();
+        assert_eq!(
+            denial_reason(&servers[1], &p, open()),
+            "reach",
+            "in the set"
+        );
         // Exhaustive: whatever the filters withhold, the reason is one of
         // the two named ones — never the catch-all.
-        for allow_non_eu in [false, true] {
+        for all_open in [false, true] {
             for allowlist in [vec![], vec!["eu-one".to_owned()], vec!["us-one".to_owned()]] {
                 let mut p = principal();
-                p.allow_non_eu = allow_non_eu;
+                if all_open {
+                    p.regions = every_region();
+                }
                 p.allowed_mcp_servers = allowlist;
-                let effective: Vec<&str> = effective_servers(&servers, &p)
+                let effective: Vec<&str> = effective_servers(&servers, &p, open())
                     .iter()
                     .map(|s| s.id.as_str())
                     .collect();
                 for s in &servers {
                     if !effective.contains(&s.id.as_str()) {
                         assert!(
-                            matches!(denial_reason(s, &p), "allowlist" | "region"),
+                            matches!(denial_reason(s, &p, open()), "allowlist" | "region"),
                             "withheld {} must carry a named reason",
                             s.id
                         );

@@ -861,6 +861,33 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                    ALTER TABLE organizations SET (fillfactor = 70); \
                    ALTER TABLE api_keys SET (fillfactor = 70)",
     },
+    Migration {
+        // Regions became continents (`crate::region`). An organization now
+        // either follows the deployment's `open_regions` (NULL) or carries
+        // its own list. An org that allowed non-EU egress before keeps
+        // everything it could reach: every continent. The key's and the
+        // org's `allow_non_eu` columns are no longer read. A stored provider,
+        // MCP server or A2A agent in the old `other` region becomes
+        // `unassigned`: unreachable until an admin names its continent (the
+        // loader reads a leftover `other` the same way).
+        id: "99ef670007a0",
+        sqlite: "ALTER TABLE organizations ADD COLUMN allowed_regions TEXT; \
+                 UPDATE organizations SET allowed_regions = '[\"local\",\"eu\",\"north_america\",\"south_america\",\"asia\",\"oceania\",\"africa\"]' \
+                 WHERE allow_non_eu; \
+                 UPDATE providers SET attributes = \
+                 REPLACE(attributes, '\"region\":\"other\"', '\"region\":\"unassigned\"'); \
+                 UPDATE metadata_sections SET attributes = \
+                 REPLACE(attributes, '\"region\":\"other\"', '\"region\":\"unassigned\"') \
+                 WHERE name = 'upstreams'",
+        postgres: "ALTER TABLE organizations ADD COLUMN allowed_regions text; \
+                   UPDATE organizations SET allowed_regions = '[\"local\",\"eu\",\"north_america\",\"south_america\",\"asia\",\"oceania\",\"africa\"]' \
+                   WHERE allow_non_eu; \
+                   UPDATE providers SET attributes = \
+                   REPLACE(attributes, '\"region\":\"other\"', '\"region\":\"unassigned\"'); \
+                   UPDATE metadata_sections SET attributes = \
+                   REPLACE(attributes, '\"region\":\"other\"', '\"region\":\"unassigned\"') \
+                   WHERE name = 'upstreams'",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]

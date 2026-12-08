@@ -287,7 +287,7 @@ async fn narrow(
         if ancestor.org_id != principal.org_id {
             return Err(ChainError::Invalid);
         }
-        narrowed.allow_non_eu &= ancestor.allow_non_eu;
+        narrowed.regions = narrowed.regions.narrow(ancestor.regions);
         narrowed.allowlist_unparseable |= ancestor.allowlist_unparseable;
         narrowed.allowed_models = intersect(&narrowed.allowed_models, &ancestor.allowed_models);
         narrowed.allowed_mcp_servers =
@@ -721,7 +721,8 @@ mod tests {
         let cache = KeyCache::new(std::time::Duration::from_secs(60));
         let mut a = caller();
         a.org_id = Some("o".into());
-        a.allow_non_eu = false;
+        a.regions =
+            crate::region::RegionCeiling::own(crate::region::RegionSet::parse(&["eu"]).unwrap());
         a.allowed_models = vec!["m1".into(), "m2".into()];
         a.allowed_mcp_servers = vec!["github".into()];
         cache
@@ -757,13 +758,18 @@ mod tests {
         b.user_id = "agent-b".into();
         b.org_id = Some("o".into());
         b.chain_only = true;
-        b.allow_non_eu = true;
+        b.regions = crate::region::RegionCeiling::own(crate::region::RegionSet::all());
         b.allowed_models = vec!["m2".into(), "m3".into()];
         b.allowed_mcp_servers = vec!["jira".into()];
         let narrowed = resolve(&db, &cache, Arc::new(b.clone()), &headers, &names)
             .await
             .unwrap();
-        assert!(!narrowed.allow_non_eu, "A's ceiling binds B");
+        let open = crate::region::RegionSet::all();
+        assert!(narrowed.regions.allows(open, "eu"));
+        assert!(
+            !narrowed.regions.allows(open, "north_america"),
+            "A's ceiling binds B"
+        );
         assert_eq!(narrowed.allowed_models, vec!["m2"]);
         assert_eq!(narrowed.allowed_mcp_servers, vec![NOTHING]);
         assert_eq!(narrowed.chain_ancestors.len(), 1);

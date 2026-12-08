@@ -1209,7 +1209,7 @@ async fn observe_guided_setup(
             "POST",
             "/admin/api/orgs",
             Auth::Bearer(MASTER_KEY.into()),
-            Some(json!({"id":"workspace", "name":"My workspace", "allow_non_eu":false})),
+            Some(json!({"id":"workspace", "name":"My workspace"})),
         ),
         case(
             "setup-create-team",
@@ -5930,7 +5930,7 @@ async fn observe_a2a_guardrails(
         0
     );
 
-    // Egress denial (`allow_non_eu: false` with a SaaS guardrail): fails closed
+    // Egress denial (a SaaS guardrail with no region, so `unassigned`): fails closed
     // before contacting the upstream on both sends and non-send task reads, and
     // records `guardrail.egress.denied` with the A2A target.
     for (path, body) in [
@@ -7556,7 +7556,7 @@ async fn observe_medium_risk_audit(
             }),
         ),
         (
-            "m11-self-service-non-eu-denied",
+            "m11-self-service-allow-non-eu-removed",
             json!({
                 "name": "self-noneu",
                 "team_id": "gated-team",
@@ -8482,6 +8482,15 @@ async fn golden(postgres: bool) {
     )
     .await;
     let capture_only_key = capture_only_key["key"].as_str().expect("key").to_owned();
+    // A key of golden-americas, the org with its own region list (Europe and
+    // North America, not on-prem).
+    let americas_key = mint(
+        &client,
+        &server.base,
+        json!({"name": "americas", "team_id": "americas-team", "user_id": "americas-user"}),
+    )
+    .await;
+    let americas_key = Auth::Bearer(americas_key["key"].as_str().expect("key").to_owned());
     let cookie = login(&client, &server.base).await;
 
     let key = Auth::Bearer(plain_key.clone());
@@ -8921,6 +8930,82 @@ async fn golden(postgres: bool) {
             key.clone(),
             Some(chat("non-eu-alias", "hello")),
         ),
+        // The org's own region list replaces the deployment default: North
+        // America is open to golden-americas, on-prem is not.
+        case(
+            "regions-own-list-chat-north-america",
+            "POST",
+            "/v1/chat/completions",
+            americas_key.clone(),
+            Some(chat("non-eu-model", "hello")),
+        ),
+        case(
+            "regions-own-list-alias-north-america",
+            "POST",
+            "/v1/chat/completions",
+            americas_key.clone(),
+            Some(chat("non-eu-alias", "hello")),
+        ),
+        case(
+            "regions-own-list-local-denied",
+            "POST",
+            "/v1/chat/completions",
+            americas_key.clone(),
+            Some(chat("local-model", "hello")),
+        ),
+        case(
+            "regions-own-list-models",
+            "GET",
+            "/v1/models",
+            americas_key.clone(),
+            None,
+        ),
+        case(
+            "regions-feature-target-denied",
+            "POST",
+            "/v1/embeddings",
+            key.clone(),
+            Some(json!({"model": "embed-mixed-alias", "input": "x"})),
+        ),
+        case(
+            "regions-feature-target-own-list",
+            "POST",
+            "/v1/embeddings",
+            americas_key.clone(),
+            Some(json!({"model": "embed-mixed-alias", "input": "x"})),
+        ),
+        // The org write path: the list is validated, `unassigned` opens
+        // nothing, the retired switch is refused by name, and the listing
+        // shows `null` for an org following the default.
+        case(
+            "regions-org-unassigned-refused",
+            "PATCH",
+            "/admin/api/orgs/golden-americas",
+            master.clone(),
+            Some(json!({"allowed_regions": ["eu", "unassigned"]})),
+        ),
+        case(
+            "regions-org-allow-non-eu-removed",
+            "PATCH",
+            "/admin/api/orgs/golden-americas",
+            master.clone(),
+            Some(json!({"allow_non_eu": true})),
+        ),
+        case(
+            "regions-org-list-and-clear-refused",
+            "PATCH",
+            "/admin/api/orgs/golden-americas",
+            master.clone(),
+            Some(json!({"allowed_regions": ["eu"], "clear_allowed_regions": true})),
+        ),
+        // Spend settles after the responses above: read it once they have.
+        settled(case(
+            "regions-org-listing",
+            "GET",
+            "/admin/api/orgs",
+            master.clone(),
+            None,
+        )),
         case(
             "chat-budget-first",
             "POST",

@@ -750,14 +750,31 @@ pub(crate) fn valid_entity_id(id: &str) -> bool {
 struct OrgCreate {
     id: String,
     name: String,
+    /// The regions open to this org's callers; absent or `null` follows the
+    /// deployment default (`settings.open_regions`).
     #[serde(default)]
-    allow_non_eu: bool,
+    allowed_regions: Option<Vec<String>>,
     /// The org's rate-policy attachment (the outermost tenant ceiling).
     #[serde(default)]
     limit_policy: Option<String>,
     /// The org's money windows, a `budget` policy reference.
     #[serde(default)]
     budget_policy: Option<String>,
+}
+
+/// An org's own region list as its `allowed_regions` column, or the 422 for
+/// the first entry that is no openable region.
+fn region_column(ctx: &WriteCtx, names: &[String]) -> Result<String, Response> {
+    einfachllm_core::region::column_value(names).map_err(|bad| {
+        ctx.detail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &format!(
+                "allowed_regions: {} is not a region an organization can open (one of {})",
+                quote(&bad),
+                einfachllm_core::region::OPENABLE.join(", ")
+            ),
+        )
+    })
 }
 
 /// `POST /admin/api/orgs`.
@@ -771,12 +788,24 @@ pub async fn create_org(State(state): State<Arc<AppState>>, req: Request) -> Res
     if let Some(resp) = crate::admin_write::removed_budget_field(&ctx, REMOVED_ORG_BUDGETS) {
         return resp;
     }
+    if let Some(resp) = crate::admin_write::removed_region_field(&ctx) {
+        return resp;
+    }
     let Ok(body) = ctx.parse::<OrgCreate>() else {
         return invalid_body(&ctx);
     };
     if !valid_entity_id(&body.id) || body.name.is_empty() {
         return invalid_body(&ctx);
     }
+    let allowed_regions = match body
+        .allowed_regions
+        .as_deref()
+        .map(|names| region_column(&ctx, names))
+        .transpose()
+    {
+        Ok(column) => column,
+        Err(resp) => return resp,
+    };
     // The org ceilings are deployment-wide, so naming one needs global
     // `policies:write`-grade reach: a team admin must not be able to loosen
     // (or tighten) the org their team sits in. Same rule as the org
@@ -824,12 +853,14 @@ pub async fn create_org(State(state): State<Arc<AppState>>, req: Request) -> Res
     }
     if tx
         .execute(
-            "INSERT INTO organizations (id, name, allow_non_eu, spend, limit_policy, budget_policy) \
-             VALUES (?, ?, ?, 0.0, ?, ?)",
+            "INSERT INTO organizations (id, name, allow_non_eu, allowed_regions, spend, \
+             limit_policy, budget_policy) VALUES (?, ?, ?, ?, 0.0, ?, ?)",
             &[
                 Val::str(&body.id),
                 Val::str(&body.name),
-                Val::Bool(body.allow_non_eu),
+                // Retired column, kept NOT NULL; `allowed_regions` is read.
+                Val::Bool(false),
+                Val::opt_str(allowed_regions),
                 Val::opt_str(body.limit_policy.clone()),
                 Val::opt_str(body.budget_policy.clone()),
             ],
@@ -851,8 +882,12 @@ pub async fn create_org(State(state): State<Arc<AppState>>, req: Request) -> Res
 struct OrgPatch {
     #[serde(default)]
     name: Option<String>,
+    /// A list gives the org its own regions; `clear_allowed_regions` makes
+    /// it follow the deployment default again.
     #[serde(default)]
-    allow_non_eu: Option<bool>,
+    allowed_regions: Option<Vec<String>>,
+    #[serde(default)]
+    clear_allowed_regions: bool,
     /// A named policy attaches it; `clear_limit_policy` removes it. Naming
     /// needs global `policies:write`, like the org tool-access ceiling.
     #[serde(default)]
@@ -879,10 +914,14 @@ pub async fn patch_org(
     if let Some(resp) = crate::admin_write::removed_budget_field(&ctx, REMOVED_ORG_BUDGETS) {
         return resp;
     }
+    if let Some(resp) = crate::admin_write::removed_region_field(&ctx) {
+        return resp;
+    }
     let Ok(body) = ctx.parse::<OrgPatch>() else {
         return invalid_body(&ctx);
     };
     if body.name.as_deref().is_some_and(str::is_empty)
+        || (body.allowed_regions.is_some() && body.clear_allowed_regions)
         || (body.limit_policy.is_some() && body.clear_limit_policy)
         || (body.budget_policy.is_some() && body.clear_budget_policy)
     {
@@ -907,6 +946,15 @@ pub async fn patch_org(
             );
         }
     }
+    let allowed_regions = match body
+        .allowed_regions
+        .as_deref()
+        .map(|names| region_column(&ctx, names))
+        .transpose()
+    {
+        Ok(column) => column,
+        Err(resp) => return resp,
+    };
     let config = state.current_config();
     if let Err(detail) = validate_limit_policy(&config, body.limit_policy.as_deref())
         .and_then(|()| validate_budget_policy(&config, body.budget_policy.as_deref(), "org"))
@@ -943,9 +991,12 @@ pub async fn patch_org(
         sets.push("name = ?");
         params.push(Val::str(name));
     }
-    if let Some(allow) = body.allow_non_eu {
-        sets.push("allow_non_eu = ?");
-        params.push(Val::Bool(allow));
+    if body.clear_allowed_regions {
+        sets.push("allowed_regions = ?");
+        params.push(Val::OptStr(None));
+    } else if let Some(column) = allowed_regions {
+        sets.push("allowed_regions = ?");
+        params.push(Val::opt_str(Some(column)));
     }
     // Sentinel-free: the explicit flag clears, a value sets, neither leaves it.
     if body.clear_budget_policy {
