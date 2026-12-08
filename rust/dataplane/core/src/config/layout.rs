@@ -148,6 +148,10 @@ pub const LAYOUT: &[(&str, &str)] = &[
     ("access.login.master_key", "settings.master_key_login"),
     ("access.login.model_catalog", "settings.login_model_catalog"),
     (
+        "access.login.show_providers",
+        "settings.login_show_providers",
+    ),
+    (
         "access.login.session_cookie_secure",
         "settings.session_cookie_secure",
     ),

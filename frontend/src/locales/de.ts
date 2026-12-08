@@ -140,6 +140,17 @@ export const de: Record<MessageKey, string> = {
   "login.catalog.context": "Kontext",
   "login.catalog.maxOutput": "max. Ausgabe",
   "login.catalog.capabilities": "Fähigkeiten",
+  "login.catalog.providers": "Provider",
+  "login.catalog.inRegion": "Läuft in {region}",
+  "login.catalog.showAll": "Alle zeigen",
+  "login.catalog.noneInRegion": "Hier läuft kein Modell.",
+  "login.map.label":
+    "Weltkarte, wo die Modelle dieses Gateways laufen. Offene Regionen erreicht jede Organisation, eingeschränkte nur eine Organisation, die sie öffnet.",
+  "login.map.continents": "Kontinente",
+  "login.map.world": "Welt",
+  "login.map.open": "Offen",
+  "login.map.restricted": "Eingeschränkt",
+  "login.map.none": "Keine Modelle",
   "login.sso.button": "Mit deiner Organisation anmelden",
   "login.sso.failed": "Single Sign-on fehlgeschlagen.",
   "login.sso.state_invalid":
@@ -1000,7 +1011,10 @@ export const de: Record<MessageKey, string> = {
     "Wie lange ein ausgelöstes Ziel draußen bleibt, bevor es erneut versucht wird.",
   "settings.loginModelCatalog": "Modelle auf der Login-Seite zeigen",
   "settings.loginModelCatalogHelp":
-    "Listet alle bereitgestellten Modelle mit Spezifikation (Kontextfenster, Ausgabelimit, Fähigkeiten, Region) auf der öffentlichen Login-Seite — sichtbar für jeden, der die Admin-URL aufrufen kann. Preise, Provider und Upstream-Modellnamen werden nie angezeigt.",
+    "Listet alle bereitgestellten Modelle mit Spezifikation (Kontextfenster, Ausgabelimit, Fähigkeiten, Region) auf der öffentlichen Login-Seite — sichtbar für jeden, der die Admin-URL aufrufen kann. Preise und Upstream-Modellnamen werden nie angezeigt, Provider nur mit der nächsten Option.",
+  "settings.loginShowProviders": "Provider auf der Login-Seite zeigen",
+  "settings.loginShowProvidersHelp":
+    "Nennt bei eingeschalteter Modellliste auch die Provider hinter jedem Modell und zeigt sie auf der Weltkarte der Login-Seite. Standardmäßig aus: Welche Anbieter Sie nutzen, sieht dann jeder, der die Admin-URL aufrufen kann.",
   "settings.sessionCookieSecure": "Sicheres Session-Cookie",
   "settings.sessionCookieSecureHelp":
     "Einschalten, sobald die Admin-UI über HTTPS läuft. Über einfaches http:// auf localhost verwirft der Browser ein Secure-Cookie und die Anmeldung schlägt fehl.",

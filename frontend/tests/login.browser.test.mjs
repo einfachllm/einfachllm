@@ -22,7 +22,15 @@ const models = [
     context_length: null, max_output_tokens: null, capabilities: [] },
 ];
 
-async function fixture(t, { catalog, passwordLogin = true, masterKeyLogin = true, sso = false, masterTotp = true, master = "token" }) {
+// Who serves what, as the catalog names it under access.login.show_providers.
+const served = { "mistral-large": ["mistral"], "local-embed": ["ollama"], smart: ["mistral", "openai-us"] };
+const providers = [
+  { id: "mistral", region: "eu" },
+  { id: "ollama", region: "local" },
+  { id: "openai-us", region: "north_america" },
+];
+
+async function fixture(t, { catalog, showProviders = false, passwordLogin = true, masterKeyLogin = true, sso = false, masterTotp = true, master = "token" }) {
   const state = { reads: [], fail: false, logins: [], masterKeyLogin };
   const server = createServer(async (req, res) => {
     const { pathname } = new URL(req.url, "http://localhost");
@@ -34,12 +42,14 @@ async function fixture(t, { catalog, passwordLogin = true, masterKeyLogin = true
     if (pathname === "/admin/session") return json({ authenticated: false });
     if (pathname === "/admin/setup-status") {
       return json({ first_run: false, master_key_configured: true, sso_enabled: sso,
-        password_login: passwordLogin, master_key_login: state.masterKeyLogin, webauthn_enabled: false, model_catalog: catalog });
+        password_login: passwordLogin, master_key_login: state.masterKeyLogin, webauthn_enabled: false, model_catalog: catalog,
+        show_providers: catalog && showProviders });
     }
     if (pathname === "/admin/public/models") {
       if (!catalog) return res.writeHead(404).end();
       if (state.fail) return json({ error: { message: "unavailable" } }, 503);
-      return json({ models });
+      if (!showProviders) return json({ models, open_regions: ["local", "eu"] });
+      return json({ models: models.map(m => ({ ...m, providers: served[m.name] })), open_regions: ["local", "eu"], providers });
     }
     if (pathname === "/admin/login" && req.method === "POST") {
       let raw = "";
@@ -243,14 +253,67 @@ test("with the option the served models are presented beside the form, without p
   // The specification reads at a glance; regions are badged.
   await f.page.locator("li").getByText("128k", { exact: true }).waitFor();
   await f.page.getByText("8.2k", { exact: true }).first().waitFor();
-  await f.page.getByText("Several regions", { exact: true }).waitFor();
-  await f.page.getByText("Europe", { exact: true }).waitFor();
+  await f.page.locator("li").getByText("Several regions", { exact: true }).waitFor();
+  await f.page.locator("li").getByText("Europe", { exact: true }).waitFor();
   await f.page.getByText("tools", { exact: true }).waitFor();
   // Never a price, even as a currency sign.
   assert.equal(await f.page.getByText(/€|\$|price/i).count(), 0);
   // The way in stays usable next to the catalog.
   await f.page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
   await screenshot(f.page, "login-catalog");
+  assert.deepEqual(f.errors, []);
+});
+
+// The map above the catalog: continents from the models' regions, open as
+// the deployment default says, and a continent narrows the list below.
+test("the catalog has a world map whose continents filter the models", { timeout: 30_000 }, async t => {
+  const f = await fixture(t, { catalog: true });
+  await f.open();
+  const map = f.page.locator("[data-login-map]");
+  await map.waitFor();
+  const chips = map.getByRole("group", { name: "Continents" });
+  const chip = name => chips.getByRole("button", { name: new RegExp(`^${name} \\d+$`) });
+  assert.equal(await chip("World").getAttribute("aria-pressed"), "true");
+  assert.equal(await chip("Europe").innerText().then(s => s.replace(/\s+/g, " ")), "Europe 2");
+  assert.equal(await chip("North America").innerText().then(s => s.replace(/\s+/g, " ")), "North America 1");
+  assert.equal(await chip("Asia").innerText().then(s => s.replace(/\s+/g, " ")), "Asia 0");
+  await map.getByRole("img", { name: /World map of where this gateway's models run/ }).waitFor();
+  // It paints.
+  await f.page.waitForTimeout(300);
+  const painted = await map.locator("canvas").evaluate(el => {
+    const d = el.getContext("2d").getImageData(0, 0, el.width, el.height).data;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return true;
+    return false;
+  });
+  assert.ok(painted, "the map drew nothing");
+  // A continent narrows the catalog; picking it again, or Show all, resets.
+  await chip("North America").click();
+  assert.equal(await chip("North America").getAttribute("aria-pressed"), "true");
+  await f.page.getByText("Running in North America", { exact: true }).waitFor();
+  await f.page.locator("code").getByText("smart", { exact: true }).waitFor();
+  assert.equal(await f.page.locator("code").getByText("mistral-large", { exact: true }).count(), 0);
+  await f.page.getByRole("button", { name: "Show all", exact: true }).click();
+  assert.equal(await chip("World").getAttribute("aria-pressed"), "true");
+  await f.page.locator("code").getByText("mistral-large", { exact: true }).waitFor();
+  await chip("Asia").click();
+  await f.page.getByText("No model runs here.", { exact: true }).waitFor();
+  await chip("Asia").click();
+  await f.page.locator("code").getByText("local-embed", { exact: true }).waitFor();
+  // Without the second option nothing names a provider.
+  assert.equal(await f.page.locator("dt").getByText("providers", { exact: true }).count(), 0);
+  await screenshot(f.page, "login-map");
+  assert.deepEqual(f.errors, []);
+});
+
+test("with providers shown each model names its providers", { timeout: 30_000 }, async t => {
+  const f = await fixture(t, { catalog: true, showProviders: true });
+  await f.open();
+  await f.page.locator("[data-login-map]").waitFor();
+  const smart = f.page.locator("li").filter({ has: f.page.locator("code").getByText("smart", { exact: true }) });
+  await smart.locator("dd").getByText("mistral, openai-us", { exact: true }).waitFor();
+  // A screenshot after the intro, so the routes are drawn.
+  if (process.env.LOGIN_SCREENSHOTS) await f.page.waitForTimeout(2000);
+  await screenshot(f.page, "login-map-providers");
   assert.deepEqual(f.errors, []);
 });
 

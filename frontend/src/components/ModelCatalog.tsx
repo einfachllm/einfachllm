@@ -8,8 +8,8 @@ import { RegionBadge } from "./RegionPicker";
 
 // The login page's public catalog (`access.login.model_catalog`): what this
 // gateway serves, before anyone signs in. The endpoint carries names and
-// specifications only — no prices, providers or upstream names — so nothing
-// here can show them either.
+// specifications only — no prices or upstream names, and provider ids only
+// under `access.login.show_providers` — so nothing here can show more.
 
 function ModelCard({ model }: { model: PublicModel }) {
   const t = useT();
@@ -41,6 +41,12 @@ function ModelCard({ model }: { model: PublicModel }) {
             <dd className="tabular-nums text-slate-700">{tokenCount(model.max_output_tokens)}</dd>
           </div>
         )}
+        {model.providers && model.providers.length > 0 && (
+          <div className="flex gap-1">
+            <dt>{t("login.catalog.providers")}</dt>
+            <dd className="font-mono text-slate-700">{model.providers.join(", ")}</dd>
+          </div>
+        )}
       </dl>
       {model.capabilities.length > 0 && (
         <ul className="flex flex-wrap gap-1" aria-label={t("login.catalog.capabilities")}>
@@ -57,16 +63,28 @@ function ModelCard({ model }: { model: PublicModel }) {
 
 /** The catalog itself; the login page owns the read, so that a failed one
  * can drop the whole catalog layout, not only this section. */
-export function ModelCatalog({ models, loading }: { models: PublicModel[]; loading: boolean }) {
+export function ModelCatalog({
+  models,
+  loading,
+  region = null,
+  onClearRegion,
+}: {
+  models: PublicModel[];
+  loading: boolean;
+  // The continent picked on the login map: only models running there.
+  region?: string | null;
+  onClearRegion?: () => void;
+}) {
   const t = useT();
   const [query, setQuery] = useState("");
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return models;
-    return models.filter((m) =>
-      [m.name, m.description ?? "", ...m.capabilities].some((s) => s.toLowerCase().includes(q)),
+    return models.filter(
+      (m) =>
+        (!region || m.regions.includes(region)) &&
+        (!q || [m.name, m.description ?? "", ...m.capabilities, ...(m.providers ?? [])].some((s) => s.toLowerCase().includes(q))),
     );
-  }, [models, query]);
+  }, [models, query, region]);
 
   const regions = new Set(models.flatMap((m) => m.regions)).size;
   const aliases = models.filter((m) => m.kind === "alias").length;
@@ -109,9 +127,23 @@ export function ModelCatalog({ models, loading }: { models: PublicModel[]; loadi
           onChange={(e) => setQuery(e.target.value)}
         />
       )}
+      {region && (
+        <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-700">
+          <span>{t("login.catalog.inRegion", { region: t(regionLabelKey(region)) })}</span>
+          {onClearRegion && (
+            <button type="button" className="text-accent-700 underline hover:text-accent-800" onClick={onClearRegion}>
+              {t("login.catalog.showAll")}
+            </button>
+          )}
+        </p>
+      )}
       {!loading && shown.length === 0 && (
         <p className="mt-4 text-sm text-slate-500">
-          {models.length === 0 ? t("login.catalog.empty") : t("login.catalog.noMatch")}
+          {models.length === 0
+            ? t("login.catalog.empty")
+            : region && !query.trim()
+              ? t("login.catalog.noneInRegion")
+              : t("login.catalog.noMatch")}
         </p>
       )}
       <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">

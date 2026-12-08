@@ -881,6 +881,7 @@ export function App() {
         masterKeyLogin={setup.data?.master_key_login ?? true}
         webauthnEnabled={setup.data?.webauthn_enabled ?? false}
         modelCatalog={setup.data?.model_catalog ?? false}
+        showProviders={setup.data?.show_providers ?? false}
       />
     );
   }

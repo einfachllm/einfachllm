@@ -13160,6 +13160,57 @@ async fn golden(postgres: bool) {
             Auth::None,
             None,
         ),
+        // The provider map is a second opt-in: on, each model names its
+        // provider ids and the answer lists them with their regions.
+        case(
+            "admin-config-values-show-providers",
+            "PATCH",
+            "/admin/api/config/values",
+            master.clone(),
+            Some(json!({"values": {"access.login.show_providers": true}})),
+        ),
+        case(
+            "admin-reload-show-providers",
+            "POST",
+            "/admin/reload",
+            master.clone(),
+            None,
+        ),
+        case(
+            "public-models-providers",
+            "GET",
+            "/admin/public/models",
+            Auth::None,
+            None,
+        ),
+        case(
+            "admin-setup-status-show-providers",
+            "GET",
+            "/admin/setup-status",
+            Auth::None,
+            None,
+        ),
+        case(
+            "admin-config-values-show-providers-off",
+            "PATCH",
+            "/admin/api/config/values",
+            master.clone(),
+            Some(json!({"values": {"access.login.show_providers": false}})),
+        ),
+        case(
+            "admin-reload-show-providers-off",
+            "POST",
+            "/admin/reload",
+            master.clone(),
+            None,
+        ),
+        case(
+            "public-models-providers-off",
+            "GET",
+            "/admin/public/models",
+            Auth::None,
+            None,
+        ),
         case(
             "admin-forbidden-key",
             "GET",

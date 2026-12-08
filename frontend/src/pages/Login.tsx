@@ -4,6 +4,7 @@ import { api, ApiError } from "../api";
 import { BrandMark, LoginUmbrellaCanopy, LoginUmbrellaHandle } from "../components/BrandMark";
 import { LoginBackdrop } from "../components/LoginBackdrop";
 import { ModelCatalog } from "../components/ModelCatalog";
+import { LoginMap } from "../components/LoginMap";
 import { Button, Card, Input, NO_PASSWORD_MANAGER, OtpInput } from "../components/ui";
 import { getPasskey, passkeysSupported } from "../lib/webauthn";
 import { useT, type MessageKey } from "../lib/i18n";
@@ -83,6 +84,7 @@ export function Login({
   masterKeyLogin = true,
   webauthnEnabled = false,
   modelCatalog = false,
+  showProviders = false,
 }: {
   firstRun?: boolean;
   masterKeyConfigured?: boolean;
@@ -93,6 +95,9 @@ export function Login({
   webauthnEnabled?: boolean;
   // access.login.model_catalog: present the served models beside the form.
   modelCatalog?: boolean;
+  // access.login.show_providers: the map names the providers. Informational:
+  // the names come from the catalog answer, never from this flag.
+  showProviders?: boolean;
 }) {
   const t = useT();
   const ssoError = new URLSearchParams(window.location.search).get("sso_error");
@@ -135,6 +140,8 @@ export function Login({
     enabled: modelCatalog,
   });
   const showCatalog = modelCatalog && !catalog.isError;
+  // The continent picked on the map; the catalog below follows it.
+  const [region, setRegion] = useState<string | null>(null);
   const login = useMutation({
     mutationFn: () => {
       const code = totpReady ? totpCode : "";
@@ -412,8 +419,22 @@ export function Login({
     <div className="min-h-screen bg-slate-50 p-4 lg:p-8">
       <div className="mx-auto flex max-w-7xl flex-col gap-8 lg:flex-row-reverse lg:items-start">
         <div className="w-full lg:sticky lg:top-8 lg:w-96 lg:shrink-0">{card}</div>
-        <div className="min-w-0 flex-1">
-          <ModelCatalog models={catalog.data?.models ?? []} loading={catalog.isLoading} />
+        <div className="flex min-w-0 flex-1 flex-col gap-6">
+          {catalog.data && (
+            <LoginMap
+              models={catalog.data.models}
+              providers={showProviders ? catalog.data.providers : undefined}
+              openRegions={catalog.data.open_regions ?? ["local", "eu"]}
+              selected={region}
+              onSelect={setRegion}
+            />
+          )}
+          <ModelCatalog
+            models={catalog.data?.models ?? []}
+            loading={catalog.isLoading}
+            region={region}
+            onClearRegion={() => setRegion(null)}
+          />
         </div>
       </div>
     </div>

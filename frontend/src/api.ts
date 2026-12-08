@@ -1537,10 +1537,14 @@ export interface SetupStatus {
   webauthn_enabled: boolean;
   // access.login.model_catalog: the login page lists the served models.
   model_catalog: boolean;
+  // access.login.show_providers (with model_catalog): the catalog names the
+  // providers, for the login page's map.
+  show_providers?: boolean;
 }
 
 // GET /admin/public/models (unauthenticated, opt-in): specifications only —
-// never prices, providers or upstream model names.
+// never prices or upstream model names; provider ids only under the second
+// opt-in (access.login.show_providers).
 export interface PublicModel {
   name: string;
   kind: "model" | "alias";
@@ -1552,6 +1556,21 @@ export interface PublicModel {
   context_length: number | null;
   max_output_tokens: number | null;
   capabilities: string[];
+  // Provider ids serving it, in target order (access.login.show_providers).
+  providers?: string[];
+}
+
+export interface PublicProvider {
+  id: string;
+  region: string;
+}
+
+export interface PublicCatalog {
+  models: PublicModel[];
+  // The deployment default (governance.open_regions).
+  open_regions?: string[];
+  // Every provider serving a listed model (access.login.show_providers).
+  providers?: PublicProvider[];
 }
 
 // Per-admin credentials: own security status + enrolment.
@@ -1662,7 +1681,7 @@ export const api = {
     }>(`/admin/api/config/export${qs ? `?${qs}` : ""}`);
   },
   setupStatus: () => request<SetupStatus>("/admin/setup-status"),
-  publicModels: () => request<{ models: PublicModel[] }>("/admin/public/models"),
+  publicModels: () => request<PublicCatalog>("/admin/public/models"),
   setupChecks: () => request<SetupChecks>("/admin/api/setup"),
   setupProvider: (entry: ConfigItem, apiKey?: string, revision?: string) =>
     request<{ status: string; key: string }>("/admin/api/setup/provider", {
