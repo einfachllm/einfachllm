@@ -36,8 +36,8 @@ days before public disclosure, or less if a fix ships sooner.
   `/mcp`, or `/a2a` route.
 - Cross-tenant access to an A2A task, context, or artifact belonging to another
   team.
-- Sovereignty bypass: routing to a non-EU provider for a key or organization
-  with `allow_non_eu: false`.
+- Sovereignty bypass: routing to a provider, MCP server, agent or SaaS
+  guardrail in a region the caller's organization has not opened.
 - Budget or rate-limit bypass.
 - Leakage of API keys, prompt or response content, or another tenant's data.
 - Audit log tampering that the hash chain fails to detect.

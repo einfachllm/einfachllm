@@ -109,8 +109,8 @@
   <text x="770" y="176" class="sub">Mistral · Azure EU · Bedrock</text>
   <line x1="770" y1="190" x2="922" y2="190" stroke="#201e1d14"/>
   <text x="770" y="208" class="title">Non-EU Providers</text>
-  <text x="770" y="224" class="sub">Blocked unless org + key</text>
-  <text x="770" y="238" class="sub">+ alias allow_non_eu</text>
+  <text x="770" y="224" class="sub">Blocked unless the region</text>
+  <text x="770" y="238" class="sub">is open to the org</text>
   <rect class="badge-warn-bg" x="770" y="250" width="132" height="18" rx="2"/>
   <text x="778" y="263" class="badge-warn-txt">NetworkPolicy gated</text>
   <text x="770" y="294" class="mono-muted">MCP · A2A · Guardrails</text>

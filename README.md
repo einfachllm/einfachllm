@@ -78,7 +78,8 @@ not host them.
   caller.
 - **A tamper-evident audit log.** Every security-relevant change is recorded
   in a hash-chained, exportable trail.
-- **EU-sovereign by design.** `allow_non_eu` ceilings per key and team,
+- **EU-sovereign by design.** Providers run in a named region (on-prem or a
+  continent); only on-prem and the EU are open unless an organization is given more,
   egress protection against cloud metadata and link-local addresses,
   on-prem models welcome.
 

@@ -71,12 +71,13 @@ runtime:
 
 routing:
   # Upstream LLM providers. Each provider is a concrete endpoint. `region`
-  # drives sovereignty enforcement: requests are never routed to an
-  # `other`-region provider when the caller's policy has allow_non_eu = false.
+  # says where it runs — local (your own servers), eu, north_america,
+  # south_america, asia, oceania or africa — and a request reaches it only if
+  # that region is open to the caller's organization (its own
+  # `allowed_regions`, else governance.open_regions, default [local, eu]).
   #
-  # One provider per region below, which is the whole sovereignty story in
-  # three entries. Replace the endpoints and ids with your own — nothing else
-  # in this file depends on these particular names.
+  # Replace the endpoints and ids below with your own — nothing else in this
+  # file depends on these particular names.
   #
   # Secrets are `${ENV_VAR}` references so this file boots with nothing but a
   # shell environment behind it — docker-compose.yml.example passes each variable
@@ -87,10 +88,10 @@ routing:
   providers:
     - id: openai
       type: cloud
-      # `other` = outside the EU. Reachable only for a key, team and org that
-      # all set allow_non_eu: true — otherwise the request is refused with
-      # 403 region_blocked before anything leaves the gateway.
-      region: other
+      # Runs in North America: reachable only for an organization that has
+      # north_america open (acme below) — otherwise the request is refused
+      # with 403 region_blocked before anything leaves the gateway.
+      region: north_america
       base_url: https://api.openai.com
       api_key: ${OPENAI_API_KEY}
 
@@ -133,7 +134,6 @@ routing:
       targets:
         - cloud-large
       policy:
-        allow_non_eu: true
         fallback: false
 
   resilience:
@@ -160,6 +160,10 @@ routing:
     #   url: redis://redis:6379/0
 
 governance:
+  # The regions open to every organization without its own `allowed_regions`
+  # list. A provider, MCP server or agent in any other region is refused to
+  # them (403 region_blocked) before anything is sent.
+  open_regions: [local, eu]
   # Global per-model rate limits (req/60s), keyed by public model/alias name.
   # total = every request (counted on entry); successful = only 2xx responses.
   model_rate_limits:
@@ -265,8 +269,8 @@ upstreams:
   #
   #   servers:
   #     - id: github
-  #       region: other                  # GitHub-hosted (US) — reachable only
-  #                                      # for keys/orgs with allow_non_eu
+  #       region: north_america          # GitHub-hosted (US) — reachable only
+  #                                      # for orgs with north_america open
   #       base_url: https://api.githubcopilot.com/mcp
   #       allowed_tools: [get_me, search_repositories]  # granular; empty = all
   #       tool_call_price: 0.001         # per-call price; unset = free
@@ -303,9 +307,9 @@ upstreams:
   #
   #   agents:
   #     - id: research
-  #       region: eu                       # local | eu | other — an "other"
-  #                                        # agent is reachable only for
-  #                                        # keys/orgs with allow_non_eu
+  #       region: eu                       # where it runs (local, eu, a
+  #                                        # continent); reachable only for
+  #                                        # orgs with that region open
   #       base_url: https://research-agent.example/a2a
   #       api_key: ${RESEARCH_AGENT_TOKEN} # optional static bearer; ${ENV}
   #                                        # only, never a literal
@@ -332,12 +336,11 @@ tenancy:
   organizations:
     - id: acme
       name: Acme GmbH
-      # No EU ceiling: keys/teams in this org MAY opt into non-EU providers
-      # (they still have to ask — a key defaults to allow_non_eu: false).
-      # Set false to enforce the sovereignty ceiling: the org never leaves the
-      # EU, whatever a key or team asks for, and `cloud-large` above becomes
-      # unreachable for everyone in it.
-      allow_non_eu: true
+      # Its own region list, replacing governance.open_regions for everyone
+      # in it: on-prem, Europe and North America. Leave it out to follow the
+      # default (on-prem and Europe) — `cloud-large` above is then
+      # unreachable for everyone in the org.
+      allowed_regions: [local, eu, north_america]
       budget_policy: budget-1000-lifetime   # governance.budget_policies above
 
   teams:
