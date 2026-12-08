@@ -122,6 +122,7 @@ export function Setup() {
     : regionClosedByDefault);
   const canOpenRegion = providerRegion !== "unassigned" && !!selectedOrg && canTenancyWrite;
   const needsKnownDefaultsForMint = !defaultsKnown && (!selectedOrg || selectedOrg.allowed_regions === null);
+  const waitingForOrg = canTenancyRead && !!provider && !!teamId && (teamsQuery.isFetching || orgsQuery.isFetching);
 
   const healthy = !!checks.data?.db_ok && checks.data.config_ok && checks.data.schema_status === "ok" && !checks.isError;
   const writableProvider = healthy && canConfigure && canProviders && !!providers.data && !providers.isError && providerConfig.data?.writable === true && !providerConfig.isError;
@@ -665,6 +666,8 @@ export function Setup() {
             <>
               {canKeys ? <QueryStatus query={options} /> : <p className="text-sm text-ink-70">{t("guided.permission")}</p>}
               <QueryStatus query={metaQuery} quiet />
+              {canTenancyRead && <QueryStatus query={teamsQuery} quiet />}
+              {canTenancyRead && <QueryStatus query={orgsQuery} quiet />}
               {!!options.data?.teams.length && (
                 <div className="space-y-4 rounded-md border border-line-soft bg-slate-50 p-4">
                   <div className="grid gap-3 sm:grid-cols-3">
@@ -715,7 +718,7 @@ export function Setup() {
                   {!created && (
                     <div>
                       <Button
-                        disabled={busy || !canKeys || options.isError || owners.isError || owners.isFetching || needsKnownDefaultsForMint || !options.data.teams.some(tm => tm.id === teamId) || !owners.data?.users.some(u => u.id === ownerId) || !keyName.trim() || !model}
+                        disabled={busy || !canKeys || options.isError || owners.isError || owners.isFetching || needsKnownDefaultsForMint || waitingForOrg || !options.data.teams.some(tm => tm.id === teamId) || !owners.data?.users.some(u => u.id === ownerId) || !keyName.trim() || !model}
                         onClick={() => mintKey.mutate()}
                       >
                         {t("guided.mintKey")}

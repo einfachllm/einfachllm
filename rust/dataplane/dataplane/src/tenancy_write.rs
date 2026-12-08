@@ -1018,7 +1018,7 @@ pub async fn patch_org(
     } else if let Some(added) = add_regions {
         let current =
             einfachllm_core::region::RegionCeiling::from_column(current_regions_col.as_deref())
-                .effective(config.open_region_set());
+                .effective(state.current_config().open_region_set());
         let merged = current.union(added);
         let column = serde_json::json!(merged.names()).to_string();
         sets.push("allowed_regions = ?");
