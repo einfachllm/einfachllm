@@ -257,6 +257,22 @@ pub(crate) fn removed_region_field(ctx: &WriteCtx) -> Option<Response> {
     })
 }
 
+/// Same retired-field refusal for a nested object (e.g. `key.allow_non_eu`
+/// on `PUT /admin/api/agents/{agent_id}`).
+pub(crate) fn removed_nested_region_field(ctx: &WriteCtx, parent: &str) -> Option<Response> {
+    let body: Value = serde_json::from_slice(&ctx.body).ok()?;
+    body.get(parent)?
+        .as_object()?
+        .contains_key("allow_non_eu")
+        .then(|| {
+            ctx.detail(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "allow_non_eu was removed: regions are opened per organization \
+                 (allowed_regions) or deployment-wide (settings open_regions)",
+            )
+        })
+}
+
 pub(crate) fn invalid_body(ctx: &WriteCtx) -> Response {
     ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, "invalid request body")
 }

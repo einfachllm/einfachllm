@@ -124,7 +124,7 @@ export function OrgRegionsField({
   disabled?: boolean;
 }) {
   const t = useT();
-  const defaults = useDefaultRegions() ?? [];
+  const defaults = useDefaultRegions();
   const names = (list: readonly string[]) =>
     list.map((r) => t(regionLabelKey(r))).join(", ") || t("orgs.regionsNone");
   return (
@@ -132,13 +132,18 @@ export function OrgRegionsField({
       <legend className="text-xs text-ink-70">{t("orgs.fieldRegions")}</legend>
       <label className="flex items-center gap-2 text-sm">
         <input type="radio" checked={value === null} onChange={() => onChange(null)} />
-        {t("orgs.regionsDefault", { regions: names(defaults) })}
+        {defaults !== undefined
+          ? t("orgs.regionsDefault", { regions: names(defaults) })
+          : t("orgs.regionsFollowDefault")}
       </label>
       <label className="flex items-center gap-2 text-sm">
         <input
           type="radio"
           checked={value !== null}
-          onChange={() => onChange(effectiveRegions(null, defaults))}
+          disabled={value === null && defaults === undefined}
+          onChange={() => {
+            if (defaults !== undefined) onChange(effectiveRegions(null, defaults));
+          }}
         />
         {t("orgs.regionsOwn")}
       </label>

@@ -76,8 +76,8 @@ routing:
   # that region is open to the caller's organization (its own
   # `allowed_regions`, else governance.open_regions, default [local, eu]).
   #
-  # Replace the endpoints and ids below with your own — nothing else in this
-  # file depends on these particular names.
+  # Replace the endpoints and ids below with your own (updating any matching
+  # `provider` references under `models` below).
   #
   # Secrets are `${ENV_VAR}` references so this file boots with nothing but a
   # shell environment behind it — docker-compose.yml.example passes each variable
@@ -162,7 +162,8 @@ routing:
 governance:
   # The regions open to every organization without its own `allowed_regions`
   # list. A provider, MCP server or agent in any other region is refused to
-  # them (403 region_blocked) before anything is sent.
+  # them before anything is sent (403 region_blocked for models, 404
+  # not_found_error for A2A agents, unknown-target JSON-RPC error for MCP).
   open_regions: [local, eu]
   # Global per-model rate limits (req/60s), keyed by public model/alias name.
   # total = every request (counted on entry); successful = only 2xx responses.

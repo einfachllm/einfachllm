@@ -8998,6 +8998,31 @@ async fn golden(postgres: bool) {
             master.clone(),
             Some(json!({"allowed_regions": ["eu"], "clear_allowed_regions": true})),
         ),
+        case(
+            "regions-org-list-and-add-refused",
+            "PATCH",
+            "/admin/api/orgs/golden-americas",
+            master.clone(),
+            Some(json!({"allowed_regions": ["eu"], "add_allowed_regions": ["asia"]})),
+        ),
+        case(
+            "regions-org-add-merges",
+            "PATCH",
+            "/admin/api/orgs/golden-americas",
+            master.clone(),
+            Some(json!({"add_allowed_regions": ["asia"]})),
+        ),
+        case(
+            "regions-agent-key-allow-non-eu-removed",
+            "PUT",
+            "/admin/api/agents/retired-region-agent",
+            master.clone(),
+            Some(json!({
+                "org": "golden-americas",
+                "owner": "alice",
+                "key": {"allow_non_eu": true},
+            })),
+        ),
         // Spend settles after the responses above: read it once they have.
         settled(case(
             "regions-org-listing",

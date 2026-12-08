@@ -76,7 +76,7 @@ async function fixture(t, overrides = {}) {
     if (path === "/admin/session") return json({ authenticated: true, kind: "master", permissions, permission_reach: { ...Object.fromEntries(Object.keys(permissions).map(p => [p, { everything: true, teams: [], own: false }])), ...state.permissionReach } });
     if (path === "/admin/setup-status") return json({ first_run: !state.successful, master_key_configured: true });
     if (path === "/admin/api/setup") return json({ db_ok: true, db_dialect: "sqlite", schema_status: "ok", config_ok: true, master_key_configured: true, key_count: 0, version: "test", local_secrets_available: state.localSecrets, secret_storage: state.localSecrets ? "local" : null, successful_requests: state.successful });
-    if (path === "/admin/api/meta") return json({ version: "test", currency: "EUR" });
+    if (path === "/admin/api/meta") return json({ version: "test", currency: "EUR", open_regions: ["local", "eu"] });
     if (path === "/admin/api/providers") return json({ providers: state.providers, models: state.models });
     if (path.startsWith("/admin/api/providers/") && path.endsWith("/models")) return json(state.probe);
     if (path.startsWith("/admin/api/config/items/")) return json({ writable: !state.readonly, reason: state.readonly ? "kubernetes" : null, revision: String(state.revision), items: [] });
@@ -266,7 +266,7 @@ test("workspace creation resumes completed DB stages and never puts tenancy into
   assert.deepEqual(state.users[0].teams, ["personal"]);
   // A default-open region: the new workspace follows the default.
   assert.equal(state.orgs[0].allowed_regions, null);
-  assert.equal(state.reads.some(path => ["/admin/api/orgs", "/admin/api/teams", "/admin/api/users"].includes(path)), false);
+  assert.equal(state.reads.includes("/admin/api/users"), false);
 });
 
 test("setup visual baseline", { skip: process.env.SETUP_BASELINE !== "1" }, async t => {
@@ -446,9 +446,9 @@ test("a provider in a region closed by default offers to open it for the organiz
   await optIn.check();
   await page.getByRole("button", { name: "Create application key", exact: true }).click();
   await page.getByText(/Application key created/).waitFor();
-  // The org gets its own list: the default it followed, plus the region.
+  // The org atomically merges this region on the server.
   const orgPatch = state.writes.find(w => w.path === "/admin/api/orgs/local");
-  assert.deepEqual(orgPatch?.body, { allowed_regions: ["local", "eu", "north_america"] });
+  assert.deepEqual(orgPatch?.body, { add_allowed_regions: ["north_america"] });
   const keyWrite = state.writes.find(w => w.path === "/admin/keys");
   assert.equal("allow_non_eu" in keyWrite.body, false);
   assert.deepEqual(keyWrite.body.allowed_models, ["us-chat"]);

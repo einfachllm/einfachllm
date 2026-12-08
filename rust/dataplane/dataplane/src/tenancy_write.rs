@@ -883,11 +883,14 @@ struct OrgPatch {
     #[serde(default)]
     name: Option<String>,
     /// A list gives the org its own regions; `clear_allowed_regions` makes
-    /// it follow the deployment default again.
+    /// it follow the deployment default again; `add_allowed_regions`
+    /// atomically merges regions into the org's current ceiling.
     #[serde(default)]
     allowed_regions: Option<Vec<String>>,
     #[serde(default)]
     clear_allowed_regions: bool,
+    #[serde(default)]
+    add_allowed_regions: Option<Vec<String>>,
     /// A named policy attaches it; `clear_limit_policy` removes it. Naming
     /// needs global `policies:write`, like the org tool-access ceiling.
     #[serde(default)]
@@ -920,8 +923,11 @@ pub async fn patch_org(
     let Ok(body) = ctx.parse::<OrgPatch>() else {
         return invalid_body(&ctx);
     };
+    let region_ops = usize::from(body.allowed_regions.is_some())
+        + usize::from(body.clear_allowed_regions)
+        + usize::from(body.add_allowed_regions.is_some());
     if body.name.as_deref().is_some_and(str::is_empty)
-        || (body.allowed_regions.is_some() && body.clear_allowed_regions)
+        || region_ops > 1
         || (body.limit_policy.is_some() && body.clear_limit_policy)
         || (body.budget_policy.is_some() && body.clear_budget_policy)
     {
@@ -955,6 +961,18 @@ pub async fn patch_org(
         Ok(column) => column,
         Err(resp) => return resp,
     };
+    let add_regions = match body.add_allowed_regions.as_deref() {
+        Some(names) => {
+            if let Err(resp) = region_column(&ctx, names) {
+                return resp;
+            }
+            Some(
+                einfachllm_core::region::RegionSet::parse(names)
+                    .unwrap_or(einfachllm_core::region::RegionSet::EMPTY),
+            )
+        }
+        None => None,
+    };
     let config = state.current_config();
     if let Err(detail) = validate_limit_policy(&config, body.limit_policy.as_deref())
         .and_then(|()| validate_budget_policy(&config, body.budget_policy.as_deref(), "org"))
@@ -965,15 +983,15 @@ pub async fn patch_org(
         Ok(tx) => tx,
         Err(_) => return ctx.db_error(),
     };
-    match tx
-        .exists(
-            "SELECT id FROM organizations WHERE id = ?",
-            &[Val::str(&org_id)],
-        )
-        .await
-    {
-        Ok(true) => {}
-        Ok(false) => {
+    let lock = if add_regions.is_some() && tx.is_postgres() {
+        " FOR UPDATE"
+    } else {
+        ""
+    };
+    let select_sql = format!("SELECT allowed_regions FROM organizations WHERE id = ?{lock}");
+    let current_regions_col = match tx.fetch_optional(&select_sql, &[Val::str(&org_id)]).await {
+        Ok(Some(row)) => row.opt_string("allowed_regions"),
+        Ok(None) => {
             tx.rollback().await;
             return ctx.detail(
                 StatusCode::NOT_FOUND,
@@ -984,7 +1002,7 @@ pub async fn patch_org(
             tx.rollback().await;
             return ctx.db_error();
         }
-    }
+    };
     let mut sets: Vec<&str> = Vec::new();
     let mut params: Vec<Val> = Vec::new();
     if let Some(name) = &body.name {
@@ -995,6 +1013,14 @@ pub async fn patch_org(
         sets.push("allowed_regions = ?");
         params.push(Val::OptStr(None));
     } else if let Some(column) = allowed_regions {
+        sets.push("allowed_regions = ?");
+        params.push(Val::opt_str(Some(column)));
+    } else if let Some(added) = add_regions {
+        let current =
+            einfachllm_core::region::RegionCeiling::from_column(current_regions_col.as_deref())
+                .effective(config.open_region_set());
+        let merged = current.union(added);
+        let column = serde_json::json!(merged.names()).to_string();
         sets.push("allowed_regions = ?");
         params.push(Val::opt_str(Some(column)));
     }

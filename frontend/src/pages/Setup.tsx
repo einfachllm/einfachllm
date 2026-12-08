@@ -9,7 +9,6 @@ import { Button, Card, CopyButton, Field, Input, Select, Tag } from "../componen
 import { useT, type MessageKey } from "../lib/i18n";
 import { dismissSetup } from "../lib/prefs";
 import { OPENABLE_REGIONS, effectiveRegions, normalizeRegion, regionLabelKey, regionOpen } from "../lib/regions";
-import { useDefaultRegions } from "../components/RegionPicker";
 
 const STEPS: MessageKey[] = ["guided.provider", "guided.model", "guided.access", "guided.test"];
 const identifier = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
@@ -48,18 +47,14 @@ export function Setup() {
   const [providerChoice, setProviderChoice] = useState("");
   const selectedProvider = providerChoice || providers.data?.providers[0]?.id || "";
   const provider = providers.data?.providers.find(p => p.id === selectedProvider);
-  // The deployment's default open regions; an org without its own list
-  // follows them.
-  const defaultRegions = useDefaultRegions() ?? ["local", "eu"];
+  // The deployment's default open regions; keep unknown separate from loaded
+  // defaults so we never persist fallback regions if /admin/api/meta fails.
+  const metaQuery = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity, retry: false });
+  const defaultRegions = metaQuery.data?.open_regions;
+  const defaultsKnown = defaultRegions !== undefined;
   const providerRegion = normalizeRegion(provider?.region);
-  const regionClosedByDefault = !!provider && !defaultRegions.includes(providerRegion);
+  const regionClosedByDefault = !!provider && defaultsKnown && !defaultRegions.includes(providerRegion);
   const regionName = t(regionLabelKey(providerRegion));
-
-  // Tenancy is read only for a provider in a region the default leaves
-  // closed, to check whether the selected team's organization has it open;
-  // never for a default-open region or a session without tenancy:read.
-  const teamsQuery = useQuery({ queryKey: ["teams"], queryFn: api.teams, enabled: regionClosedByDefault && canTenancyRead, retry: false });
-  const orgsQuery = useQuery({ queryKey: ["orgs"], queryFn: api.orgs, enabled: regionClosedByDefault && canTenancyRead, retry: false });
 
   const [preset, setPreset] = useState<keyof typeof presets>("ollama");
   const [providerId, setProviderId] = useState("ollama");
@@ -86,6 +81,11 @@ export function Setup() {
   const [teamChoice, setTeamChoice] = useState("");
   const teamId = teamChoice || options.data?.teams[0]?.id || "";
   const owners = useQuery({ queryKey: ["key-options", teamId], queryFn: () => api.keyOptions(teamId), enabled: canKeys && !!teamId, retry: false });
+  // Read the selected team's organization whenever the session can read
+  // tenancy, even for default-open regions: an org with its own narrower
+  // allowed_regions list can still block a default-open region.
+  const teamsQuery = useQuery({ queryKey: ["teams"], queryFn: api.teams, enabled: !!provider && !!teamId && canTenancyRead, retry: false });
+  const orgsQuery = useQuery({ queryKey: ["orgs"], queryFn: api.orgs, enabled: !!provider && !!teamId && canTenancyRead, retry: false });
   const [ownerChoice, setOwnerChoice] = useState("");
   const ownerId = ownerChoice || owners.data?.users[0]?.id || "";
   const [keyName, setKeyName] = useState("first-app");
@@ -116,9 +116,12 @@ export function Setup() {
   const selectedOrg = selectedTeamRow ? orgsQuery.data?.find(o => o.id === selectedTeamRow.org_id) : undefined;
   // Unknown org (not read): assume it follows the default.
   const regionClosedForKey = !!provider && (selectedOrg
-    ? !regionOpen(providerRegion, selectedOrg.allowed_regions, defaultRegions)
+    ? (selectedOrg.allowed_regions !== null
+        ? !regionOpen(providerRegion, selectedOrg.allowed_regions, defaultRegions ?? [])
+        : defaultsKnown && !defaultRegions.includes(providerRegion))
     : regionClosedByDefault);
   const canOpenRegion = providerRegion !== "unassigned" && !!selectedOrg && canTenancyWrite;
+  const needsKnownDefaultsForMint = !defaultsKnown && (!selectedOrg || selectedOrg.allowed_regions === null);
 
   const healthy = !!checks.data?.db_ok && checks.data.config_ok && checks.data.schema_status === "ok" && !checks.isError;
   const writableProvider = healthy && canConfigure && canProviders && !!providers.data && !providers.isError && providerConfig.data?.writable === true && !providerConfig.isError;
@@ -196,6 +199,7 @@ export function Setup() {
   const createWorkspace = useMutation({
     gcTime: 0,
     mutationFn: async () => {
+      if (!defaultRegions) throw new Error(t("monitoring.loadError"));
       const id = workspaceId.trim();
       const name = workspaceName.trim() || t(workspaceType === "personal" ? "guided.personal" : "guided.team");
       const userId = `${id}-app`;
@@ -218,11 +222,11 @@ export function Setup() {
   const mintKey = useMutation({
     gcTime: 0,
     mutationFn: async () => {
-      // The org gets its own list: what it reaches now, plus this region.
+      // Atomically merge this region into the org's ceiling on the server so
+      // concurrent region changes by another administrator are preserved.
       if (openRegion && regionClosedForKey && canOpenRegion && selectedOrg) {
-        const current = effectiveRegions(selectedOrg.allowed_regions, defaultRegions);
         await api.patchOrg(selectedOrg.id, {
-          allowed_regions: effectiveRegions([...current, providerRegion], defaultRegions),
+          add_allowed_regions: [providerRegion],
         });
         await qc.invalidateQueries({ queryKey: ["orgs"] });
       }
@@ -480,7 +484,7 @@ export function Setup() {
                   <p className="text-xs text-ink-60">{t("guided.referenceHint")}</p>
                 </div>
               )}
-              {!!region && !defaultRegions.includes(region) && (
+              {!!region && defaultsKnown && !defaultRegions.includes(region) && (
                 <p className="rounded-md border border-amber-500/40 bg-amber-100 px-3 py-2 text-xs text-amber-700">
                   {t("guided.regionNotDefault", { region: t(regionLabelKey(region)) })}
                 </p>
@@ -660,6 +664,7 @@ export function Setup() {
           ) : (
             <>
               {canKeys ? <QueryStatus query={options} /> : <p className="text-sm text-ink-70">{t("guided.permission")}</p>}
+              <QueryStatus query={metaQuery} quiet />
               {!!options.data?.teams.length && (
                 <div className="space-y-4 rounded-md border border-line-soft bg-slate-50 p-4">
                   <div className="grid gap-3 sm:grid-cols-3">
@@ -710,7 +715,7 @@ export function Setup() {
                   {!created && (
                     <div>
                       <Button
-                        disabled={busy || !canKeys || options.isError || owners.isError || owners.isFetching || !options.data.teams.some(tm => tm.id === teamId) || !owners.data?.users.some(u => u.id === ownerId) || !keyName.trim() || !model}
+                        disabled={busy || !canKeys || options.isError || owners.isError || owners.isFetching || needsKnownDefaultsForMint || !options.data.teams.some(tm => tm.id === teamId) || !owners.data?.users.some(u => u.id === ownerId) || !keyName.trim() || !model}
                         onClick={() => mintKey.mutate()}
                       >
                         {t("guided.mintKey")}
@@ -752,7 +757,7 @@ export function Setup() {
                         </label>
                       )}
                       <div>
-                        <Button disabled={busy || !identifier.test(workspaceId.trim())} onClick={() => createWorkspace.mutate()}>
+                        <Button disabled={busy || !defaultsKnown || !identifier.test(workspaceId.trim())} onClick={() => createWorkspace.mutate()}>
                           {t("guided.createWorkspace")}
                         </Button>
                       </div>

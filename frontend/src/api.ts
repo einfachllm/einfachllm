@@ -1987,6 +1987,7 @@ export const api = {
       name?: string;
       allowed_regions?: string[]; // the org's own list
       clear_allowed_regions?: boolean; // follow the default again
+      add_allowed_regions?: string[]; // atomically merge regions into the org's ceiling
       budget_policy?: string;
       clear_budget_policy?: boolean;
       limit_policy?: string;

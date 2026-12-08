@@ -86,6 +86,10 @@ impl RegionSet {
         RegionSet(self.0 & other.0)
     }
 
+    pub fn union(self, other: RegionSet) -> RegionSet {
+        RegionSet(self.0 | other.0)
+    }
+
     /// The names in this set, in display order.
     pub fn names(self) -> Vec<&'static str> {
         OPENABLE

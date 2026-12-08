@@ -666,8 +666,7 @@ teams:
   group every team is granted); a **team-specific** model = a group granted to
   select teams; an **experimental** model = a group granted only to opt-in teams.
 - This composes with the per-key allowlist as a two-layer gate: the team grant
-  is the ceiling, a key's `allowed_models` narrows within it — the same
-  ceiling/narrowing pattern as the region ceiling (org → key). A request for
+  is the ceiling, and a key's `allowed_models` narrows within it. A request for
   a model the team isn't granted returns **403** `model_not_allowed`, and
   `/v1/models` lists only what the team (∩ key) may use.
 
@@ -711,7 +710,7 @@ The org → team → user structure, imported into Postgres on first boot. Keys
 | --- | --- | --- | --- |
 | `id` | str | required | Unique. |
 | `name` | str | required | |
-| `allowed_regions` | list \| null | `null` | **Org ceiling**: the regions (`local` \| `eu` \| `north_america` \| `south_america` \| `asia` \| `oceania` \| `africa`) its providers, MCP servers and agents may run in, replacing `governance.open_regions` for everyone in the org. `null` follows that default. A key or team cannot widen it. The retired `allow_non_eu: true` seeds every region. |
+| `allowed_regions` | list \| null | `null` | **Org ceiling**: the regions (`local` \| `eu` \| `north_america` \| `south_america` \| `asia` \| `oceania` \| `africa`) its providers, MCP servers and agents may run in, replacing `governance.open_regions` for everyone in the org. `null` follows that default unless the retired `allow_non_eu: true` is also set (which seeds every region); an explicit `allowed_regions` list takes precedence over `allow_non_eu`. A key or team cannot widen it. |
 | `limit_policy` | string \| null | `null` | Rate policy (Policies page) applied at the **org** scope. |
 | `budget_policy` | string \| null | `null` | Budget policy (Policies page): the org's money windows, in `runtime.currency`. `null` = unlimited. The retired `budget_limit` is refused with a message naming this field. |
 
@@ -1518,8 +1517,10 @@ region it runs in: `local` (your own servers) or a continent (`eu`,
 reach it only when that region is **open to the caller's organization**: the
 org's own `allowed_regions` list if it has one, otherwise the deployment-wide
 `governance.open_regions` (default `[local, eu]`, editable on the Settings
-page). Targets in a closed region are dropped; if nothing eligible remains the
-request is refused with 403 `region_blocked` and no upstream call is made.
+page). Targets in a closed region are dropped and no upstream call is made: for
+model routing, if nothing eligible remains the request is refused with 403
+`region_blocked`; A2A agents in a closed region return 404 `not_found_error`,
+and MCP servers return an unknown-target JSON-RPC error.
 `unassigned` (also what a legacy `other` becomes) is never open. There is no
 per-key or per-model switch: the retired `allow_non_eu` field is refused with
 a 422 on the admin API and ignored in a seed alias policy.

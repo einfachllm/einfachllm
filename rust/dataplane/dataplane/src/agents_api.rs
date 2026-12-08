@@ -152,7 +152,9 @@ pub async fn put_agent(
             "provisioning an agent requires global tenancy:write and keys:write",
         );
     }
-    if let Some(resp) = crate::admin_write::removed_region_field(&ctx) {
+    if let Some(resp) = crate::admin_write::removed_region_field(&ctx)
+        .or_else(|| crate::admin_write::removed_nested_region_field(&ctx, "key"))
+    {
         return resp;
     }
     let Ok(body) = ctx.parse::<AgentPut>() else {
