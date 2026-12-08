@@ -169,7 +169,7 @@ pub fn table() -> Vec<Route> {
         route!("/admin/app/assets/{file}", Access::Public("admin SPA build assets"), get => spa::assets),
         route!("/admin/app/{*path}", Access::Public("admin SPA shell: static files, every API call it makes is gated"), get => spa::shell),
         route!("/admin/setup-status", Access::Public("login-page bootstrap flags: which sign-in methods are on"), get => setup_api::setup_status),
-        route!("/admin/public/models", Access::Public("login-page model catalog, off unless settings.login_model_catalog"), get => setup_api::public_models),
+        route!("/admin/public/models", Access::Public("login-page model catalog, off unless settings.login_model_catalog; provider ids only with settings.login_show_providers"), get => setup_api::public_models),
         route!("/admin/api/setup", Access::Permission, get => setup_api::setup_checks),
         route!("/admin/api/setup/provider", Access::Permission, post => config_api::setup_provider),
         route!("/admin/ui", Access::Public("legacy redirect to the SPA"), get => admin_api::admin_ui_redirect),
