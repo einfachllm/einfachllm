@@ -76,6 +76,8 @@ Metrics (attributes: `model`, `provider`, `protocol`, `team`, `status`):
 | `einfachllm_cached_tokens_total` | counter |
 | `einfachllm_response_cache_total` (`model`, `result`: `hit`/`miss`/`stored`) | counter — the gateway's own response cache ([response-cache.md](response-cache.md)) |
 | `einfachllm_response_cache_saved_tokens_total` / `einfachllm_response_cache_saved_cost_total` (`model`) | counter — tokens and cost not spent again thanks to cache hits |
+| `einfachllm_response_cache_l1_total` (`result`: `hit`/`miss`/`fill`/`stale`) | counter — the per-pod L1 in front of the response-cache table ([response-cache.md](response-cache.md)) |
+| `einfachllm_response_cache_l1_entries` / `einfachllm_response_cache_l1_bytes` / `einfachllm_response_cache_l1_enabled` | gauge — answers and bytes the L1 holds; `enabled` is `0` while a PostgreSQL pod's peer listener is not subscribed |
 | `einfachllm_cost_total` | counter (billed cost, in `runtime.currency` — default EUR) |
 | `einfachllm_request_duration_seconds` | histogram (buckets up to 600 s — sized for LLM latencies) |
 | `einfachllm_ttft_seconds` | histogram (streaming only: time to first token; buckets up to 60 s) |
@@ -87,7 +89,7 @@ Metrics (attributes: `model`, `provider`, `protocol`, `team`, `status`):
 | `einfachllm_stranded_spend` | gauge — billed cost (in `runtime.currency`, default EUR) counted against the lifetime budgets that no `usage_logs` row will ever carry: a flush that failed permanently, or an event a full or closed queue dropped before any flush saw it. Non-zero means the ledger and the budgets have diverged on this pod. These causes also bump `einfachllm_sink_dropped_total{sink="usage"}` (which does not tell them apart); queue failures additionally log at every power of two |
 | `einfachllm_budget_spend_cache_total` (`result`: `hit`/`miss`/`coalesced`/`stale_fallback`/`unread`) | counter — per-pod budget spend cache lookups (`runtime.caches.budget_spend_ttl_seconds`): fresh cache hits, DB-fetched misses, singleflight-coalesced waiters, stale D8 fallbacks (including error-cooldown hits), and unread DB failures judged on local spend alone |
 
-The two response-cache rows and the last four rows are **Prometheus-only**:
+The four response-cache rows and the last four rows are **Prometheus-only**:
 the OTLP exporter defines ten instruments (`dataplane/src/otel.rs`) and
 neither the response-cache counters, the sink series,
 `einfachllm_stranded_spend` nor `einfachllm_budget_spend_cache_total` is among

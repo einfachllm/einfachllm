@@ -827,6 +827,35 @@ async fn wait_health(client: &reqwest::Client, base: &str) {
     }
 }
 
+/// On PostgreSQL the response-cache L1 starts disabled until the background
+/// `LISTEN` task has subscribed. Wait for it before the first `/metrics`
+/// scrape so the golden assertion on `einfachllm_response_cache_l1_enabled 1`
+/// does not race startup.
+async fn wait_l1_listener(client: &reqwest::Client, base: &str) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Ok(resp) = client
+            .get(format!("{base}/metrics"))
+            .bearer_auth("bench-scrape")
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(body) = resp.text().await {
+                    if body.contains("einfachllm_response_cache_l1_enabled 1") {
+                        return;
+                    }
+                }
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the PostgreSQL peer listener did not subscribe in time"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 async fn mint(client: &reqwest::Client, base: &str, body: Value) -> Value {
     let resp = client
         .post(format!("{base}/admin/keys"))
@@ -8153,6 +8182,9 @@ async fn golden(postgres: bool) {
         .build()
         .expect("client");
     wait_health(&client, &server.base).await;
+    if postgres {
+        wait_l1_listener(&client, &server.base).await;
+    }
 
     // Keys in every state the cases need. The secrets never reach the
     // recording (they are scrubbed), only the behaviour they unlock.
