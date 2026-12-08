@@ -222,6 +222,10 @@ pub struct AppState {
     /// without a master key, and then nothing is cached — stored answers are
     /// never kept in the clear.
     pub response_cache: Option<Arc<einfachllm_core::response_cache::Cipher>>,
+    /// The bounded process-local cache of decrypted answers in front of the
+    /// `response_cache` table (`ResponseCacheL1`): every lookup and write
+    /// passes through it, and purges reach it on every pod.
+    pub response_cache_l1: Arc<einfachllm_core::response_cache::ResponseCacheL1>,
     /// The SIEM forwarder, when configured — owned here alongside the audit
     /// sink that feeds it, so `/metrics` and `/health/ready` can report it.
     pub siem: Option<Arc<einfachllm_core::siem::Siem>>,
@@ -4012,8 +4016,9 @@ pub async fn chat_completions(
             .response_cache
             .as_ref()
             .expect("a plan needs the cipher");
-        match einfachllm_core::response_cache::lookup(
+        match einfachllm_core::response_cache::lookup_with_l1(
             &state.db,
+            Some(&state.response_cache_l1),
             cipher,
             &plan.scope,
             &plan.key,
@@ -4242,8 +4247,9 @@ async fn store_cached(
     let Some(cipher) = state.response_cache.as_ref() else {
         return;
     };
-    match einfachllm_core::response_cache::store(
+    match einfachllm_core::response_cache::store_with_l1(
         &state.db,
+        Some(&state.response_cache_l1),
         cipher,
         &plan.scope,
         model,
@@ -6776,6 +6782,9 @@ pub async fn metrics(State(state): State<Arc<AppState>>, headers: HeaderMap) -> 
     state
         .metrics
         .set_budget_spend_cache_stats(state.spend_cache.stats());
+    state
+        .metrics
+        .set_response_cache_l1_stats(state.response_cache_l1.stats());
     let (depth, dropped) = state.audit.sink_stats();
     state
         .metrics
