@@ -676,9 +676,10 @@ pub async fn list_providers(State(state): State<Arc<AppState>>, headers: HeaderM
     )
 }
 
-/// `GET /admin/api/meta` — gateway version + the display currency. Any
-/// authenticated principal may read it (the gateway gates it with
-/// `current_principal`, not `require_permission`).
+/// `GET /admin/api/meta` — gateway version, the display currency and the
+/// deployment's default open regions. Any authenticated principal may read
+/// it (the gateway gates it with `current_principal`, not
+/// `require_permission`).
 pub async fn meta(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     let request_id = request_id(&headers);
     let admin = AdminConfig::from_snapshot(state.master_key.clone(), &state.current_config());
@@ -705,6 +706,9 @@ pub async fn meta(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Res
             // The configured attribution header, so the by-session empty state
             // names the real one instead of hardcoding the default.
             "session_header": config.session_header,
+            // The regions open to every org that has no list of its own,
+            // so the forms can say what "follows the default" means.
+            "open_regions": config.open_regions,
             // The workload issuers a key can be bound to, by id only: what
             // the key form offers next to a secret.
             "workload_issuers": config

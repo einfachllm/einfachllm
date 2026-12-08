@@ -8,6 +8,8 @@ import { QueryStatus } from "../components/QueryStatus";
 import { Button, Card, CopyButton, Field, Input, Select, Tag } from "../components/ui";
 import { useT, type MessageKey } from "../lib/i18n";
 import { dismissSetup } from "../lib/prefs";
+import { OPENABLE_REGIONS, effectiveRegions, normalizeRegion, regionLabelKey, regionOpen } from "../lib/regions";
+import { useDefaultRegions } from "../components/RegionPicker";
 
 const STEPS: MessageKey[] = ["guided.provider", "guided.model", "guided.access", "guided.test"];
 const identifier = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
@@ -46,13 +48,18 @@ export function Setup() {
   const [providerChoice, setProviderChoice] = useState("");
   const selectedProvider = providerChoice || providers.data?.providers[0]?.id || "";
   const provider = providers.data?.providers.find(p => p.id === selectedProvider);
-  const isNonEuProvider = provider?.region === "other";
+  // The deployment's default open regions; an org without its own list
+  // follows them.
+  const defaultRegions = useDefaultRegions() ?? ["local", "eu"];
+  const providerRegion = normalizeRegion(provider?.region);
+  const regionClosedByDefault = !!provider && !defaultRegions.includes(providerRegion);
+  const regionName = t(regionLabelKey(providerRegion));
 
-  // Only read tenancy metadata when needed to check whether the selected team's
-  // organization currently blocks non-EU traffic; never required for EU/local
-  // flows or sessions without tenancy:read.
-  const teamsQuery = useQuery({ queryKey: ["teams"], queryFn: api.teams, enabled: isNonEuProvider && canTenancyRead, retry: false });
-  const orgsQuery = useQuery({ queryKey: ["orgs"], queryFn: api.orgs, enabled: isNonEuProvider && canTenancyRead, retry: false });
+  // Tenancy is read only for a provider in a region the default leaves
+  // closed, to check whether the selected team's organization has it open;
+  // never for a default-open region or a session without tenancy:read.
+  const teamsQuery = useQuery({ queryKey: ["teams"], queryFn: api.teams, enabled: regionClosedByDefault && canTenancyRead, retry: false });
+  const orgsQuery = useQuery({ queryKey: ["orgs"], queryFn: api.orgs, enabled: regionClosedByDefault && canTenancyRead, retry: false });
 
   const [preset, setPreset] = useState<keyof typeof presets>("ollama");
   const [providerId, setProviderId] = useState("ollama");
@@ -82,7 +89,8 @@ export function Setup() {
   const [ownerChoice, setOwnerChoice] = useState("");
   const ownerId = ownerChoice || owners.data?.users[0]?.id || "";
   const [keyName, setKeyName] = useState("first-app");
-  const [allowNonEu, setAllowNonEu] = useState(false);
+  // Open the provider's region on the key's organization before minting.
+  const [openRegion, setOpenRegion] = useState(false);
   const [created, setCreated] = useState<CreatedKey | null>(null);
   const [useExistingKey, setUseExistingKey] = useState(false);
   const [existingKey, setExistingKey] = useState("");
@@ -92,23 +100,25 @@ export function Setup() {
   const [workspaceType, setWorkspaceType] = useState("personal");
   const [workspaceId, setWorkspaceId] = useState("personal");
   const [workspaceName, setWorkspaceName] = useState("");
-  const [workspaceAllowNonEu, setWorkspaceAllowNonEu] = useState(false);
+  const [workspaceOpenRegion, setWorkspaceOpenRegion] = useState(false);
   const [workspaceProgress, setWorkspaceProgress] = useState({ org: false, team: false, user: false });
   const workspaceStarted = Object.values(workspaceProgress).some(Boolean);
   const requestController = useRef<AbortController | null>(null);
   useEffect(() => () => requestController.current?.abort(), []);
 
-  // Reset explicit non-EU opt-ins when switching away from a non-EU provider or team.
+  // Reset the explicit opt-ins when switching provider or team.
   useEffect(() => {
-    setAllowNonEu(false);
-    setWorkspaceAllowNonEu(false);
+    setOpenRegion(false);
+    setWorkspaceOpenRegion(false);
   }, [selectedProvider, teamId]);
 
-  const keyReach = session.data?.permission_reach?.["keys:write"];
-  const canAllowNonEuKey = !!keyReach && (keyReach.everything || keyReach.teams.includes(teamId));
   const selectedTeamRow = teamsQuery.data?.find(tm => tm.id === teamId);
   const selectedOrg = selectedTeamRow ? orgsQuery.data?.find(o => o.id === selectedTeamRow.org_id) : undefined;
-  const orgNeedsNonEu = isNonEuProvider && !!selectedOrg && !selectedOrg.allow_non_eu;
+  // Unknown org (not read): assume it follows the default.
+  const regionClosedForKey = !!provider && (selectedOrg
+    ? !regionOpen(providerRegion, selectedOrg.allowed_regions, defaultRegions)
+    : regionClosedByDefault);
+  const canOpenRegion = providerRegion !== "unassigned" && !!selectedOrg && canTenancyWrite;
 
   const healthy = !!checks.data?.db_ok && checks.data.config_ok && checks.data.schema_status === "ok" && !checks.isError;
   const writableProvider = healthy && canConfigure && canProviders && !!providers.data && !providers.isError && providerConfig.data?.writable === true && !providerConfig.isError;
@@ -189,16 +199,16 @@ export function Setup() {
       const id = workspaceId.trim();
       const name = workspaceName.trim() || t(workspaceType === "personal" ? "guided.personal" : "guided.team");
       const userId = `${id}-app`;
-      const allowOrgNonEu = isNonEuProvider && workspaceAllowNonEu;
+      const openForWorkspace = regionClosedByDefault && providerRegion !== "unassigned" && workspaceOpenRegion;
+      const allowed_regions = openForWorkspace ? effectiveRegions([...defaultRegions, providerRegion], defaultRegions) : null;
       // Create-only endpoints enforce uniqueness without a read grant. Resume
       // only confirmed writes from this attempt; a 409 never adopts a resource.
-      if (!workspaceProgress.org) { await api.createOrg({ id, name, allow_non_eu: allowOrgNonEu }); setWorkspaceProgress(p => ({ ...p, org: true })); }
+      if (!workspaceProgress.org) { await api.createOrg({ id, name, allowed_regions }); setWorkspaceProgress(p => ({ ...p, org: true })); }
       if (!workspaceProgress.team) { await api.createTeam({ id, name, org: id }); setWorkspaceProgress(p => ({ ...p, team: true })); }
       if (!workspaceProgress.user) { await api.createUser({ id: userId, org: id, type: "service", teams: { [id]: null } }); setWorkspaceProgress(p => ({ ...p, user: true })); }
       await qc.invalidateQueries({ queryKey: ["key-options"] });
       setTeamChoice(id);
       setOwnerChoice(userId);
-      if (allowOrgNonEu) setAllowNonEu(true);
       await qc.invalidateQueries({ queryKey: ["teams"] });
       await qc.invalidateQueries({ queryKey: ["users"] });
       await qc.invalidateQueries({ queryKey: ["orgs"] });
@@ -208,9 +218,12 @@ export function Setup() {
   const mintKey = useMutation({
     gcTime: 0,
     mutationFn: async () => {
-      const allowKeyNonEu = isNonEuProvider && canAllowNonEuKey && allowNonEu;
-      if (allowKeyNonEu && orgNeedsNonEu && selectedOrg && canTenancyWrite) {
-        await api.patchOrg(selectedOrg.id, { allow_non_eu: true });
+      // The org gets its own list: what it reaches now, plus this region.
+      if (openRegion && regionClosedForKey && canOpenRegion && selectedOrg) {
+        const current = effectiveRegions(selectedOrg.allowed_regions, defaultRegions);
+        await api.patchOrg(selectedOrg.id, {
+          allowed_regions: effectiveRegions([...current, providerRegion], defaultRegions),
+        });
         await qc.invalidateQueries({ queryKey: ["orgs"] });
       }
       const key = await api.createKey({
@@ -218,7 +231,6 @@ export function Setup() {
         user_id: ownerId,
         name: keyName.trim(),
         allowed_models: [selectedModel],
-        allow_non_eu: allowKeyNonEu,
       });
       // Do not retain the one-time secret in React Query's mutation cache.
       setCreated(key);
@@ -349,8 +361,8 @@ export function Setup() {
             </span>
             <span className="flex flex-wrap items-center gap-1.5">
               {step > 0 && provider && (
-                <Tag color={isNonEuProvider ? "accent2" : "accent"}>
-                  {provider.id} · {provider.region}
+                <Tag color={regionClosedByDefault ? "accent2" : "accent"}>
+                  {provider.id} · {regionName}
                 </Tag>
               )}
               {step > 1 && model && <Tag color="neutral">{model.name}</Tag>}
@@ -432,9 +444,7 @@ export function Setup() {
                 <Field label={t("guided.region")}>
                   <Select value={region} disabled={busy || !!savedProvider} onChange={e => setRegion(e.target.value)}>
                     <option value="">{t("common.select")}</option>
-                    <option value="local">Local</option>
-                    <option value="eu">EU</option>
-                    <option value="other">{t("guided.otherRegion")}</option>
+                    {OPENABLE_REGIONS.map(r => <option key={r} value={r}>{t(regionLabelKey(r))}</option>)}
                   </Select>
                 </Field>
               </div>
@@ -470,9 +480,9 @@ export function Setup() {
                   <p className="text-xs text-ink-60">{t("guided.referenceHint")}</p>
                 </div>
               )}
-              {region === "other" && (
+              {!!region && !defaultRegions.includes(region) && (
                 <p className="rounded-md border border-amber-500/40 bg-amber-100 px-3 py-2 text-xs text-amber-700">
-                  {t("guided.noWiden")}
+                  {t("guided.regionNotDefault", { region: t(regionLabelKey(region)) })}
                 </p>
               )}
               {!!savedProvider && <p role="status" className="text-sm text-ink-70">{t("guided.savedReload")}</p>}
@@ -670,30 +680,28 @@ export function Setup() {
                     </Field>
                   </div>
 
-                  {isNonEuProvider && !created && (
+                  {regionClosedForKey && !created && (
                     <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-100 p-3 text-sm text-amber-700">
                       <div className="flex items-center gap-2 font-medium">
-                        <Tag color="accent2">{t("guided.nonEuTitle")}</Tag>
+                        <Tag color="accent2">{t("guided.regionTitle", { region: regionName })}</Tag>
                       </div>
-                      <p className="text-xs">{t("guided.nonEuHint")}</p>
-                      {!canAllowNonEuKey ? (
-                        <p className="text-xs font-medium">{t("guided.nonEuSelfService")}</p>
-                      ) : orgNeedsNonEu && !canTenancyWrite ? (
-                        <p className="text-xs font-medium">{t("guided.nonEuOrgBlocked", { org: selectedOrg?.name ?? selectedOrg?.id ?? "" })}</p>
+                      <p className="text-xs">{t("guided.regionHint")}</p>
+                      {providerRegion === "unassigned" ? (
+                        <p className="text-xs font-medium">{t("guided.regionUnassigned")}</p>
+                      ) : !canOpenRegion ? (
+                        <p className="text-xs font-medium">
+                          {t("guided.regionOrgBlocked", { org: selectedOrg?.name ?? selectedOrg?.id ?? t("guided.regionTheOrg"), region: regionName })}
+                        </p>
                       ) : (
                         <label className="flex items-start gap-2 pt-0.5 text-sm font-medium text-slate-900">
                           <input
                             type="checkbox"
                             className="mt-0.5"
-                            checked={allowNonEu}
+                            checked={openRegion}
                             disabled={locked || busy}
-                            onChange={e => setAllowNonEu(e.target.checked)}
+                            onChange={e => setOpenRegion(e.target.checked)}
                           />
-                          <span>
-                            {orgNeedsNonEu && selectedOrg
-                              ? t("guided.nonEuKeyAndOrg", { org: selectedOrg.name })
-                              : t("guided.nonEuKeyOnly")}
-                          </span>
+                          <span>{t("guided.regionOpenForOrg", { org: selectedOrg?.name ?? "", region: regionName })}</span>
                         </label>
                       )}
                     </div>
@@ -731,16 +739,16 @@ export function Setup() {
                           <Input value={workspaceName} maxLength={128} disabled={busy || workspaceStarted} onChange={e => setWorkspaceName(e.target.value)} />
                         </Field>
                       </div>
-                      {isNonEuProvider && (
+                      {regionClosedByDefault && providerRegion !== "unassigned" && (
                         <label className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-100 p-3 text-sm text-slate-900">
                           <input
                             type="checkbox"
                             className="mt-0.5"
-                            checked={workspaceAllowNonEu}
+                            checked={workspaceOpenRegion}
                             disabled={busy || workspaceStarted}
-                            onChange={e => setWorkspaceAllowNonEu(e.target.checked)}
+                            onChange={e => setWorkspaceOpenRegion(e.target.checked)}
                           />
-                          <span>{t("guided.nonEuWorkspace")}</span>
+                          <span>{t("guided.regionOpenForWorkspace", { region: regionName })}</span>
                         </label>
                       )}
                       <div>

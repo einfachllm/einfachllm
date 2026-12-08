@@ -5,11 +5,12 @@ import { useT } from "../lib/i18n";
 // Requests leave clients on the left and pass two gates, in the order the
 // gateway admits them (proxy.rs, mcp.rs). The access gate before the gateway —
 // the sign-in card itself — decides from who asks and what they ask for,
-// never the content: model or MCP tool allowlist, the EU region, rate limits,
+// never the content: model or MCP tool allowlist, the open regions, rate limits,
 // budgets; a refusal goes straight back to the client. The guardrail gate
 // behind it, before the outside world, inspects content: PII is masked, an
 // injection is stopped. What passes reaches an open-weights model, an MCP
-// server or an A2A agent chain; the non-EU route stays dashed and unused.
+// server or an A2A agent chain; the route to a closed region stays dashed
+// and unused.
 // Every request is answered on the return lane (the lower arc of each wire),
 // and the answer coming in from outside crosses the guardrail gate before the
 // gateway hands it to the client: an agent's A2A result and an MCP tool
