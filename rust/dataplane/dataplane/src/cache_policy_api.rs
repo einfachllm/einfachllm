@@ -278,10 +278,10 @@ pub async fn purge_team_cache(
         Ok(removed) => removed,
         Err(_) => return abort(tx, ctx.db_error()).await,
     };
-    if tx.commit().await.is_err() {
-        return ctx.db_error();
+    let purge = response_cache::L1Purge::Team(team_id.clone());
+    if let Err(resp) = commit_purge(&state, &ctx, tx, purge, &team_id, &team_id).await {
+        return resp;
     }
-    ctx.audit(&state, "response_cache.purge", &team_id, Some(&team_id));
     ctx.json(json!({"id": team_id, "removed": removed}))
 }
 
@@ -307,9 +307,57 @@ pub async fn purge_key_cache(
         Ok(removed) => removed,
         Err(_) => return abort(tx, ctx.db_error()).await,
     };
-    if tx.commit().await.is_err() {
-        return ctx.db_error();
+    let purge = response_cache::L1Purge::Key {
+        team_id: team_id.clone(),
+        lineage_id: lineage,
+    };
+    if let Err(resp) = commit_purge(&state, &ctx, tx, purge, &key_id, &team_id).await {
+        return resp;
     }
-    ctx.audit(&state, "response_cache.purge", &key_id, Some(&team_id));
     ctx.json(json!({"id": key_id, "removed": removed}))
+}
+
+/// Queue a purge's `response_cache.purge` event inside the transaction that
+/// deleted the rows — `pg_notify` delivers on commit, so the peer pods evict
+/// their L1 exactly when the rows go away — then commit, purge this pod's L1,
+/// and record the audit event in a task a client disconnect cannot cancel.
+async fn commit_purge(
+    state: &Arc<AppState>,
+    ctx: &WriteCtx,
+    mut tx: dbx::Tx,
+    purge: response_cache::L1Purge,
+    target: &str,
+    team_id: &str,
+) -> Result<(), Response> {
+    let payload = purge.payload();
+    if events::notify(&mut tx, events::RESPONSE_CACHE_PURGE, Some(&payload))
+        .await
+        .is_err()
+    {
+        return Err(abort(tx, ctx.db_error()).await);
+    }
+    let state = Arc::clone(state);
+    let actor = ctx.principal.actor();
+    let request_id = ctx.request_id.clone();
+    let target = target.to_owned();
+    let team_id = team_id.to_owned();
+    let task = tokio::spawn(async move {
+        tx.commit().await?;
+        purge.apply(&state.response_cache_l1);
+        state.audit.record(einfachllm_core::audit::AuditEvent {
+            status: "success",
+            actor,
+            action: "response_cache.purge".to_owned(),
+            target,
+            request_id,
+            team_id: Some(team_id),
+        });
+        Ok::<(), sqlx::Error>(())
+    });
+    match task.await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(_)) => Err(ctx.db_error()),
+        Err(err) if err.is_panic() => std::panic::resume_unwind(err.into_panic()),
+        Err(_) => Err(ctx.db_error()),
+    }
 }
