@@ -1269,6 +1269,10 @@ export const en = {
   "mcpDetail.onToolChange": "On tool change",
   "mcpDetail.toolsSection": "Tool catalog",
   "mcpForm.fromTemplate": "From template:",
+  "mcpForm.section.connection": "Connection & authentication",
+  "mcpForm.advanced": "Governance, pricing & rules",
+  "mcpForm.advancedSummary": "{newTools} · {pricing} · {rules} arg rules",
+  "mcpForm.cancel": "Cancel",
   "mcp.templates.title": "Popular MCP templates",
   "mcp.templates.hint": "Click a template to prefill the form — nothing is saved or probed until you confirm.",
 

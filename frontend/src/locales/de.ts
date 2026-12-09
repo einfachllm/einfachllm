@@ -1284,6 +1284,10 @@ export const de: Record<MessageKey, string> = {
   "mcpDetail.onToolChange": "Bei Tool-Änderung",
   "mcpDetail.toolsSection": "Tool-Katalog",
   "mcpForm.fromTemplate": "Aus Vorlage:",
+  "mcpForm.section.connection": "Verbindung & Authentifizierung",
+  "mcpForm.advanced": "Governance, Preise & Regeln",
+  "mcpForm.advancedSummary": "{newTools} · {pricing} · {rules} Argument-Regeln",
+  "mcpForm.cancel": "Abbrechen",
   "mcp.templates.title": "Beliebte MCP-Vorlagen",
   "mcp.templates.hint": "Vorlage anklicken, um das Formular vorauszufüllen — nichts wird gespeichert oder geprüft, bevor du bestätigst.",
 

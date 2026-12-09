@@ -253,6 +253,7 @@ test("an MCP server added on the page is stored with a local bearer and publishe
   await page.getByLabel("MCP endpoint URL (Streamable HTTP)").fill("https://docs.example.eu/mcp");
   await page.getByLabel("upstream auth").selectOption("api_key");
   await page.getByLabel("bearer token", { exact: true }).fill("plain-token");
+  await page.getByRole("button", { name: /Governance, pricing & rules/ }).click();
   await page.getByLabel("allowed tools").fill("search, fetch");
   await page.getByRole("button", { name: "Save and apply" }).click();
   await page.getByRole("link", { name: /docs\.example\.eu/ }).waitFor();
