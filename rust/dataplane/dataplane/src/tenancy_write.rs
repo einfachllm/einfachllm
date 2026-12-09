@@ -777,6 +777,49 @@ fn region_column(ctx: &WriteCtx, names: &[String]) -> Result<String, Response> {
     })
 }
 
+/// Read the active published `governance.open_regions` directly from the
+/// metadata store inside the caller's transaction so multi-replica org region
+/// merges never inherit stale in-memory defaults. Returns `Ok(None)` only
+/// when the metadata store has not been initialized yet.
+async fn published_open_regions(
+    tx: &mut dbx::Tx,
+) -> Result<Option<einfachllm_core::region::RegionSet>, sqlx::Error> {
+    let row = tx
+        .fetch_optional(
+            "SELECT ms.attributes \
+             FROM metadata_state st \
+             LEFT JOIN metadata_sections ms \
+               ON ms.version = st.active_version AND ms.name = 'governance' \
+             WHERE st.id = 1",
+            &[],
+        )
+        .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let default_set =
+        einfachllm_core::region::RegionSet::parse(einfachllm_core::region::DEFAULT_OPEN)
+            .unwrap_or(einfachllm_core::region::RegionSet::EMPTY);
+    let Some(raw) = row.opt_string("attributes") else {
+        return Ok(Some(default_set));
+    };
+    let Ok(doc) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Ok(Some(default_set));
+    };
+    let Some(list) = doc
+        .get("open_regions")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Ok(Some(default_set));
+    };
+    let names: Option<Vec<&str>> = list.iter().map(serde_json::Value::as_str).collect();
+    Ok(Some(
+        names
+            .and_then(|n| einfachllm_core::region::RegionSet::parse(&n))
+            .unwrap_or(default_set),
+    ))
+}
+
 /// `POST /admin/api/orgs`.
 pub async fn create_org(State(state): State<Arc<AppState>>, req: Request) -> Response {
     let ctx = match open(&state, req, Permission::TenancyWrite).await {
@@ -1016,9 +1059,21 @@ pub async fn patch_org(
         sets.push("allowed_regions = ?");
         params.push(Val::opt_str(Some(column)));
     } else if let Some(added) = add_regions {
+        let defaults = if current_regions_col.is_none() {
+            match published_open_regions(&mut tx).await {
+                Ok(Some(set)) => set,
+                Ok(None) => state.current_config().open_region_set(),
+                Err(_) => {
+                    tx.rollback().await;
+                    return ctx.db_error();
+                }
+            }
+        } else {
+            einfachllm_core::region::RegionSet::EMPTY
+        };
         let current =
             einfachllm_core::region::RegionCeiling::from_column(current_regions_col.as_deref())
-                .effective(state.current_config().open_region_set());
+                .effective(defaults);
         let merged = current.union(added);
         let column = serde_json::json!(merged.names()).to_string();
         sets.push("allowed_regions = ?");
