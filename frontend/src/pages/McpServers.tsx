@@ -333,13 +333,15 @@ export function McpServers() {
                         </div>
                       </td>
                       <td className="whitespace-nowrap py-1.5 text-right">
-                        <button
-                          type="button"
-                          className="text-xs text-accent hover:underline"
-                          onClick={() => setToolsFor(toolsFor === s.id ? null : s.id)}
-                        >
-                          {t("mcp.tools.tab")} {toolsFor === s.id ? "▾" : "▸"}
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="text-xs text-accent hover:underline"
+                            onClick={() => setToolsFor(toolsFor === s.id ? null : s.id)}
+                          >
+                            {t("mcp.tools.tab")} {toolsFor === s.id ? "▾" : "▸"}
+                          </button>
+                        )}
                         {s.auth_mode === "oauth_authorization_code" && (
                           <span className="ml-2 inline-flex gap-2">
                             <button

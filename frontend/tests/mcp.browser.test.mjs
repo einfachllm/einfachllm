@@ -454,6 +454,12 @@ test("popular MCP templates prefill the form without writing until saved", async
     "https://api.githubcopilot.com/mcp/",
   );
   assert.equal(await page.getByLabel("upstream auth").inputValue(), "api_key");
+  // Entering a bearer for GitHub and switching to Stripe must clear the bearer.
+  await page.getByLabel("bearer token", { exact: true }).fill("ghp-secret-token");
+  await page.getByRole("button", { name: "Stripe", exact: true }).click();
+  assert.equal(await page.getByLabel("id", { exact: true }).inputValue(), "stripe");
+  assert.equal(await page.getByLabel("bearer token", { exact: true }).inputValue(), "");
+  assert.equal(await page.getByRole("button", { name: "Save and apply" }).isDisabled(), true);
   // Switching to another template from the form's chip bar updates the draft.
   await page.getByRole("button", { name: "Self-hosted MCP", exact: true }).click();
   assert.equal(await page.getByLabel("id", { exact: true }).inputValue(), "internal-mcp");

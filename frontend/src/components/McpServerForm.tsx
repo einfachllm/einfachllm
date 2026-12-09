@@ -211,6 +211,14 @@ export function McpServerForm({
       region: tpl.region,
       base_url: tpl.base_url,
       authMode: tpl.authMode,
+      api_key: "",
+      stored_ref: "",
+      token_url: "",
+      client_id: "",
+      client_secret: "",
+      scope: "",
+      authorization_url: "",
+      redirect_url: "",
     });
   };
   const credentialMode = localAvailable ? draft.credentialMode : "reference";

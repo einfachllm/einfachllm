@@ -274,10 +274,12 @@ export function McpServerDetail() {
         </Card>
       </div>
 
-      <Card>
-        <h3 className="mb-3 text-sm font-semibold">{t("mcpDetail.toolsSection")}</h3>
-        <McpToolsPanel serverId={s.id} canEdit={canEdit} embedded={false} />
-      </Card>
+      {canEdit && (
+        <Card>
+          <h3 className="mb-3 text-sm font-semibold">{t("mcpDetail.toolsSection")}</h3>
+          <McpToolsPanel serverId={s.id} canEdit={canEdit} embedded={false} />
+        </Card>
+      )}
     </div>
   );
 }
