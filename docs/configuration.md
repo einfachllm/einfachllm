@@ -983,7 +983,7 @@ mapping).
 | `runtime.http.max_connections` | int ≥ 1 | `1000` | Accepted for compatibility; no effect (concurrency is bounded per provider via `max_concurrency`). Still flagged restart-required on reload. |
 | `runtime.http.max_keepalive_connections` | int ≥ 0 | `100` | Idle upstream connections kept open for reuse across requests. Restart-only. |
 | `runtime.http.keepalive_expiry_seconds` | float ≥ 0 | `30.0` | How long an idle keepalive connection survives before it is closed; keep below the provider's/LB's idle timeout. Restart-only. |
-| `governance.open_regions` | list | `[local, eu]` | Regions open to every organization without its own `allowed_regions` (one of `local` \| `eu` \| `north_america` \| `south_america` \| `asia` \| `oceania` \| `africa`). Editable live on the Settings page. See [Sovereignty model](#sovereignty-model-summary). |
+| `governance.open_regions` | list | all openable regions | Regions open to every organization without its own `allowed_regions` (`local`, `eu`, `north_america`, `south_america`, `asia`, `oceania`, `africa` — all seven open by default; narrow to restrict). Editable live on the Settings page. See [Sovereignty model](#sovereignty-model-summary). |
 | `governance.tpm_default_max_completion_tokens` | int ≥ 0 | `1024` | Completion-token estimate used for TPM only when an upstream returns no `usage`. |
 | `governance.model_rate_limits` | map \| `{}` | `{}` | **First-start seed only:** per-model `total`/`successful` ceilings imported once as limit policies; edit live ceilings on the Policies page ([budgets-and-rate-limits.md](budgets-and-rate-limits.md)). |
 | `governance.limit_policies` | map \| `{}` | `{}` | **First-start seed only:** imported once as versioned rate policies (`rpm`, `tpm`, `successful_rpm`); edit live policies on the Policies page ([budgets-and-rate-limits.md](budgets-and-rate-limits.md)). |
@@ -1517,8 +1517,8 @@ region it runs in: `local` (your own servers) or a continent (`eu`,
 `north_america`, `south_america`, `asia`, `oceania`, `africa`). A request may
 reach it only when that region is **open to the caller's organization**: the
 org's own `allowed_regions` list if it has one, otherwise the deployment-wide
-`governance.open_regions` (default `[local, eu]`, editable on the Settings
-page). Targets in a closed region are dropped and no upstream call is made: for
+`governance.open_regions` (all seven openable regions by default, narrowable on
+the Settings page). Targets in a closed region are dropped and no upstream call is made: for
 model routing, if nothing eligible remains the request is refused with 403
 `region_blocked`; A2A agents in a closed region return 404 `not_found_error`,
 and MCP servers return an unknown-target JSON-RPC error.
