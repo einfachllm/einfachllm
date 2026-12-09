@@ -255,7 +255,7 @@ test("an MCP server added on the page is stored with a local bearer and publishe
   await page.getByLabel("bearer token", { exact: true }).fill("plain-token");
   await page.getByLabel("allowed tools").fill("search, fetch");
   await page.getByRole("button", { name: "Save and apply" }).click();
-  await page.getByRole("cell", { name: "docs", exact: true }).waitFor();
+  await page.getByRole("link", { name: /docs\.example\.eu/ }).waitFor();
   assert.deepEqual(state.writes, [
     {
       entry: {
@@ -287,7 +287,7 @@ test("without a local secret store the bearer is a reference in the entry", asyn
   await page.getByLabel("upstream auth").selectOption("api_key");
   await page.getByLabel("bearer token reference").fill("${DOCS_TOKEN}");
   await page.getByRole("button", { name: "Save and apply" }).click();
-  await page.getByRole("cell", { name: "docs", exact: true }).waitFor();
+  await page.getByRole("link", { name: /docs\.example\.eu/ }).waitFor();
   assert.equal(state.writes[0].entry.api_key, "${DOCS_TOKEN}");
   assert.equal(state.writes[0].api_key, undefined);
 });
@@ -341,6 +341,7 @@ test("argument rules: ordered editor, schema suggestions and the server-side tes
   });
   state.published = structuredClone(state.draft);
   await goto("mcp");
+  await page.getByRole("link", { name: /docs\.example\.eu/ }).click();
   await page.getByRole("button", { name: "edit" }).click();
   await page.getByText("Edit MCP server docs").waitFor();
 
@@ -376,11 +377,9 @@ test("argument rules: ordered editor, schema suggestions and the server-side tes
   await page.getByText("Sample arguments must be valid JSON.").waitFor();
   assert.equal(state.argTests.length, 1);
 
-  // Saving writes the reordered list back to the entry. The "docs" cell
-  // already exists before the save, so waiting on it would assert while
-  // POST /admin/reload is still in flight (races under CPU load). The form
-  // detaches only in onSuccess — after the write AND publish() resolved —
-  // so synchronize on that instead.
+  // Saving writes the reordered list back to the entry. The form detaches
+  // only in onSuccess — after the write AND publish() resolved — so
+  // synchronize on that instead.
   await page.getByLabel("Sample arguments (JSON)").fill('{"q": "audit-1"}');
   await page.getByRole("button", { name: "Save and apply" }).click();
   await page.getByText("Edit MCP server docs").waitFor({ state: "detached" });
@@ -399,7 +398,7 @@ test("an admin marks a catalog tool high risk and clears it again", async (t) =>
   state.draft.push({ id: "docs", region: "eu", base_url: "https://docs.example.eu/mcp" });
   state.published = structuredClone(state.draft);
   await goto("mcp");
-  await page.getByRole("button", { name: /^Tools/ }).click();
+  await page.getByRole("link", { name: /docs\.example\.eu/ }).click();
   await page.getByText("Search the docs").waitFor();
   assert.equal(await page.getByText("high risk", { exact: true }).count(), 0);
   await page.getByRole("button", { name: "mark high risk", exact: true }).click();
@@ -427,11 +426,15 @@ test("the MCP server list counts reachability and connections and filters to the
   await page.locator(".kpi").getByText("1 not connected", { exact: true }).waitFor();
   const chips = page.getByRole("group", { name: "Quick filter" });
   assert.deepEqual(await chips.getByRole("button").allTextContents(), ["All (3)", "Unreachable (1)", "Not connected (1)"]);
-  // A server without authentication says so instead of a dash.
-  await page.getByRole("row").filter({ hasText: "docs.example.eu" }).getByText("none", { exact: true }).waitFor();
+  // Default grid view shows cards with auth status (no bare dash).
+  await page.getByRole("link", { name: /docs\.example\.eu/ }).getByText(/none/).waitFor();
   await chips.getByRole("button", { name: "Unreachable (1)" }).click();
   await page.getByText("1 of 3", { exact: true }).waitFor();
-  assert.equal(await page.getByRole("cell", { name: "crm", exact: true }).count(), 1);
+  assert.equal(await page.getByRole("link", { name: /crm\.example\.eu/ }).count(), 1);
+  assert.equal(await page.getByRole("link", { name: /docs\.example\.eu/ }).count(), 0);
+  // Switching to the compact Table view keeps the same filtered result.
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  await page.getByRole("cell", { name: "crm", exact: true }).waitFor();
   assert.equal(await page.getByRole("cell", { name: "docs", exact: true }).count(), 0);
   await page.getByPlaceholder("filter by id / URL…").fill("nothing-matches");
   await page.getByText("No server matches the filter.", { exact: true }).waitFor();

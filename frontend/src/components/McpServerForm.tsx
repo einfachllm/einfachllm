@@ -195,6 +195,7 @@ export function McpServerForm({
       qc.invalidateQueries({ queryKey: ["mcp-servers"] });
       qc.invalidateQueries({ queryKey: ["config-items", "mcp_servers"] });
       qc.invalidateQueries({ queryKey: ["config-files"] });
+      qc.invalidateQueries({ queryKey: ["config-export"] });
     },
     onSuccess: onClose,
   });

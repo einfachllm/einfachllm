@@ -1256,6 +1256,18 @@ export const en = {
   "mcp.tools.refreshFailed": "Discovery failed — the upstream did not answer tools/list.",
   "mcp.tools.blockReason": "Optional reason for blocking {name}:",
   "mcp.tools.neverDecided": "never decided",
+  "mcp.view.label": "Layout",
+  "mcp.view.grid": "Grid",
+  "mcp.view.table": "Table",
+  "mcpDetail.back": "← MCP servers",
+  "mcpDetail.notFound": "MCP server “{id}” not found.",
+  "mcpDetail.authSection": "Authentication & connections",
+  "mcpDetail.deploymentConnection": "Deployment connection",
+  "mcpDetail.userConnection": "Your account",
+  "mcpDetail.governanceSection": "Governance & pricing",
+  "mcpDetail.newTools": "New tools policy",
+  "mcpDetail.onToolChange": "On tool change",
+  "mcpDetail.toolsSection": "Tool catalog",
 
   // Organizations page
   "orgs.title": "Organizations",

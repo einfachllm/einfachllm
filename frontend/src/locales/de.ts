@@ -1271,6 +1271,18 @@ export const de: Record<MessageKey, string> = {
   "mcp.tools.refreshFailed": "Discovery fehlgeschlagen — der Upstream hat tools/list nicht beantwortet.",
   "mcp.tools.blockReason": "Optionaler Grund für die Sperrung von {name}:",
   "mcp.tools.neverDecided": "nie entschieden",
+  "mcp.view.label": "Ansicht",
+  "mcp.view.grid": "Karten",
+  "mcp.view.table": "Tabelle",
+  "mcpDetail.back": "← MCP-Server",
+  "mcpDetail.notFound": "MCP-Server „{id}“ nicht gefunden.",
+  "mcpDetail.authSection": "Authentifizierung & Verbindungen",
+  "mcpDetail.deploymentConnection": "Deployment-Verbindung",
+  "mcpDetail.userConnection": "Eigenes Konto",
+  "mcpDetail.governanceSection": "Governance & Preise",
+  "mcpDetail.newTools": "Neue Tools",
+  "mcpDetail.onToolChange": "Bei Tool-Änderung",
+  "mcpDetail.toolsSection": "Tool-Katalog",
 
   // Organizations page
   "orgs.title": "Organisationen",
