@@ -29,7 +29,7 @@ routing:
       api_key: ${MISTRAL_API_KEY}
     - id: openai
       type: cloud
-      region: other
+      region: north_america
       base_url: https://api.openai.com
       api_key: ${OPENAI_API_KEY}
 
@@ -68,14 +68,12 @@ routing:
         - local-small
         - eu-small
       policy:
-        allow_non_eu: false
         fallback: true
     - name: eu-only
       targets:
         - eu-small
         - eu-large
       policy:
-        allow_non_eu: false
         fallback: true
 
   resilience:
@@ -163,7 +161,7 @@ tenancy:
   organizations:
     - id: acme
       name: Acme GmbH
-      allow_non_eu: true
+      allowed_regions: [local, eu, north_america]
       budget_policy: budget-1000-lifetime
   teams:
     - id: platform

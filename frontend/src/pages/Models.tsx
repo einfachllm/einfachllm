@@ -12,6 +12,7 @@ import { ms, useMoney } from "../lib/format";
 import { useT, useTn, type MessageKey } from "../lib/i18n";
 import { publish, writeErrorMessage } from "../lib/publish";
 import { USAGE_WINDOWS, useTopUsage, type UsageWindow } from "../lib/usage";
+import { RegionBadge as RegionTagBadge } from "../components/RegionPicker";
 import { useUrlParam, useUrlText } from "../lib/urlState";
 
 // The end-user model catalog: every requestable model/alias with region,
@@ -33,32 +34,14 @@ export function curlFor(model: string): string {
 export function RegionBadge({ entry }: { entry: ModelCatalogEntry }) {
   const t = useT();
   if (entry.kind === "alias") {
-    const label = entry.allow_non_eu ? t("models.badge.alias") : t("models.badge.aliasEuOnly");
-    // Press register (no off-palette blues/indigos — they ignore the themes):
-    // alias = magenta family, EU = cyan, local = quiet ink, non-EU = process
-    // yellow.
+    // An alias has no region of its own: each target carries one.
     return (
-      <span className="whitespace-nowrap rounded bg-accent2-100 px-2 py-0.5 text-xs font-medium text-accent2-800">
-        {label}
+      <span className="whitespace-nowrap rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+        {t("models.badge.alias")}
       </span>
     );
   }
-  const styles: Record<string, string> = {
-    eu: "bg-accent-100 text-accent-800",
-    local: "bg-hover text-slate-700",
-    other: "bg-amber-100 text-amber-700",
-  };
-  const label: Record<string, MessageKey> = {
-    eu: "models.badge.eu",
-    local: "models.badge.local",
-    other: "models.badge.nonEu",
-  };
-  const r = entry.region ?? "other";
-  return (
-    <span className={`whitespace-nowrap rounded px-2 py-0.5 text-xs font-medium ${styles[r] ?? styles.other}`}>
-      {label[r] ? t(label[r]) : r}
-    </span>
-  );
+  return <RegionTagBadge region={entry.region} />;
 }
 
 // The flat-rate marker: a model covered by a subscription bills 0 per token,
@@ -122,7 +105,6 @@ export function AliasDetail({
   const flags = [
     entry.fallback ? t("models.flag.fallback") : null,
     entry.local_first ? t("models.flag.localFirst") : null,
-    entry.allow_non_eu ? t("models.flag.nonEuAllowed") : t("models.flag.euOnly"),
   ].filter(Boolean);
   const totalWeight = entry.targets.reduce((s, t) => s + t.weight, 0);
   const routingKey = ROUTING_KEYS[entry.routing ?? ""];

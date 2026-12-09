@@ -26,7 +26,7 @@ use einfachllm_core::dbx::all_rows;
 use einfachllm_core::rbac::Permission;
 
 use crate::admin_api::{json_response, require};
-use crate::proxy::{model_ceiling_allows, model_spec, AppState};
+use crate::proxy::{model_spec, region_openable, AppState};
 use einfachllm_core::config::Target;
 
 /// A minted key alone says nothing about a working route. Use actual,
@@ -68,9 +68,10 @@ pub async fn setup_status(State(state): State<Arc<AppState>>, headers: HeaderMap
 /// switches it): with the option off, the endpoint does not exist.
 ///
 /// Every model the gateway serves, in catalog order, described over the
-/// targets the model's own sovereignty ceiling allows (a non-EU target only
-/// where the model opts in) — the most any caller could reach. Which of
-/// them a given key may use is not public: no entitlement narrows this list.
+/// targets in a region some organization could open (an `unassigned` target
+/// serves nobody) — the most any caller could reach. Which of them a given
+/// key may use is not public: neither an entitlement nor an organization's
+/// region list narrows this list.
 pub async fn public_models(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     let request_id = einfachllm_core::errors::request_id(&headers);
     let config = state.current_config();
@@ -85,7 +86,7 @@ pub async fn public_models(State(state): State<Arc<AppState>>, headers: HeaderMa
             let targets: Vec<&Target> = cfg
                 .targets
                 .iter()
-                .filter(|t| model_ceiling_allows(cfg, &t.region))
+                .filter(|t| region_openable(&t.region))
                 .collect();
             if targets.is_empty() {
                 return None;
@@ -96,6 +97,7 @@ pub async fn public_models(State(state): State<Arc<AppState>>, headers: HeaderMa
                 "kind": if cfg.direct { "model" } else { "alias" },
                 "description": cfg.description,
                 "region": spec.region,
+                "regions": spec.regions,
                 "context_length": spec.context_length,
                 "max_output_tokens": spec.max_output_tokens,
                 "capabilities": spec.capabilities,

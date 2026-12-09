@@ -159,7 +159,6 @@ export function CatalogEntryForm({
   );
   const [fallback, setFallback] = useState(editing ? policyFlag(existing, "fallback") : true);
   const [localFirst, setLocalFirst] = useState(policyFlag(existing, "local_first"));
-  const [allowNonEu, setAllowNonEu] = useState(policyFlag(existing, "allow_non_eu"));
   // Pin a conversation to the target holding its prompt cache. Read from the
   // stored entry like the other flags — a new alias starts off (the schema's
   // default), and an edit must not silently reset a flag that was set by API.
@@ -228,7 +227,6 @@ export function CatalogEntryForm({
     alias.policy = {
       fallback,
       local_first: localFirst,
-      allow_non_eu: allowNonEu,
       session_affinity: sessionAffinity,
     };
     if (limitPolicy.trim()) alias.limit_policy = limitPolicy.trim();
@@ -522,12 +520,6 @@ export function CatalogEntryForm({
                 checked={localFirst}
                 onChange={setLocalFirst}
                 hint={t("modelForms.localFirstHint")}
-              />
-              <Check
-                label={t("modelForms.allowNonEu")}
-                checked={allowNonEu}
-                onChange={setAllowNonEu}
-                hint={t("modelForms.allowNonEuHint")}
               />
               <Check
                 label={t("modelForms.sessionAffinity")}
