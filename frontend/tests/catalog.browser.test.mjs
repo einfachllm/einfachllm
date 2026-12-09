@@ -29,13 +29,13 @@ const providerModels = [
 const entry = (fields) => ({
   description: null, kind: "model", provider: null, region: "eu", protocol: "openai", input_price: null, output_price: null,
   cache_ratio: null, cached_input_price: null, cache_write_price: null, reasoning_output_price: null, context_length: null,
-  max_output_tokens: null, capabilities: [], targets: [], routing: null, allow_non_eu: null, fallback: null, local_first: null, ...fields,
+  max_output_tokens: null, capabilities: [], targets: [], routing: null, fallback: null, local_first: null, ...fields,
 });
 const catalog = [
   entry({ name: "mistral/large", provider: "mistral", input_price: 2, output_price: 6, context_length: 128000, capabilities: ["tools"], cache_ratio: 0.1 }),
   entry({ name: "mistral-small", provider: "mistral", input_price: 0.2, output_price: 0.6, context_length: 32000, capabilities: ["embeddings"] }),
   entry({ name: "llama-local", provider: "ollama", region: "local", input_price: 0, output_price: 0, capabilities: ["vision"] }),
-  entry({ name: "smart", kind: "alias", region: null, protocol: null, routing: "priority", allow_non_eu: false, fallback: true,
+  entry({ name: "smart", kind: "alias", region: null, protocol: null, routing: "priority", fallback: true,
     local_first: false,
     targets: [{ model: "mistral/large", weight: 1 }, { model: "llama-local", weight: 1 }] }),
 ];
@@ -45,7 +45,7 @@ const catalog = [
 // the form has to read the stored entry.
 const rawAliases = [
   { name: "smart", routing: "priority", targets: ["mistral/large", "llama-local"],
-    policy: { fallback: true, local_first: false, allow_non_eu: false, session_affinity: true } },
+    policy: { fallback: true, local_first: false, session_affinity: true } },
 ];
 const usage = (key, name, requests, cost) => ({ [key]: name, requests, tokens: requests * 100, tokens_in: 0, tokens_out: 0, cached_tokens: 0,
   cache_write_tokens: 0, reasoning_tokens: 0, cost, avg_latency_ms: 300, avg_ttft_ms: 100 });
@@ -251,11 +251,11 @@ test("models and providers summarise the catalog and filter by quick chip", asyn
   await screenshot(page, "models-quick-filter");
 
   await goto("providers");
-  await page.locator(".kpi").getByText("3 EU/local · 0 non-EU", { exact: true }).waitFor();
+  await page.locator(".kpi").getByText("2 regions · 0 unassigned", { exact: true }).waitFor();
   await page.locator(".kpi").getByText("2 need attention", { exact: true }).waitFor();
   const providerChips = page.getByRole("group", { name: "Quick filter" });
   assert.deepEqual(await providerChips.getByRole("button").allTextContents(),
-    ["All (3)", "Needs attention (2)", "EU / local (3)", "Non-EU (0)"]);
+    ["All (3)", "Needs attention (2)", "On-prem (1)", "Europe (2)", "Other continents (0)", "Unassigned (0)"]);
   await providerChips.getByRole("button", { name: "Needs attention (2)" }).click();
   await page.waitForURL(/view=problems/);
   await page.getByRole("link", { name: "scaleway", exact: true }).waitFor();
@@ -313,10 +313,10 @@ test("the alias form round-trips session affinity", async (t) => {
   await until(() => state.writes.length === 1 && state.reloads === 1);
   // Written with the other flags, so the one-level-deep server merge keeps them.
   assert.deepEqual(state.writes[0].entry.policy, {
-    fallback: true, local_first: false, allow_non_eu: false, session_affinity: false,
+    fallback: true, local_first: false, session_affinity: false,
   });
   assert.deepEqual(state.aliases[0].policy, {
-    fallback: true, local_first: false, allow_non_eu: false, session_affinity: false,
+    fallback: true, local_first: false, session_affinity: false,
   });
 
   // Reopening shows the saved value, so the checkbox never lies about the pin.

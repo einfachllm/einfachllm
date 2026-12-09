@@ -39,7 +39,7 @@ fn key_detail_sql(db: &Db, key_id: &str) -> String {
          CAST(k.allowed_mcp_servers AS TEXT) AS allowed_mcp_servers, \
          CAST(k.allowed_mcp_tools AS TEXT) AS allowed_mcp_tools, \
          CAST(k.allowed_a2a_agents AS TEXT) AS allowed_a2a_agents, \
-         k.tool_policy, k.cache_policy, k.spend, k.allow_non_eu, \
+         k.tool_policy, k.cache_policy, k.spend, \
          CAST(k.ip_allowlist AS TEXT) AS ip_allowlist, \
          k.audit_content, k.risk_class, k.use_case, k.revoked, \
          k.credential, k.workload_issuer, k.workload_subject, \

@@ -8,6 +8,26 @@ Until 1.0.0 the public API surface (OpenAI-compatible routes, admin API, YAML
 config schema) may change in a minor release; breaking changes are called out
 under **Changed** with a migration note.
 
+## [Unreleased]
+
+### Changed
+- Regions are continents, opened per organization. A provider, MCP server,
+  A2A agent or SaaS guardrail step names where it runs: `local` (on-prem),
+  `eu`, `north_america`, `south_america`, `asia`, `oceania` or `africa`. A
+  request reaches it only when that region is open to the caller's
+  organization: the org's own `allowed_regions` list, else the new
+  deployment-wide `governance.open_regions` (default `[local, eu]`, editable
+  on the Settings page). The admin UI picks regions from a list and shows an
+  organization's open regions next to its other limits.
+  **Migration:** the per-key, per-agent, per-org and per-alias
+  `allow_non_eu` switches are gone. The admin API refuses the field with a
+  422 that names its replacement, and `admin mint --allow-non-eu` is removed.
+  A seed alias policy's `allow_non_eu` is ignored; a seed organization's
+  `allow_non_eu: true` opens every region for it. A stored `region: other` is
+  migrated to `unassigned`, which no organization can open, so those
+  providers, MCP servers and agents stop serving until you set their real
+  region. A SaaS guardrail step (`lakera`) without a `region` never runs.
+
 ## [0.4.0] - 2026-12-05
 
 ### Added

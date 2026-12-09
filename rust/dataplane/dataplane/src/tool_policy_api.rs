@@ -425,7 +425,7 @@ pub async fn get_key_mcp_access(
         &state.db,
         &format!(
             "SELECT t.tool_policy AS team_tool_policy, t.org_id, \
-             o.tool_policy AS org_tool_policy, o.allow_non_eu AS org_allow_non_eu \
+             o.tool_policy AS org_tool_policy, o.allowed_regions AS org_allowed_regions \
              FROM teams t LEFT JOIN organizations o ON o.id = t.org_id \
              WHERE t.id = {}",
             crate::admin_api::sql_literal(&team_id)
@@ -487,10 +487,13 @@ pub async fn get_key_mcp_access(
     let allowed_servers =
         einfachllm_core::dbx::parse_json_list(key.opt_string("allowed_mcp_servers"));
     let allowed_tools = einfachllm_core::dbx::parse_json_list(key.opt_string("allowed_mcp_tools"));
-    let allow_non_eu = key.bool_("allow_non_eu")
-        && team
-            .and_then(|t| t.opt_bool("org_allow_non_eu"))
-            .unwrap_or(false);
+    // The org's region list, or the deployment default — as the principal
+    // reads it. A key with no team row has no org: it follows the default.
+    let regions = einfachllm_core::region::RegionCeiling::from_column(
+        team.and_then(|t| t.opt_string("org_allowed_regions"))
+            .as_deref(),
+    );
+    let open_regions = config.open_region_set();
     // The catalog's pending and blocked rows are deployment configuration
     // (phase 1 gates the Tools tab behind config:write, and tools/list never
     // shows them): a keys:read reader without config:write sees only the
@@ -524,7 +527,7 @@ pub async fn get_key_mcp_access(
             Some(("reach", "unknown_server"))
         } else if !allowed_servers.is_empty() && !allowed_servers.contains(&server_id) {
             Some(("reach", "allowlist"))
-        } else if !allow_non_eu && server.is_some_and(|s| s.region == "other") {
+        } else if server.is_some_and(|s| !regions.allows(open_regions, &s.region)) {
             Some(("reach", "region"))
         } else if server.is_some_and(|s| {
             !s.allowed_tools.is_empty() && !s.allowed_tools.iter().any(|t| t == &name)

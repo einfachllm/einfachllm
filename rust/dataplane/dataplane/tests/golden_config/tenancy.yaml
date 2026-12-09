@@ -1,14 +1,21 @@
 # The golden test's tenancy (rust/dataplane/dataplane/tests/golden.rs): one
-# EU-locked org; a plain team, a team with a guardrail policy attached, and a
+# org following the deployment's open regions (on-prem and Europe), one with
+# its own list that adds North America; a plain team, a team with a guardrail policy attached, and a
 # team entitled to models through an access group — each with a service user
 # to mint keys against.
 
 organizations:
   - id: golden
     name: Golden Org
-    allow_non_eu: false
+  # Its own region list: Europe and North America, but not on-prem.
+  - id: golden-americas
+    name: Golden Americas
+    allowed_regions: [eu, north_america]
 
 teams:
+  - id: americas-team
+    org: golden-americas
+    name: Americas Team
   - id: golden-team
     org: golden
     name: Golden Team
@@ -115,6 +122,12 @@ teams:
     member_budget_policy: budget-gateway-cost
 
 users:
+  - id: americas-user
+    org: golden-americas
+    type: service
+    role: member
+    teams:
+      - americas-team
   - id: golden-user
     org: golden
     type: service

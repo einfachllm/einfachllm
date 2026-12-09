@@ -64,10 +64,11 @@ providers:
     protocol: vertex
     base_url: ${FAKE_UPSTREAM_URL}/vertex/v1/projects/golden-project/locations/eu
     google_service_account_json: ${GOLDEN_GOOGLE_SA_JSON}
-  # The same fake tagged as a non-EU region: sovereignty cases.
+  # The same fake tagged as North America, a region the deployment does not
+  # open by default: the region cases.
   - id: fake-non-eu
     type: cloud
-    region: other
+    region: north_america
     base_url: ${FAKE_UPSTREAM_URL}
   # A "local" tier with a concurrency cap, a health threshold and a
   # per-provider read timeout.

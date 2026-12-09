@@ -126,6 +126,7 @@ pub const LAYOUT: &[(&str, &str)] = &[
         "governance.budget_hold_seconds",
         "settings.budget_hold_seconds",
     ),
+    ("governance.open_regions", "settings.open_regions"),
     (
         "governance.tpm_default_max_completion_tokens",
         "settings.tpm_default_max_completion_tokens",

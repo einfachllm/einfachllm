@@ -106,7 +106,7 @@ fn policy_body_json(body: &policy::LimitBody) -> Json {
 async fn read_organizations(db: &Db) -> Result<Vec<Json>, String> {
     let rows = all_rows(
         db,
-        "SELECT id, name, allow_non_eu, budget_policy FROM organizations ORDER BY id",
+        "SELECT id, name, allowed_regions, budget_policy FROM organizations ORDER BY id",
     )
     .await
     .map_err(|e| format!("cannot read organizations: {e}"))?;
@@ -116,7 +116,9 @@ async fn read_organizations(db: &Db) -> Result<Vec<Json>, String> {
             json!({
                 "id": row.string_("id"),
                 "name": row.string_("name"),
-                "allow_non_eu": row.bool_("allow_non_eu"),
+                "allowed_regions": einfachllm_core::region::RegionCeiling::column_json(
+                    row.opt_string("allowed_regions").as_deref(),
+                ),
                 // The money ceiling is a `budget` policy reference now; the
                 // inline column is retired and no longer read or written.
                 "budget_policy": row.opt_string("budget_policy"),

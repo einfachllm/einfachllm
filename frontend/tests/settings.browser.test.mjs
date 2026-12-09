@@ -16,7 +16,10 @@ async function fixture(t, { permissions }) {
     access: { login: { model_catalog: false } },
     routing: { providers: [{ id: "mistral", api_key: "${vault:secret/data/m#k}" }] },
   };
-  const state = { active, draft: structuredClone(active), reloads: 0, dialogs: [] };
+  const state = {
+    active, draft: structuredClone(active), reloads: 0, dialogs: [], valueWrites: [],
+    values: [{ path: "governance.open_regions", value: ["local", "eu"], set_in_file: false, protected: true }],
+  };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
     const path = url.pathname;
@@ -28,8 +31,19 @@ async function fixture(t, { permissions }) {
       return json({ authenticated: true, kind: "user", user_id: "admin", permissions });
     if (path === "/admin/setup-status") return json({ first_run: false });
     if (path === "/admin/api/meta") return json({ version: "test", currency: "EUR" });
+    if (path === "/admin/api/config/values" && req.method === "PATCH") {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      const body = JSON.parse(raw);
+      state.valueWrites.push(body);
+      for (const [p, value] of Object.entries(body.values)) {
+        const row = state.values.find((v) => v.path === p);
+        if (row) Object.assign(row, { value, set_in_file: true });
+      }
+      return json({ status: "saved", name: "einfachllm", reload_required: true });
+    }
     if (path === "/admin/api/config/values")
-      return json({ writable: true, reason: null, revision: "1", values: [] });
+      return json({ writable: true, reason: null, revision: "1", values: state.values });
     if (path === "/admin/api/config/export") {
       const draft = url.searchParams.get("draft") === "true";
       // Same content, different key order: not a pending change.
@@ -158,4 +172,33 @@ test("the integration map shows what the active config wires up, and follows a p
   await page.setViewportSize({ width: 390, height: 844 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 0, `horizontal overflow ${overflow}px`);
+});
+
+// The deployment's default regions: a checklist, saved as a list. Unchecking
+// everything is a value (no region open), not a reset to the default.
+test("the default open regions are a checklist saved as a list", async (t) => {
+  const { state, page, goto } = await fixture(t, { permissions: admin });
+  await goto("settings");
+  const group = page.getByRole("group", { name: "Open regions (default)" });
+  // Rendered before the values arrive: wait for the loaded default.
+  await group.locator("input:checked").first().waitFor();
+  assert.equal(await group.getByRole("checkbox", { name: "On-prem", exact: true }).isChecked(), true);
+  assert.equal(await group.getByRole("checkbox", { name: "Europe", exact: true }).isChecked(), true);
+  assert.equal(await group.getByRole("checkbox", { name: "Asia", exact: true }).isChecked(), false);
+  await group.getByRole("checkbox", { name: "North America", exact: true }).check();
+  const save = page.getByRole("button", { name: "Save and apply", exact: true });
+  await save.click();
+  for (let i = 0; i < 100 && state.reloads < 1; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(state.valueWrites[0].values, { "governance.open_regions": ["local", "eu", "north_america"] });
+  assert.deepEqual(state.valueWrites[0].reset, []);
+  assert.equal(state.reloads, 1);
+
+  await group.getByRole("checkbox", { name: "North America", exact: true }).waitFor();
+  for (const name of ["On-prem", "Europe", "North America"]) {
+    await group.getByRole("checkbox", { name, exact: true }).uncheck();
+  }
+  await save.click();
+  for (let i = 0; i < 100 && state.reloads < 2; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(state.valueWrites[1].values, { "governance.open_regions": [] });
+  assert.deepEqual(state.valueWrites[1].reset, []);
 });

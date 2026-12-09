@@ -236,10 +236,12 @@ const HEADER_YAML: &str =
 # `einfachllm serve` never rewrites it, so edits survive restarts and upgrades.
 
 routing:
-  # Upstream LLM providers. `region` drives sovereignty enforcement: a key or
-  # organization with allow_non_eu = false can never be routed to a provider
-  # in region `other`. Never write a literal API key here — reference an
-  # environment variable as ${MY_API_KEY} (docs/secrets.md).
+  # Upstream LLM providers. `region` says where a provider runs: local (your
+  # own servers), eu, north_america, south_america, asia, oceania or africa.
+  # A request reaches it only if its organization has that region open
+  # (governance.open_regions, default [local, eu]). Never write a literal API
+  # key here — reference an environment variable as ${MY_API_KEY}
+  # (docs/secrets.md).
   providers:
 ";
 
@@ -301,9 +303,8 @@ tenancy:
   organizations:
     - id: local
       name: Local
-      # false = this install never routes to a provider outside the EU,
-      # whatever a key asks for. Set true before adding a non-EU provider.
-      allow_non_eu: false
+      # No `allowed_regions`: this organization follows the deployment's
+      # governance.open_regions (on-prem and Europe unless changed).
 
   teams:
     - id: default
@@ -675,14 +676,20 @@ pub async fn seed_tenancy_in_transaction(
 async fn reconcile(tx: &mut dbx::Tx, tenancy: &TenancyConfig) -> Result<(), sqlx::Error> {
     for org in &tenancy.organizations {
         tx.execute(
-            "INSERT INTO organizations (id, name, allow_non_eu, budget_policy, limit_policy, \
-             spend) VALUES (?, ?, ?, ?, ?, 0.0) ON CONFLICT (id) DO UPDATE SET \
-             name = excluded.name, allow_non_eu = excluded.allow_non_eu, \
+            "INSERT INTO organizations (id, name, allow_non_eu, allowed_regions, budget_policy, \
+             limit_policy, spend) VALUES (?, ?, ?, ?, ?, ?, 0.0) ON CONFLICT (id) DO UPDATE SET \
+             name = excluded.name, allowed_regions = excluded.allowed_regions, \
              budget_policy = excluded.budget_policy, limit_policy = excluded.limit_policy",
             &[
                 Val::str(&org.id),
                 Val::str(&org.name),
-                Val::Bool(org.allow_non_eu),
+                // Retired column, kept NOT NULL; `allowed_regions` is read.
+                Val::Bool(false),
+                Val::opt_str(
+                    org.allowed_regions
+                        .as_deref()
+                        .and_then(|names| einfachllm_core::region::column_value(names).ok()),
+                ),
                 Val::opt_str(org.budget_policy.clone()),
                 Val::opt_str(org.limit_policy.clone()),
             ],

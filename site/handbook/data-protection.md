@@ -46,9 +46,9 @@ The gateway forwards your request to a model provider — the one configured for
 the model you picked. That can be a server in your own data centre, a European
 provider, or, where permitted, a provider outside the EU.
 
-The decisive point: if your key or your organization carries
-`allow_non_eu: false`, a request **cannot** reach a target outside the EU — both
-have to allow it. Instead of a silent redirect you get
+The decisive point: every provider runs in a named region — your own servers
+or a continent — and a request **cannot** reach one whose region is not open to
+your organization. By default only your own servers and the EU are open. Instead of a silent redirect you get
 [403 `region_blocked`](./errors). The rule is enforced in the gateway, not in
 the application — no header and no request field can work around it.
 
@@ -75,7 +75,7 @@ When in doubt, ask your operator which of the following applies to your access:
 
 | Question | Why it matters |
 | --- | --- |
-| Is `allow_non_eu` disabled for me? | determines the data region |
+| Which regions are open to my organization? | determines the data region |
 | Is content logging active? | determines whether prompts are stored |
 | Which guardrails run on my requests? | explains unexpected blocks |
 | How long is usage data retained? | relevant for subject access requests |

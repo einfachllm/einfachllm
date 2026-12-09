@@ -65,7 +65,7 @@ keys, numbers and booleans are never touched. It runs after the server's
 - **log**: the call passes and the hit is audited.
 
 The fail-closed rules are those of `/v1`, answered in-band with `-32603`: a
-dangling policy reference, an egress step without `allow_non_eu`, or a step
+dangling policy reference, an egress step whose region is closed, or a step
 that cannot run refuses the call before it reaches the upstream. Audit rows
 are the same as for a `/v1` request (below), joined to the call's usage row by
 `request_id`.
@@ -225,9 +225,11 @@ that have already accepted non-EU egress, and it is fenced accordingly:
 
 - The `egress` property is declared in the guardrail's registration, **not in
   user config** — a policy cannot relabel a SaaS type as local.
-- At request time an egress step is allowed only when **both** the API key and
-  its organization set `allow_non_eu` — the same ceiling as provider routing.
-  A sovereign tenant whose policy contains an egress step gets a loud
+- The step names the `region` the service processes content in, as a provider
+  does. At request time it runs only when that region is open to the caller's
+  organization — the same ceiling as provider routing. A step without a
+  `region` is `unassigned` and never runs. A tenant whose policy contains an
+  egress step in a closed region gets a loud
   403 `region_blocked` (audited `guardrail.egress.denied`), never a silent
   content upload.
 - If the external service is unreachable or errors, the request **fails
@@ -244,6 +246,7 @@ governance:
         steps:
           - type: lakera
             mode: block
+            region: north_america   # where the service processes content
             api_key: ${LAKERA_API_KEY}
 ```
 
@@ -258,7 +261,7 @@ text):
 | `guardrail.block` | a block-mode step matched | `<type>:<category>:<count>` |
 | `guardrail.redact` | spans were redacted | `<type>:<category>:<count>` |
 | `guardrail.log` | a log-mode step matched | `<type>:<category>:<count>` |
-| `guardrail.egress.denied` | SaaS step blocked by the `allow_non_eu` ceiling | model (`/v1`), namespaced tool name (MCP), or `<agent>/<method>` (or `<agent>/<method>/<task_id>`) (A2A) |
+| `guardrail.egress.denied` | SaaS step blocked by the org region ceiling | model (`/v1`), namespaced tool name (MCP), or `<agent>/<method>` (or `<agent>/<method>/<task_id>`) (A2A) |
 | `guardrail.error` | a guardrail could not run (request failed closed) | error summary |
 | `guardrail.misconfigured` | the team's `guardrail_policy` reference is dangling (policy renamed/deleted while the team row still names it) — the request fails closed with 503 `service_unavailable` | the dangling policy name |
 

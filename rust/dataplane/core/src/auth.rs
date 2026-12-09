@@ -87,9 +87,10 @@ pub struct Principal {
     /// The key's or team's `allowed_models` column could not be read as a
     /// JSON list of names. Never "unrestricted": the gate fails closed.
     pub allowlist_unparseable: bool,
-    /// Effective sovereignty ceiling: the key's `allow_non_eu` AND the org's
-    /// (the org is a ceiling a key cannot widen). False = EU/local only.
-    pub allow_non_eu: bool,
+    /// The regions this caller may reach (`crate::region`): its
+    /// organization's own list, or the deployment's `open_regions` when the
+    /// organization follows it. Checked against the live default per request.
+    pub regions: crate::region::RegionCeiling,
     /// EU AI Act attribution, key override with team fallback —
     /// denormalized onto every usage row like the gateway does, so stats and
     /// exports keep their regulated-use filters when traffic moves here.
@@ -205,7 +206,7 @@ const SQLITE_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.r
      (u.disabled OR COALESCE(ow.disabled, 0)) AS disabled, \
      COALESCE(k.expires_at IS NOT NULL AND julianday(k.expires_at) < julianday('now'), 1) AS expired, \
      CAST((julianday(k.expires_at) - julianday('now')) * 86400.0 AS REAL) AS expires_in, \
-     k.allow_non_eu AS key_allow_non_eu, o.allow_non_eu AS org_allow_non_eu, \
+     o.allowed_regions AS org_allowed_regions, \
      CAST(k.allowed_models AS TEXT) AS allowed_models, \
      t.org_id, \
      k.lineage_id, \
@@ -241,7 +242,7 @@ const PG_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.revok
      (u.disabled OR COALESCE(ow.disabled, false)) AS disabled, \
      (k.expires_at IS NOT NULL AND k.expires_at < now()) AS expired, \
      EXTRACT(EPOCH FROM (k.expires_at - now()))::float8 AS expires_in, \
-     k.allow_non_eu AS key_allow_non_eu, o.allow_non_eu AS org_allow_non_eu, \
+     o.allowed_regions AS org_allowed_regions, \
      k.allowed_models::text AS allowed_models, \
      t.org_id, \
      k.lineage_id, \
@@ -329,8 +330,9 @@ fn principal_from_row(row: &impl RowLike) -> Result<(Arc<Principal>, Option<f64>
             && a2a_ok
             && mcp_servers_ok
             && mcp_tools_ok),
-        allow_non_eu: row.bool_("key_allow_non_eu")
-            && row.opt_bool("org_allow_non_eu").unwrap_or(false),
+        regions: crate::region::RegionCeiling::from_column(
+            row.opt_string("org_allowed_regions").as_deref(),
+        ),
         risk_class: row.opt_string("risk_class"),
         use_case: row.opt_string("use_case"),
         delegation_client: row
@@ -991,7 +993,7 @@ pub mod testutil {
             allow_content_export_langfuse: false,
             team_allowed_models: vec![],
             allowlist_unparseable: false,
-            allow_non_eu: false,
+            regions: crate::region::RegionCeiling::DEFAULT,
             risk_class: None,
             use_case: None,
             delegation_client: None,

@@ -861,6 +861,75 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                    ALTER TABLE organizations SET (fillfactor = 70); \
                    ALTER TABLE api_keys SET (fillfactor = 70)",
     },
+    Migration {
+        // Regions became continents (`crate::region`). An organization now
+        // either follows the deployment's `open_regions` (NULL) or carries
+        // its own list. An org that allowed non-EU egress before keeps
+        // everything it could reach: every continent. The key's and the
+        // org's `allow_non_eu` columns are no longer read. A stored provider,
+        // MCP server or A2A agent in the old `other` region becomes
+        // `unassigned`: unreachable until an admin names its continent (the
+        // loader reads a leftover `other` the same way).
+        id: "99ef670007a0",
+        sqlite: "ALTER TABLE organizations ADD COLUMN allowed_regions TEXT; \
+                 UPDATE organizations SET allowed_regions = '[\"local\",\"eu\",\"north_america\",\"south_america\",\"asia\",\"oceania\",\"africa\"]' \
+                 WHERE allow_non_eu; \
+                 UPDATE providers SET attributes = json_set(attributes, '$.region', 'unassigned') \
+                 WHERE json_extract(attributes, '$.region') = 'other'; \
+                 UPDATE metadata_sections SET attributes = json_set( \
+                     attributes, \
+                     '$.mcp.servers', \
+                     json((SELECT json_group_array( \
+                         CASE WHEN json_type(value) = 'object' AND json_extract(value, '$.region') = 'other' \
+                              THEN json(json_set(value, '$.region', 'unassigned')) \
+                              ELSE json(value) \
+                         END \
+                     ) FROM json_each(attributes, '$.mcp.servers'))) \
+                 ) \
+                 WHERE name = 'upstreams' AND json_type(attributes, '$.mcp.servers') = 'array'; \
+                 UPDATE metadata_sections SET attributes = json_set( \
+                     attributes, \
+                     '$.a2a.agents', \
+                     json((SELECT json_group_array( \
+                         CASE WHEN json_type(value) = 'object' AND json_extract(value, '$.region') = 'other' \
+                              THEN json(json_set(value, '$.region', 'unassigned')) \
+                              ELSE json(value) \
+                         END \
+                     ) FROM json_each(attributes, '$.a2a.agents'))) \
+                 ) \
+                 WHERE name = 'upstreams' AND json_type(attributes, '$.a2a.agents') = 'array'",
+        postgres: "ALTER TABLE organizations ADD COLUMN allowed_regions text; \
+                   UPDATE organizations SET allowed_regions = '[\"local\",\"eu\",\"north_america\",\"south_america\",\"asia\",\"oceania\",\"africa\"]' \
+                   WHERE allow_non_eu; \
+                   UPDATE providers SET attributes = jsonb_set(attributes::jsonb, '{region}', '\"unassigned\"'::jsonb)::text \
+                   WHERE attributes::jsonb ->> 'region' = 'other'; \
+                   UPDATE metadata_sections SET attributes = jsonb_set( \
+                       attributes::jsonb, \
+                       '{mcp,servers}', \
+                       COALESCE(( \
+                           SELECT jsonb_agg( \
+                               CASE WHEN jsonb_typeof(elem) = 'object' AND elem ->> 'region' = 'other' \
+                                    THEN jsonb_set(elem, '{region}', '\"unassigned\"'::jsonb) \
+                                    ELSE elem \
+                               END \
+                           ) FROM jsonb_array_elements(attributes::jsonb -> 'mcp' -> 'servers') AS elem \
+                       ), '[]'::jsonb) \
+                   )::text \
+                   WHERE name = 'upstreams' AND jsonb_typeof(attributes::jsonb -> 'mcp' -> 'servers') = 'array'; \
+                   UPDATE metadata_sections SET attributes = jsonb_set( \
+                       attributes::jsonb, \
+                       '{a2a,agents}', \
+                       COALESCE(( \
+                           SELECT jsonb_agg( \
+                               CASE WHEN jsonb_typeof(elem) = 'object' AND elem ->> 'region' = 'other' \
+                                    THEN jsonb_set(elem, '{region}', '\"unassigned\"'::jsonb) \
+                                    ELSE elem \
+                               END \
+                           ) FROM jsonb_array_elements(attributes::jsonb -> 'a2a' -> 'agents') AS elem \
+                       ), '[]'::jsonb) \
+                   )::text \
+                   WHERE name = 'upstreams' AND jsonb_typeof(attributes::jsonb -> 'a2a' -> 'agents') = 'array'",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1547,5 +1616,68 @@ mod tests {
         .rows_affected();
         assert_eq!(first, 1);
         assert_eq!(replay, 0);
+    }
+
+    #[tokio::test]
+    async fn region_migration_preserves_nested_fields() {
+        let db = memory().await;
+        create_baseline(&db).await.unwrap();
+        for (index, migration) in MIGRATIONS.iter().enumerate() {
+            if migration.id == "99ef670007a0" {
+                let Db::Sqlite(pool) = &db else {
+                    unreachable!()
+                };
+                sqlx::raw_sql(
+                    "INSERT INTO metadata_versions (version) VALUES (1); \
+                     INSERT INTO providers (version, id, position, attributes) VALUES \
+                     (1, 'p1', 0, '{\"id\":\"p1\",\"region\":\"other\",\"note\":\"other\"}'), \
+                     (1, 'p2', 1, '{\"id\":\"p2\",\"region\":\"eu\"}'); \
+                     INSERT INTO metadata_sections (version, name, attributes) VALUES \
+                     (1, 'upstreams', '{\"mcp\":{\"servers\":[\
+                         {\"id\":\"s1\",\"region\":\"local\",\"env\":{\"region\":\"other\"}},\
+                         {\"id\":\"s2\",\"region\":\"other\",\"env\":{\"region\":\"other\"}}\
+                     ]},\"a2a\":{\"agents\":[\
+                         {\"id\":\"a1\",\"region\":\"other\",\"meta\":{\"region\":\"other\"}},\
+                         {\"id\":\"a2\",\"region\":\"eu\"}\
+                     ]}}')",
+                )
+                .execute(pool)
+                .await
+                .unwrap();
+            }
+            assert!(apply_one(&db, migration, index).await.unwrap());
+        }
+        let Db::Sqlite(pool) = &db else {
+            unreachable!()
+        };
+        let p1: String =
+            sqlx::query_scalar("SELECT attributes FROM providers WHERE version = 1 AND id = 'p1'")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        let p1_json: serde_json::Value = serde_json::from_str(&p1).unwrap();
+        assert_eq!(p1_json["region"], "unassigned");
+        assert_eq!(p1_json["note"], "other");
+
+        let upstreams: String = sqlx::query_scalar(
+            "SELECT attributes FROM metadata_sections WHERE version = 1 AND name = 'upstreams'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        let u: serde_json::Value = serde_json::from_str(&upstreams).unwrap();
+        assert_eq!(u["mcp"]["servers"][0]["region"], "local");
+        assert_eq!(
+            u["mcp"]["servers"][0]["env"]["region"], "other",
+            "nested env.region must not be rewritten"
+        );
+        assert_eq!(u["mcp"]["servers"][1]["region"], "unassigned");
+        assert_eq!(
+            u["mcp"]["servers"][1]["env"]["region"], "other",
+            "nested env.region must not be rewritten even when server region is other"
+        );
+        assert_eq!(u["a2a"]["agents"][0]["region"], "unassigned");
+        assert_eq!(u["a2a"]["agents"][0]["meta"]["region"], "other");
+        assert_eq!(u["a2a"]["agents"][1]["region"], "eu");
     }
 }

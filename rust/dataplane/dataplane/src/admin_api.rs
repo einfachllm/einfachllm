@@ -187,7 +187,7 @@ pub(crate) fn json_response(value: Value, request_id: &str) -> Response {
 // --------------------------------------------------------------------------- //
 
 const ORGS_SQL: &str =
-    "SELECT id, name, allow_non_eu, spend, limit_policy, budget_policy, tool_policy \
+    "SELECT id, name, allowed_regions, spend, limit_policy, budget_policy, tool_policy \
      FROM organizations";
 const ORGS_ORDER: &str = " ORDER BY id";
 
@@ -195,7 +195,10 @@ fn org_json(row: &dyn RowLike) -> Value {
     serde_json::json!({
         "id": row.string_("id"),
         "name": row.string_("name"),
-        "allow_non_eu": row.bool_("allow_non_eu"),
+        // `null` follows the deployment default (`settings.open_regions`).
+        "allowed_regions": einfachllm_core::region::RegionCeiling::column_json(
+            row.opt_string("allowed_regions").as_deref(),
+        ),
         "spend": row.opt_f64("spend").unwrap_or(0.0),
         "limit_policy": row.opt_string("limit_policy"),
         "budget_policy": row.opt_string("budget_policy"),
@@ -372,7 +375,7 @@ fn keys_sql(db: &Db) -> String {
          CAST(k.allowed_mcp_servers AS TEXT) AS allowed_mcp_servers, \
          CAST(k.allowed_mcp_tools AS TEXT) AS allowed_mcp_tools, \
          CAST(k.allowed_a2a_agents AS TEXT) AS allowed_a2a_agents, \
-         k.tool_policy, k.cache_policy, k.spend, k.allow_non_eu, \
+         k.tool_policy, k.cache_policy, k.spend, \
          CAST(k.ip_allowlist AS TEXT) AS ip_allowlist, \
          k.audit_content, k.risk_class, k.use_case, k.revoked, \
          k.credential, k.workload_issuer, k.workload_subject, \
@@ -405,7 +408,6 @@ pub(crate) fn key_json(row: &dyn RowLike) -> Value {
         "tool_policy": row.opt_string("tool_policy"),
         "cache_policy": row.opt_string("cache_policy"),
         "spend": row.opt_f64("spend").unwrap_or(0.0),
-        "allow_non_eu": row.bool_("allow_non_eu"),
         "ip_allowlist": json_list_column(row.opt_string("ip_allowlist")),
         "audit_content": row.bool_("audit_content"),
         "risk_class": row.opt_string("risk_class"),
@@ -674,9 +676,10 @@ pub async fn list_providers(State(state): State<Arc<AppState>>, headers: HeaderM
     )
 }
 
-/// `GET /admin/api/meta` — gateway version + the display currency. Any
-/// authenticated principal may read it (the gateway gates it with
-/// `current_principal`, not `require_permission`).
+/// `GET /admin/api/meta` — gateway version, the display currency and the
+/// deployment's default open regions. Any authenticated principal may read
+/// it (the gateway gates it with `current_principal`, not
+/// `require_permission`).
 pub async fn meta(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     let request_id = request_id(&headers);
     let admin = AdminConfig::from_snapshot(state.master_key.clone(), &state.current_config());
@@ -703,6 +706,9 @@ pub async fn meta(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Res
             // The configured attribution header, so the by-session empty state
             // names the real one instead of hardcoding the default.
             "session_header": config.session_header,
+            // The regions open to every org that has no list of its own,
+            // so the forms can say what "follows the default" means.
+            "open_regions": config.open_regions,
             // The workload issuers a key can be bound to, by id only: what
             // the key form offers next to a secret.
             "workload_issuers": config

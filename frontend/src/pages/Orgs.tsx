@@ -10,6 +10,7 @@ import { buildOrgTree, type OrgNode } from "../lib/tenancyTree";
 import { useUrlText } from "../lib/urlState";
 import { SpendBar } from "./Teams";
 import { BudgetPicker, LimitPicker } from "../components/PolicyPickers";
+import { OrgRegionsField, OrgRegionsSummary } from "../components/RegionPicker";
 
 // The org id rule, mirrored from the backend so the form refuses what the
 // server would 422 before a round trip: lowercase alphanumerics and hyphens,
@@ -22,25 +23,14 @@ function orgIdValid(raw: string): boolean {
   return id.length > 0 && id.length <= 64 && ORG_ID.test(id);
 }
 
-/** The org-wide non-EU ceiling. A key reaches non-EU providers only when both
- *  the key and its organization allow it, so this is the outer gate. */
-function AllowNonEu({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
-  const t = useT();
-  return (
-    <label className="flex items-center gap-2 text-xs text-slate-600">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <span title={t("orgs.allowNonEuHint")}>{t("orgs.fieldAllowNonEu")}</span>
-    </label>
-  );
-}
-
 /** Create-organization form: tenancy is DB-owned, orgs are created here. */
 function CreateOrg({ onDone }: { onDone: () => void }) {
   const t = useT();
   const [id, setId] = useState("");
   const [name, setName] = useState("");
   const [budgetPolicy, setBudgetPolicy] = useState("");
-  const [allowNonEu, setAllowNonEu] = useState(false);
+  // null = follow the deployment's default regions.
+  const [regions, setRegions] = useState<string[] | null>(null);
   const [limitPolicy, setLimitPolicy] = useState("");
   const [error, setError] = useState<string | null>(null);
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
@@ -51,7 +41,7 @@ function CreateOrg({ onDone }: { onDone: () => void }) {
       api.createOrg({
         id: id.trim(),
         name: name.trim() || id.trim(),
-        allow_non_eu: allowNonEu,
+        allowed_regions: regions,
         budget_policy: budgetPolicy || null,
         limit_policy: limitPolicy || null,
       }),
@@ -86,13 +76,15 @@ function CreateOrg({ onDone }: { onDone: () => void }) {
         label={t("orgs.fieldBudgetPolicy", { symbol })}
         noneLabel={t("orgs.noLimitPolicy")}
       />
-      <AllowNonEu checked={allowNonEu} onChange={setAllowNonEu} />
       <LimitPicker
         value={limitPolicy}
         onChange={setLimitPolicy}
         label={t("orgs.fieldLimitPolicy")}
         noneLabel={t("orgs.noLimitPolicy")}
       />
+      <div className="md:col-span-4">
+        <OrgRegionsField value={regions} onChange={setRegions} />
+      </div>
       <div className="md:col-span-4 flex items-center gap-3">
         <Button
           className="px-3 py-1 text-sm"
@@ -110,7 +102,7 @@ function CreateOrg({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** Edit panel for one organization: name, budget and the non-EU ceiling. The
+/** Edit panel for one organization: name, budget and its regions. The
  *  id is immutable, so it is named in the intro but never editable. An emptied
  *  budget goes through the API's explicit clear flag (a JSON null is
  *  indistinguishable from absent on PATCH). */
@@ -118,7 +110,7 @@ export function EditOrg({ org, onDone }: { org: Org; onDone: () => void }) {
   const t = useT();
   const [name, setName] = useState(org.name);
   const [budgetPolicy, setBudgetPolicy] = useState(org.budget_policy ?? "");
-  const [allowNonEu, setAllowNonEu] = useState(org.allow_non_eu);
+  const [regions, setRegions] = useState<string[] | null>(org.allowed_regions);
   // "" = no attachment of its own, else a policy name. The org ceiling bounds
   // the whole deployment, so only a caller holding global policies:write may
   // set it — the API refuses it otherwise.
@@ -130,7 +122,7 @@ export function EditOrg({ org, onDone }: { org: Org; onDone: () => void }) {
     mutationFn: () => {
       return api.patchOrg(org.id, {
         name: name.trim() || org.name,
-        allow_non_eu: allowNonEu,
+        ...(regions === null ? { clear_allowed_regions: true } : { allowed_regions: regions }),
         ...(budgetPolicy ? { budget_policy: budgetPolicy } : { clear_budget_policy: true }),
         ...(limitPolicy ? { limit_policy: limitPolicy } : { clear_limit_policy: true }),
       });
@@ -156,13 +148,15 @@ export function EditOrg({ org, onDone }: { org: Org; onDone: () => void }) {
         label={t("orgs.fieldBudgetPolicy", { symbol })}
         noneLabel={t("orgs.noLimitPolicy")}
       />
-      <AllowNonEu checked={allowNonEu} onChange={setAllowNonEu} />
       <LimitPicker
         value={limitPolicy}
         onChange={setLimitPolicy}
         label={t("orgs.fieldLimitPolicy")}
         noneLabel={t("orgs.noLimitPolicy")}
       />
+      <div className="md:col-span-4">
+        <OrgRegionsField value={regions} onChange={setRegions} />
+      </div>
       <div className="md:col-span-4 flex items-center gap-3">
         <Button
           className="px-3 py-1 text-sm"
@@ -211,29 +205,26 @@ function orgColumns(t: ReturnType<typeof useT>, canReadKeys: boolean): Column<Or
       csv: ({ org }) => [String(org.spend), org.budget_policy ?? ""],
     },
     {
-      id: "nonEu",
-      label: "orgs.th.nonEu",
-      value: ({ org }) => (org.allow_non_eu ? 1 : 0),
-      cell: ({ org }) =>
-        org.allow_non_eu ? (
-          <span className="font-medium text-accent2-700">{t("orgs.nonEuAllowed")}</span>
-        ) : (
-          <span className="text-slate-500">{t("orgs.nonEuBlocked")}</span>
-        ),
-      csv: ({ org }) => [org.allow_non_eu ? t("orgs.nonEuAllowed") : t("orgs.nonEuBlocked")],
+      id: "regions",
+      label: "orgs.th.regions",
+      value: ({ org }) => (org.allowed_regions === null ? "" : org.allowed_regions.join(",")),
+      cell: ({ org }) => <OrgRegionsSummary allowed={org.allowed_regions} />,
+      csv: ({ org }) => [
+        org.allowed_regions === null ? t("orgs.regionsFollowDefault") : org.allowed_regions.join(" "),
+      ],
     },
   ];
   return columns.filter((c): c is Column<OrgNode> => c !== false);
 }
 
-const DEFAULT_COLUMNS = ["name", "teams", "users", "keys", "spend_budget", "nonEu"];
+const DEFAULT_COLUMNS = ["name", "teams", "users", "keys", "spend_budget", "regions"];
 
-// Quick filters: what an org review looks for — no money ceiling, traffic
-// allowed outside the EU, an org nobody has set up teams in yet.
+// Quick filters: what an org review looks for — no money ceiling, an org
+// with its own region list, an org nobody has set up teams in yet.
 const QUICK_FILTERS = {
   all: () => true,
   no_budget: ({ org }: OrgNode) => !org.budget_policy,
-  non_eu: ({ org }: OrgNode) => org.allow_non_eu,
+  own_regions: ({ org }: OrgNode) => org.allowed_regions !== null,
   no_teams: ({ teams }: OrgNode) => teams.length === 0,
 };
 
@@ -271,7 +262,7 @@ export function Orgs() {
   );
   const rows = matching.filter(QUICK_FILTERS[view]);
   const allOrgs = orgs.data ?? [];
-  const nonEu = allOrgs.filter((org) => org.allow_non_eu).length;
+  const ownRegions = allOrgs.filter((org) => org.allowed_regions !== null).length;
   const editingOrg = editing ? orgs.data?.find((o) => o.id === editing) : undefined;
 
   const deleteOrg = useMutation({
@@ -304,7 +295,7 @@ export function Orgs() {
           <Kpi label={t("orgs.kpi.spend")} value={money(allOrgs.reduce((sum, org) => sum + org.spend, 0))} />
           <Kpi
             label={t("orgs.kpi.residency")}
-            value={nonEu > 0 ? tn("orgs.kpi.nonEu", nonEu) : t("orgs.kpi.euOnly")}
+            value={ownRegions > 0 ? tn("orgs.kpi.ownRegions", ownRegions) : t("orgs.kpi.defaultRegions")}
           />
         </div>
       )}
