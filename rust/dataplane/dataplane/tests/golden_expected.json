@@ -46875,6 +46875,20 @@
       "open_regions": [
         "local",
         "eu"
+      ],
+      "regions": [
+        {
+          "region": "local",
+          "latency_ms": "<volatile>"
+        },
+        {
+          "region": "eu",
+          "latency_ms": "<volatile>"
+        },
+        {
+          "region": "north_america",
+          "latency_ms": "<volatile>"
+        }
       ]
     },
     "upstream_calls": 0
@@ -48424,94 +48438,130 @@
         "local",
         "eu"
       ],
+      "regions": [
+        {
+          "region": "local",
+          "latency_ms": "<volatile>"
+        },
+        {
+          "region": "eu",
+          "latency_ms": "<volatile>"
+        },
+        {
+          "region": "north_america",
+          "latency_ms": "<volatile>"
+        }
+      ],
       "providers": [
         {
           "id": "fake",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-anthropic",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-azure",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-azure-entra",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-bedrock",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-broken",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-broken-stream",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-broken-stream-anthropic",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-dead-stream",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-down",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-flaky",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-hold",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-local",
-          "region": "local"
+          "region": "local",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-non-eu",
-          "region": "north_america"
+          "region": "north_america",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-provider-cost-denied",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-provider-rpm-denied",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-redirect",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-responses-error-anthropic",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-responses-error-bedrock",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-stream-error-anthropic",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-stream-error-capped-anthropic",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         },
         {
           "id": "fake-vertex",
-          "region": "eu"
+          "region": "eu",
+          "latency_ms": "<volatile>"
         }
       ]
     },
@@ -49748,6 +49798,20 @@
       "open_regions": [
         "local",
         "eu"
+      ],
+      "regions": [
+        {
+          "region": "local",
+          "latency_ms": "<volatile>"
+        },
+        {
+          "region": "eu",
+          "latency_ms": "<volatile>"
+        },
+        {
+          "region": "north_america",
+          "latency_ms": "<volatile>"
+        }
       ]
     },
     "upstream_calls": 0

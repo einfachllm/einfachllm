@@ -425,6 +425,7 @@ export function Login({
             <LoginMap
               models={catalog.data.models}
               providers={showProviders ? catalog.data.providers : undefined}
+              regions={catalog.data.regions}
               openRegions={catalog.data.open_regions ?? [...OPENABLE_REGIONS]}
               selected={region}
               onSelect={setRegion}

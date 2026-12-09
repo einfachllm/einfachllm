@@ -597,6 +597,25 @@ impl Health {
         Some(entry.ewma)
     }
 
+    /// Rounded EWMA time-to-first-byte in milliseconds for display (e.g. the
+    /// public login map), available as soon as one sample has been observed
+    /// within the last 5 minutes.
+    pub fn observed_latency_ms(&self, id: &str) -> Option<u64> {
+        const DISPLAY_TTL: Duration = Duration::from_secs(300);
+        let entry = self.latency.get(id)?;
+        if entry.samples == 0 {
+            return None;
+        }
+        let updated = entry.updated?;
+        if Instant::now().duration_since(updated) > DISPLAY_TTL {
+            return None;
+        }
+        if !entry.ewma.is_finite() || entry.ewma < 0.0 {
+            return None;
+        }
+        Some((entry.ewma * 1000.0).round().max(1.0) as u64)
+    }
+
     /// The estimate when the provider is over `threshold`, else 0.0.
     fn degraded_for(&self, id: &str, threshold: Option<f64>) -> f64 {
         let Some(threshold) = threshold else {
