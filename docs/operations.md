@@ -224,7 +224,7 @@ einfachllm admin config-get metadata.json   # print the draft document
 einfachllm admin config-edit metadata.json  # edit in $EDITOR (default vi)
 einfachllm admin reload                     # validate and activate the draft
 einfachllm admin mint --team platform --user alice --name ci \
-  [--allow-non-eu] [--allowed-models a,b]
+  [--allowed-models a,b]
 einfachllm admin revoke --id <key_id>
 ```
 
@@ -272,7 +272,7 @@ owns identity)`); agents sync after people so their owner user exists first.
 
 ### API keys (`mint`, `update`, `revoke`, `rotate`, `delete`)
 
-* `mint --team T --user U --name N [--allow-non-eu] [--allowed-models a,b]` —
+* `mint --team T --user U --name N [--allowed-models a,b]` —
   `POST /admin/keys`. Prints `created key id=… prefix=… name=…` plus the
   `SECRET (shown once — store it now, it cannot be retrieved again)`.
   Comma-separated `--allowed-models` is trimmed and empties are dropped.

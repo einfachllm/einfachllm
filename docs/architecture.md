@@ -84,11 +84,11 @@ responses:
 4. **Model allowlist & team entitlement** — the key's `allowed_models`, then
    the team's model grants (403 `model_not_allowed`).
 5. **Sovereignty ceiling** — the model is looked up (unknown → 404) and its
-   `region: other` targets are dropped unless the model itself opts in
-   (`allow_non_eu` on the model/alias) **and** both the key and its org allow
-   non-EU egress: the org is a ceiling a key cannot widen, and no caller can
-   widen the model's own opt-in. No eligible targets left → 403
-   `region_blocked`, no upstream call.
+   targets in a region the caller's organization has not opened are dropped:
+   the org's own `allowed_regions`, else the deployment's
+   `governance.open_regions` (default `local`, `eu`). The org is a ceiling no
+   key or team can widen. No eligible targets left → 403 `region_blocked`, no
+   upstream call.
 6. **Resolve candidates** — the router orders what survived the ceiling (a
    direct model = one target; an alias = its targets, ordered by the alias's
    strategy — round-robin, priority, weighted, least-busy, cost, or latency —
@@ -116,8 +116,8 @@ responses:
    [budgets-and-rate-limits.md](budgets-and-rate-limits.md).
 9. **Guardrails** — the team's policy runs over the buffered body: block
    (400), redact (rewrites the body before dispatch and audit), or log.
-   SaaS guardrail steps count as non-EU egress and are gated by the key+org
-   `allow_non_eu` ceiling. See [guardrails.md](guardrails.md).
+   A SaaS guardrail step names the region it sends content to and is gated by
+   the same org region ceiling. See [guardrails.md](guardrails.md).
 10. **Suitability ordering** — degraded providers, too-small context windows,
     and missing capabilities (tools / vision / JSON schema) demote a target,
     never silently drop it. This is the **last ordering pass**, running on the

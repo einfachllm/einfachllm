@@ -119,6 +119,7 @@ fn guardrail_step(step: &GuardrailStep) -> Json {
         "score_threshold": step.score_threshold,
         "endpoint": step.endpoint,
         "api_key": step.api_key,
+        "region": step.region,
     })
 }
 
@@ -229,8 +230,6 @@ pub fn build_snapshot(config: &Config, database_url: &str) -> Json {
             json!({
                 "direct": true,
                 "description": mapping.description,
-                // A directly named model is subject to the caller's ceiling only.
-                "allow_non_eu": true,
                 "fallback": true,
                 "strategy": "priority",
                 "local_first": false,
@@ -253,7 +252,6 @@ pub fn build_snapshot(config: &Config, database_url: &str) -> Json {
             json!({
                 "direct": false,
                 "description": alias.description,
-                "allow_non_eu": alias.policy.allow_non_eu,
                 "fallback": alias.policy.fallback,
                 "strategy": alias.routing,
                 "local_first": alias.policy.local_first,
@@ -427,7 +425,6 @@ pub fn build_snapshot(config: &Config, database_url: &str) -> Json {
                 "capabilities": sorted_capabilities(m),
                 "targets": [],
                 "routing": Json::Null,
-                "allow_non_eu": Json::Null,
                 "fallback": Json::Null,
                 "local_first": Json::Null,
             })
@@ -454,7 +451,6 @@ pub fn build_snapshot(config: &Config, database_url: &str) -> Json {
                 "capabilities": [],
                 "targets": a.targets.iter().map(|t| json!({"model": t.model, "weight": t.weight})).collect::<Vec<_>>(),
                 "routing": a.routing,
-                "allow_non_eu": a.policy.allow_non_eu,
                 "fallback": a.policy.fallback,
                 "local_first": a.policy.local_first,
             })
@@ -497,6 +493,7 @@ pub fn build_snapshot(config: &Config, database_url: &str) -> Json {
             "provider_cooldown_sync_secs": settings.provider_cooldown_sync_seconds,
             "health_check_interval_secs": settings.health_check_interval_seconds,
             "budget_hold_secs": settings.budget_hold_seconds,
+            "open_regions": settings.open_regions,
             "upstream_model_check": settings.upstream_model_check == "warn",
             "end_user_header": settings.end_user_header,
             "agent_header": settings.agent_header,
@@ -682,6 +679,7 @@ pub fn build_snapshot(config: &Config, database_url: &str) -> Json {
             "master_key_login": settings.master_key_login,
             "password_login": settings.password_login,
             "login_model_catalog": settings.login_model_catalog,
+            "login_show_providers": settings.login_show_providers,
             "workload_issuers": settings.workload_issuers.iter().map(|i| json!({
                 "id": i.id,
                 "issuer": i.issuer,
@@ -1145,7 +1143,7 @@ agents:
         );
         assert_eq!(
             snap["mcp_catalog"],
-            json!([{"id": "plain", "region": "eu"}, {"id": "static", "region": "eu"}, {"id": "oauth", "region": "other"}, {"id": "cc", "region": "eu"}])
+            json!([{"id": "plain", "region": "eu"}, {"id": "static", "region": "eu"}, {"id": "oauth", "region": "unassigned"}, {"id": "cc", "region": "eu"}])
         );
         assert_eq!(snap["a2a_registry"][0]["message_price"], json!(0.5));
         assert_eq!(snap["a2a_registry"][0]["card_url"], Json::Null);

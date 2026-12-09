@@ -17,7 +17,6 @@ const EMPTY = {
   mcpServers: [] as string[],
   a2aAgents: [] as string[],
   expires: "",
-  allow_non_eu: false,
   audit_content: false,
   risk_class: "",
   use_case: "",
@@ -128,7 +127,6 @@ function CreateKeyForm({
         allowed_models: form.models,
         allowed_mcp_servers: form.mcpServers,
         allowed_a2a_agents: form.a2aAgents,
-        allow_non_eu: selfService ? false : form.allow_non_eu,
         audit_content: form.audit_content,
         risk_class: selfService ? null : (form.risk_class || null),
         use_case: selfService ? null : (form.use_case.trim() || null),
@@ -281,16 +279,6 @@ function CreateKeyForm({
               onChange={(e) => setForm({ ...form, expires: e.target.value })}
             />
           </Field>
-          {!selfService && (
-            <label className="flex items-end gap-2 pb-2 text-sm">
-              <input
-                type="checkbox"
-                checked={form.allow_non_eu}
-                onChange={(e) => setForm({ ...form, allow_non_eu: e.target.checked })}
-              />
-              {t("keys.allowNonEu")}
-            </label>
-          )}
           <label className="flex items-end gap-2 pb-2 text-sm">
             <input
               type="checkbox"

@@ -49,7 +49,7 @@ mappings on each team ([sso.md](sso.md#group-mappings-on-the-team)).
 | --- | --- | --- | --- |
 | `id` | str | required | Unique provider id (referenced by models). |
 | `type` | `local` \| `cloud` | required | Routing tier: `local_first` leads with `local` providers, and `routing: cost` ranks an unpriced `local` target as free and an unpriced `cloud` one last. |
-| `region` | `local` \| `eu` \| `other` | required | Sovereignty tag. `other` = non-EU; gated by `allow_non_eu`. Operator-declared and taken as written: nothing derives it from `base_url` (only a Bedrock `aws_region` is cross-checked), so a provider tagged `eu` is one you vouch for. |
+| `region` | `local` \| `eu` \| `north_america` \| `south_america` \| `asia` \| `oceania` \| `africa` \| `unassigned` | required | Where the provider runs: `local` (your own servers) or a continent. A request reaches it only when the region is open to the caller's organization (its `allowed_regions`, else `governance.open_regions`); `unassigned` is never open. A legacy `other` reads as `unassigned`. Operator-declared and taken as written: nothing derives it from `base_url` (only a Bedrock `aws_region` is cross-checked), so a provider tagged `eu` is one you vouch for. |
 | `base_url` | str | required | Upstream base URL. An `https://` upstream is verified against the bundled Mozilla roots plus the operating system's trust store (`SSL_CERT_FILE` / `SSL_CERT_DIR` override it), so an internal CA installed on the host is trusted. |
 | `api_key` | str \| null | `null` | Usually `${ENV_VAR}`; omit for local providers that need none. |
 | `protocol` | `openai` \| `anthropic` \| `bedrock` \| `azure` \| `vertex` | `openai` | Wire protocol; chooses request/response translation and auth. See [Amazon Bedrock](#amazon-bedrock), [Azure OpenAI](#azure-openai) and [Google Vertex AI](#google-vertex-ai). |
@@ -291,7 +291,6 @@ routing). `aliases` — optional intent names → ordered targets (Level 2).
 | `targets` | list[str \| {model, weight}] | required (≥1) | Model names, in config order. A plain string equals `{model: <name>, weight: 1}`. All must exist. |
 | `routing` | `round_robin` \| `priority` \| `weighted` \| `least_busy` \| `cost` \| `latency` | `round_robin` | How eligible targets are ordered per request (see below). Non-default `weight`s require `routing: weighted`. |
 | `limit_policy` | str \| null | `null` | Limit policy (a record on the Policies page) applied at the model scope **for this alias name**: every request dispatched as the alias counts against its ceilings, whichever key or team sent it — a cap on the alias, not on its targets. Unknown names fail validation. |
-| `policy.allow_non_eu` | bool | `false` | Alias-level sovereignty: if false, `region: other` targets are dropped. |
 | `policy.fallback` | bool | `false` | If true, all eligible targets are tried in order (load-balanced + failover); if false, only the first. |
 | `policy.local_first` | bool | `false` | Prefer `type: local` providers; cloud targets serve only as overflow (see below). |
 | `policy.session_affinity` | bool | `false` | Pin a conversation to one target by hashing its session id, so the provider's prompt cache keeps hitting. See [Session affinity](#session-affinity). |
@@ -393,8 +392,8 @@ busy GPU before spilling:
   `first_byte_timeout_seconds` instead when a slow cold-start means the local
   runner needs a looser deadline than your cloud targets.
 
-Sovereignty is unaffected: overflow to a `region: other` provider still
-requires `allow_non_eu` at the alias, key, and org level.
+Sovereignty is unaffected: overflow to a provider still requires its region
+to be open to the caller's organization.
 
 ### Upstream rate limits (429)
 
@@ -667,8 +666,7 @@ teams:
   group every team is granted); a **team-specific** model = a group granted to
   select teams; an **experimental** model = a group granted only to opt-in teams.
 - This composes with the per-key allowlist as a two-layer gate: the team grant
-  is the ceiling, a key's `allowed_models` narrows within it — the same
-  ceiling/narrowing pattern as `allow_non_eu` (org ceiling → key). A request for
+  is the ceiling, and a key's `allowed_models` narrows within it. A request for
   a model the team isn't granted returns **403** `model_not_allowed`, and
   `/v1/models` lists only what the team (∩ key) may use.
 
@@ -712,7 +710,7 @@ The org → team → user structure, imported into Postgres on first boot. Keys
 | --- | --- | --- | --- |
 | `id` | str | required | Unique. |
 | `name` | str | required | |
-| `allow_non_eu` | bool | `false` | **Org ceiling** for non-EU egress; a key cannot widen it. |
+| `allowed_regions` | list \| null | `null` | **Org ceiling**: the regions (`local` \| `eu` \| `north_america` \| `south_america` \| `asia` \| `oceania` \| `africa`) its providers, MCP servers and agents may run in, replacing `governance.open_regions` for everyone in the org. `null` follows that default unless the retired `allow_non_eu: true` is also set (which seeds every region); an explicit `allowed_regions` list takes precedence over `allow_non_eu`. A key or team cannot widen it. |
 | `limit_policy` | string \| null | `null` | Rate policy (Policies page) applied at the **org** scope. |
 | `budget_policy` | string \| null | `null` | Budget policy (Policies page): the org's money windows, in `runtime.currency`. `null` = unlimited. The retired `budget_limit` is refused with a message naming this field. |
 
@@ -985,6 +983,7 @@ mapping).
 | `runtime.http.max_connections` | int ≥ 1 | `1000` | Accepted for compatibility; no effect (concurrency is bounded per provider via `max_concurrency`). Still flagged restart-required on reload. |
 | `runtime.http.max_keepalive_connections` | int ≥ 0 | `100` | Idle upstream connections kept open for reuse across requests. Restart-only. |
 | `runtime.http.keepalive_expiry_seconds` | float ≥ 0 | `30.0` | How long an idle keepalive connection survives before it is closed; keep below the provider's/LB's idle timeout. Restart-only. |
+| `governance.open_regions` | list | `[local, eu]` | Regions open to every organization without its own `allowed_regions` (one of `local` \| `eu` \| `north_america` \| `south_america` \| `asia` \| `oceania` \| `africa`). Editable live on the Settings page. See [Sovereignty model](#sovereignty-model-summary). |
 | `governance.tpm_default_max_completion_tokens` | int ≥ 0 | `1024` | Completion-token estimate used for TPM only when an upstream returns no `usage`. |
 | `governance.model_rate_limits` | map \| `{}` | `{}` | **First-start seed only:** per-model `total`/`successful` ceilings imported once as limit policies; edit live ceilings on the Policies page ([budgets-and-rate-limits.md](budgets-and-rate-limits.md)). |
 | `governance.limit_policies` | map \| `{}` | `{}` | **First-start seed only:** imported once as versioned rate policies (`rpm`, `tpm`, `successful_rpm`); edit live policies on the Policies page ([budgets-and-rate-limits.md](budgets-and-rate-limits.md)). |
@@ -1002,7 +1001,8 @@ mapping).
 | `routing.resilience.redis.timeout_seconds` | float > 0 | `0.25` | Per-operation Redis socket timeout (latched out 5 s when failing). |
 | `runtime.caches.budget_spend_ttl_seconds` | float `0..=31536000` | `5.0` | Per-pod TTL (0 to 1 year) for cached budget spend reads (with singleflight coalescing, flush-delta continuity, and local in-flight holds layered on top). `0` disables TTL caching and queries the DB live on every request; reduce any legacy values above `31536000` before upgrading. Applies on reload. |
 | `access.login.api_key` | bool | — | **Retired, ignored.** API keys no longer log into the admin UI (they are `/v1` credentials only); the key is still accepted so an older config loads. |
-| `access.login.model_catalog` | bool | `false` | `true` = the login page presents every served model with its specification (kind, description, region, context window, output limit, capabilities) beside the sign-in form, from the unauthenticated `GET /admin/public/models`. **Public**: anyone who can open the admin URL sees it. Never prices, providers or upstream model names, and no key's entitlements narrow it. Applies on reload; also a switch on the Settings page. |
+| `access.login.model_catalog` | bool | `false` | `true` = the login page presents every served model with its specification (kind, description, region, context window, output limit, capabilities) beside the sign-in form, under a world map of the continents they run in, from the unauthenticated `GET /admin/public/models`. **Public**: anyone who can open the admin URL sees it. Never prices or upstream model names (providers only with `show_providers`), and no key's entitlements narrow it. Applies on reload; also a switch on the Settings page. |
+| `access.login.show_providers` | bool | `false` | With `model_catalog` on: also name the provider ids behind each model in the public catalog and place them on the login page's map. Its own opt-in because which vendors a deployment uses is **public** once on. Inert without `model_catalog`. Applies on reload; also a switch on the Settings page. |
 | `access.login.password` | bool | `true` | `false` = SSO-only for people: username/password login, passkey login and invite links are refused (403; creating an invite 409, audited `auth.login_method_disabled`) and the login page hides the form. Requires the `access.sso` block. Master-key login has its own switch. Applies on reload. See [admin-auth.md](admin-auth.md#sso-only). |
 | `access.login.master_key` | bool | `true` | `false` retires the shared master key as a daily SPA login — per-user passwords/SSO only. The key stays the admin-API Bearer credential. Keeping it on? A master session can enrol TOTP under Security, making the master login itself 2FA. See [admin-auth.md](admin-auth.md). |
 | `access.webauthn.rp_id` / `access.webauthn.origin` | str | unset | Passkey relying-party identity; both set = passkey endpoints on. Explicit operator config — never derived from request headers. |
@@ -1093,14 +1093,14 @@ dependency-free example upstream for local testing lives in
 ```yaml
 servers:
   - id: filesystem            # tool namespace prefix: tools appear as "filesystem__<tool>"
-    region: local             # local | eu | other — sovereignty, like providers
+    region: local             # local, eu or a continent — sovereignty, like providers
     base_url: http://mcp-fs:9000/mcp
   - id: web-search
-    region: other             # gated: needs allow_non_eu on the key AND the org
+    region: north_america     # reachable only for orgs with north_america open
     base_url: https://search.example.com/mcp
     api_key: ${SEARCH_TOKEN}  # optional static bearer for the upstream; keep it a ${...} ref
   - id: notion                # OAuth 2.1 upstream instead of a static bearer
-    region: other
+    region: north_america
     base_url: https://mcp.notion.com/mcp
     auth:                     # mutually exclusive with api_key
       token_url: https://api.notion.com/v1/oauth/token
@@ -1108,7 +1108,7 @@ servers:
       client_secret: ${NOTION_CLIENT_SECRET}
       scope: mcp.read mcp.write   # optional
   - id: github                # user-delegated OAuth (GitHub has no M2M grant)
-    region: other
+    region: north_america
     base_url: https://api.githubcopilot.com/mcp
     allowed_tools: [get_me, search_repositories]  # granular access; empty = all
     auth:
@@ -1123,7 +1123,7 @@ servers:
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `id` | string | — | Unique, `[a-z0-9][a-z0-9-]*` — it prefixes tool and prompt names, resource URIs and URI templates as `{id}__{name}`. |
-| `region` | `local` \| `eu` \| `other` | — | `other` servers are reachable only when the key **and** its org allow non-EU egress. |
+| `region` | `local` \| `eu` \| `north_america` \| `south_america` \| `asia` \| `oceania` \| `africa` \| `unassigned` | — | Reachable only when the region is open to the caller's organization, as for providers. |
 | `transport` | `streamable_http` \| `stdio` | `streamable_http` | `stdio` runs the server as this gateway's child process — see below; it is gated by `EINFACHLLM_ENABLE_MCP_STDIO=1` and forces `region: local`. |
 | `base_url` | string | — | The upstream's MCP endpoint, an absolute `http(s)` URL (as are `auth.token_url`, `auth.authorization_url` and `auth.redirect_url`). Applies to `streamable_http` only. |
 | `command` | string | — | `transport: stdio` only (required there): the process to run. `${...}` refs are resolved like every other config string. |
@@ -1427,20 +1427,20 @@ POST /a2a/{id}                              JSON-RPC 2.0 (+ SSE streaming)
 ```yaml
 agents:
   - id: research
-    region: eu                       # local | eu | other — sovereignty, like providers
+    region: eu                       # local, eu or a continent — sovereignty, like providers
     base_url: https://research-agent.example/a2a
     api_key: ${RESEARCH_TOKEN}       # optional static bearer; keep it a ${...} ref
     message_price: 0.02              # per successful send; unset = free
     limit_policy: a2a-guard          # caps this agent's sends across all keys
   - id: us-analyst
-    region: other                    # gated: needs allow_non_eu on the key AND the org
+    region: north_america            # reachable only for orgs with north_america open
     base_url: https://analyst.example.com/a2a
 ```
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `id` | string | — | Unique, `[a-z0-9][a-z0-9-]*` — it is the `/a2a/{id}` path segment. |
-| `region` | `local` \| `eu` \| `other` | — | `other` agents are reachable only when the key **and** its org allow non-EU egress. |
+| `region` | `local` \| `eu` \| `north_america` \| `south_america` \| `asia` \| `oceania` \| `africa` \| `unassigned` | — | Reachable only when the region is open to the caller's organization, as for providers. |
 | `base_url` | string | — | The upstream's A2A JSON-RPC endpoint (its Agent Card `url`). |
 | `card_url` | string \| null | `null` | Where the upstream publishes its card. Default: the A2A well-known URI at `base_url`'s origin (`https://host/.well-known/agent-card.json`). |
 | `api_key` | string \| null | `null` | Static bearer sent to the upstream. Use a `${...}` secret reference. OAuth 2.1 upstream auth is a follow-up. |
@@ -1512,11 +1512,19 @@ when the stream is dropped.
 
 ## Sovereignty model (summary)
 
-Non-EU egress (`region: other`) is allowed for a request only when it is
-permitted at **every** layer that applies: the alias policy (`allow_non_eu`),
-the key (`allow_non_eu`), **and** the org (`allow_non_eu`, the hard ceiling). If
-any says no, those targets are dropped; if nothing eligible remains the request
-is refused with 403 and no upstream call is made.
+Every provider, MCP server, A2A agent and SaaS guardrail step names the
+region it runs in: `local` (your own servers) or a continent (`eu`,
+`north_america`, `south_america`, `asia`, `oceania`, `africa`). A request may
+reach it only when that region is **open to the caller's organization**: the
+org's own `allowed_regions` list if it has one, otherwise the deployment-wide
+`governance.open_regions` (default `[local, eu]`, editable on the Settings
+page). Targets in a closed region are dropped and no upstream call is made: for
+model routing, if nothing eligible remains the request is refused with 403
+`region_blocked`; A2A agents in a closed region return 404 `not_found_error`,
+and MCP servers return an unknown-target JSON-RPC error.
+`unassigned` (also what a legacy `other` becomes) is never open. There is no
+per-key or per-model switch: the retired `allow_non_eu` field is refused with
+a 422 on the admin API and ignored in a seed alias policy.
 
 ## Source IP & the IP allowlist
 

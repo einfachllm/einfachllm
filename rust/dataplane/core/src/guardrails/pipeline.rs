@@ -48,6 +48,9 @@ pub struct Step {
     pub language: Option<String>,
     #[serde(default)]
     pub score_threshold: Option<f64>,
+    /// Where an off-box step processes content (`crate::region`).
+    #[serde(default)]
+    pub region: Option<String>,
 }
 
 /// A named policy's steps, as the snapshot carries them.
@@ -70,7 +73,9 @@ pub fn effective_name<'a>(
 struct BuiltStep {
     kind: String,
     mode: String,
-    egress: bool,
+    /// The region an off-box step sends content to; `None` for a step that
+    /// runs on this host. An off-box step that names none is `unassigned`.
+    egress: Option<String>,
     matcher: Matcher,
 }
 
@@ -96,10 +101,14 @@ pub struct Policy {
 }
 
 impl Policy {
-    /// Whether any step sends content off-box; the request path gates the
-    /// whole policy behind the key+org `allow_non_eu` ceiling when it does.
-    pub fn has_egress(&self) -> bool {
-        self.steps.iter().any(|s| s.egress)
+    /// Whether a step sends content to a region `open` refuses; the request
+    /// path refuses the whole policy when one does, with the caller's region
+    /// ceiling as `open` — the same rule as provider routing.
+    pub fn egress_blocked(&self, open: impl Fn(&str) -> bool) -> bool {
+        self.steps
+            .iter()
+            .filter_map(|s| s.egress.as_deref())
+            .any(|region| !open(region))
     }
 }
 
@@ -299,8 +308,11 @@ fn build(step: &Step) -> Option<BuiltStep> {
     Some(BuiltStep {
         kind: step.kind.clone(),
         mode: step.mode.clone(),
-        // Declared at registration in the gateway, never in user config.
-        egress: step.kind == "lakera",
+        // Off-box is declared at registration, never in user config; where
+        // it goes is the step's `region`.
+        egress: (step.kind == "lakera").then(|| {
+            crate::region::normalize(step.region.as_deref().unwrap_or("unassigned")).to_owned()
+        }),
         matcher,
     })
 }
@@ -490,8 +502,9 @@ mod tests {
     #[test]
     fn an_egress_step_is_declared_by_type_not_by_config() {
         let rt = runtime(serde_json::json!({
-            "saas": {"steps": [{"type": "lakera", "mode": "block", "api_key": "k"}]},
-            "local": {"steps": [{"type": "denylist", "mode": "block", "terms": ["x"]}]},
+            "saas": {"steps": [{"type": "lakera", "mode": "block", "api_key": "k", "region": "eu"}]},
+            "unnamed": {"steps": [{"type": "lakera", "mode": "block", "api_key": "k"}]},
+            "local": {"steps": [{"type": "denylist", "mode": "block", "terms": ["x"], "region": "asia"}]},
         }));
         let pipeline = Pipeline::new(&rt, None);
         let Resolution::Steps(saas) = pipeline.resolve(Some("saas")) else {
@@ -500,8 +513,17 @@ mod tests {
         let Resolution::Steps(local) = pipeline.resolve(Some("local")) else {
             panic!("expected steps");
         };
-        assert!(saas.has_egress());
-        assert!(!local.has_egress());
+        let Resolution::Steps(unnamed) = pipeline.resolve(Some("unnamed")) else {
+            panic!("expected steps");
+        };
+        let eu_only = |region: &str| region == "eu";
+        // The SaaS step goes where its region says, and only there.
+        assert!(!saas.egress_blocked(eu_only));
+        assert!(saas.egress_blocked(|_| false));
+        // A SaaS step with no region is unassigned: nothing opens it.
+        assert!(unnamed.egress_blocked(|region| region != "unassigned"));
+        // An on-box step never leaves, whatever region its config names.
+        assert!(!local.egress_blocked(|_| false));
     }
 
     #[test]

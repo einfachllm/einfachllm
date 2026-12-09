@@ -3,12 +3,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError, api, type Org } from "../api";
 import { ToolPolicySelect } from "../components/ToolPolicySelect";
-import { Card, Empty, Kpi, rowCls, Seg, Tag, Th, THead } from "../components/ui";
+import { Card, Empty, Kpi, rowCls, Seg, Th, THead } from "../components/ui";
 import { num, useMoney } from "../lib/format";
 import { useT, useTn } from "../lib/i18n";
 import { buildOrgTree } from "../lib/tenancyTree";
 import { useUrlParam } from "../lib/urlState";
 import { EditOrg } from "./Orgs";
+import { OrgRegionsSummary } from "../components/RegionPicker";
 import { RiskBadge, SpendBar } from "./Teams";
 
 // One organization at a glance: what it may spend, whether it may leave the
@@ -109,9 +110,6 @@ export function OrgDetail() {
         </Link>
         <h2 className="text-lg font-semibold">{org.name}</h2>
         <code className="font-mono text-xs text-slate-500">{org.id}</code>
-        <Tag color={org.allow_non_eu ? "accent2" : "neutral"}>
-          {org.allow_non_eu ? t("orgs.nonEuAllowed") : t("orgs.nonEuBlocked")}
-        </Tag>
         <div className="ml-auto flex items-center gap-3">
           {canWrite && (
             <>
@@ -189,12 +187,8 @@ export function OrgDetail() {
               <Meta label={t("orgs.fieldLimitPolicy")}>
                 {org.limit_policy ?? t("orgs.noLimitPolicy")}
               </Meta>
-              <Meta label={t("orgs.th.nonEu")}>
-                {org.allow_non_eu ? (
-                  <span className="text-accent2-700">{t("orgs.nonEuAllowed")}</span>
-                ) : (
-                  t("orgs.nonEuBlocked")
-                )}
+              <Meta label={t("orgs.fieldRegions")}>
+                <OrgRegionsSummary allowed={org.allowed_regions} />
               </Meta>
             </div>
             <div className="mt-3 max-w-sm">

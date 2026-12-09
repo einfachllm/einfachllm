@@ -100,10 +100,10 @@ servers:
         argument: q
         pattern: "(?i)forbidden"
         action: block
-  # The same fake tagged as a non-EU region, reachable: the EU-locked org's
-  # keys must neither list nor call its tools.
+  # The same fake tagged as North America, reachable: keys of an org that
+  # follows the default (on-prem, Europe) must neither list nor call its tools.
   - id: golden-mcp-other
-    region: other
+    region: north_america
     base_url: ${FAKE_UPSTREAM_URL}/mcp
     api_key: ${GOLDEN_MCP_KEY}
     allowed_tools: [search]
@@ -121,6 +121,7 @@ servers:
     region: eu
     base_url: http://127.0.0.1:1/mcp
     api_key: ${GOLDEN_STATIC_KEY}
+  # The legacy `other` tag, read as `unassigned`: closed to every org.
   - id: bench-mcp-oauth
     region: other
     base_url: http://127.0.0.1:1/sse

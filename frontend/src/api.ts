@@ -95,7 +95,7 @@ export interface ModelCatalogEntry {
   description: string | null;
   kind: "model" | "alias";
   provider: string | null;
-  region: string | null; // eu | local | other
+  region: string | null; // lib/regions.ts; null for aliases
   protocol: string | null;
   input_price: number | null;
   output_price: number | null;
@@ -119,7 +119,6 @@ export interface ModelCatalogEntry {
   capabilities: string[];
   targets: AliasTarget[];
   routing: string | null; // alias routing strategy; null for models
-  allow_non_eu: boolean | null;
   fallback: boolean | null;
   local_first: boolean | null;
 }
@@ -537,7 +536,6 @@ export interface ApiKeyRow {
   // of the team's policy), or null (the team's setting applies).
   cache_policy?: string | null;
   spend: number;
-  allow_non_eu: boolean;
   ip_allowlist: string[];
   audit_content: boolean; // opt-in full-content inference audit
   risk_class: string | null; // per-key AI Act class; null = inherits team
@@ -655,7 +653,6 @@ export interface CreateKeyInput {
   allowed_models?: string[];
   allowed_mcp_servers?: string[]; // empty = all servers the tenant may use
   allowed_a2a_agents?: string[]; // empty = all agents the tenant may use
-  allow_non_eu?: boolean;
   ip_allowlist?: string[]; // bare IPs / CIDRs; empty = no restriction
   audit_content?: boolean; // opt-in full-content inference audit
   risk_class?: string | null; // per-key AI Act class; null = inherits team
@@ -688,7 +685,9 @@ export interface RotatedKey extends CreatedKey {
 export interface Org {
   id: string;
   name: string;
-  allow_non_eu: boolean;
+  // The org's own region list; null = it follows the deployment default
+  // (Meta.open_regions).
+  allowed_regions: string[] | null;
   spend: number;
   // The money windows: a `budget` policy reference.
   budget_policy: string | null;
@@ -800,6 +799,9 @@ export interface Meta {
   max_key_lifetime_days: number | null;
   // The configured session-attribution header (settings.session_header).
   session_header: string;
+  // The regions open to every organization without its own list
+  // (governance.open_regions).
+  open_regions: string[];
   // Workload issuer ids a key can be bound to (access.workload_identity).
   workload_issuers?: string[];
   // Delegation issuer ids a key can be bound to (access.delegation).
@@ -1535,18 +1537,40 @@ export interface SetupStatus {
   webauthn_enabled: boolean;
   // access.login.model_catalog: the login page lists the served models.
   model_catalog: boolean;
+  // access.login.show_providers (with model_catalog): the catalog names the
+  // providers, for the login page's map.
+  show_providers?: boolean;
 }
 
 // GET /admin/public/models (unauthenticated, opt-in): specifications only —
-// never prices, providers or upstream model names.
+// never prices or upstream model names; provider ids only under the second
+// opt-in (access.login.show_providers).
 export interface PublicModel {
   name: string;
   kind: "model" | "alias";
   description: string | null;
-  region: "local" | "eu" | "other";
+  // The single region every target runs in, or "mixed".
+  region: string;
+  // Every region a target of the model runs in (lib/regions.ts order).
+  regions: string[];
   context_length: number | null;
   max_output_tokens: number | null;
   capabilities: string[];
+  // Provider ids serving it, in target order (access.login.show_providers).
+  providers?: string[];
+}
+
+export interface PublicProvider {
+  id: string;
+  region: string;
+}
+
+export interface PublicCatalog {
+  models: PublicModel[];
+  // The deployment default (governance.open_regions).
+  open_regions?: string[];
+  // Every provider serving a listed model (access.login.show_providers).
+  providers?: PublicProvider[];
 }
 
 // Per-admin credentials: own security status + enrolment.
@@ -1657,7 +1681,7 @@ export const api = {
     }>(`/admin/api/config/export${qs ? `?${qs}` : ""}`);
   },
   setupStatus: () => request<SetupStatus>("/admin/setup-status"),
-  publicModels: () => request<{ models: PublicModel[] }>("/admin/public/models"),
+  publicModels: () => request<PublicCatalog>("/admin/public/models"),
   setupChecks: () => request<SetupChecks>("/admin/api/setup"),
   setupProvider: (entry: ConfigItem, apiKey?: string, revision?: string) =>
     request<{ status: string; key: string }>("/admin/api/setup/provider", {
@@ -1967,7 +1991,7 @@ export const api = {
   createOrg: (body: {
     id: string;
     name: string;
-    allow_non_eu?: boolean;
+    allowed_regions?: string[] | null; // absent/null = follow the default
     budget_policy?: string | null;
     limit_policy?: string | null;
   }) =>
@@ -1980,7 +2004,9 @@ export const api = {
     id: string,
     body: {
       name?: string;
-      allow_non_eu?: boolean;
+      allowed_regions?: string[]; // the org's own list
+      clear_allowed_regions?: boolean; // follow the default again
+      add_allowed_regions?: string[]; // atomically merge regions into the org's ceiling
       budget_policy?: string;
       clear_budget_policy?: boolean;
       limit_policy?: string;

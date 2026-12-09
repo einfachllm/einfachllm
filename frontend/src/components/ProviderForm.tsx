@@ -5,6 +5,8 @@ import { api, type CatalogEntry, type ConfigItem } from "../api";
 import { isStoredReference, secretStorage } from "../lib/secretStorage";
 import { Button, Card, Field, Input, Select } from "./ui";
 import { useT } from "../lib/i18n";
+import { normalizeRegion } from "../lib/regions";
+import { RegionNotice, RegionSelect } from "./RegionPicker";
 import { publish, writeErrorMessage } from "../lib/publish";
 
 // Add / edit one routing.providers entry. Providers used to be a read-only
@@ -18,7 +20,6 @@ import { publish, writeErrorMessage } from "../lib/publish";
 // field holds a ${ENV_VAR} / secret-manager reference. The GET returns the
 // unresolved reference, so editing round-trips it rather than a secret.
 
-const REGIONS = ["local", "eu", "other"] as const;
 const TYPES = ["local", "cloud"] as const;
 const PROTOCOLS = ["", "openai", "anthropic", "bedrock", "azure", "vertex"] as const;
 // An `azure` provider's Microsoft Entra ID service principal; the server
@@ -81,7 +82,7 @@ export function draftFrom(item: ConfigItem | null): ProviderDraft {
   return {
     id: value("id"),
     type: value("type") || "cloud",
-    region: value("region") || "eu",
+    region: value("region") ? normalizeRegion(value("region")) : "eu",
     base_url: value("base_url"),
     // A stored key is offered for replacement, never shown; a typed reference
     // is shown as such; a new key defaults to server storage (where it
@@ -343,13 +344,7 @@ export function ProviderForm({
           </Select>
         </Field>
         <Field label={t("providerForm.region")}>
-          <Select value={draft.region} onChange={(e) => set({ region: e.target.value })}>
-            {REGIONS.map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </Select>
+          <RegionSelect value={draft.region} onChange={(region) => set({ region })} />
         </Field>
       </div>
 
@@ -586,9 +581,7 @@ export function ProviderForm({
         />
       </div>
 
-      {draft.region === "other" && (
-        <p className="mt-3 text-xs text-amber-700">{t("providerForm.nonEuWarning")}</p>
-      )}
+      <RegionNotice region={draft.region} />
 
       <div className="mt-4 flex items-center gap-3">
         <Button

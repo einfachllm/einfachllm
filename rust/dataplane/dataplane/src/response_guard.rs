@@ -53,7 +53,7 @@ enum GuardDecision {
 ///
 /// Short-circuits with no upstream classifier calls when `value` contains no
 /// extracted tool-call text segments. Fails closed on dangling policies,
-/// disallowed SaaS egress (`allow_non_eu: false`), or step runtime errors.
+/// SaaS egress to a region not open to the org, or step runtime errors.
 async fn inspect_value(
     state: &AppState,
     guardrails: &Pipeline,
@@ -84,7 +84,11 @@ async fn inspect_value(
             };
         }
     };
-    if policies.iter().any(|p| p.has_egress()) && !principal.allow_non_eu {
+    let open = state.current_config().open_region_set();
+    if policies
+        .iter()
+        .any(|p| p.egress_blocked(|region| principal.regions.allows(open, region)))
+    {
         proxy::audit_denial(
             state,
             principal,
@@ -95,7 +99,7 @@ async fn inspect_value(
         return GuardDecision::FailClosed {
             status: StatusCode::FORBIDDEN,
             error_type: "region_blocked",
-            message: "external (SaaS) guardrail forbidden by key/org policy".to_owned(),
+            message: "external (SaaS) guardrail region is not open to this organization".to_owned(),
         };
     }
     if extractor.collect(&value).is_empty() {

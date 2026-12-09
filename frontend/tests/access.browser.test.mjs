@@ -22,14 +22,14 @@ const key = {
   team_id: "team-a", team_name: "Team A", revoked: false, expires_at: "2020-01-01T00:00:00Z",
   spend: 0, budget_limit: null, limit_policy: null,
   allowed_models: [], allowed_mcp_servers: [], allowed_a2a_agents: [], ip_allowlist: [],
-  audit_content: false, allow_non_eu: false, risk_class: null, use_case: null,
+  audit_content: false, risk_class: null, use_case: null,
 };
 const adminPermissions = { "keys:read": "all", "keys:write": "all", "tenancy:read": "all", "tenancy:write": "all", "users:write": "all", "catalog:read": "all" };
 
 async function fixture(t, permissions = adminPermissions) {
   const state = {
     failures: {}, writes: [], reads: [], dialogs: [], acceptDialogs: true,
-    orgs: ["org-a", "empty-org"].map(id => ({ id, name: id, spend: 0, budget_limit: null, allow_non_eu: false })),
+    orgs: ["org-a", "empty-org"].map(id => ({ id, name: id, spend: 0, budget_limit: null, allowed_regions: null })),
     users: [...users], teams: [...teams], keys: [key], keyOwners: null,
     permissionReach: Object.fromEntries(Object.entries(permissions).map(([permission, scope]) => [permission, {
       everything: scope === "all", teams: scope === "team" ? ["team-a", "team-b"] : [], own: scope === "own",
@@ -54,7 +54,7 @@ async function fixture(t, permissions = adminPermissions) {
       // create, a still-referenced org on delete, an unknown id on patch.
       if (pathname === "/admin/api/orgs" && req.method === "POST") {
         if (state.orgs.some(org => org.id === body.id)) return json({ error: { message: `organization ${body.id} exists` } }, 409);
-        state.orgs.push({ id: body.id, name: body.name, allow_non_eu: body.allow_non_eu ?? false, budget_limit: body.budget_limit ?? null, spend: 0 });
+        state.orgs.push({ id: body.id, name: body.name, allowed_regions: body.allowed_regions ?? null, budget_limit: body.budget_limit ?? null, spend: 0 });
         return json({ id: body.id });
       }
       const orgId = pathname.match(/^\/admin\/api\/orgs\/([^/]+)$/)?.[1];
@@ -63,7 +63,8 @@ async function fixture(t, permissions = adminPermissions) {
         if (!org) return json({ error: { message: "organization not found" } }, 404);
         if (req.method === "PATCH") {
           if (body.name !== undefined) org.name = body.name;
-          if (body.allow_non_eu !== undefined) org.allow_non_eu = body.allow_non_eu;
+          if (body.clear_allowed_regions) org.allowed_regions = null;
+          else if (body.allowed_regions !== undefined) org.allowed_regions = body.allowed_regions;
           if (body.budget_limit !== undefined) org.budget_limit = body.budget_limit;
           if (body.clear_budget_limit) org.budget_limit = null;
           return json({ id: org.id });

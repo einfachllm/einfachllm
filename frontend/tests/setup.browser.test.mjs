@@ -76,7 +76,7 @@ async function fixture(t, overrides = {}) {
     if (path === "/admin/session") return json({ authenticated: true, kind: "master", permissions, permission_reach: { ...Object.fromEntries(Object.keys(permissions).map(p => [p, { everything: true, teams: [], own: false }])), ...state.permissionReach } });
     if (path === "/admin/setup-status") return json({ first_run: !state.successful, master_key_configured: true });
     if (path === "/admin/api/setup") return json({ db_ok: true, db_dialect: "sqlite", schema_status: "ok", config_ok: true, master_key_configured: true, key_count: 0, version: "test", local_secrets_available: state.localSecrets, secret_storage: state.localSecrets ? "local" : null, successful_requests: state.successful });
-    if (path === "/admin/api/meta") return json({ version: "test", currency: "EUR" });
+    if (path === "/admin/api/meta") return json({ version: "test", currency: "EUR", open_regions: ["local", "eu"] });
     if (path === "/admin/api/providers") return json({ providers: state.providers, models: state.models });
     if (path.startsWith("/admin/api/providers/") && path.endsWith("/models")) return json(state.probe);
     if (path.startsWith("/admin/api/config/items/")) return json({ writable: !state.readonly, reason: state.readonly ? "kubernetes" : null, revision: String(state.revision), items: [] });
@@ -179,7 +179,8 @@ test("fresh provider to application connection uses only its key and never store
   assert.equal(providerWrite.entry.api_key, undefined);
   assert.equal(providerWrite.entry.base_url, "http://localhost:11434");
   assert.deepEqual(state.writes.find(w => w.path === "/admin/keys").body.allowed_models, ["my-chat"]);
-  assert.equal(state.writes.find(w => w.path === "/admin/keys").body.allow_non_eu, false);
+  // A key carries no region switch: regions are opened per organization.
+  assert.equal("allow_non_eu" in state.writes.find(w => w.path === "/admin/keys").body, false);
   const storage = await page.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } }));
   assert.doesNotMatch(storage, /private-provider-secret|sk-application-only-secret/);
   await screenshot(page, "setup-connected");
@@ -263,8 +264,9 @@ test("workspace creation resumes completed DB stages and never puts tenancy into
   assert.deepEqual(state.writes.map(w => w.path), ["/admin/api/orgs", "/admin/api/teams", "/admin/api/users", "/admin/api/users"]);
   assert.equal(state.users[0].type, "service");
   assert.deepEqual(state.users[0].teams, ["personal"]);
-  assert.equal(state.orgs[0].allow_non_eu, false);
-  assert.equal(state.reads.some(path => ["/admin/api/orgs", "/admin/api/teams", "/admin/api/users"].includes(path)), false);
+  // A default-open region: the new workspace follows the default.
+  assert.equal(state.orgs[0].allowed_regions, null);
+  assert.equal(state.reads.includes("/admin/api/users"), false);
 });
 
 test("setup visual baseline", { skip: process.env.SETUP_BASELINE !== "1" }, async t => {
@@ -408,7 +410,7 @@ test("closing setup stops the dashboard redirect on a fresh install", async t =>
 });
 
 test("cloud subscription models save with subscription flag without requiring prices", async t => {
-  const { state, page, goto } = await fixture(t, { providers: [{ ...existingProvider, id: "openai-sub", type: "cloud", region: "other" }] });
+  const { state, page, goto } = await fixture(t, { providers: [{ ...existingProvider, id: "openai-sub", type: "cloud", region: "north_america" }] });
   await goto();
   await page.getByRole("button", { name: "Next →", exact: true }).click();
   await page.getByRole("heading", { name: "Model", exact: true }).waitFor();
@@ -427,47 +429,63 @@ test("cloud subscription models save with subscription flag without requiring pr
   assert.equal(body.output_price, undefined);
 });
 
-test("non-EU provider offers explicit opt-in for default organization and key", async t => {
+test("a provider in a region closed by default offers to open it for the organization", async t => {
   const { state, page, goto } = await fixture(t, {
-    providers: [{ id: "us-cloud", type: "cloud", region: "other", base_url: "https://api.example.com", protocol: "openai" }],
+    providers: [{ id: "us-cloud", type: "cloud", region: "north_america", base_url: "https://api.example.com", protocol: "openai" }],
     models: [{ name: "us-chat", provider: "us-cloud", upstream_model: "us-chat" }],
-    orgs: [{ id: "local", name: "Local", allow_non_eu: false }],
+    orgs: [{ id: "local", name: "Local", allowed_regions: null }],
     teams: [{ id: "default", name: "Default", org_id: "local" }],
     users: [{ id: "me", org_id: "local", teams: ["default"], type: "service", disabled: false }],
   });
   await goto();
   await accessStep(page);
-  const optIn = page.getByRole("checkbox", { name: 'Allow non-EU routing for this key and organization "Local"', exact: true });
+  const optIn = page.getByRole("checkbox", { name: "Open North America for organization “Local” (it keeps its own region list from then on)", exact: true });
   await optIn.waitFor();
   assert.equal(await optIn.isChecked(), false);
-  await screenshot(page, "setup-non-eu-access");
+  await screenshot(page, "setup-region-access");
   await optIn.check();
   await page.getByRole("button", { name: "Create application key", exact: true }).click();
   await page.getByText(/Application key created/).waitFor();
+  // The org atomically merges this region on the server.
   const orgPatch = state.writes.find(w => w.path === "/admin/api/orgs/local");
-  assert.deepEqual(orgPatch?.body, { allow_non_eu: true });
-  assert.equal(state.orgs[0].allow_non_eu, true);
+  assert.deepEqual(orgPatch?.body, { add_allowed_regions: ["north_america"] });
   const keyWrite = state.writes.find(w => w.path === "/admin/keys");
-  assert.equal(keyWrite.body.allow_non_eu, true);
+  assert.equal("allow_non_eu" in keyWrite.body, false);
   assert.deepEqual(keyWrite.body.allowed_models, ["us-chat"]);
 });
 
-test("non-EU org blocked without tenancy:write warns instead of patching", async t => {
+test("a closed region without tenancy:write warns instead of patching", async t => {
   const { state, page, goto } = await fixture(t, {
-    providers: [{ id: "us-cloud", type: "cloud", region: "other", base_url: "https://api.example.com", protocol: "openai" }],
+    providers: [{ id: "us-cloud", type: "cloud", region: "north_america", base_url: "https://api.example.com", protocol: "openai" }],
     models: [{ name: "us-chat", provider: "us-cloud", upstream_model: "us-chat" }],
-    orgs: [{ id: "local", name: "Local", allow_non_eu: false }],
+    orgs: [{ id: "local", name: "Local", allowed_regions: null }],
     teams: [{ id: "default", name: "Default", org_id: "local" }],
     users: [{ id: "me", org_id: "local", teams: ["default"], type: "service", disabled: false }],
     permissions: { "reload:write": "all", "providers:read": "all", "keys:write": "all", "tenancy:read": "all" },
   });
   await goto();
   await accessStep(page);
-  await page.getByText(/Organization "Local" currently blocks non-EU traffic/).waitFor();
-  assert.equal(await page.getByRole("checkbox", { name: /Allow non-EU routing/ }).count(), 0);
+  await page.getByText(/Local does not have North America open/).waitFor();
+  assert.equal(await page.getByRole("checkbox", { name: /^Open North America/ }).count(), 0);
   await page.getByRole("button", { name: "Create application key", exact: true }).click();
   await page.getByText(/Application key created/).waitFor();
   assert.equal(state.writes.some(w => w.path.startsWith("/admin/api/orgs/")), false);
-  assert.equal(state.writes.find(w => w.path === "/admin/keys").body.allow_non_eu, false);
+});
+
+test("an organization whose own list includes the region needs no opt-in", async t => {
+  const { state, page, goto } = await fixture(t, {
+    providers: [{ id: "us-cloud", type: "cloud", region: "north_america", base_url: "https://api.example.com", protocol: "openai" }],
+    models: [{ name: "us-chat", provider: "us-cloud", upstream_model: "us-chat" }],
+    orgs: [{ id: "local", name: "Local", allowed_regions: ["eu", "north_america"] }],
+    teams: [{ id: "default", name: "Default", org_id: "local" }],
+    users: [{ id: "me", org_id: "local", teams: ["default"], type: "service", disabled: false }],
+  });
+  await goto();
+  await accessStep(page);
+  await page.getByRole("button", { name: "Create application key", exact: true }).waitFor();
+  assert.equal(await page.getByText(/Region not open/).count(), 0);
+  await page.getByRole("button", { name: "Create application key", exact: true }).click();
+  await page.getByText(/Application key created/).waitFor();
+  assert.equal(state.writes.some(w => w.path.startsWith("/admin/api/orgs/")), false);
 });
 

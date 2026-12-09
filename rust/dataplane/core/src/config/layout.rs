@@ -126,6 +126,7 @@ pub const LAYOUT: &[(&str, &str)] = &[
         "governance.budget_hold_seconds",
         "settings.budget_hold_seconds",
     ),
+    ("governance.open_regions", "settings.open_regions"),
     (
         "governance.tpm_default_max_completion_tokens",
         "settings.tpm_default_max_completion_tokens",
@@ -146,6 +147,10 @@ pub const LAYOUT: &[(&str, &str)] = &[
     ("access.login.password", "settings.password_login"),
     ("access.login.master_key", "settings.master_key_login"),
     ("access.login.model_catalog", "settings.login_model_catalog"),
+    (
+        "access.login.show_providers",
+        "settings.login_show_providers",
+    ),
     (
         "access.login.session_cookie_secure",
         "settings.session_cookie_secure",

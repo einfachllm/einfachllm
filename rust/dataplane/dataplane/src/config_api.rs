@@ -32,7 +32,9 @@ const EDITABLE_VALUES: &[&str] = &[
     "routing.resilience.circuit_breaker.cooldown_seconds",
     "access.login.session_cookie_secure",
     "access.login.model_catalog",
+    "access.login.show_providers",
     "access.max_key_lifetime_days",
+    "governance.open_regions",
 ];
 fn key_field(section: &str) -> Option<&'static str> {
     match section {
@@ -1407,7 +1409,9 @@ fn effective(config: &einfachllm_core::config::DpConfig, doc_path: &str) -> Json
         }
         "access.login.session_cookie_secure" => json!(config.session_cookie_secure),
         "access.login.model_catalog" => json!(config.login_model_catalog),
+        "access.login.show_providers" => json!(config.login_show_providers),
         "access.max_key_lifetime_days" => json!(config.max_key_lifetime_days),
+        "governance.open_regions" => json!(config.open_regions),
         other => panic!("unmapped editable value {other}"),
     }
 }

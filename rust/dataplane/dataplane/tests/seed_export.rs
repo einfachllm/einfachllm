@@ -73,7 +73,7 @@ tenancy:
   organizations:
     - id: acme
       name: Acme
-      allow_non_eu: false
+      allowed_regions: [eu, local]
       budget_policy: org-lifetime
   teams:
     - id: alpha
@@ -127,6 +127,11 @@ async fn seed_export_round_trips_tenancy_policies_and_sso() {
     // The money ceiling is a budget-policy reference now, not an inline
     // column (D4/D5).
     assert_eq!(tenancy["organizations"][0]["budget_policy"], "org-lifetime");
+    // The org's own region list, in display order.
+    assert_eq!(
+        tenancy["organizations"][0]["allowed_regions"],
+        serde_json::json!(["local", "eu"])
+    );
     let teams = tenancy["teams"].as_array().expect("teams array");
     assert_eq!(teams.len(), 2);
     let alpha = teams.iter().find(|t| t["id"] == "alpha").expect("alpha");

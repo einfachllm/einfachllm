@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import { ProviderForm } from "../components/ProviderForm";
 import { Card, CopyButton, Empty, Kpi, rowCls, Seg, Tag, Th, THead } from "../components/ui";
+import { RegionBadge, RegionTag } from "../components/RegionPicker";
 import { ms, num, useMoney } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { publish, writeErrorMessage } from "../lib/publish";
@@ -104,7 +105,7 @@ export function ProviderDetail() {
           {t("providerDetail.back")}
         </Link>
         <h2 className="text-lg font-semibold">{p.id}</h2>
-        <Tag>{p.region}</Tag>
+        <RegionTag region={p.region} />
         <Tag>{p.protocol}</Tag>
         <HealthBadge status={h?.status} latency={h?.latency_ms} />
         <div className="ml-auto flex items-center gap-3">
@@ -181,7 +182,7 @@ export function ProviderDetail() {
           <h3 className="mb-2 text-sm font-semibold">{t("providerDetail.details")}</h3>
           <div className="text-sm">
             <Meta label={t("providers.th.type")}>{p.type}</Meta>
-            <Meta label={t("providers.th.region")}>{p.region}</Meta>
+            <Meta label={t("providers.th.region")}><RegionBadge region={p.region} /></Meta>
             <Meta label={t("providers.th.protocol")}>{p.protocol}</Meta>
             <Meta label={t("providers.th.baseUrl")}>
               <span className="inline-flex items-center gap-2">

@@ -8,7 +8,7 @@ import { buildOrgTree, isActiveKey } from "../src/lib/tenancyTree.ts";
 // unreadable-keys contract (null, never a misleading zero).
 
 const NOW = Date.parse("2026-11-11T12:00:00Z");
-const org = (id, name = id) => ({ id, name, allow_non_eu: false, budget_limit: null, spend: 0 });
+const org = (id, name = id) => ({ id, name, allowed_regions: null, budget_limit: null, spend: 0 });
 const team = (id, orgId, name = id) => ({
   id, name, org_id: orgId, org_name: orgId, budget_limit: null, spend: 0,
   use_case: null, risk_class: null, annex_iii: false, owner: null, contact: null,
