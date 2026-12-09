@@ -78,6 +78,9 @@ jobs:
           tags: einfachllm:scan
           cache-from: type=gha,scope=security-scan
           cache-to: type=gha,mode=max,scope=security-scan
+          # Keep the build stages cached, but always re-run the runtime stage's
+          # apt-get upgrade so newly released Debian security fixes are picked up.
+          no-cache-filters: runtime
       - name: Scan (report)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
