@@ -16,6 +16,11 @@ or a local model. In that one place you decide who may use which model, how
 much they may spend, and whether data may leave the EU — and you can see what
 everything costs.
 
+
+
+
+
+
 ```text
   your apps, scripts,          ┌──────────────┐          OpenAI, Anthropic,
   Claude Code, agents  ──────▶ │  einfachllm  │ ──────▶  Mistral, Azure, Bedrock,
