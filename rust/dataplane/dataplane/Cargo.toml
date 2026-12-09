@@ -24,6 +24,11 @@ base64 = "0.23"
 crc32fast = "1"
 percent-encoding = "2"
 futures-util = "0.3"
+# The inbound accept loop (`serve.rs`): hyper's connection builder with a
+# timer, so the HTTP/1 header-read timeout is armed (`axum::serve` leaves it
+# off). Both crates are already in the tree through axum and reqwest.
+hyper-util = { version = "0.1", features = ["server-auto", "server-graceful", "service", "tokio"] }
+tower-service = "0.3"
 # Distinguishes the body-cap rejection (413) from other read errors when the
 # handler buffers a request body against the snapshot's max_request_body_bytes.
 http-body-util = "0.1"
