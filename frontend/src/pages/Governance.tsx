@@ -54,7 +54,7 @@ export function orgCounts(orgs: Org[], teams: Team[]): Line[] {
     // means "no policy named"; the window-vs-spend view lives on the
     // Policies page's Budgets tab, which can read the windows.
     { labelKey: "governance.orgs.noBudget", count: orgs.filter((org) => org.budget_policy == null).length },
-    { labelKey: "governance.orgs.nonEu", count: orgs.filter((org) => org.allow_non_eu).length, warn: true },
+    { labelKey: "governance.orgs.ownRegions", count: orgs.filter((org) => org.allowed_regions != null).length },
     { labelKey: "governance.orgs.empty", count: orgs.filter((org) => !withTeam.has(org.id)).length },
   ];
 }

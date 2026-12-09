@@ -12,6 +12,8 @@ import { publish, writeErrorMessage } from "../lib/publish";
 import { isStoredReference } from "../lib/secretStorage";
 import { USAGE_WINDOWS, useTopUsage, type UsageWindow } from "../lib/usage";
 import { useUrlParam, useUrlText } from "../lib/urlState";
+import { normalizeRegion } from "../lib/regions";
+import { RegionBadge } from "../components/RegionPicker";
 
 const STATUS_STYLES: Record<HealthStatus, string> = {
   ok: "bg-green-100 text-green-700",
@@ -83,8 +85,10 @@ const PROBLEM: HealthStatus[] = ["auth_error", "error", "unreachable"];
 const QUICK_FILTERS = {
   all: () => true,
   problems: ({ status }: ProviderRow) => !!status && PROBLEM.includes(status),
-  eu: ({ p }: ProviderRow) => p.region !== "other",
-  non_eu: ({ p }: ProviderRow) => p.region === "other",
+  local: ({ p }: ProviderRow) => normalizeRegion(p.region) === "local",
+  eu: ({ p }: ProviderRow) => normalizeRegion(p.region) === "eu",
+  elsewhere: ({ p }: ProviderRow) => !["local", "eu", "unassigned"].includes(normalizeRegion(p.region)),
+  unassigned: ({ p }: ProviderRow) => normalizeRegion(p.region) === "unassigned",
 };
 
 function providerColumns(
@@ -95,7 +99,12 @@ function providerColumns(
   const columns: (Column<ProviderRow> | false)[] = [
     { id: "id", label: "providers.th.id", value: ({ p }) => p.id },
     { id: "type", label: "providers.th.type", value: ({ p }) => p.type },
-    { id: "region", label: "providers.th.region", value: ({ p }) => p.region },
+    {
+      id: "region",
+      label: "providers.th.region",
+      value: ({ p }) => normalizeRegion(p.region),
+      cell: ({ p }) => <RegionBadge region={p.region} />,
+    },
     { id: "protocol", label: "providers.th.protocol", value: ({ p }) => p.protocol },
     {
       id: "base_url",
@@ -256,8 +265,8 @@ export function Providers() {
           <Kpi
             label={t("providers.kpi.providers")}
             value={t("providers.kpi.regions", {
-              eu: all.filter((p) => p.region !== "other").length,
-              other: all.filter((p) => p.region === "other").length,
+              regions: new Set(all.map((p) => normalizeRegion(p.region)).filter((r) => r !== "unassigned")).size,
+              unassigned: all.filter((p) => normalizeRegion(p.region) === "unassigned").length,
             })}
           />
           <Kpi

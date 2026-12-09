@@ -5,6 +5,7 @@ import { ConfigWriteNotice } from "../components/ConfigWriteNotice";
 import { McpServerForm } from "../components/McpServerForm";
 import { McpToolsPanel } from "../components/McpToolsPanel";
 import { Button, Card, Input, Kpi, rowCls, Th, THead } from "../components/ui";
+import { RegionBadge } from "../components/RegionPicker";
 import { QuickFilters, useQuickFilter } from "../components/QuickFilters";
 import { useUrlText } from "../lib/urlState";
 import { useT, useTn, type MessageKey } from "../lib/i18n";
@@ -265,7 +266,7 @@ export function McpServers() {
                 <Fragment key={s.id}>
                 <tr className={rowCls}>
                   <td className="py-1.5 font-medium">{s.id}</td>
-                  <td className="py-1.5">{s.region}</td>
+                  <td className="py-1.5"><RegionBadge region={s.region} /></td>
                   <td className="py-1.5 text-slate-500">{s.base_url}</td>
                   <td className="py-1.5">
                     <span className={s.auth_mode === "none" ? "text-slate-400" : undefined}>

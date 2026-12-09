@@ -4,6 +4,7 @@ import { api, type ConfigValue } from "../api";
 import { ConfigWriteNotice } from "../components/ConfigWriteNotice";
 import { IntegrationMap } from "../components/IntegrationMap";
 import { Button, Card, Empty, Field, Input, Select } from "../components/ui";
+import { RegionChecklist } from "../components/RegionPicker";
 import { useT } from "../lib/i18n";
 import { publish, writeErrorMessage } from "../lib/publish";
 import type { MessageKey } from "../locales/en";
@@ -19,7 +20,7 @@ import type { MessageKey } from "../locales/en";
 // form could not carry either. The server keeps the authoritative list; a test
 // asserts each path exists in the config layout, so the two cannot drift apart.
 
-type Kind = "text" | "number" | "bool" | "select";
+type Kind = "text" | "number" | "bool" | "select" | "regions";
 
 interface FieldSpec {
   path: string;
@@ -86,6 +87,18 @@ const FIELDS: FieldSpec[] = [
     help: "settings.loginModelCatalogHelp",
   },
   {
+    path: "access.login.show_providers",
+    kind: "bool",
+    label: "settings.loginShowProviders",
+    help: "settings.loginShowProvidersHelp",
+  },
+  {
+    path: "governance.open_regions",
+    kind: "regions",
+    label: "settings.openRegions",
+    help: "settings.openRegionsHelp",
+  },
+  {
     path: "access.max_key_lifetime_days",
     kind: "number",
     label: "settings.maxKeyLifetime",
@@ -100,6 +113,8 @@ const FIELDS: FieldSpec[] = [
  * for exactly the fields most likely to be cleared. */
 function parse(kind: Kind, raw: string): unknown {
   if (kind === "bool") return raw === "true";
+  // A region list travels as "local,eu" in the form state.
+  if (kind === "regions") return raw.split(",").filter(Boolean);
   if (kind === "number") {
     const parsed = Number(raw);
     return Number.isFinite(parsed) ? parsed : raw; // a non-number: let the server reject it
@@ -224,7 +239,9 @@ export function Settings() {
         const current = show(byPath.get(spec.path)?.value);
         const next = draft[spec.path];
         if (next === undefined || next === current) continue;
-        if (next.trim() === "") reset.push(spec.path);
+        // No region open is a value (every org without its own list is
+        // closed), not a reset to the default.
+        if (next.trim() === "" && spec.kind !== "regions") reset.push(spec.path);
         else changed[spec.path] = parse(spec.kind, next);
       }
       if (Object.keys(changed).length === 0 && reset.length === 0) return null;
@@ -270,6 +287,14 @@ export function Settings() {
             const value = draft[spec.path] ?? "";
             return (
               <div key={spec.path}>
+                {spec.kind === "regions" ? (
+                  <RegionChecklist
+                    label={t(spec.label)}
+                    value={value.split(",").filter(Boolean)}
+                    disabled={readOnly}
+                    onChange={(regions) => setDraft((d) => ({ ...d, [spec.path]: regions.join(",") }))}
+                  />
+                ) : (
                 <Field label={t(spec.label)}>
                   {spec.kind === "bool" ? (
                     <Select
@@ -302,6 +327,7 @@ export function Settings() {
                     />
                   )}
                 </Field>
+                )}
                 <p className="mt-1 text-xs text-ink-70">{t(spec.help)}</p>
                 <p className="mt-0.5 text-xs text-slate-400">
                   <code>{spec.path}</code>

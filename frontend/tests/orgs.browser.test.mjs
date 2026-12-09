@@ -15,9 +15,9 @@ const dist = process.env.ACCESS_DIST ?? fileURLToPath(new URL("../dist/", import
 const orgs = [
   // `acme` carries the org-wide rate-policy attachment; the picker must show
   // it and patch it, and an org without one must clear it.
-  { id: "acme", name: "Acme GmbH", allow_non_eu: false, spend: 40, limit_policy: "org-cap",
+  { id: "acme", name: "Acme GmbH", allowed_regions: null, spend: 40, limit_policy: "org-cap",
     budget_policy: "org-budget" },
-  { id: "empty-org", name: "empty-org", allow_non_eu: false, spend: 0, limit_policy: null,
+  { id: "empty-org", name: "empty-org", allowed_regions: null, spend: 0, limit_policy: null,
     budget_policy: null },
 ];
 // Named rate policies the org picker offers.
@@ -43,7 +43,7 @@ const keyBase = {
   prefix: "sk-test", user_id: "alice", user_label: "alice@example.test",
   team_id: "team-a", team_name: "Team A", spend: 5, budget_limit: null, limit_policy: null,
   allowed_models: [], allowed_mcp_servers: [], allowed_a2a_agents: [], ip_allowlist: [],
-  audit_content: false, allow_non_eu: false, risk_class: null, use_case: null,
+  audit_content: false, risk_class: null, use_case: null,
 };
 const keys = [
   { ...keyBase, id: "active-key", name: "Active key", revoked: false, expires_at: null },
@@ -119,7 +119,7 @@ async function fixture(t, permissions = adminPermissions) {
         if (state.orgs.some(o => o.id === body.id)) {
           return json({ error: { message: `organization "${body.id}" already exists` } }, 409);
         }
-        state.orgs.push({ id: body.id, name: body.name, allow_non_eu: body.allow_non_eu ?? false, budget_policy: body.budget_policy ?? null, limit_policy: body.limit_policy ?? null, spend: 0 });
+        state.orgs.push({ id: body.id, name: body.name, allowed_regions: body.allowed_regions ?? null, budget_policy: body.budget_policy ?? null, limit_policy: body.limit_policy ?? null, spend: 0 });
         return json({ id: body.id }, 201);
       }
       const orgMatch = pathname.match(/^\/admin\/api\/orgs\/([^/]+)$/);
@@ -129,7 +129,8 @@ async function fixture(t, permissions = adminPermissions) {
         if (req.method === "PATCH") {
           if (!org) return json({ error: { message: `organization "${orgId}" not found` } }, 404);
           if (body.name !== undefined) org.name = body.name;
-          if (body.allow_non_eu !== undefined) org.allow_non_eu = body.allow_non_eu;
+          if (body.clear_allowed_regions) org.allowed_regions = null;
+          else if (body.allowed_regions !== undefined) org.allowed_regions = body.allowed_regions;
           if (body.clear_budget_policy) org.budget_policy = null;
           else if (body.budget_policy !== undefined) org.budget_policy = body.budget_policy;
           return json({ id: org.id });
@@ -148,7 +149,7 @@ async function fixture(t, permissions = adminPermissions) {
       return json({ id: body.id ?? "ok" });
     }
     if (pathname === "/admin/session") return json({ authenticated: true, kind: "user", user_id: "alice", role: "admin", teams: ["team-a"], permissions, permission_reach: state.permissionReach });
-    if (pathname === "/admin/api/meta") return json({ version: "test", currency: "EUR" });
+    if (pathname === "/admin/api/meta") return json({ version: "test", currency: "EUR", open_regions: ["local", "eu"] });
     if (pathname === "/admin/setup-status") return json({ first_run: false });
     if (pathname === "/admin/api/orgs") return json(state.orgs);
     if (pathname === "/admin/api/teams") return json(state.teams);
@@ -233,7 +234,10 @@ test("organization create validates the id and budget then posts", { timeout: 30
   assert.equal(await create.isDisabled(), true, "an id with a space and uppercase must not submit");
   await idField.fill("new-org");
   await f.page.getByRole("textbox", { name: "Display name", exact: true }).fill("New Org");
-  await f.page.getByRole("checkbox", { name: "Allow non-EU providers", exact: true }).check();
+  // An own region list starts from the default and replaces it.
+  await f.page.getByRole("radio", { name: "Own list", exact: true }).check();
+  assert.equal(await f.page.getByRole("checkbox", { name: "Europe", exact: true }).isChecked(), true);
+  await f.page.getByRole("checkbox", { name: "North America", exact: true }).check();
   // The money ceiling is a `budget` policy now; the form offers a picker and
   // no numeric box, and the retired inline column never reaches the body.
   assert.equal(await f.page.getByRole("spinbutton", { name: /Budget limit/ }).count(), 0);
@@ -252,14 +256,14 @@ test("organization create validates the id and budget then posts", { timeout: 30
   ]);
   const write = f.state.writes.find(w => w.method === "POST" && w.path === "/admin/api/orgs");
   assert.deepEqual(write.body, {
-    id: "new-org", name: "New Org", allow_non_eu: true,
+    id: "new-org", name: "New Org", allowed_regions: ["local", "eu", "north_america"],
     budget_policy: "house-budget", limit_policy: "house-wide",
   });
   await f.page.getByRole("link", { name: "New Org", exact: true }).waitFor();
   assert.deepEqual(f.errors, []);
 });
 
-test("organization edit patches name, budget and the non-EU ceiling", { timeout: 30_000 }, async t => {
+test("organization edit patches name, budget and regions", { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   await f.open("/orgs");
   await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).waitFor();
@@ -285,14 +289,17 @@ test("organization edit patches name, budget and the non-EU ceiling", { timeout:
   ]);
   const first = f.state.writes.find(w => w.method === "PATCH" && w.path === "/admin/api/orgs/acme");
   assert.deepEqual(first.body, {
-    name: "Acme International", allow_non_eu: false, clear_budget_policy: true,
+    name: "Acme International", clear_allowed_regions: true, clear_budget_policy: true,
     clear_limit_policy: true,
   });
-  // The rename lands in the list; reopen the (now renamed) org and flip the ceiling.
+  // The rename lands in the list; reopen the (now renamed) org and give it
+  // its own regions.
   await f.page.getByRole("link", { name: "Acme International", exact: true }).waitFor();
   const renamedRow = f.page.getByRole("row").filter({ has: f.page.getByRole("link", { name: "Acme International", exact: true }) });
   await renamedRow.getByRole("button", { name: "edit", exact: true }).click();
-  await f.page.getByRole("checkbox", { name: "Allow non-EU providers", exact: true }).check();
+  await f.page.getByRole("radio", { name: "Own list", exact: true }).check();
+  await f.page.getByRole("checkbox", { name: "On-prem", exact: true }).uncheck();
+  await f.page.getByRole("checkbox", { name: "Asia", exact: true }).check();
   await Promise.all([
     f.page.waitForResponse(r => r.url().endsWith("/admin/api/orgs/acme") && r.request().method() === "PATCH"),
     f.page.getByRole("button", { name: "Save", exact: true }).click(),
@@ -302,7 +309,7 @@ test("organization edit patches name, budget and the non-EU ceiling", { timeout:
   // reported as the explicit clear flag, never a bare null.
   const second = f.state.writes.filter(w => w.method === "PATCH" && w.path === "/admin/api/orgs/acme").at(-1);
   assert.deepEqual(second.body, {
-    name: "Acme International", allow_non_eu: true,
+    name: "Acme International", allowed_regions: ["eu", "asia"],
     clear_budget_policy: true, limit_policy: "org-cap",
   });
   assert.deepEqual(f.errors, []);
@@ -458,14 +465,14 @@ test("create-team form groups its fields, summarises the team and resets", { tim
   assert.deepEqual(f.errors, []);
 });
 
-test("organizations list summarises residency and filters by quick chip", { timeout: 30_000 }, async t => {
+test("organizations list summarises regions and filters by quick chip", { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   await f.open("/orgs");
   await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).waitFor();
-  await f.page.locator(".kpi").getByText("EU only", { exact: true }).waitFor();
+  await f.page.locator(".kpi").getByText("all follow the default regions", { exact: true }).waitFor();
   const chips = f.page.getByRole("group", { name: "Quick filter" });
   assert.deepEqual(await chips.getByRole("button").allTextContents(),
-    ["All (2)", "No budget (1)", "Non-EU allowed (0)", "Without teams (1)"]);
+    ["All (2)", "No budget (1)", "Own region list (0)", "Without teams (1)"]);
   await chips.getByRole("button", { name: "Without teams (1)" }).click();
   await f.page.waitForURL(/view=no_teams/);
   await until(async () => (await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).count()) === 0);

@@ -58,7 +58,6 @@ tenancy:
   organizations:
     - id: muster
       name: Muster AG
-      allow_non_eu: false
       budget_policy: budget-500-lifetime
   teams:
     - id: produkt

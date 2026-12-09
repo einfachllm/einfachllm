@@ -77,7 +77,6 @@ routing:
         - fake-flaky
         - fake-fast
       policy:
-        allow_non_eu: false
         fallback: true
 
   resilience:
@@ -115,7 +114,6 @@ tenancy:
   organizations:
     - id: loadtest
       name: Load Test
-      allow_non_eu: false
   teams:
     - id: loadtest
       org: loadtest

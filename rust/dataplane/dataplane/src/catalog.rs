@@ -40,9 +40,9 @@ pub const PROVIDER_CATALOG: &[CatalogProvider] = &[
         id: "custom",
         name: "Custom (OpenAI-compatible)",
         country: "Anywhere 🌍",
-        region: "other",
+        region: "unassigned",
         base_url: "https://llm.example.com",
-        note: "Any OpenAI-compatible endpoint: host base URL without /v1, and set region to where it actually runs (local, eu or other).",
-        snippet: "  - id: custom\n    type: cloud\n    region: other\n    base_url: https://llm.example.com\n    api_key: ${CUSTOM_API_KEY}",
+        note: "Any OpenAI-compatible endpoint: host base URL without /v1, and set region to where it actually runs (local, eu, north_america, south_america, asia, oceania or africa). Unassigned, it serves nobody.",
+        snippet: "  - id: custom\n    type: cloud\n    region: unassigned\n    base_url: https://llm.example.com\n    api_key: ${CUSTOM_API_KEY}",
     },
 ];

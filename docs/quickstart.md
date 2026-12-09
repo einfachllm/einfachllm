@@ -253,7 +253,7 @@ Other built-in surfaces (same auth, sovereignty, budgets, and metering):
 - **Provider auth rejected:** fix the provider credential on the **Providers** page, not the gateway `ein_…` key.
 - **No models returned:** ensure at least one model is installed/enabled on the provider.
 - **Model not found (`404`) or not allowed (`403`) on your first request:** `model` must be a name from `GET /v1/models` for your key — the **Gateway model name** from the wizard, not the provider's upstream name.
-- **Request denied (`403` / `429`):** for non-EU providers, verify that `allow_non_eu` is enabled on **both** the organization (**Organizations** page) and the API key (**Keys** page); also check model allowlists, budgets, expiry, and rate limits (see [api.md](api.md#error-envelope)).
+- **Request denied (`403` / `429`):** for a provider outside the default open regions (`local`, `eu`), open its region for the organization (**Organizations** page) — or, if the organization follows the deployment default (no explicit `allowed_regions` list), open it deployment-wide (**Settings → Open regions**) or clear the organization's list first; also check model allowlists, budgets, expiry, and rate limits (see [api.md](api.md#error-envelope)).
 - **Configuration is read-only (`409`):** `EINFACHLLM_CONFIG_EDITOR=off` is set. A read-only YAML mount is *not* the cause.
 - **Unresolved `${VAR}` reference:** export the variable in the gateway process/container environment.
 
