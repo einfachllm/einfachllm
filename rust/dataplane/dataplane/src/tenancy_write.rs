@@ -804,20 +804,27 @@ async fn published_open_regions(
         return Ok(Some(default_set));
     };
     let Ok(doc) = serde_json::from_str::<serde_json::Value>(&raw) else {
-        return Ok(Some(default_set));
+        return Ok(None);
     };
-    let Some(list) = doc
+    let has_ref = doc
         .get("open_regions")
         .and_then(serde_json::Value::as_array)
-    else {
-        return Ok(Some(default_set));
+        .is_some_and(|items| {
+            items
+                .iter()
+                .any(|v| v.as_str().is_some_and(|s| s.contains("${")))
+        });
+    let parsed = if has_ref {
+        tokio::task::spawn_blocking(move || {
+            einfachllm_core::config::loader::parse_published_open_regions(&doc)
+        })
+        .await
+        .ok()
+        .flatten()
+    } else {
+        einfachllm_core::config::loader::parse_published_open_regions(&doc)
     };
-    let names: Option<Vec<&str>> = list.iter().map(serde_json::Value::as_str).collect();
-    Ok(Some(
-        names
-            .and_then(|n| einfachllm_core::region::RegionSet::parse(&n))
-            .unwrap_or(default_set),
-    ))
+    Ok(parsed)
 }
 
 /// `POST /admin/api/orgs`.

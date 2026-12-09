@@ -952,6 +952,38 @@ pub fn load_document(document: &serde_json::Value) -> Result<Config, String> {
     result.map_err(|message| redact_secrets(&message, &cache))
 }
 
+/// Resolve and parse `governance.open_regions` from a stored `governance`
+/// metadata section, applying the same `${...}` interpolation as
+/// `load_document`. Returns `None` if an explicit entry fails to resolve or
+/// parse so callers can fall back to the live snapshot instead of silently
+/// substituting defaults.
+pub fn parse_published_open_regions(
+    governance_doc: &serde_json::Value,
+) -> Option<crate::region::RegionSet> {
+    let default_set = crate::region::RegionSet::parse(crate::region::DEFAULT_OPEN)
+        .unwrap_or(crate::region::RegionSet::EMPTY);
+    let Some(raw_list) = governance_doc.get("open_regions") else {
+        return Some(default_set);
+    };
+    if raw_list.is_null() {
+        return Some(default_set);
+    }
+    let mut val = from_json(raw_list);
+    let mut cache = HashMap::new();
+    interpolate(&mut val, "governance", None, &mut Vec::new(), &mut cache).ok()?;
+    let Value::List(items) = val else {
+        return None;
+    };
+    let names: Option<Vec<&str>> = items
+        .iter()
+        .map(|item| match item {
+            Value::Str(s) => Some(s.as_str()),
+            _ => None,
+        })
+        .collect();
+    crate::region::RegionSet::parse(&names?)
+}
+
 pub fn from_json(value: &serde_json::Value) -> Value {
     use serde_json::Value as J;
     match value {
