@@ -2,8 +2,8 @@
 //! processes data, and which of those places a caller may reach.
 //!
 //! A region is a continent, or `local` for the operator's own servers. The
-//! deployment opens some regions by default (`settings.open_regions`,
-//! `local` and `eu` unless set); an organization either follows that default
+//! deployment opens every openable region by default (`settings.open_regions`,
+//! all seven unless narrowed); an organization either follows that default
 //! or carries its own list (`organizations.allowed_regions`). Nothing else
 //! widens or narrows it: the region rule reads the authenticated principal's
 //! organization and the live settings only.
@@ -36,9 +36,11 @@ pub const OPENABLE: &[&str] = &[
     "africa",
 ];
 
-/// The deployment's default when `settings.open_regions` is not set: the
-/// operator's own servers and the EU, the pre-continent behaviour.
-pub const DEFAULT_OPEN: &[&str] = &["local", "eu"];
+/// The deployment's default when `settings.open_regions` is not set: every
+/// openable region (`local` and all six continents), so deployments anywhere
+/// in the world work out of the box. Operators can narrow `governance.open_regions`
+/// or an organization's `allowed_regions` when data residency requires it.
+pub const DEFAULT_OPEN: &[&str] = OPENABLE;
 
 /// The pre-continent spelling of a non-EU region. Accepted on input and
 /// read as `unassigned`, so an upgraded deployment keeps loading.
@@ -239,26 +241,29 @@ mod tests {
 
     #[test]
     fn the_default_ceiling_follows_the_live_default() {
+        assert_eq!(DEFAULT_OPEN, OPENABLE);
         let default = set(DEFAULT_OPEN);
         assert!(RegionCeiling::DEFAULT.allows(default, "eu"));
-        assert!(!RegionCeiling::DEFAULT.allows(default, "north_america"));
-        let wider = set(&["local", "eu", "north_america"]);
-        assert!(RegionCeiling::DEFAULT.allows(wider, "north_america"));
+        assert!(RegionCeiling::DEFAULT.allows(default, "asia"));
+        assert!(RegionCeiling::DEFAULT.allows(default, "north_america"));
+        let eu_only = set(&["local", "eu"]);
+        assert!(RegionCeiling::DEFAULT.allows(eu_only, "eu"));
+        assert!(!RegionCeiling::DEFAULT.allows(eu_only, "north_america"));
     }
 
     #[test]
     fn an_own_list_ignores_the_default() {
         let own = RegionCeiling::own(set(&["north_america"]));
-        assert!(own.allows(set(DEFAULT_OPEN), "north_america"));
-        assert!(!own.allows(set(DEFAULT_OPEN), "eu"));
+        assert!(own.allows(set(&["local", "eu"]), "north_america"));
+        assert!(!own.allows(set(&["local", "eu"]), "eu"));
     }
 
     #[test]
     fn narrowing_intersects_and_keeps_following_the_default() {
         let own = RegionCeiling::own(set(&["eu", "asia"]));
         let narrowed = own.narrow(RegionCeiling::DEFAULT);
-        assert!(narrowed.allows(set(DEFAULT_OPEN), "eu"));
-        assert!(!narrowed.allows(set(DEFAULT_OPEN), "asia"));
+        assert!(narrowed.allows(set(&["local", "eu"]), "eu"));
+        assert!(!narrowed.allows(set(&["local", "eu"]), "asia"));
         assert!(narrowed.allows(set(&["eu", "asia"]), "asia"));
     }
 

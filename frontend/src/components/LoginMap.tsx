@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef } from "react";
-import type { PublicModel, PublicProvider } from "../api";
+import type { PublicModel, PublicProvider, PublicRegionLatency } from "../api";
 import { useT } from "../lib/i18n";
 import { OPENABLE_REGIONS, regionLabelKey } from "../lib/regions";
 
@@ -67,8 +67,19 @@ const SPOTS: Record<string, LL[]> = {
 const HOME: LL = [13.4, 52.5];
 const WORLD = { cx: 0, cy: 12, z: 1 };
 
-type Station = { name: string | null; region: string; at: LL | null; weight: number; slot: number };
+type Station = {
+  name: string | null;
+  region: string;
+  at: LL | null;
+  weight: number;
+  slot: number;
+  latencyMs: number | null;
+};
 type Dot = { lon: number; lat: number; id: string; j: number };
+
+function fmtLatency(ms: number): string {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
+}
 
 function inPoly(lon: number, lat: number, poly: LL[]) {
   let c = false;
@@ -105,7 +116,14 @@ function buildDots() {
 
 /** The stations the map draws: one per named provider, or one per continent
  * that serves a model when the catalog names no providers. */
-export function mapStations(models: PublicModel[], providers: PublicProvider[] | undefined): Station[] {
+export function mapStations(
+  models: PublicModel[],
+  providers: PublicProvider[] | undefined,
+  regions?: PublicRegionLatency[],
+): Station[] {
+  const regionLatency = new Map<string, number | null>(
+    (regions ?? []).map((r) => [r.region, r.latency_ms ?? null]),
+  );
   const used: Record<string, number> = {};
   const place = (region: string): LL | null => {
     if (region === "local") return null;
@@ -128,6 +146,7 @@ export function mapStations(models: PublicModel[], providers: PublicProvider[] |
         at: place(p.region),
         weight: models.filter((m) => m.providers?.includes(p.id)).length,
         slot: (slots[p.region] = (slots[p.region] ?? -1) + 1),
+        latencyMs: p.latency_ms ?? null,
       }));
   }
   return OPENABLE_REGIONS.filter((r) => models.some((m) => m.regions.includes(r))).map((r) => ({
@@ -136,12 +155,14 @@ export function mapStations(models: PublicModel[], providers: PublicProvider[] |
     at: place(r),
     weight: models.filter((m) => m.regions.includes(r)).length,
     slot: 0,
+    latencyMs: regionLatency.get(r) ?? null,
   }));
 }
 
 export function LoginMap({
   models,
   providers,
+  regions,
   openRegions,
   selected,
   onSelect,
@@ -149,13 +170,14 @@ export function LoginMap({
   models: PublicModel[];
   // Present only with access.login.show_providers.
   providers?: PublicProvider[];
+  regions?: PublicRegionLatency[];
   openRegions: string[];
   selected: string | null;
   onSelect: (region: string | null) => void;
 }) {
   const t = useT();
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const stations = useMemo(() => mapStations(models, providers), [models, providers]);
+  const stations = useMemo(() => mapStations(models, providers, regions), [models, providers, regions]);
   const counts = useMemo(() => {
     const n: Record<string, number> = {};
     for (const r of OPENABLE_REGIONS) n[r] = models.filter((m) => m.regions.includes(r)).length;
@@ -194,7 +216,6 @@ export function LoginMap({
     let H = 0;
     let s0 = 1;
     let top = 56;
-    let inset = { x: 16, y: 0, w: 170, h: 74 };
     const cam = { ...WORLD };
     let goal = { ...WORLD };
     let hover: string | null = null;
@@ -216,9 +237,23 @@ export function LoginMap({
       const k = s0 * cam.z;
       return [W / 2 + (lon - cam.cx) * k, (H + top) / 2 - (lat - cam.cy) * k];
     };
+    const localInset = () => {
+      const local = live.current.stations.filter((s) => s.region === "local");
+      const named = local.filter((s) => s.name);
+      if (!named.length) {
+        ctx.font = `600 11px ${color.mono}`;
+        const w = Math.max(88, Math.ceil(ctx.measureText(live.current.onPrem).width) + 40);
+        return { x: 16, y: H - 46, w, h: 30 };
+      }
+      if (named.length === 1) return { x: 16, y: H - 68, w: 150, h: 52 };
+      return { x: 16, y: H - 90, w: 170, h: 74 };
+    };
     const end = (s: Station): [number, number] => {
       if (s.at) return proj(s.at[0], s.at[1]);
-      return [inset.x + 20, inset.y + 34 + Math.min(s.slot, 1) * 22];
+      const box = localInset();
+      const named = live.current.stations.some((st) => st.region === "local" && st.name);
+      if (!named) return [box.x + 16, box.y + box.h / 2];
+      return [box.x + 20, box.y + 34 + Math.min(s.slot, 1) * 22];
     };
     const route = (s: Station, t: number, back = false): [number, number] => {
       const a = proj(HOME[0], HOME[1]);
@@ -261,7 +296,6 @@ export function LoginMap({
       const chips = canvas.parentElement?.querySelector("[role=group]")?.getBoundingClientRect();
       top = chips ? chips.bottom - box.top + 6 : 56;
       s0 = Math.min((W - 24) / 330, (H - top - 24) / 125);
-      inset = { x: 16, y: H - 90, w: 170, h: 74 };
       focusOn(live.current.selected);
       if (reduce) {
         Object.assign(cam, goal);
@@ -275,7 +309,8 @@ export function LoginMap({
       const x = e.clientX - b.left;
       const y = e.clientY - b.top;
       if (y < top) return null;
-      if (x >= inset.x && x <= inset.x + inset.w && y >= inset.y && y <= inset.y + inset.h) {
+      const box = localInset();
+      if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) {
         return live.current.stations.some((s) => s.region === "local") ? "local" : null;
       }
       for (const s of live.current.stations) {
@@ -410,6 +445,11 @@ export function LoginMap({
           ctx.setLineDash([2, 3]);
           path(s, true, intro);
           ctx.setLineDash([]);
+          if (intro >= 0.99 && s.latencyMs != null) {
+            const [mx, my] = route(s, 0.5);
+            ctx.globalAlpha = focus ? 0.9 : 0.35;
+            tag(mx, my - 4, fmtLatency(s.latencyMs), color.muted, "center");
+          }
         } else {
           ctx.strokeStyle = color.accent2;
           ctx.globalAlpha = focus ? 0.5 : 0.2;
@@ -421,12 +461,14 @@ export function LoginMap({
       // On-prem: an inset, because it is no place on the map.
       const local = st.filter((s) => s.region === "local");
       if (local.length) {
+        const box = localInset();
+        const named = local.filter((s) => s.name);
         const dim = sel && sel !== "local" ? 0.55 : 1;
         ctx.globalAlpha = dim;
         ctx.fillStyle = color.ink;
         ctx.beginPath();
-        if (ctx.roundRect) ctx.roundRect(inset.x, inset.y, inset.w, inset.h, 8);
-        else ctx.rect(inset.x, inset.y, inset.w, inset.h);
+        if (ctx.roundRect) ctx.roundRect(box.x, box.y, box.w, box.h, 8);
+        else ctx.rect(box.x, box.y, box.w, box.h);
         ctx.fill();
         if (sel === "local") {
           ctx.strokeStyle = color.accent;
@@ -437,22 +479,23 @@ export function LoginMap({
         ctx.fillStyle = color.bg;
         ctx.textAlign = "left";
         ctx.font = `600 11px ${color.mono}`;
-        ctx.fillText(live.current.onPrem, inset.x + 12, inset.y + 18);
-        const named = local.filter((s) => s.name);
-        const shown = named.slice(0, 2);
-        shown.forEach((s, i) => {
-          const [x, y] = end(s);
-          ctx.beginPath();
-          ctx.arc(x, y, 4, 0, Math.PI * 2);
-          ctx.fill();
-          const more = i === 1 && named.length > 2 ? ` +${named.length - 2}` : "";
-          ctx.fillText(`${s.name}${more}`, x + 12, y + 4);
-        });
         if (!named.length) {
           const [x, y] = end(local[0]);
           ctx.beginPath();
           ctx.arc(x, y, 4, 0, Math.PI * 2);
           ctx.fill();
+          ctx.fillText(live.current.onPrem, x + 12, y + 4);
+        } else {
+          ctx.fillText(live.current.onPrem, box.x + 12, box.y + 18);
+          const shown = named.slice(0, 2);
+          shown.forEach((s, i) => {
+            const [x, y] = end(s);
+            ctx.beginPath();
+            ctx.arc(x, y, 4, 0, Math.PI * 2);
+            ctx.fill();
+            const more = i === 1 && named.length > 2 ? ` +${named.length - 2}` : "";
+            ctx.fillText(`${s.name}${more}`, x + 12, y + 4);
+          });
         }
       }
       ctx.globalAlpha = 1;
@@ -654,6 +697,7 @@ export function LoginMap({
 
   const idPrefix = useId();
   const has = new Set(stations.map((s) => s.region));
+  const hasRestricted = OPENABLE_REGIONS.some((r) => has.has(r) && !openRegions.includes(r));
   const dot = (region: string | null) =>
     region === null
       ? "border-2 border-slate-900"
@@ -708,10 +752,12 @@ export function LoginMap({
           <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-accent" />
           {t("login.map.open")}
         </span>
-        <span id={`${idPrefix}-restricted`} className="flex items-center gap-1.5">
-          <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-accent2" />
-          {t("login.map.restricted")}
-        </span>
+        {hasRestricted && (
+          <span id={`${idPrefix}-restricted`} className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-accent2" />
+            {t("login.map.restricted")}
+          </span>
+        )}
         <span id={`${idPrefix}-none`} className="flex items-center gap-1.5">
           <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-slate-300" />
           {t("login.map.none")}

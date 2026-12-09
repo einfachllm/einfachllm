@@ -74,7 +74,7 @@ routing:
   # says where it runs — local (your own servers), eu, north_america,
   # south_america, asia, oceania or africa — and a request reaches it only if
   # that region is open to the caller's organization (its own
-  # `allowed_regions`, else governance.open_regions, default [local, eu]).
+  # `allowed_regions`, else governance.open_regions, all regions open by default).
   #
   # Replace the endpoints and ids below with your own (updating any matching
   # `provider` references under `models` below).
@@ -88,9 +88,10 @@ routing:
   providers:
     - id: openai
       type: cloud
-      # Runs in North America: reachable only for an organization that has
-      # north_america open (acme below) — otherwise the request is refused
-      # with 403 region_blocked before anything leaves the gateway.
+      # Runs in North America: open by default; if an organization or
+      # governance.open_regions restricts regions, requests outside the
+      # allowed list are refused with 403 region_blocked before anything
+      # leaves the gateway.
       region: north_america
       base_url: https://api.openai.com
       api_key: ${OPENAI_API_KEY}
@@ -161,10 +162,12 @@ routing:
 
 governance:
   # The regions open to every organization without its own `allowed_regions`
-  # list. A provider, MCP server or agent in any other region is refused to
-  # them before anything is sent (403 region_blocked for models, 404
-  # not_found_error for A2A agents, unknown-target JSON-RPC error for MCP).
-  open_regions: [local, eu]
+  # list. All openable regions (local and all six continents) are open by
+  # default; set this to narrow them (for example `[local, eu]`). A provider,
+  # MCP server or agent in any other region is refused before anything is sent
+  # (403 region_blocked for models, 404 not_found_error for A2A agents,
+  # unknown-target JSON-RPC error for MCP).
+  # open_regions: [local, eu]
   # Global per-model rate limits (req/60s), keyed by public model/alias name.
   # total = every request (counted on entry); successful = only 2xx responses.
   model_rate_limits:
@@ -337,11 +340,10 @@ tenancy:
   organizations:
     - id: acme
       name: Acme GmbH
-      # Its own region list, replacing governance.open_regions for everyone
-      # in it: on-prem, Europe and North America. Leave it out to follow the
-      # default (on-prem and Europe) — `cloud-large` above is then
-      # unreachable for everyone in the org.
-      allowed_regions: [local, eu, north_america]
+      # Optional: restrict this organization to specific regions, replacing
+      # governance.open_regions for everyone in it. Leave it out to follow the
+      # deployment default (all regions open unless narrowed in governance).
+      # allowed_regions: [local, eu]
       budget_policy: budget-1000-lifetime   # governance.budget_policies above
 
   teams:
