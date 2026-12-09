@@ -1342,19 +1342,22 @@ over its targets in a region an organization can open (an `unassigned` target
 serves nobody) →
 `{"models": [{"name", "kind": "model"|"alias", "description", "region",
 "regions", "context_length", "max_output_tokens", "capabilities"}],
-"open_regions": [...]}`. `region` is the one region every target runs in, or
-`mixed`; `regions` lists them all (`local`, `eu`, `north_america`, …).
-`open_regions` is the deployment default (`governance.open_regions`), so the
-page can tell a region open to organizations following the default from one an
-organization must open in its own `allowed_regions` list (an organization's own
-list replaces the default).
+"open_regions": [...], "regions": [{"region", "latency_ms"}]}`. `region` is the
+one region every target runs in, or `mixed`; `regions` on each model lists them
+all (`local`, `eu`, `north_america`, …), and the top-level `regions` summarizes
+each served region with its recent EWMA TTFB `latency_ms` (`null` until traffic
+is observed). `open_regions` is the deployment default (`governance.open_regions`),
+so the page can tell a region open to organizations following the default from
+one an organization must open in its own `allowed_regions` list (an
+organization's own list replaces the default).
 The specification is computed as on `/v1/models`. No prices or upstream model
 names, and no entitlement or organization filtering — which models a key may
 use is not public.
 
 With `access.login.show_providers` also on, each model carries `providers`
 (the provider ids serving it, in target order) and the answer a top-level
-`providers: [{"id", "region"}]` (sorted by id); without it neither key appears.
+`providers: [{"id", "region", "latency_ms"}]` (sorted by id); without it neither
+key appears.
 `GET /admin/setup-status` carries `model_catalog` and `show_providers` so the
 page knows whether to ask and what to draw.
 
