@@ -138,6 +138,17 @@ export const en = {
   "login.catalog.context": "context",
   "login.catalog.maxOutput": "max output",
   "login.catalog.capabilities": "capabilities",
+  "login.catalog.providers": "providers",
+  "login.catalog.inRegion": "Running in {region}",
+  "login.catalog.showAll": "Show all",
+  "login.catalog.noneInRegion": "No model runs here.",
+  "login.map.label":
+    "World map of where this gateway's models run. Open regions are reachable for every organization; restricted ones only for an organization that opens them.",
+  "login.map.continents": "Continents",
+  "login.map.world": "World",
+  "login.map.open": "Open",
+  "login.map.restricted": "Restricted",
+  "login.map.none": "No models",
   "login.sso.button": "Sign in with your organization",
   "login.sso.failed": "Single sign-on failed.",
   "login.sso.state_invalid":
@@ -986,7 +997,10 @@ export const en = {
     "How long a tripped target stays out before it is tried again.",
   "settings.loginModelCatalog": "Show models on the login page",
   "settings.loginModelCatalogHelp":
-    "Lists every served model with its specification (context window, output limit, capabilities, region) on the public login page — visible to anyone who can open the admin URL. Prices, providers and upstream model names are never shown.",
+    "Lists every served model with its specification (context window, output limit, capabilities, region) on the public login page — visible to anyone who can open the admin URL. Prices and upstream model names are never shown; providers only with the next option.",
+  "settings.loginShowProviders": "Show providers on the login page",
+  "settings.loginShowProvidersHelp":
+    "With the model list on, also names the providers behind each model and places them on the login page's world map. Off by default: which vendors you use is visible to anyone who can open the admin URL.",
   "settings.sessionCookieSecure": "Secure session cookie",
   "settings.sessionCookieSecureHelp":
     "Turn on once the admin UI is served over HTTPS. Over plain http:// on localhost the browser discards a Secure cookie and you cannot sign in.",
