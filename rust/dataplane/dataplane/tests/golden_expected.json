@@ -527,7 +527,7 @@
       "total": 2,
       "items": [
         {
-          "id": 569,
+          "id": 573,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -538,7 +538,7 @@
           "request_id": "golden-a2a-guard-tasks-get-egress-denied"
         },
         {
-          "id": 568,
+          "id": 572,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -564,7 +564,7 @@
       "total": 1,
       "items": [
         {
-          "id": 556,
+          "id": 560,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -6111,6 +6111,36 @@
     "headers": {
       "content-type": "application/json",
       "x-request-id": "golden-admin-config-values-model-catalog",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "status": "saved",
+      "name": "metadata.json",
+      "reload_required": true
+    },
+    "upstream_calls": 0
+  },
+  "admin-config-values-show-providers": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-admin-config-values-show-providers",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "status": "saved",
+      "name": "metadata.json",
+      "reload_required": true
+    },
+    "upstream_calls": 0
+  },
+  "admin-config-values-show-providers-off": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-admin-config-values-show-providers-off",
       "x-content-type-options": "nosniff",
       "strict-transport-security": "max-age=31536000"
     },
@@ -12697,6 +12727,72 @@
     },
     "upstream_calls": 0
   },
+  "admin-reload-show-providers": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-admin-reload-show-providers",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "status": "reloaded",
+      "providers": 23,
+      "models": 78,
+      "aliases": 20,
+      "orgs": 2,
+      "teams": 23,
+      "users": 28,
+      "added_providers": [],
+      "tenancy_warnings": [],
+      "removed_providers": [],
+      "added_models": [],
+      "removed_models": [],
+      "rebuilt": [
+        "router",
+        "provider_guard",
+        "scoped_limiter",
+        "scoped_cost",
+        "guardrails",
+        "budget_limits"
+      ],
+      "restart_required": []
+    },
+    "upstream_calls": 0
+  },
+  "admin-reload-show-providers-off": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-admin-reload-show-providers-off",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "status": "reloaded",
+      "providers": 23,
+      "models": 78,
+      "aliases": 20,
+      "orgs": 2,
+      "teams": 23,
+      "users": 28,
+      "added_providers": [],
+      "tenancy_warnings": [],
+      "removed_providers": [],
+      "added_models": [],
+      "removed_models": [],
+      "rebuilt": [
+        "router",
+        "provider_guard",
+        "scoped_limiter",
+        "scoped_cost",
+        "guardrails",
+        "budget_limits"
+      ],
+      "restart_required": []
+    },
+    "upstream_calls": 0
+  },
   "admin-security": {
     "status": 200,
     "headers": {
@@ -13346,7 +13442,8 @@
       "password_login": true,
       "master_key_login": true,
       "webauthn_enabled": true,
-      "model_catalog": false
+      "model_catalog": false,
+      "show_providers": false
     },
     "upstream_calls": 0
   },
@@ -13365,7 +13462,28 @@
       "password_login": true,
       "master_key_login": true,
       "webauthn_enabled": true,
-      "model_catalog": true
+      "model_catalog": true,
+      "show_providers": false
+    },
+    "upstream_calls": 0
+  },
+  "admin-setup-status-show-providers": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-admin-setup-status-show-providers",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "first_run": false,
+      "master_key_configured": true,
+      "sso_enabled": false,
+      "password_login": true,
+      "master_key_login": true,
+      "webauthn_enabled": true,
+      "model_catalog": true,
+      "show_providers": true
     },
     "upstream_calls": 0
   },
@@ -15121,10 +15239,10 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
-      "total": 249,
+      "total": 253,
       "items": [
         {
-          "id": 249,
+          "id": 253,
           "ts": "<instant>",
           "actor": "unknown",
           "actor_kind": "unknown",
@@ -15135,7 +15253,7 @@
           "request_id": "golden-sessions-unauthenticated"
         },
         {
-          "id": 248,
+          "id": 252,
           "ts": "<instant>",
           "actor": "account:c30b27bb9cf4de4882224629d17cc97831bcd543ba5bcb7e4bcfeb2f97c64e8c",
           "actor_kind": "unknown",
@@ -15146,7 +15264,7 @@
           "request_id": "golden-admin-login-password-totp-blocked"
         },
         {
-          "id": 247,
+          "id": 251,
           "ts": "<instant>",
           "actor": "account:c30b27bb9cf4de4882224629d17cc97831bcd543ba5bcb7e4bcfeb2f97c64e8c",
           "actor_kind": "unknown",
@@ -15157,7 +15275,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-5"
         },
         {
-          "id": 246,
+          "id": 250,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -15168,7 +15286,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-4"
         },
         {
-          "id": 245,
+          "id": 249,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -15179,7 +15297,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-3"
         },
         {
-          "id": 244,
+          "id": 248,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -15190,7 +15308,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-2"
         },
         {
-          "id": 243,
+          "id": 247,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -15201,7 +15319,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-1"
         },
         {
-          "id": 242,
+          "id": 246,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -15212,7 +15330,7 @@
           "request_id": "golden-admin-login-password-totp"
         },
         {
-          "id": 241,
+          "id": 245,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -15223,7 +15341,7 @@
           "request_id": "golden-admin-login-password-totp-required"
         },
         {
-          "id": 240,
+          "id": 244,
           "ts": "<instant>",
           "actor": "user:lead-user",
           "actor_kind": "user",
@@ -15234,7 +15352,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 239,
+          "id": 243,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15245,7 +15363,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 238,
+          "id": 242,
           "ts": "<instant>",
           "actor": "user:gated-peer",
           "actor_kind": "user",
@@ -15256,7 +15374,7 @@
           "request_id": "golden-admin-key-mint-self"
         },
         {
-          "id": 237,
+          "id": 241,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15267,7 +15385,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 236,
+          "id": 240,
           "ts": "<instant>",
           "actor": "user:lead-user",
           "actor_kind": "user",
@@ -15278,7 +15396,7 @@
           "request_id": "golden-admin-key-mint-peer"
         },
         {
-          "id": 235,
+          "id": 239,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15289,7 +15407,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 234,
+          "id": 238,
           "ts": "<instant>",
           "actor": "u:gated-user",
           "actor_kind": "unknown",
@@ -15300,7 +15418,7 @@
           "request_id": "golden-admin-session-disable-revoked"
         },
         {
-          "id": 233,
+          "id": 237,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15311,7 +15429,7 @@
           "request_id": "golden-admin-user-disable"
         },
         {
-          "id": 232,
+          "id": 236,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15322,7 +15440,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 231,
+          "id": 235,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15333,7 +15451,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 230,
+          "id": 234,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15344,7 +15462,7 @@
           "request_id": "golden-admin-session-logout-revoked"
         },
         {
-          "id": 229,
+          "id": 233,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15355,7 +15473,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 228,
+          "id": 232,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15366,7 +15484,7 @@
           "request_id": "golden-admin-config-models-bulk"
         },
         {
-          "id": 227,
+          "id": 231,
           "ts": "<instant>",
           "actor": "unknown",
           "actor_kind": "unknown",
@@ -15377,7 +15495,7 @@
           "request_id": "golden-admin-config-items-bulk-unauthenticated"
         },
         {
-          "id": 226,
+          "id": 230,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15388,7 +15506,7 @@
           "request_id": "golden-admin-config-abo-reload"
         },
         {
-          "id": 225,
+          "id": 229,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15399,7 +15517,7 @@
           "request_id": "golden-admin-config-abo-model-created"
         },
         {
-          "id": 224,
+          "id": 228,
           "ts": "<instant>",
           "actor": "unknown",
           "actor_kind": "unknown",
@@ -15410,7 +15528,7 @@
           "request_id": "golden-admin-no-auth"
         },
         {
-          "id": 223,
+          "id": 227,
           "ts": "<instant>",
           "actor": "unknown",
           "actor_kind": "unknown",
@@ -15419,6 +15537,50 @@
           "target": "/admin/api/keys",
           "team_id": null,
           "request_id": "golden-admin-forbidden-key"
+        },
+        {
+          "id": 226,
+          "ts": "<instant>",
+          "actor": "master",
+          "actor_kind": "master",
+          "actor_label": null,
+          "action": "config.reload",
+          "target": "database",
+          "team_id": null,
+          "request_id": "golden-admin-reload-show-providers-off"
+        },
+        {
+          "id": 225,
+          "ts": "<instant>",
+          "actor": "master",
+          "actor_kind": "master",
+          "actor_label": null,
+          "action": "config.edit",
+          "target": "access.login.show_providers",
+          "team_id": null,
+          "request_id": "golden-admin-config-values-show-providers-off"
+        },
+        {
+          "id": 224,
+          "ts": "<instant>",
+          "actor": "master",
+          "actor_kind": "master",
+          "actor_label": null,
+          "action": "config.reload",
+          "target": "database",
+          "team_id": null,
+          "request_id": "golden-admin-reload-show-providers"
+        },
+        {
+          "id": 223,
+          "ts": "<instant>",
+          "actor": "master",
+          "actor_kind": "master",
+          "actor_label": null,
+          "action": "config.edit",
+          "target": "access.login.show_providers",
+          "team_id": null,
+          "request_id": "golden-admin-config-values-show-providers"
         },
         {
           "id": 222,
@@ -17278,50 +17440,6 @@
           "target": "regex:email:1",
           "team_id": null,
           "request_id": "golden-chat-guardrail-blocked-object-tool-arguments"
-        },
-        {
-          "id": 53,
-          "ts": "<instant>",
-          "actor": "<hex32>",
-          "actor_kind": "key",
-          "actor_label": "guarded",
-          "action": "guardrail.block",
-          "target": "regex:email:1",
-          "team_id": null,
-          "request_id": "golden-chat-guardrail-blocked-object-content"
-        },
-        {
-          "id": 52,
-          "ts": "<instant>",
-          "actor": "<hex32>",
-          "actor_kind": "key",
-          "actor_label": "guarded",
-          "action": "guardrail.block",
-          "target": "regex:email:1",
-          "team_id": null,
-          "request_id": "golden-chat-guardrail-blocked-legacy-function-call"
-        },
-        {
-          "id": 51,
-          "ts": "<instant>",
-          "actor": "<hex32>",
-          "actor_kind": "key",
-          "actor_label": "guarded",
-          "action": "guardrail.block",
-          "target": "regex:email:1",
-          "team_id": null,
-          "request_id": "golden-messages-guardrail-blocked-thinking"
-        },
-        {
-          "id": 50,
-          "ts": "<instant>",
-          "actor": "<hex32>",
-          "actor_kind": "key",
-          "actor_label": "guarded",
-          "action": "guardrail.block",
-          "target": "regex:email:1",
-          "team_id": null,
-          "request_id": "golden-responses-guardrail-blocked-custom-tool-call"
         }
       ]
     },
@@ -17393,10 +17511,10 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
-      "total": 249,
+      "total": 253,
       "items": [
         {
-          "id": 249,
+          "id": 253,
           "ts": "<instant>",
           "actor": "unknown",
           "actor_kind": "unknown",
@@ -17407,7 +17525,7 @@
           "request_id": "golden-sessions-unauthenticated"
         },
         {
-          "id": 248,
+          "id": 252,
           "ts": "<instant>",
           "actor": "account:c30b27bb9cf4de4882224629d17cc97831bcd543ba5bcb7e4bcfeb2f97c64e8c",
           "actor_kind": "unknown",
@@ -17418,7 +17536,7 @@
           "request_id": "golden-admin-login-password-totp-blocked"
         },
         {
-          "id": 247,
+          "id": 251,
           "ts": "<instant>",
           "actor": "account:c30b27bb9cf4de4882224629d17cc97831bcd543ba5bcb7e4bcfeb2f97c64e8c",
           "actor_kind": "unknown",
@@ -17429,7 +17547,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-5"
         },
         {
-          "id": 246,
+          "id": 250,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -17440,7 +17558,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-4"
         },
         {
-          "id": 245,
+          "id": 249,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -17451,7 +17569,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-3"
         },
         {
-          "id": 244,
+          "id": 248,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -17462,7 +17580,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-2"
         },
         {
-          "id": 243,
+          "id": 247,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -17473,7 +17591,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-1"
         },
         {
-          "id": 242,
+          "id": 246,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -17484,7 +17602,7 @@
           "request_id": "golden-admin-login-password-totp"
         },
         {
-          "id": 241,
+          "id": 245,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -17495,7 +17613,7 @@
           "request_id": "golden-admin-login-password-totp-required"
         },
         {
-          "id": 240,
+          "id": 244,
           "ts": "<instant>",
           "actor": "user:lead-user",
           "actor_kind": "user",
@@ -17506,7 +17624,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 239,
+          "id": 243,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -17517,7 +17635,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 238,
+          "id": 242,
           "ts": "<instant>",
           "actor": "user:gated-peer",
           "actor_kind": "user",
@@ -17528,7 +17646,7 @@
           "request_id": "golden-admin-key-mint-self"
         },
         {
-          "id": 237,
+          "id": 241,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -17539,7 +17657,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 236,
+          "id": 240,
           "ts": "<instant>",
           "actor": "user:lead-user",
           "actor_kind": "user",
@@ -17550,7 +17668,7 @@
           "request_id": "golden-admin-key-mint-peer"
         },
         {
-          "id": 235,
+          "id": 239,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -17561,7 +17679,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 234,
+          "id": 238,
           "ts": "<instant>",
           "actor": "u:gated-user",
           "actor_kind": "unknown",
@@ -17572,7 +17690,7 @@
           "request_id": "golden-admin-session-disable-revoked"
         },
         {
-          "id": 233,
+          "id": 237,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -17583,7 +17701,7 @@
           "request_id": "golden-admin-user-disable"
         },
         {
-          "id": 232,
+          "id": 236,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -17594,7 +17712,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 231,
+          "id": 235,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -17605,7 +17723,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 230,
+          "id": 234,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -17616,7 +17734,7 @@
           "request_id": "golden-admin-session-logout-revoked"
         },
         {
-          "id": 229,
+          "id": 233,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -17627,7 +17745,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 228,
+          "id": 232,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -17638,7 +17756,7 @@
           "request_id": "golden-admin-config-models-bulk"
         },
         {
-          "id": 227,
+          "id": 231,
           "ts": "<instant>",
           "actor": "unknown",
           "actor_kind": "unknown",
@@ -17649,7 +17767,7 @@
           "request_id": "golden-admin-config-items-bulk-unauthenticated"
         },
         {
-          "id": 226,
+          "id": 230,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -17660,7 +17778,7 @@
           "request_id": "golden-admin-config-abo-reload"
         },
         {
-          "id": 225,
+          "id": 229,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -17671,7 +17789,7 @@
           "request_id": "golden-admin-config-abo-model-created"
         },
         {
-          "id": 224,
+          "id": 228,
           "ts": "<instant>",
           "actor": "unknown",
           "actor_kind": "unknown",
@@ -17682,7 +17800,7 @@
           "request_id": "golden-admin-no-auth"
         },
         {
-          "id": 223,
+          "id": 227,
           "ts": "<instant>",
           "actor": "unknown",
           "actor_kind": "unknown",
@@ -17691,6 +17809,50 @@
           "target": "/admin/api/keys",
           "team_id": null,
           "request_id": "golden-admin-forbidden-key"
+        },
+        {
+          "id": 226,
+          "ts": "<instant>",
+          "actor": "master",
+          "actor_kind": "master",
+          "actor_label": null,
+          "action": "config.reload",
+          "target": "database",
+          "team_id": null,
+          "request_id": "golden-admin-reload-show-providers-off"
+        },
+        {
+          "id": 225,
+          "ts": "<instant>",
+          "actor": "master",
+          "actor_kind": "master",
+          "actor_label": null,
+          "action": "config.edit",
+          "target": "access.login.show_providers",
+          "team_id": null,
+          "request_id": "golden-admin-config-values-show-providers-off"
+        },
+        {
+          "id": 224,
+          "ts": "<instant>",
+          "actor": "master",
+          "actor_kind": "master",
+          "actor_label": null,
+          "action": "config.reload",
+          "target": "database",
+          "team_id": null,
+          "request_id": "golden-admin-reload-show-providers"
+        },
+        {
+          "id": 223,
+          "ts": "<instant>",
+          "actor": "master",
+          "actor_kind": "master",
+          "actor_label": null,
+          "action": "config.edit",
+          "target": "access.login.show_providers",
+          "team_id": null,
+          "request_id": "golden-admin-config-values-show-providers"
         },
         {
           "id": 222,
@@ -19550,50 +19712,6 @@
           "target": "regex:email:1",
           "team_id": null,
           "request_id": "golden-chat-guardrail-blocked-object-tool-arguments"
-        },
-        {
-          "id": 53,
-          "ts": "<instant>",
-          "actor": "<hex32>",
-          "actor_kind": "key",
-          "actor_label": "guarded",
-          "action": "guardrail.block",
-          "target": "regex:email:1",
-          "team_id": null,
-          "request_id": "golden-chat-guardrail-blocked-object-content"
-        },
-        {
-          "id": 52,
-          "ts": "<instant>",
-          "actor": "<hex32>",
-          "actor_kind": "key",
-          "actor_label": "guarded",
-          "action": "guardrail.block",
-          "target": "regex:email:1",
-          "team_id": null,
-          "request_id": "golden-chat-guardrail-blocked-legacy-function-call"
-        },
-        {
-          "id": 51,
-          "ts": "<instant>",
-          "actor": "<hex32>",
-          "actor_kind": "key",
-          "actor_label": "guarded",
-          "action": "guardrail.block",
-          "target": "regex:email:1",
-          "team_id": null,
-          "request_id": "golden-messages-guardrail-blocked-thinking"
-        },
-        {
-          "id": 50,
-          "ts": "<instant>",
-          "actor": "<hex32>",
-          "actor_kind": "key",
-          "actor_label": "guarded",
-          "action": "guardrail.block",
-          "target": "regex:email:1",
-          "team_id": null,
-          "request_id": "golden-responses-guardrail-blocked-custom-tool-call"
         }
       ]
     },
@@ -19657,7 +19775,7 @@
     },
     "body": {
       "ok": true,
-      "checked": 249,
+      "checked": 253,
       "pre_chain": 0,
       "head": "v2:<hex64>",
       "first_break": null
@@ -19674,7 +19792,7 @@
     },
     "body": {
       "ok": true,
-      "checked": 283,
+      "checked": 287,
       "pre_chain": 0,
       "head": "v2:<hex64>",
       "first_break": null
@@ -19692,7 +19810,7 @@
     "body": {
       "ok": false,
       "checked": 0,
-      "pre_chain": 285,
+      "pre_chain": 289,
       "head": null,
       "first_break": null
     },
@@ -19708,7 +19826,7 @@
     },
     "body": {
       "ok": false,
-      "checked": 283,
+      "checked": 287,
       "pre_chain": 1,
       "head": "v2:<hex64>",
       "first_break": {
@@ -33932,7 +34050,7 @@
       "total": 18,
       "items": [
         {
-          "id": 312,
+          "id": 316,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -33958,7 +34076,7 @@
       "total": 7,
       "items": [
         {
-          "id": 319,
+          "id": 323,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -35823,7 +35941,7 @@
       "total": 7,
       "items": [
         {
-          "id": 387,
+          "id": 391,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -35834,7 +35952,7 @@
           "request_id": "golden-mcp-ta-team-deny-call"
         },
         {
-          "id": 384,
+          "id": 388,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -35845,7 +35963,7 @@
           "request_id": "golden-mcp-ta-org-deny-call"
         },
         {
-          "id": 379,
+          "id": 383,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -35856,7 +35974,7 @@
           "request_id": "golden-mcp-ta-servers-prompt-get"
         },
         {
-          "id": 378,
+          "id": 382,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -35867,7 +35985,7 @@
           "request_id": "golden-mcp-ta-servers-resource-read"
         },
         {
-          "id": 372,
+          "id": 376,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -35878,7 +35996,7 @@
           "request_id": "golden-mcp-ta-strict-call-progress"
         },
         {
-          "id": 369,
+          "id": 373,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -35889,7 +36007,7 @@
           "request_id": "golden-mcp-ta-default-call-progress"
         },
         {
-          "id": 340,
+          "id": 344,
           "ts": "<instant>",
           "actor": "legacy-mcp-key",
           "actor_kind": "key",
@@ -44170,7 +44288,8 @@
       "password_login": false,
       "master_key_login": true,
       "webauthn_enabled": false,
-      "model_catalog": false
+      "model_catalog": false,
+      "show_providers": false
     },
     "upstream_calls": 0
   },
@@ -46752,6 +46871,10 @@
           "max_output_tokens": null,
           "capabilities": []
         }
+      ],
+      "open_regions": [
+        "local",
+        "eu"
       ]
     },
     "upstream_calls": 0
@@ -46763,6 +46886,2870 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": "",
+    "upstream_calls": 0
+  },
+  "public-models-providers": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-public-models-providers",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "models": [
+        {
+          "name": "bench-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "gateway-only-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "capped-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "soft-capped-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "policy-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-anthropic"
+          ]
+        },
+        {
+          "name": "bedrock-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-bedrock"
+          ]
+        },
+        {
+          "name": "azure-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-azure"
+          ]
+        },
+        {
+          "name": "azure-entra-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-azure-entra"
+          ]
+        },
+        {
+          "name": "azure-embed-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-azure"
+          ]
+        },
+        {
+          "name": "vertex-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-vertex"
+          ]
+        },
+        {
+          "name": "vertex-embed-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-vertex"
+          ]
+        },
+        {
+          "name": "responses-error-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-responses-error-anthropic"
+          ]
+        },
+        {
+          "name": "responses-error-bedrock-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-responses-error-bedrock"
+          ]
+        },
+        {
+          "name": "throttled-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "non-eu-model",
+          "kind": "model",
+          "description": null,
+          "region": "north_america",
+          "regions": [
+            "north_america"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-non-eu"
+          ]
+        },
+        {
+          "name": "hold-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-hold"
+          ]
+        },
+        {
+          "name": "tuned-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "local-model",
+          "kind": "model",
+          "description": null,
+          "region": "local",
+          "regions": [
+            "local"
+          ],
+          "context_length": 4000,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ],
+          "providers": [
+            "fake-local"
+          ]
+        },
+        {
+          "name": "alt-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "dear-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "cheap-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "half-priced-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "small-ctx-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": 4000,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "embed-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "chat-only-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "length-declared-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "filter-declared-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "tool-length-declared-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "tail-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "tail-declared-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "empty-model-preface-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "empty-model-preface-declared-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "empty-model-preface-native-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "empty-model-preface-diverge-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "inband-error-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "inband-error-declared-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "count-shaped-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-anthropic"
+          ]
+        },
+        {
+          "name": "count-shaped-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "rerank-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "transcribe-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "transcriptions"
+          ],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "unmetered-transcribe-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "transcriptions"
+          ],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "no-transcribe-cap-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "image-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "images"
+          ],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "unmetered-image-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "images"
+          ],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "no-image-cap-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "responses-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "responses-declared-native-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "responses",
+            "tools"
+          ],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "redirect-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-redirect"
+          ]
+        },
+        {
+          "name": "broken-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-broken"
+          ]
+        },
+        {
+          "name": "broken-provider-ok-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-broken"
+          ]
+        },
+        {
+          "name": "down-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-down"
+          ]
+        },
+        {
+          "name": "flaky-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-flaky"
+          ]
+        },
+        {
+          "name": "unmetered-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "unmetered-embed-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "unmetered-responses-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "unmetered-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-anthropic"
+          ]
+        },
+        {
+          "name": "kinds-model",
+          "kind": "model",
+          "description": "Every token kind priced on its own; the fully described card.",
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": 128000,
+          "max_output_tokens": 2048,
+          "capabilities": [
+            "reasoning",
+            "tools"
+          ],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "kinds-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-anthropic"
+          ]
+        },
+        {
+          "name": "empty-usage-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "negative-usage-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "negative-usage-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-anthropic"
+          ]
+        },
+        {
+          "name": "dropped-ceiling-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "dropped-first-ceiling-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "forced-ceiling-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "forced-ceiling-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-anthropic"
+          ]
+        },
+        {
+          "name": "unmetered-broken-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-broken-stream"
+          ]
+        },
+        {
+          "name": "unmetered-broken-responses-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-broken-stream"
+          ]
+        },
+        {
+          "name": "unmetered-broken-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-broken-stream-anthropic"
+          ]
+        },
+        {
+          "name": "stream-error-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-stream-error-anthropic"
+          ]
+        },
+        {
+          "name": "stream-error-capped-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-stream-error-capped-anthropic"
+          ]
+        },
+        {
+          "name": "stream-error-eof-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-stream-error-anthropic"
+          ]
+        },
+        {
+          "name": "unmetered-dead-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-dead-stream"
+          ]
+        },
+        {
+          "name": "crlf-responses-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "non-json-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "trace-echo-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "provider-rpm-denied-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-provider-rpm-denied"
+          ]
+        },
+        {
+          "name": "provider-cost-denied-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-provider-cost-denied"
+          ]
+        },
+        {
+          "name": "broken-fallback-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-broken",
+            "fake"
+          ]
+        },
+        {
+          "name": "non-eu-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "north_america",
+          "regions": [
+            "north_america"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-non-eu"
+          ]
+        },
+        {
+          "name": "embed-mixed-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "mixed",
+          "regions": [
+            "eu",
+            "north_america"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-non-eu",
+            "fake-anthropic"
+          ]
+        },
+        {
+          "name": "embed-nofallback-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-anthropic",
+            "fake"
+          ]
+        },
+        {
+          "name": "weighted-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "fallback-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "redirect-fallback-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-redirect",
+            "fake"
+          ]
+        },
+        {
+          "name": "least-busy-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "latency-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "cost-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "local-first-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "mixed",
+          "regions": [
+            "local",
+            "eu"
+          ],
+          "context_length": 4000,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ],
+          "providers": [
+            "fake",
+            "fake-local"
+          ]
+        },
+        {
+          "name": "affinity-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "affinity-mixed-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-anthropic",
+            "fake"
+          ]
+        },
+        {
+          "name": "responses-demotion-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": 4000,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake"
+          ]
+        },
+        {
+          "name": "demotion-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "mixed",
+          "regions": [
+            "local",
+            "eu"
+          ],
+          "context_length": 4000,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ],
+          "providers": [
+            "fake-local",
+            "fake"
+          ]
+        },
+        {
+          "name": "provider-rpm-fallback-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-provider-rpm-denied",
+            "fake"
+          ]
+        },
+        {
+          "name": "provider-rpm-denied-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-provider-rpm-denied"
+          ]
+        },
+        {
+          "name": "provider-cost-fallback-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-provider-cost-denied",
+            "fake"
+          ]
+        },
+        {
+          "name": "provider-cost-denied-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-provider-cost-denied"
+          ]
+        },
+        {
+          "name": "provider-denied-then-throttled-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [],
+          "providers": [
+            "fake-provider-rpm-denied",
+            "fake"
+          ]
+        }
+      ],
+      "open_regions": [
+        "local",
+        "eu"
+      ],
+      "providers": [
+        {
+          "id": "fake",
+          "region": "eu"
+        },
+        {
+          "id": "fake-anthropic",
+          "region": "eu"
+        },
+        {
+          "id": "fake-azure",
+          "region": "eu"
+        },
+        {
+          "id": "fake-azure-entra",
+          "region": "eu"
+        },
+        {
+          "id": "fake-bedrock",
+          "region": "eu"
+        },
+        {
+          "id": "fake-broken",
+          "region": "eu"
+        },
+        {
+          "id": "fake-broken-stream",
+          "region": "eu"
+        },
+        {
+          "id": "fake-broken-stream-anthropic",
+          "region": "eu"
+        },
+        {
+          "id": "fake-dead-stream",
+          "region": "eu"
+        },
+        {
+          "id": "fake-down",
+          "region": "eu"
+        },
+        {
+          "id": "fake-flaky",
+          "region": "eu"
+        },
+        {
+          "id": "fake-hold",
+          "region": "eu"
+        },
+        {
+          "id": "fake-local",
+          "region": "local"
+        },
+        {
+          "id": "fake-non-eu",
+          "region": "north_america"
+        },
+        {
+          "id": "fake-provider-cost-denied",
+          "region": "eu"
+        },
+        {
+          "id": "fake-provider-rpm-denied",
+          "region": "eu"
+        },
+        {
+          "id": "fake-redirect",
+          "region": "eu"
+        },
+        {
+          "id": "fake-responses-error-anthropic",
+          "region": "eu"
+        },
+        {
+          "id": "fake-responses-error-bedrock",
+          "region": "eu"
+        },
+        {
+          "id": "fake-stream-error-anthropic",
+          "region": "eu"
+        },
+        {
+          "id": "fake-stream-error-capped-anthropic",
+          "region": "eu"
+        },
+        {
+          "id": "fake-vertex",
+          "region": "eu"
+        }
+      ]
+    },
+    "upstream_calls": 0
+  },
+  "public-models-providers-off": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-public-models-providers-off",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "models": [
+        {
+          "name": "bench-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "gateway-only-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "capped-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "soft-capped-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "policy-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "bedrock-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "azure-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "azure-entra-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "azure-embed-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "vertex-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "vertex-embed-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "responses-error-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "responses-error-bedrock-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "throttled-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "non-eu-model",
+          "kind": "model",
+          "description": null,
+          "region": "north_america",
+          "regions": [
+            "north_america"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "hold-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "tuned-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "local-model",
+          "kind": "model",
+          "description": null,
+          "region": "local",
+          "regions": [
+            "local"
+          ],
+          "context_length": 4000,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ]
+        },
+        {
+          "name": "alt-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "dear-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "cheap-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "half-priced-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "small-ctx-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": 4000,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "embed-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "chat-only-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ]
+        },
+        {
+          "name": "length-declared-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ]
+        },
+        {
+          "name": "filter-declared-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ]
+        },
+        {
+          "name": "tool-length-declared-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ]
+        },
+        {
+          "name": "tail-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "tail-declared-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ]
+        },
+        {
+          "name": "empty-model-preface-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "empty-model-preface-declared-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ]
+        },
+        {
+          "name": "empty-model-preface-native-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "empty-model-preface-diverge-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "inband-error-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "inband-error-declared-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ]
+        },
+        {
+          "name": "count-shaped-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "count-shaped-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "rerank-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "transcribe-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "transcriptions"
+          ]
+        },
+        {
+          "name": "unmetered-transcribe-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "transcriptions"
+          ]
+        },
+        {
+          "name": "no-transcribe-cap-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ]
+        },
+        {
+          "name": "image-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "images"
+          ]
+        },
+        {
+          "name": "unmetered-image-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "images"
+          ]
+        },
+        {
+          "name": "no-image-cap-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ]
+        },
+        {
+          "name": "responses-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "responses-declared-native-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": [
+            "responses",
+            "tools"
+          ]
+        },
+        {
+          "name": "redirect-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "broken-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "broken-provider-ok-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "down-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "flaky-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "unmetered-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "unmetered-embed-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "unmetered-responses-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "unmetered-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "kinds-model",
+          "kind": "model",
+          "description": "Every token kind priced on its own; the fully described card.",
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": 128000,
+          "max_output_tokens": 2048,
+          "capabilities": [
+            "reasoning",
+            "tools"
+          ]
+        },
+        {
+          "name": "kinds-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "empty-usage-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "negative-usage-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "negative-usage-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "dropped-ceiling-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "dropped-first-ceiling-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "forced-ceiling-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "forced-ceiling-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "unmetered-broken-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "unmetered-broken-responses-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "unmetered-broken-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "stream-error-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "stream-error-capped-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "stream-error-eof-anthropic-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "unmetered-dead-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "crlf-responses-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "non-json-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "trace-echo-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "provider-rpm-denied-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "provider-cost-denied-model",
+          "kind": "model",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "broken-fallback-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "non-eu-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "north_america",
+          "regions": [
+            "north_america"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "embed-mixed-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "mixed",
+          "regions": [
+            "eu",
+            "north_america"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "embed-nofallback-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "weighted-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "fallback-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "redirect-fallback-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "least-busy-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "latency-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "cost-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "local-first-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "mixed",
+          "regions": [
+            "local",
+            "eu"
+          ],
+          "context_length": 4000,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ]
+        },
+        {
+          "name": "affinity-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "affinity-mixed-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "responses-demotion-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": 4000,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "demotion-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "mixed",
+          "regions": [
+            "local",
+            "eu"
+          ],
+          "context_length": 4000,
+          "max_output_tokens": null,
+          "capabilities": [
+            "tools"
+          ]
+        },
+        {
+          "name": "provider-rpm-fallback-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "provider-rpm-denied-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "provider-cost-fallback-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "provider-cost-denied-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        },
+        {
+          "name": "provider-denied-then-throttled-alias",
+          "kind": "alias",
+          "description": null,
+          "region": "eu",
+          "regions": [
+            "eu"
+          ],
+          "context_length": null,
+          "max_output_tokens": null,
+          "capabilities": []
+        }
+      ],
+      "open_regions": [
+        "local",
+        "eu"
+      ]
+    },
     "upstream_calls": 0
   },
   "rate-create-with-cost-refused": {
@@ -53448,7 +56435,8 @@
       "password_login": true,
       "master_key_login": true,
       "webauthn_enabled": false,
-      "model_catalog": false
+      "model_catalog": false,
+      "show_providers": false
     },
     "upstream_calls": 0
   },
@@ -53705,7 +56693,8 @@
       "password_login": true,
       "master_key_login": true,
       "webauthn_enabled": false,
-      "model_catalog": false
+      "model_catalog": false,
+      "show_providers": false
     },
     "upstream_calls": 0
   },
@@ -53957,7 +56946,8 @@
       "password_login": true,
       "master_key_login": true,
       "webauthn_enabled": false,
-      "model_catalog": false
+      "model_catalog": false,
+      "show_providers": false
     },
     "upstream_calls": 0
   },

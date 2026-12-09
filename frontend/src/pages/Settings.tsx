@@ -87,6 +87,12 @@ const FIELDS: FieldSpec[] = [
     help: "settings.loginModelCatalogHelp",
   },
   {
+    path: "access.login.show_providers",
+    kind: "bool",
+    label: "settings.loginShowProviders",
+    help: "settings.loginShowProvidersHelp",
+  },
+  {
     path: "governance.open_regions",
     kind: "regions",
     label: "settings.openRegions",

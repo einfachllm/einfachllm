@@ -10,6 +10,15 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+### Added
+- Login page world map: with `access.login.model_catalog` on, the catalog
+  sits under a map of the continents its models run in — open by default
+  (`governance.open_regions`) or restricted to organizations that open them —
+  and picking a continent narrows the list. A second opt-in,
+  `access.login.show_providers` (default off), names the providers on the map
+  and on each model; `GET /admin/public/models` then carries `providers`, and
+  always carries `open_regions`.
+
 ### Changed
 - Regions are continents, opened per organization. A provider, MCP server,
   A2A agent or SaaS guardrail step names where it runs: `local` (on-prem),

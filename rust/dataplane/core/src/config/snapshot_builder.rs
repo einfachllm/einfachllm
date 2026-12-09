@@ -679,6 +679,7 @@ pub fn build_snapshot(config: &Config, database_url: &str) -> Json {
             "master_key_login": settings.master_key_login,
             "password_login": settings.password_login,
             "login_model_catalog": settings.login_model_catalog,
+            "login_show_providers": settings.login_show_providers,
             "workload_issuers": settings.workload_issuers.iter().map(|i| json!({
                 "id": i.id,
                 "issuer": i.issuer,
