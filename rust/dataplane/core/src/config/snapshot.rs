@@ -242,7 +242,7 @@ pub struct Target {
     pub provider_id: String,
     pub base_url: String,
     pub upstream_model: String,
-    /// Provider region, the gateway's `Region`: `local` | `eu` | `other`.
+    /// Provider region (`crate::region`): `local`, a continent or `unassigned`.
     pub region: String,
     /// Provider kind, the gateway's `ProviderType`: `local` | `cloud`; feeds
     /// `usage_logs.provider_type`, which the local-savings views filter on,
@@ -817,6 +817,10 @@ pub struct DpConfig {
     /// (`GET /admin/public/models`). Read live, so a reload switches it.
     #[serde(default)]
     pub login_model_catalog: bool,
+    /// `access.login.show_providers`: the public catalog also names the
+    /// provider ids behind each model. Read live, like the catalog itself.
+    #[serde(default)]
+    pub login_show_providers: bool,
     /// Whether an SSO block is configured (`settings.sso is not None`): the
     /// session's `sso` flag needs this plus an IdP-sourced user row.
     #[serde(default)]

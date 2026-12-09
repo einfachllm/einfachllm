@@ -5160,6 +5160,11 @@ pub struct SettingsConfig {
     /// providers or upstream names) on the public login page. Off by default:
     /// anyone who can reach the admin URL sees it.
     pub login_model_catalog: bool,
+    /// Also name the provider ids behind the catalog's models, for the login
+    /// page's provider map. Its own opt-in, off by default: which vendors a
+    /// deployment uses says more than its model names do. Inert unless
+    /// `login_model_catalog` is on.
+    pub login_show_providers: bool,
     pub webauthn_rp_id: Option<String>,
     pub webauthn_origin: Option<String>,
     pub max_key_lifetime_days: Option<i64>,
@@ -5233,6 +5238,7 @@ const SETTINGS_FIELDS: &[&str] = &[
     "password_login",
     "master_key_login",
     "login_model_catalog",
+    "login_show_providers",
     "webauthn_rp_id",
     "webauthn_origin",
     "max_key_lifetime_days",
@@ -5644,6 +5650,8 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
     let master_key_login = f_opt_bool(&mut errs, entries, "master_key_login").unwrap_or(true);
     let login_model_catalog =
         f_opt_bool(&mut errs, entries, "login_model_catalog").unwrap_or(false);
+    let login_show_providers =
+        f_opt_bool(&mut errs, entries, "login_show_providers").unwrap_or(false);
     let webauthn_rp_id = f_nullable_str(&mut errs, entries, "webauthn_rp_id");
     let webauthn_origin = f_nullable_str(&mut errs, entries, "webauthn_origin");
     let max_key_lifetime_days = f_nullable_i64_bound(
@@ -5920,6 +5928,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         password_login,
         master_key_login,
         login_model_catalog,
+        login_show_providers,
         webauthn_rp_id,
         webauthn_origin,
         max_key_lifetime_days,

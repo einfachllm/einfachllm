@@ -1338,13 +1338,25 @@ unless `status` is `ok`). Unknown id → `404`.
 ### `GET /admin/public/models`
 Unauthenticated, opt-in (`access.login.model_catalog`; a bare `404` while
 off). The login page's catalog: every served model in catalog order, described
-over the targets its own sovereignty ceiling allows →
-`{"models": [{"name", "kind": "model"|"alias", "description", "region":
-"local"|"eu"|"other", "context_length", "max_output_tokens", "capabilities"}]}`.
-The specification is computed as on `/v1/models`. No prices, providers or
-upstream model names, and no entitlement filtering — which models a key may use
-is not public. `GET /admin/setup-status` carries `model_catalog` so the page
-knows whether to ask.
+over its targets in a region an organization can open (an `unassigned` target
+serves nobody) →
+`{"models": [{"name", "kind": "model"|"alias", "description", "region",
+"regions", "context_length", "max_output_tokens", "capabilities"}],
+"open_regions": [...]}`. `region` is the one region every target runs in, or
+`mixed`; `regions` lists them all (`local`, `eu`, `north_america`, …).
+`open_regions` is the deployment default (`governance.open_regions`), so the
+page can tell a region open to organizations following the default from one an
+organization must open in its own `allowed_regions` list (an organization's own
+list replaces the default).
+The specification is computed as on `/v1/models`. No prices or upstream model
+names, and no entitlement or organization filtering — which models a key may
+use is not public.
+
+With `access.login.show_providers` also on, each model carries `providers`
+(the provider ids serving it, in target order) and the answer a top-level
+`providers: [{"id", "region"}]` (sorted by id); without it neither key appears.
+`GET /admin/setup-status` carries `model_catalog` and `show_providers` so the
+page knows whether to ask and what to draw.
 
 ### `GET /admin/api/stats/summary?window=`
 → `{"requests": int, "tokens": int, "cost": float, "tool_calls": int,
