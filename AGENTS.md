@@ -75,7 +75,7 @@ Full `cargo test` + clippy + fmt is the final gate; run them with `--locked` bef
 - SSO group mappings in YAML at runtime — they are `team_sso_groups` records authored with the team (`sso_groups`); `access.sso.group_mappings` is imported once (marker in `config_imports`) for upgraded deployments and ignored afterwards.
 - API keys in YAML — they live in Postgres, always hashed.
 - Blocking I/O on the request path — async everywhere, responses stream. (Request bodies are buffered in full to enable fallback/retries across alias targets, bounded by `settings.max_request_body_bytes`; responses still stream unbuffered.)
-- Routing to a non-EU provider when the key/team has `allow_non_eu: false`.
+- Routing to a provider (or MCP server, agent, SaaS guardrail) whose region is not open to the caller's organization (`allowed_regions`, else `governance.open_regions`).
 - Logging prompt or response content by default.
 - Telemetry, external phone-home, or any new mandatory cloud dependency.
 
@@ -91,7 +91,7 @@ Full `cargo test` + clippy + fmt is the final gate; run them with `--locked` bef
 
 **Accumulated corrections. Maintain this list: append a concrete one-liner when corrected, tighten instead of duplicating, delete lines whose issue is gone.**
 
-- Make security decisions (auth, model allowlist, region/`allow_non_eu`, budgets) only from the authenticated API key looked up in the DB — never from client-controlled input (Host header, `url.path`, arbitrary headers, body fields like `user`). Client-set values are log tags at most. (Cf. LiteLLM CVE-2026-49468: auth derived the route from the Host-reconstructed `url.path`, which diverged from the dispatched route → auth bypass.)
+- Make security decisions (auth, model allowlist, region ceiling, budgets) only from the authenticated API key looked up in the DB — never from client-controlled input (Host header, `url.path`, arbitrary headers, body fields like `user`). Client-set values are log tags at most. (Cf. LiteLLM CVE-2026-49468: auth derived the route from the Host-reconstructed `url.path`, which diverged from the dispatched route → auth bypass.)
 - Enforce auth inside the handler (`require` / `require_permission` on the request's own headers), never via a separate path-matching layer that can diverge from the router. Never add path-based auth exemptions.
 - Use session `permission_reach` for row actions; collapsed `permissions` are navigation only. Write selectors fetch minimal data under the corresponding write permission, never infer completeness from tenancy-read inventories. Create-only writes use write reach and backend uniqueness conflicts, never require read inventories to preflight IDs. Test independent read/write team scopes, global writes with narrow reads, and `own` grants.
 - Setup workspace creation requires global `tenancy:write` and `keys:write`; do not create a team the caller cannot issue its application key for.

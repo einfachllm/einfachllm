@@ -242,7 +242,7 @@ impl GuardRefusal {
 }
 
 /// Resolve every guardrail policy applicable to `principal` (including chain
-/// ancestors and delegating teams) and enforce the `allow_non_eu` egress gate.
+/// ancestors and delegating teams) and enforce the region egress gate.
 /// Shared by request/result inspection and pre-dispatch fail-closed checks.
 fn resolve_policies<'a>(
     state: &AppState,
@@ -280,7 +280,11 @@ fn resolve_policies<'a>(
             ));
         }
     };
-    if policies.iter().any(|p| p.has_egress()) && !principal.allow_non_eu {
+    let open = state.current_config().open_region_set();
+    if policies
+        .iter()
+        .any(|p| p.egress_blocked(|region| principal.regions.allows(open, region)))
+    {
         proxy::audit_denial(
             state,
             principal,
@@ -290,7 +294,7 @@ fn resolve_policies<'a>(
         );
         return Err(refuse(
             INTERNAL_ERROR,
-            "external (SaaS) guardrail forbidden by key/org policy".to_owned(),
+            "external (SaaS) guardrail region is not open to this organization".to_owned(),
         ));
     }
     Ok(policies)
@@ -353,13 +357,17 @@ async fn guard(
 }
 
 /// The agents this key may reach: its allowlist (empty = all the tenant may
-/// use, not none) intersected with the sovereignty ceiling.
-fn effective_agents<'a>(agents: &'a [A2aAgent], p: &Principal) -> Vec<&'a A2aAgent> {
+/// use, not none) intersected with the regions open to the caller's org
+/// (its own list, or `open`, the deployment default).
+fn effective_agents<'a>(
+    agents: &'a [A2aAgent],
+    p: &Principal,
+    open: einfachllm_core::region::RegionSet,
+) -> Vec<&'a A2aAgent> {
     agents
         .iter()
         .filter(|agent| p.allowed_a2a_agents.is_empty() || p.allowed_a2a_agents.contains(&agent.id))
-        // Only `other` is gated; `local` and `eu` always pass.
-        .filter(|agent| agent.region != "other" || p.allow_non_eu)
+        .filter(|agent| p.regions.allows(open, &agent.region))
         .collect()
 }
 
@@ -864,7 +872,7 @@ pub async fn catalog(
     // Fail-safe scatter, concurrently and each under its own bound: one
     // unreachable or silent agent costs one timeout, and never takes the
     // whole catalog down.
-    let agents = effective_agents(&config.a2a_registry, &principal);
+    let agents = effective_agents(&config.a2a_registry, &principal, config.open_region_set());
     // Collected first: a stream over a borrowing iterator is not a future an
     // axum handler can hold.
     let fetches: Vec<_> = agents
@@ -946,7 +954,7 @@ fn require_agent(
     if cfg.a2a_registry.is_empty() {
         return Err(not_configured(request_id));
     }
-    if let Some(agent) = effective_agents(&cfg.a2a_registry, p)
+    if let Some(agent) = effective_agents(&cfg.a2a_registry, p, cfg.open_region_set())
         .into_iter()
         .find(|a| a.id == agent_id)
     {
@@ -2158,25 +2166,30 @@ mod tests {
         einfachllm_core::auth::testutil::principal()
     }
 
+    /// The deployment default: on-prem and Europe open.
+    fn open() -> einfachllm_core::region::RegionSet {
+        einfachllm_core::region::RegionSet::parse(&["local", "eu"]).unwrap()
+    }
+
     #[test]
     fn an_empty_allowlist_means_every_agent_not_none() {
         let agents = vec![agent("a", "eu"), agent("b", "eu")];
-        let reachable = effective_agents(&agents, &principal());
+        let reachable = effective_agents(&agents, &principal(), open());
         assert_eq!(reachable.len(), 2);
     }
 
     #[test]
-    fn a_non_eu_agent_needs_the_key_and_org_ceiling() {
-        let agents = vec![agent("eu-one", "eu"), agent("us-one", "other")];
-        let ids: Vec<&str> = effective_agents(&agents, &principal())
+    fn an_agent_outside_the_open_regions_needs_the_org_list() {
+        let agents = vec![agent("eu-one", "eu"), agent("us-one", "north_america")];
+        let ids: Vec<&str> = effective_agents(&agents, &principal(), open())
             .iter()
             .map(|a| a.id.as_str())
             .collect();
-        assert_eq!(ids, vec!["eu-one"], "other is gated by default");
+        assert_eq!(ids, vec!["eu-one"], "north_america is closed by default");
         let mut cleared = principal();
-        // `allow_non_eu` on the principal is already the key AND the org.
-        cleared.allow_non_eu = true;
-        assert_eq!(effective_agents(&agents, &cleared).len(), 2);
+        cleared.regions =
+            einfachllm_core::region::RegionCeiling::own(einfachllm_core::region::RegionSet::all());
+        assert_eq!(effective_agents(&agents, &cleared, open()).len(), 2);
     }
 
     #[test]

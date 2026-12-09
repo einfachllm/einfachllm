@@ -81,6 +81,7 @@ use einfachllm_core::metering::{
     TriedTarget, UsageEvent,
 };
 use einfachllm_core::metrics::{CallLabels, CallTiming, Metrics};
+use einfachllm_core::region::RegionSet;
 use einfachllm_core::timing::{millis, Timeline, TraceIds};
 use einfachllm_core::tool_outcomes::{ToolOutcome, Wire};
 
@@ -1453,31 +1454,30 @@ fn entitled(entries: &[String], cfg: &DpConfig, model: &str) -> bool {
             })
 }
 
-/// Sovereignty rule, mirroring the router's `_eligible`: an `other`-region
-/// provider requires the key+org `allow_non_eu` AND the model's own
-/// `allow_non_eu` policy (a gateway alias can carry its own ceiling that no
-/// caller may widen); `eu` and `local` are always reachable.
-fn region_eligible(p: &Principal, model_cfg: &ModelCfg, region: &str) -> bool {
-    model_ceiling_allows(model_cfg, region) && (region != "other" || p.allow_non_eu)
+/// Sovereignty rule: a target is reachable when its region is open to the
+/// caller's organization — its own list, or the deployment's `open_regions`
+/// (`open`) when it follows the default. `unassigned` never is.
+fn region_eligible(p: &Principal, open: RegionSet, region: &str) -> bool {
+    p.regions.allows(open, region)
 }
 
-/// The model's own half of the sovereignty rule — what `region_eligible`
-/// allows a caller holding `allow_non_eu`, i.e. the most anyone can reach.
-/// The public login catalog describes models over this alone.
-pub(crate) fn model_ceiling_allows(model_cfg: &ModelCfg, region: &str) -> bool {
-    region != "other" || model_cfg.allow_non_eu
+/// Whether some organization could be given `region`: every region but
+/// `unassigned`. The public login catalog describes models over this alone.
+pub(crate) fn region_openable(region: &str) -> bool {
+    einfachllm_core::region::OPENABLE.contains(&region)
 }
 
 /// What a model offers over the given targets: the narrowest context and
-/// output window, the capabilities every declaring target shares, and the
-/// widest region (`other` over `eu` over `local`). Shared by `/v1/models`
-/// and the public login catalog so the two cannot describe a model
-/// differently.
+/// output window, the capabilities every declaring target shares, and where
+/// its targets run — `regions` in display order, and `region` the one region
+/// when they share it, else `mixed`. Shared by `/v1/models` and the public
+/// login catalog so the two cannot describe a model differently.
 pub(crate) struct ModelSpec {
     pub(crate) context_length: Option<u64>,
     pub(crate) max_output_tokens: Option<u64>,
     pub(crate) capabilities: Vec<String>,
     pub(crate) region: &'static str,
+    pub(crate) regions: Vec<&'static str>,
 }
 
 pub(crate) fn model_spec(targets: &[&Target]) -> ModelSpec {
@@ -1490,18 +1490,22 @@ pub(crate) fn model_spec(targets: &[&Target]) -> ModelSpec {
         .reduce(|shared, next| shared.into_iter().filter(|c| next.contains(c)).collect())
         .unwrap_or_default();
     capabilities.sort();
-    let region = if targets.iter().any(|t| t.region == "other") {
-        "other"
-    } else if targets.iter().any(|t| t.region == "eu") {
-        "eu"
-    } else {
-        "local"
+    let regions: Vec<&'static str> = einfachllm_core::region::REGIONS
+        .iter()
+        .filter(|r| targets.iter().any(|t| t.region == **r))
+        .copied()
+        .collect();
+    let region = match regions.as_slice() {
+        [one] => one,
+        [] => "unassigned",
+        _ => "mixed",
     };
     ModelSpec {
         context_length,
         max_output_tokens,
         capabilities,
         region,
+        regions,
     }
 }
 
@@ -1513,27 +1517,29 @@ pub(crate) fn model_spec(targets: &[&Target]) -> ModelSpec {
 ///
 /// An alias answers with the bounds its targets guarantee: the smallest
 /// declared window and ceiling, the capabilities every declaring target
-/// shares, and the region tier of its targets (`local`, `eu`, or `other`
-/// when any target is). Prices are per target and an alias inherits its
+/// shares, and where its targets run (`regions`, and `region`: the one
+/// region they share, else `mixed`). Prices are per target and an alias inherits its
 /// serving target's, so an alias carries none — a client cannot know which
 /// target will serve it.
 fn model_card(
     name: &str,
     cfg: &ModelCfg,
     principal: &Principal,
+    open: RegionSet,
     currency: &str,
     created: u64,
 ) -> serde_json::Value {
     let targets: Vec<&Target> = cfg
         .targets
         .iter()
-        .filter(|t| region_eligible(principal, cfg, &t.region))
+        .filter(|t| region_eligible(principal, open, &t.region))
         .collect();
     let ModelSpec {
         context_length,
         max_output_tokens,
         capabilities,
         region,
+        regions,
     } = model_spec(&targets);
     let mut card = serde_json::json!({
         "id": name,
@@ -1543,6 +1549,7 @@ fn model_card(
         "kind": if cfg.direct { "model" } else { "alias" },
         "description": cfg.description,
         "region": region,
+        "regions": regions,
         "context_length": context_length,
         "max_output_tokens": max_output_tokens,
         "capabilities": capabilities,
@@ -3051,32 +3058,16 @@ async fn precheck(
             ))
         }
     };
-    // Sovereignty ceiling before the budget check, like the router's
-    // `_eligible`: an `other`-region target is reachable only with the
-    // key+org allow_non_eu AND the model's own opt-in.
-    let mut blocked_by_caller = false;
-    let mut blocked_by_alias = false;
+    // Sovereignty ceiling before the budget check: a target is reachable
+    // only in a region open to the caller's organization.
+    let open = config.open_region_set();
     let eligible: Vec<&Target> = model_cfg
         .targets
         .iter()
-        .filter(|t| {
-            if t.region != "other" {
-                return true;
-            }
-            if !model_cfg.allow_non_eu {
-                blocked_by_alias = true;
-            } else if !principal.allow_non_eu {
-                blocked_by_caller = true;
-            }
-            region_eligible(&principal, model_cfg, &t.region)
-        })
+        .filter(|t| region_eligible(&principal, open, &t.region))
         .collect();
     if eligible.is_empty() {
-        let message = if blocked_by_caller {
-            "non-EU egress forbidden by key/org policy".to_owned()
-        } else {
-            format!("alias '{model}' forbids non-EU egress; no EU/local target available")
-        };
+        let message = format!("no target of '{model}' runs in a region open to this organization");
         audit_denial(state, &principal, "region.denied", &model, &request_id);
         return Err(error_response(
             StatusCode::FORBIDDEN,
@@ -3137,20 +3128,16 @@ async fn precheck(
         };
         candidates.retain(|t| serves(t));
         if candidates.is_empty() {
-            let unceilinged: Vec<&Target> = model_cfg
-                .targets
-                .iter()
-                .filter(|t| t.region != "other" || model_cfg.allow_non_eu)
-                .collect();
+            let unceilinged: Vec<&Target> = model_cfg.targets.iter().collect();
             let ceiling_removed = routing::targets_of(model_cfg, unceilinged)
                 .iter()
-                .any(|t| serves(t) && t.region == "other");
-            if !principal.allow_non_eu && ceiling_removed {
+                .any(|t| serves(t) && !region_eligible(&principal, open, &t.region));
+            if ceiling_removed {
                 audit_denial(state, &principal, "region.denied", &model, &request_id);
                 return Err(error_response(
                     StatusCode::FORBIDDEN,
                     "region_blocked",
-                    &format!("no eligible EU provider for {feature}"),
+                    &format!("no target in a region open to this organization serves {feature}"),
                     &request_id,
                 ));
             }
@@ -4202,7 +4189,8 @@ fn cache_plan(
 ) -> Option<CachePlan> {
     state.response_cache.as_ref()?;
     let scope = einfachllm_core::response_cache::resolve(principal, &config.cache_policies)?;
-    let routing = config.route_fingerprint(model, principal.allow_non_eu);
+    let routing =
+        config.route_fingerprint(model, principal.regions.effective(config.open_region_set()));
     let key = einfachllm_core::response_cache::cache_key(&scope, model, &routing, payload)?;
     let directives: Vec<String> = headers
         .get_all(header::CACHE_CONTROL)
@@ -5565,6 +5553,7 @@ pub async fn retrieve_model(
         &model,
         cfg,
         &principal,
+        config.open_region_set(),
         &config.currency,
         state.started_at_secs,
     );
@@ -5589,7 +5578,7 @@ fn model_requestable(principal: &Principal, config: &DpConfig, name: &str) -> bo
     config.models.get(name).is_some_and(|cfg| {
         cfg.targets
             .iter()
-            .any(|t| region_eligible(principal, cfg, &t.region))
+            .any(|t| region_eligible(principal, config.open_region_set(), &t.region))
     })
 }
 
@@ -6371,7 +6360,7 @@ pub(crate) fn resolve_model(
     let eligible: Vec<Target> = model_cfg
         .targets
         .iter()
-        .filter(|t| region_eligible(principal, model_cfg, &t.region))
+        .filter(|t| region_eligible(principal, config.open_region_set(), &t.region))
         .cloned()
         .collect();
     if eligible.is_empty() {
@@ -6379,7 +6368,7 @@ pub(crate) fn resolve_model(
         return Err(error_response(
             StatusCode::FORBIDDEN,
             "region_blocked",
-            "non-EU egress forbidden by key/org policy",
+            "no target of this model runs in a region open to this organization",
             request_id,
         ));
     }
@@ -6390,8 +6379,8 @@ pub(crate) fn resolve_model(
 /// token count (which sends the prompt upstream too): the policy resolved
 /// from the authenticated key's team — never from client input — applied to
 /// `payload`, answering the body as the provider may see it (redacted) or
-/// the refusal. Egress (SaaS) steps are gated by the same key+org
-/// `allow_non_eu` ceiling as provider routing; a guardrail that cannot run
+/// the refusal. Egress (SaaS) steps are gated by the same region ceiling as
+/// provider routing (the step's `region`); a guardrail that cannot run
 /// fails closed. Events carry category and count only, never content.
 pub(crate) async fn apply_guardrails(
     state: &AppState,
@@ -6427,7 +6416,11 @@ pub(crate) async fn apply_guardrails(
             ));
         }
     };
-    if policies.iter().any(|p| p.has_egress()) && !principal.allow_non_eu {
+    let open = config.open_region_set();
+    if policies
+        .iter()
+        .any(|p| p.egress_blocked(|region| principal.regions.allows(open, region)))
+    {
         audit_denial(
             state,
             principal,
@@ -6438,7 +6431,7 @@ pub(crate) async fn apply_guardrails(
         return Err(error_response(
             StatusCode::FORBIDDEN,
             "region_blocked",
-            "external (SaaS) guardrail forbidden by key/org policy",
+            "external (SaaS) guardrail region is not open to this organization",
             request_id,
         ));
     }
@@ -6697,9 +6690,18 @@ pub async fn list_models(
         .filter(|(_, cfg)| {
             cfg.targets
                 .iter()
-                .any(|t| region_eligible(&principal, cfg, &t.region))
+                .any(|t| region_eligible(&principal, config.open_region_set(), &t.region))
         })
-        .map(|(m, cfg)| model_card(m, cfg, &principal, &config.currency, created))
+        .map(|(m, cfg)| {
+            model_card(
+                m,
+                cfg,
+                &principal,
+                config.open_region_set(),
+                &config.currency,
+                created,
+            )
+        })
         .collect();
     let mut resp = axum::Json(serde_json::json!({"object": "list", "data": data})).into_response();
     if let Ok(value) = HeaderValue::from_str(&request_id) {
@@ -7158,9 +7160,8 @@ pub(crate) mod tests {
                 "m": {},
                 "defaulted": {}
             }}"#,
-            model(&[target("p", "eu", "")], "")
-                .replace(r#""allow_non_eu": false"#, r#""allow_non_eu": true"#),
-            model(&[target("p2", "other", "")], "")
+            model(&[target("p", "eu", "")], ""),
+            model(&[target("p2", "unassigned", "")], "")
         );
         let json = snapshot_json(&models)
             .replace(
@@ -7964,25 +7965,27 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn region_gate_mirrors_the_router() {
+    fn region_gate_reads_the_org_list_or_the_live_default() {
+        use einfachllm_core::region::{RegionCeiling, RegionSet};
         let cfg = config(None, false);
-        let m = &cfg.models["m"];
+        let open = cfg.open_region_set();
+        assert_eq!(open, RegionSet::parse(&["local", "eu"]).unwrap());
         let mut p = principal();
-        assert!(region_eligible(&p, m, "eu"));
-        assert!(region_eligible(&p, m, "local"));
-        assert!(!region_eligible(&p, m, "other"));
-        p.allow_non_eu = true;
-        assert!(region_eligible(&p, m, "other"));
-        // The alias's own ceiling: no caller may widen it.
-        let mut capped = m.clone();
-        capped.allow_non_eu = false;
-        assert!(!region_eligible(&p, &capped, "other"));
-        assert!(region_eligible(&p, &capped, "eu"));
-        // A model without an explicit opt-in defaults to deny, like the
-        // gateway's AliasPolicy.allow_non_eu = False.
-        let defaulted = &cfg.models["defaulted"];
-        assert!(!defaulted.allow_non_eu);
-        assert!(!region_eligible(&p, defaulted, "other"));
+        // An org that follows the default: local and EU, nothing else.
+        assert!(region_eligible(&p, open, "eu"));
+        assert!(region_eligible(&p, open, "local"));
+        assert!(!region_eligible(&p, open, "north_america"));
+        // A wider default applies at once to every org that follows it.
+        let wider = RegionSet::parse(&["local", "eu", "north_america"]).unwrap();
+        assert!(region_eligible(&p, wider, "north_america"));
+        // An org's own list replaces the default, in both directions.
+        p.regions = RegionCeiling::own(RegionSet::parse(&["asia"]).unwrap());
+        assert!(region_eligible(&p, open, "asia"));
+        assert!(!region_eligible(&p, open, "eu"));
+        // `unassigned` (the old `other`) opens for nobody.
+        p.regions = RegionCeiling::own(RegionSet::all());
+        assert!(!region_eligible(&p, open, "unassigned"));
+        assert!(!region_eligible(&p, open, "other"));
     }
 
     #[test]

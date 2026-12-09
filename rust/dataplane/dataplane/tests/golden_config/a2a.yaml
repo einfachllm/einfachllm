@@ -29,9 +29,9 @@ agents:
     base_url: http://127.0.0.1:1/a2a
     card_url: http://127.0.0.1:1/card
     api_key: ${GOLDEN_AGENT_DEAD_KEY}
-  # The same agent tagged as a non-EU region, reachable: the EU-locked org's
-  # keys must neither see its card nor send to it.
+  # The same agent tagged as North America, reachable: keys of an org that
+  # follows the default must neither see its card nor send to it.
   - id: golden-agent-other
-    region: other
+    region: north_america
     base_url: ${FAKE_UPSTREAM_URL}/a2a
     api_key: ${GOLDEN_AGENT_KEY}

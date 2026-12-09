@@ -3,23 +3,13 @@ import type { PublicModel } from "../api";
 import { Input } from "./ui";
 import { tokenCount } from "../lib/tokens";
 import { useT } from "../lib/i18n";
-import type { MessageKey } from "../locales/en";
+import { regionLabelKey } from "../lib/regions";
+import { RegionBadge } from "./RegionPicker";
 
 // The login page's public catalog (`access.login.model_catalog`): what this
 // gateway serves, before anyone signs in. The endpoint carries names and
 // specifications only — no prices, providers or upstream names — so nothing
 // here can show them either.
-
-const REGION_STYLE: Record<string, string> = {
-  eu: "bg-accent-100 text-accent-800",
-  local: "bg-hover text-slate-700",
-  other: "bg-amber-100 text-amber-700",
-};
-const REGION_LABEL: Record<string, MessageKey> = {
-  eu: "models.badge.eu",
-  local: "models.badge.local",
-  other: "models.badge.nonEu",
-};
 
 function ModelCard({ model }: { model: PublicModel }) {
   const t = useT();
@@ -27,10 +17,8 @@ function ModelCard({ model }: { model: PublicModel }) {
     <li className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white p-4">
       <div className="flex items-start justify-between gap-2">
         <code className="break-all font-mono text-sm font-semibold text-slate-900">{model.name}</code>
-        <span
-          className={`shrink-0 rounded px-2 py-0.5 text-xs font-medium ${REGION_STYLE[model.region] ?? REGION_STYLE.other}`}
-        >
-          {REGION_LABEL[model.region] ? t(REGION_LABEL[model.region]) : model.region}
+        <span className="shrink-0" title={model.regions.map((r) => t(regionLabelKey(r))).join(", ")}>
+          <RegionBadge region={model.region} />
         </span>
       </div>
       {model.description && <p className="text-sm text-slate-600">{model.description}</p>}
@@ -80,12 +68,12 @@ export function ModelCatalog({ models, loading }: { models: PublicModel[]; loadi
     );
   }, [models, query]);
 
-  const eu = models.filter((m) => m.region !== "other").length;
+  const regions = new Set(models.flatMap((m) => m.regions)).size;
   const aliases = models.filter((m) => m.kind === "alias").length;
   const longest = Math.max(0, ...models.map((m) => m.context_length ?? 0));
   const stats: [string, string][] = [
     [String(models.length), t("login.catalog.statModels")],
-    [String(eu), t("login.catalog.statEu")],
+    [String(regions), t("login.catalog.statRegions")],
     ...(aliases > 0 ? [[String(aliases), t("login.catalog.statAliases")] as [string, string]] : []),
     ...(longest > 0 ? [[tokenCount(longest), t("login.catalog.statContext")] as [string, string]] : []),
   ];
@@ -98,7 +86,7 @@ export function ModelCatalog({ models, loading }: { models: PublicModel[]; loadi
       {loading ? (
         <p className="mt-3 text-sm text-slate-500">{t("common.loading")}</p>
       ) : (
-        <p className="sr-only">{t("login.catalog.summary", { n: models.length, eu })}</p>
+        <p className="sr-only">{t("login.catalog.summary", { n: models.length, regions })}</p>
       )}
       {!loading && models.length > 0 && (
         <dl className="mt-4 flex flex-wrap gap-3">

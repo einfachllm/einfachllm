@@ -511,7 +511,6 @@ Auth: `keys:write`. Body (`CreateKeyRequest`):
 | `allowed_mcp_servers` | list[str] | `[]` (= all) — **deprecated**: tool access policies supersede this list; it stays enforced during the transition and is imported once into a `migrated-<hash8>` policy (see [Tool access policies](#tool-access-policies)) |
 | `allowed_mcp_tools` | list[str] | `[]` (= all) — **deprecated**, like `allowed_mcp_servers` |
 | `allowed_a2a_agents` | list[str] | `[]` (= all) |
-| `allow_non_eu` | bool | `false` |
 | `ip_allowlist` | list[str] | `[]` (= any IP) |
 | `audit_content` | bool | `false` (capture prompt/response for this key) |
 | `risk_class` | str \| null | `null` (compliance classification) |
@@ -563,9 +562,9 @@ live config exactly as at mint — a name rejected there is rejected here.
 permission is checked on its own route.
 
 **Not** updatable, and rejected with 422 rather than silently dropped:
-`team_id` / `user_id` (the key's identity) and `allow_non_eu` — a key that gains
-non-EU egress is re-minted, so the change carries a new secret and its own
-`key.mint` audit record.
+`team_id` / `user_id` (the key's identity). The retired `allow_non_eu` is
+refused on mint and update alike: regions are opened per organization
+(`allowed_regions`) or deployment-wide (`governance.open_regions`).
 
 Null semantics: an explicit `null` clears a classification (`risk_class` /
 `use_case` = inherit the team's). It is rejected
@@ -918,7 +917,7 @@ an id cannot be patched — renaming means recreating.
 | --- | --- | --- |
 | `GET` | `/admin/api/orgs` · `/admin/api/orgs/{id}` | list / read an organization |
 | `POST` | `/admin/api/orgs` | create (201); duplicate id → 409 |
-| `PATCH` | `/admin/api/orgs/{id}` | `name`, `allow_non_eu`, `limit_policy` / `clear_limit_policy`, `budget_policy` / `clear_budget_policy` (the two policy references need global `policies:write`, set or cleared) |
+| `PATCH` | `/admin/api/orgs/{id}` | `name`, `allowed_regions` / `clear_allowed_regions` (back to the deployment default; not both at once), `limit_policy` / `clear_limit_policy`, `budget_policy` / `clear_budget_policy` (the two policy references need global `policies:write`, set or cleared) |
 | `DELETE` | `/admin/api/orgs/{id}` | 409 while it still holds teams or users (no cascade) |
 | `GET` | `/admin/api/teams` · `/admin/api/teams/{id}` | list / read a team |
 | `POST` | `/admin/api/teams` | create (201) |
@@ -933,8 +932,9 @@ an id cannot be patched — renaming means recreating.
 | `PUT` | `/admin/api/users/{id}/teams` | replace all memberships (`{"teams": {team: role\|null}}`) |
 | `POST` · `PATCH` · `DELETE` | `/admin/api/users/{id}/teams/{team_id}` | add / re-role / remove one membership |
 
-An organization carries `id`, `name`, `allow_non_eu` (the sovereignty ceiling
-above every key in it), its `limit_policy`, its `budget_policy` and its
+An organization carries `id`, `name`, `allowed_regions` (the sovereignty
+ceiling above every key in it: its own list of open regions, or `null` to
+follow `governance.open_regions`; an `unassigned` or unknown entry is a 422), its `limit_policy`, its `budget_policy` and its
 rolled-up `spend`. A team additionally carries `limit_policy`,
 `member_limit_policy`, `budget_policy`, `member_budget_policy`,
 `guardrail_policy`, `allowed_models`, `sso_groups` (its IdP-group mappings)
@@ -1023,7 +1023,7 @@ user's key.
            "workload": null, "delegation_client": null,
            "allowed_mcp_servers": [], "allowed_mcp_tools": [],
            "allowed_a2a_agents": [], "ip_allowlist": [],
-           "allow_non_eu": false, "expires_at": null } }
+           "expires_at": null } }
 ```
 
 - `team` names an existing team of the org; otherwise the agent gets a team

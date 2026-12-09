@@ -13,11 +13,12 @@ import { chromium } from "playwright";
 const dist = process.env.LOGIN_DIST ?? fileURLToPath(new URL("../dist/", import.meta.url));
 
 const models = [
-  { name: "mistral-large", kind: "model", description: "General chat, EU-hosted.", region: "eu",
+  { name: "mistral-large", kind: "model", description: "General chat, EU-hosted.", region: "eu", regions: ["eu"],
     context_length: 128000, max_output_tokens: 8192, capabilities: ["chat", "tools"] },
-  { name: "local-embed", kind: "model", description: null, region: "local",
+  { name: "local-embed", kind: "model", description: null, region: "local", regions: ["local"],
     context_length: 8192, max_output_tokens: null, capabilities: ["embeddings"] },
-  { name: "smart", kind: "alias", description: "Routes to the best available chat model.", region: "other",
+  { name: "smart", kind: "alias", description: "Routes to the best available chat model.", region: "mixed",
+    regions: ["eu", "north_america"],
     context_length: null, max_output_tokens: null, capabilities: [] },
 ];
 
@@ -231,9 +232,9 @@ test("with the option the served models are presented beside the form, without p
   const f = await fixture(t, { catalog: true });
   await f.open();
   await f.page.getByRole("heading", { name: "Models served by this gateway" }).waitFor();
-  await f.page.getByText("3 models · 2 processed in the EU or on-premises", { exact: true }).waitFor();
-  // The figures above the cards: models, EU/on-premises, aliases, widest window.
-  for (const label of ["models", "EU or on-premises", "routed aliases", "largest context window"]) {
+  await f.page.getByText("3 models · served from 3 regions", { exact: true }).waitFor();
+  // The figures above the cards: models, regions, aliases, widest window.
+  for (const label of ["models", "regions", "routed aliases", "largest context window"]) {
     await f.page.locator("dt").getByText(label, { exact: true }).waitFor();
   }
   for (const name of ["mistral-large", "local-embed", "smart"]) {
@@ -242,7 +243,8 @@ test("with the option the served models are presented beside the form, without p
   // The specification reads at a glance; regions are badged.
   await f.page.locator("li").getByText("128k", { exact: true }).waitFor();
   await f.page.getByText("8.2k", { exact: true }).first().waitFor();
-  await f.page.getByText("non-EU", { exact: true }).waitFor();
+  await f.page.getByText("Several regions", { exact: true }).waitFor();
+  await f.page.getByText("Europe", { exact: true }).waitFor();
   await f.page.getByText("tools", { exact: true }).waitFor();
   // Never a price, even as a currency sign.
   assert.equal(await f.page.getByText(/€|\$|price/i).count(), 0);

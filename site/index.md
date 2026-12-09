@@ -129,7 +129,7 @@ claude
       </div>
       <div class="landing-feature">
         <h3>EU sovereignty</h3>
-        <p><code>allow_non_eu = false</code> is a mechanism, not a guideline: the organization sets the ceiling and no key can widen it.</p>
+        <p>Open regions are a mechanism, not a guideline: on-prem and the EU by default, the organization sets the ceiling and no key can widen it.</p>
       </div>
       <div class="landing-feature">
         <h3>MCP &amp; A2A gateway</h3>
@@ -175,7 +175,7 @@ claude
         <ol class="arch-pipe">
           <li>Authentication <small>key · session · SSO</small></li>
           <li>Model &amp; tool grants</li>
-          <li>Region ceiling <small>allow_non_eu</small></li>
+          <li>Region ceiling <small>open regions</small></li>
           <li>Rate limits</li>
           <li>Budgets &amp; reservation</li>
           <li>Guardrails</li>
