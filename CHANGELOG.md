@@ -25,8 +25,8 @@ under **Changed** with a migration note.
   `eu`, `north_america`, `south_america`, `asia`, `oceania` or `africa`. A
   request reaches it only when that region is open to the caller's
   organization: the org's own `allowed_regions` list, else the new
-  deployment-wide `governance.open_regions` (default `[local, eu]`, editable
-  on the Settings page). The admin UI picks regions from a list and shows an
+  deployment-wide `governance.open_regions` (all seven openable regions by
+  default, narrowable on the Settings page). The admin UI picks regions from a list and shows an
   organization's open regions next to its other limits.
   **Migration:** the per-key, per-agent, per-org and per-alias
   `allow_non_eu` switches are gone. The admin API refuses the field with a

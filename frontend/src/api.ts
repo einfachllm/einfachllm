@@ -1563,12 +1563,20 @@ export interface PublicModel {
 export interface PublicProvider {
   id: string;
   region: string;
+  latency_ms?: number | null;
+}
+
+export interface PublicRegionLatency {
+  region: string;
+  latency_ms: number | null;
 }
 
 export interface PublicCatalog {
   models: PublicModel[];
   // The deployment default (governance.open_regions).
   open_regions?: string[];
+  // Per-region recent EWMA TTFB latency across served providers.
+  regions?: PublicRegionLatency[];
   // Every provider serving a listed model (access.login.show_providers).
   providers?: PublicProvider[];
 }

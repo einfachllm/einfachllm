@@ -239,7 +239,7 @@ routing:
   # Upstream LLM providers. `region` says where a provider runs: local (your
   # own servers), eu, north_america, south_america, asia, oceania or africa.
   # A request reaches it only if its organization has that region open
-  # (governance.open_regions, default [local, eu]). Never write a literal API
+  # (governance.open_regions, all regions open by default). Never write a literal API
   # key here — reference an environment variable as ${MY_API_KEY}
   # (docs/secrets.md).
   providers:
@@ -304,7 +304,7 @@ tenancy:
     - id: local
       name: Local
       # No `allowed_regions`: this organization follows the deployment's
-      # governance.open_regions (on-prem and Europe unless changed).
+      # governance.open_regions (all regions open unless narrowed).
 
   teams:
     - id: default

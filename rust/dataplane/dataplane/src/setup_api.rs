@@ -89,6 +89,7 @@ pub async fn public_models(State(state): State<Arc<AppState>>, headers: HeaderMa
     }
     let show_providers = config.login_show_providers;
     let mut providers: Vec<(String, String)> = Vec::new();
+    let mut served_providers: Vec<(String, String)> = Vec::new();
     let models: Vec<serde_json::Value> = config
         .catalog_order
         .iter()
@@ -101,6 +102,11 @@ pub async fn public_models(State(state): State<Arc<AppState>>, headers: HeaderMa
                 .collect();
             if targets.is_empty() {
                 return None;
+            }
+            for t in &targets {
+                if !served_providers.iter().any(|(id, _)| *id == t.provider_id) {
+                    served_providers.push((t.provider_id.clone(), t.region.clone()));
+                }
             }
             let spec = model_spec(&targets);
             let mut model = json!({
@@ -128,17 +134,50 @@ pub async fn public_models(State(state): State<Arc<AppState>>, headers: HeaderMa
             Some(model)
         })
         .collect();
+    let health = state.health.lock().unwrap_or_else(|e| e.into_inner());
+    let regions: Vec<serde_json::Value> = einfachllm_core::region::OPENABLE
+        .iter()
+        .filter_map(|&region| {
+            let in_region: Vec<&str> = served_providers
+                .iter()
+                .filter(|(_, r)| r == region)
+                .map(|(id, _)| id.as_str())
+                .collect();
+            if in_region.is_empty() {
+                return None;
+            }
+            let samples: Vec<u64> = in_region
+                .iter()
+                .filter_map(|id| health.observed_latency_ms(id))
+                .collect();
+            let avg = if samples.is_empty() {
+                None
+            } else {
+                let sum: u128 = samples.iter().map(|&v| u128::from(v)).sum();
+                Some((sum / samples.len() as u128) as u64)
+            };
+            Some(json!({"region": region, "latency_ms": avg}))
+        })
+        .collect();
     let mut body = json!({
         "models": models,
         "open_regions": config.open_regions,
+        "regions": regions,
     });
     if show_providers {
         providers.sort();
         body["providers"] = providers
             .iter()
-            .map(|(id, region)| json!({"id": id, "region": region}))
+            .map(|(id, region)| {
+                json!({
+                    "id": id,
+                    "region": region,
+                    "latency_ms": health.observed_latency_ms(id),
+                })
+            })
             .collect();
     }
+    drop(health);
     json_response(body, &request_id)
 }
 
