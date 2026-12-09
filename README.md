@@ -16,7 +16,11 @@ or a local model. In that one place you decide who may use which model, how
 much they may spend, and whether data may leave the EU — and you can see what
 everything costs.
 
-https://github.com/user-attachments/assets/d084b2fc-2042-4468-bb79-987949f0b10a
+
+
+https://github.com/user-attachments/assets/3b1097d8-f692-43ae-8b3f-d71ab81b8c62
+
+
 
 ```text
   your apps, scripts,          ┌──────────────┐          OpenAI, Anthropic,
