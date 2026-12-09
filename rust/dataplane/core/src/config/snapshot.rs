@@ -8,18 +8,20 @@
 //! public model name appears with its targets in config order and its alias
 //! policy; `routing` runs the gateway's ordering pipeline over them.
 
+use crate::region::RegionSet;
 use std::collections::HashMap;
 
 use serde::Deserialize;
 
 /// The snapshot format this binary understands.
-pub const SNAPSHOT_VERSION: u32 = 17;
+pub const SNAPSHOT_VERSION: u32 = 18;
 
 /// One configured A2A agent (`A2aAgent`).
 #[derive(serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct A2aAgent {
     pub id: String,
-    /// `local` | `eu` | `other`; only `other` is gated by `allow_non_eu`.
+    /// A region of `crate::region::REGIONS`; reachable when the caller's
+    /// organization has it open.
     pub region: String,
     pub base_url: String,
     #[serde(default)]
@@ -37,7 +39,8 @@ pub struct A2aAgent {
 #[derive(serde::Deserialize, Debug, Clone, PartialEq)]
 pub struct McpServer {
     pub id: String,
-    /// `local` | `eu` | `other`; only `other` is gated by `allow_non_eu`.
+    /// A region of `crate::region::REGIONS`; reachable when the caller's
+    /// organization has it open.
     pub region: String,
     /// `streamable_http` | `stdio`; the builder always emits it.
     #[serde(default)]
@@ -239,7 +242,7 @@ pub struct Target {
     pub provider_id: String,
     pub base_url: String,
     pub upstream_model: String,
-    /// Provider region, the gateway's `Region`: `local` | `eu` | `other`.
+    /// Provider region (`crate::region`): `local`, a continent or `unassigned`.
     pub region: String,
     /// Provider kind, the gateway's `ProviderType`: `local` | `cloud`; feeds
     /// `usage_logs.provider_type`, which the local-savings views filter on,
@@ -344,9 +347,6 @@ pub struct ModelCfg {
     /// The entry's catalog note (`description`), shown on its model card.
     #[serde(default)]
     pub description: Option<String>,
-    /// The alias's own sovereignty ceiling (`policy.allow_non_eu`); true for
-    /// a directly named model, which is subject to the caller's ceiling only.
-    pub allow_non_eu: bool,
     /// `policy.fallback`: walk every eligible target, or serve the first
     /// eligible one only.
     pub fallback: bool,
@@ -530,6 +530,9 @@ pub struct DpConfig {
     /// How long a budget hold survives unsettled (`budget_hold_seconds`);
     /// 0 disables holds.
     pub budget_hold_secs: f64,
+    /// The regions open to an organization that carries no list of its own
+    /// (`settings.open_regions`).
+    pub open_regions: Vec<String>,
     pub key_cache_ttl_secs: f64,
     /// How long a resolved admin principal (user or master revocation
     /// instant) is cached per pod (`settings.admin_principal_cache_ttl_seconds`);
@@ -814,6 +817,10 @@ pub struct DpConfig {
     /// (`GET /admin/public/models`). Read live, so a reload switches it.
     #[serde(default)]
     pub login_model_catalog: bool,
+    /// `access.login.show_providers`: the public catalog also names the
+    /// provider ids behind each model. Read live, like the catalog itself.
+    #[serde(default)]
+    pub login_show_providers: bool,
     /// Whether an SSO block is configured (`settings.sso is not None`): the
     /// session's `sso` flag needs this plus an IdP-sourced user row.
     #[serde(default)]
@@ -866,18 +873,18 @@ pub struct DpConfig {
 impl DpConfig {
     /// What `model` resolves to, as far as configuration and the caller can
     /// change which target answers or what it is sent: the selection policy
-    /// (`fallback`, `strategy`, `local_first`, `session_affinity`, the
-    /// alias's own region ceiling), every target's provider, endpoint,
+    /// (`fallback`, `strategy`, `local_first`, `session_affinity`), every
+    /// target's provider, endpoint,
     /// region and kind, upstream model, protocol, parameter rewrites and the
     /// inputs its selection reads (weight, prices for `routing: cost`,
     /// context window, capabilities, Bedrock region), in config order, and
-    /// the caller's region ceiling. The response cache keys on it, so a
+    /// the regions open to the caller. The response cache keys on it, so a
     /// published routing change, or a key that may reach other targets,
     /// never replays an answer another target produced. Credentials and
     /// timeouts are left out; live signals (health, latency, load,
     /// round-robin position) are not configuration and cannot be. An unknown
     /// model has an empty fingerprint.
-    pub fn route_fingerprint(&self, model: &str, caller_allow_non_eu: bool) -> String {
+    pub fn route_fingerprint(&self, model: &str, caller_regions: RegionSet) -> String {
         use sha2::{Digest, Sha256};
         let Some(cfg) = self.models.get(model) else {
             return String::new();
@@ -893,8 +900,7 @@ impl DpConfig {
             format!("{:?}", cfg.strategy),
             cfg.local_first,
             cfg.session_affinity,
-            cfg.allow_non_eu,
-            caller_allow_non_eu,
+            caller_regions.names(),
         ]));
         for target in &cfg.targets {
             part(serde_json::json!([
@@ -934,6 +940,12 @@ impl DpConfig {
             .map_err(|e| format!("cannot parse the built snapshot: {e}"))?;
         config.validate()?;
         Ok(config)
+    }
+
+    /// The deployment's default region set, read per request so a published
+    /// settings change applies at once. An unknown name opens nothing.
+    pub fn open_region_set(&self) -> RegionSet {
+        RegionSet::parse(&self.open_regions).unwrap_or(RegionSet::EMPTY)
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -1007,10 +1019,12 @@ impl DpConfig {
 }
 
 fn validate_target(model: &str, target: &Target) -> Result<(), String> {
-    if !matches!(target.region.as_str(), "local" | "eu" | "other") {
+    if !crate::region::REGIONS.contains(&target.region.as_str()) {
         return Err(format!(
-            "model {model:?} target {:?} has region {:?}, want local|eu|other",
-            target.provider_id, target.region
+            "model {model:?} target {:?} has region {:?}, want one of {}",
+            target.provider_id,
+            target.region,
+            crate::region::REGIONS.join("|")
         ));
     }
     if !matches!(target.provider_type.as_str(), "local" | "cloud") {
@@ -1123,7 +1137,7 @@ fn moved_sqlite_file(url_path: &str) -> Option<String> {
 pub mod testutil {
     pub fn snapshot_json(models: &str) -> String {
         format!(
-            r#"{{"version": 17, "config_hash": "h", "database_url": "sqlite://x.db",
+            r#"{{"version": 18, "config_hash": "h", "database_url": "sqlite://x.db",
                 "circuit_breaker_failures": 5, "circuit_breaker_cooldown_secs": 30.0,
                 "circuit_breaker_error_ratio": 0.0, "circuit_breaker_window_secs": 60.0,
                 "provider_cooldown_secs": 60.0, "retries_per_target": 0,
@@ -1132,6 +1146,7 @@ pub mod testutil {
                 "tpm_default_max_completion_tokens": 1024, "key_cache_ttl_secs": 30.0,
                 "admin_principal_cache_ttl_secs": 30.0,
                 "budget_hold_secs": 300.0,
+                "open_regions": ["local", "eu"],
                 "upstream_model_check": true,
                 "end_user_header": "X-EinfachLLM-End-User", "agent_header": "X-EinfachLLM-Agent",
                 "session_header": "X-EinfachLLM-Session", "access_groups": [],
@@ -1159,7 +1174,7 @@ pub mod testutil {
 
     pub fn model(targets: &[String], extra: &str) -> String {
         format!(
-            r#"{{"allow_non_eu": false, "fallback": true,
+            r#"{{"fallback": true,
                 "strategy": "priority", "local_first": false, "session_affinity": false,
                 "targets": [{}]{extra}}}"#,
             targets.join(",")
@@ -1191,8 +1206,11 @@ mod tests {
         assert_eq!(m.targets[0].input_price, Some(1.5));
         assert_eq!(m.targets[1].protocol, Protocol::OpenAi);
         assert_eq!(m.targets[1].provider_type, "local");
-        assert!(!m.allow_non_eu);
         assert!(m.fallback);
+        assert_eq!(
+            cfg.open_region_set(),
+            RegionSet::parse(&["local", "eu"]).unwrap()
+        );
         assert_eq!(m.strategy, Strategy::Priority);
     }
 
@@ -1203,7 +1221,8 @@ mod tests {
             model(&[target("a", "eu", ""), target("b", "local", "")], "")
         ));
         let base = DpConfig::from_json(&json).unwrap();
-        let print = |cfg: &DpConfig| cfg.route_fingerprint("m", false);
+        let eu = RegionSet::parse(&["local", "eu"]).unwrap();
+        let print = |cfg: &DpConfig| cfg.route_fingerprint("m", eu);
         let changed = |edit: &dyn Fn(&mut ModelCfg)| {
             let mut cfg = base.clone();
             edit(cfg.models.get_mut("m").unwrap());
@@ -1217,9 +1236,8 @@ mod tests {
         assert_ne!(before, changed(&|m| m.fallback = !m.fallback));
         assert_ne!(before, changed(&|m| m.strategy = Strategy::Cost));
         assert_ne!(before, changed(&|m| m.session_affinity = true));
-        assert_ne!(before, changed(&|m| m.allow_non_eu = !m.allow_non_eu));
         assert_ne!(before, changed(&|m| m.targets.swap(0, 1)));
-        assert_ne!(before, changed(&|m| m.targets[0].region = "other".into()));
+        assert_ne!(before, changed(&|m| m.targets[0].region = "asia".into()));
         assert_ne!(
             before,
             changed(&|m| m.targets[1].provider_type = "cloud".into())
@@ -1232,7 +1250,7 @@ mod tests {
             changed(&|m| m.targets[0].upstream_model = "other".into())
         );
         // The caller's region ceiling is an input of the selection.
-        assert_ne!(before, base.route_fingerprint("m", true));
+        assert_ne!(before, base.route_fingerprint("m", RegionSet::all()));
         // A rotated credential or a timeout does not change the answer.
         assert_eq!(
             before,
@@ -1242,7 +1260,7 @@ mod tests {
             before,
             changed(&|m| m.targets[0].read_timeout_secs = Some(3.0))
         );
-        assert_eq!(base.route_fingerprint("unknown", false), "");
+        assert_eq!(base.route_fingerprint("unknown", eu), "");
     }
 
     #[test]
@@ -1276,9 +1294,9 @@ mod tests {
             r#""default_guardrail_polic": null"#,
         );
         assert!(DpConfig::from_json(&typo).is_err());
-        let older = ok.replace(r#""version": 17"#, r#""version": 16"#);
+        let older = ok.replace(r#""version": 18"#, r#""version": 17"#);
         assert!(DpConfig::from_json(&older).is_err());
-        let newer = ok.replace(r#""version": 17"#, r#""version": 18"#);
+        let newer = ok.replace(r#""version": 18"#, r#""version": 19"#);
         assert!(DpConfig::from_json(&newer).is_err());
         let strategy = snapshot_json(&format!(
             r#"{{"m": {}}}"#,

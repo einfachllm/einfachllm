@@ -362,6 +362,35 @@ pub fn f_enum(
     }
 }
 
+/// A region (`crate::region::REGIONS`): a continent, `local`, or
+/// `unassigned`. The pre-continent `other` is accepted and read as
+/// `unassigned`, so an upgraded deployment keeps loading; it stays
+/// unreachable until an admin names its continent.
+pub fn f_region(errs: &mut VErrs, entries: &Entries, name: &str) -> Option<String> {
+    let v = f_req(errs, entries, name)?;
+    match v {
+        Value::Str(s)
+            if crate::region::REGIONS.contains(&s.as_str()) || s == crate::region::LEGACY_OTHER =>
+        {
+            Some(crate::region::normalize(s).to_owned())
+        }
+        other => {
+            errs.push(VErr {
+                loc: vec![Seg::Field(name.to_string())],
+                msg: String::new(),
+                kind: Kind::Enum(
+                    crate::region::REGIONS
+                        .iter()
+                        .map(|s| s.to_string())
+                        .collect(),
+                ),
+                input: Some(other.clone()),
+            });
+            None
+        }
+    }
+}
+
 pub fn f_opt_enum(
     errs: &mut VErrs,
     entries: &Entries,
@@ -844,7 +873,7 @@ pub fn validate_provider(input: &Value) -> Result<Provider, VErrs> {
     };
     let id = f_str_min(&mut errs, entries, "id", 1);
     let type_ = f_enum(&mut errs, entries, "type", &["local", "cloud"]);
-    let region = f_enum(&mut errs, entries, "region", &["local", "eu", "other"]);
+    let region = f_region(&mut errs, entries, "region");
     let base_url = f_str(&mut errs, entries, "base_url");
     let api_key = f_nullable_str(&mut errs, entries, "api_key");
     let protocol = f_opt_enum(
@@ -1373,7 +1402,7 @@ fn validate_mcp_server(input: &Value) -> Result<McpServer, VErrs> {
         return Err(errs);
     };
     let id = f_str(&mut errs, entries, "id");
-    let region = f_enum(&mut errs, entries, "region", &["local", "eu", "other"]);
+    let region = f_region(&mut errs, entries, "region");
     let transport = f_opt_enum(
         &mut errs,
         entries,
@@ -1808,7 +1837,7 @@ fn validate_a2a_agent(input: &Value) -> Result<A2aAgent, VErrs> {
         return Err(errs);
     };
     let id = f_str(&mut errs, entries, "id");
-    let region = f_enum(&mut errs, entries, "region", &["local", "eu", "other"]);
+    let region = f_region(&mut errs, entries, "region");
     let base_url = f_str(&mut errs, entries, "base_url");
     let card_url = f_nullable_str(&mut errs, entries, "card_url");
     let api_key = f_nullable_str(&mut errs, entries, "api_key");
@@ -2196,8 +2225,6 @@ fn validate_alias_target(input: &Value) -> Result<AliasTarget, VErrs> {
 #[derive(Clone, Debug, Default)]
 pub struct AliasPolicy {
     #[allow(dead_code)]
-    pub allow_non_eu: bool,
-    #[allow(dead_code)]
     pub fallback: bool,
     #[allow(dead_code)]
     pub local_first: bool,
@@ -2211,7 +2238,10 @@ fn validate_alias_policy(input: &Value) -> Result<AliasPolicy, VErrs> {
         errs.push(model_type_err("AliasPolicy", input));
         return Err(errs);
     };
-    let allow_non_eu = f_opt_bool(&mut errs, entries, "allow_non_eu").unwrap_or(false);
+    // `allow_non_eu` was the alias's own sovereignty ceiling before regions
+    // became continents; the organization's region list is the only ceiling
+    // now. A stored or seeded alias may still carry it: accepted, ignored.
+    let _ = f_opt_bool(&mut errs, entries, "allow_non_eu");
     let fallback = f_opt_bool(&mut errs, entries, "fallback").unwrap_or(false);
     let local_first = f_opt_bool(&mut errs, entries, "local_first").unwrap_or(false);
     let session_affinity = f_opt_bool(&mut errs, entries, "session_affinity").unwrap_or(false);
@@ -2229,7 +2259,6 @@ fn validate_alias_policy(input: &Value) -> Result<AliasPolicy, VErrs> {
         return Err(errs);
     }
     Ok(AliasPolicy {
-        allow_non_eu,
         fallback,
         local_first,
         session_affinity,
@@ -2520,8 +2549,11 @@ pub struct Organization {
     pub id: String,
     #[allow(dead_code)]
     pub name: String,
-    #[allow(dead_code)]
-    pub allow_non_eu: bool,
+    /// The org's own region list (`crate::region`); `None` follows the
+    /// deployment's `open_regions`. A seed's legacy `allow_non_eu: true`
+    /// reads as every continent, what it allowed before regions were
+    /// continents.
+    pub allowed_regions: Option<Vec<String>>,
     /// The org's `budget` policy reference (its money windows).
     pub budget_policy: Option<String>,
     /// The org's rate-policy reference.
@@ -2537,6 +2569,36 @@ pub fn validate_organization(input: &Value) -> Result<Organization, VErrs> {
     let id = f_str(&mut errs, entries, "id");
     let name = f_str(&mut errs, entries, "name");
     let allow_non_eu = f_opt_bool(&mut errs, entries, "allow_non_eu").unwrap_or(false);
+    // `null` (what the seed export writes for an org that follows the
+    // deployment default) is the same as leaving the field out.
+    let mut allowed_regions = match key_of(entries, "allowed_regions") {
+        Some(Value::Null) => None,
+        _ => f_opt_str_list(&mut errs, entries, "allowed_regions"),
+    };
+    if let Some(names) = &allowed_regions {
+        for (i, name) in names.iter().enumerate() {
+            if !crate::region::OPENABLE.contains(&name.as_str()) {
+                errs.push(VErr {
+                    loc: vec![Seg::Field("allowed_regions".to_string()), Seg::Index(i)],
+                    msg: String::new(),
+                    kind: Kind::Enum(
+                        crate::region::OPENABLE
+                            .iter()
+                            .map(|s| s.to_string())
+                            .collect(),
+                    ),
+                    input: Some(Value::Str(name.clone())),
+                });
+            }
+        }
+    } else if allow_non_eu {
+        allowed_regions = Some(
+            crate::region::OPENABLE
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+        );
+    }
     let budget_policy = f_nullable_str(&mut errs, entries, "budget_policy");
     let limit_policy = f_nullable_str(&mut errs, entries, "limit_policy");
     extras(
@@ -2546,6 +2608,7 @@ pub fn validate_organization(input: &Value) -> Result<Organization, VErrs> {
             "id",
             "name",
             "allow_non_eu",
+            "allowed_regions",
             "budget_policy",
             "limit_policy",
         ],
@@ -2556,7 +2619,7 @@ pub fn validate_organization(input: &Value) -> Result<Organization, VErrs> {
     Ok(Organization {
         id: id.expect("id"),
         name: name.expect("name"),
-        allow_non_eu,
+        allowed_regions,
         budget_policy,
         limit_policy,
     })
@@ -4587,6 +4650,11 @@ pub struct GuardrailStep {
     pub score_threshold: f64,
     pub endpoint: Option<String>,
     pub api_key: Option<String>,
+    /// Where a step that sends content off-box (`lakera`) processes it
+    /// (`crate::region`): the step runs only for a caller whose
+    /// organization has that region open. A SaaS step that names none is
+    /// `unassigned` and never runs until one is set; on-box steps carry none.
+    pub region: Option<String>,
 }
 
 const GUARDRAIL_STEP_FIELDS: &[&str] = &[
@@ -4599,6 +4667,7 @@ const GUARDRAIL_STEP_FIELDS: &[&str] = &[
     "score_threshold",
     "endpoint",
     "api_key",
+    "region",
 ];
 
 fn validate_guardrail_step(input: &Value) -> Result<GuardrailStep, VErrs> {
@@ -4628,6 +4697,10 @@ fn validate_guardrail_step(input: &Value) -> Result<GuardrailStep, VErrs> {
     .unwrap_or(0.5);
     let endpoint = f_nullable_str(&mut errs, entries, "endpoint");
     let api_key = f_nullable_str(&mut errs, entries, "api_key");
+    let region = match key_of(entries, "region") {
+        Some(Value::Null) | None => None,
+        Some(_) => f_region(&mut errs, entries, "region"),
+    };
     extras(&mut errs, entries, GUARDRAIL_STEP_FIELDS);
     if !errs.is_empty() {
         return Err(errs);
@@ -4642,6 +4715,7 @@ fn validate_guardrail_step(input: &Value) -> Result<GuardrailStep, VErrs> {
         score_threshold,
         endpoint,
         api_key,
+        region,
     })
 }
 
@@ -5023,6 +5097,9 @@ pub struct SettingsConfig {
     pub rate_limit_redis_url: Option<String>,
     pub rate_limit_redis_timeout_seconds: f64,
     pub budget_hold_seconds: f64,
+    /// The regions every organization may reach unless it carries its own
+    /// list (`crate::region`); `local` and `eu` when not set.
+    pub open_regions: Vec<String>,
     pub observability: ObservabilityConfig,
     pub alerts: AlertsConfig,
     pub audit: AuditConfig,
@@ -5083,6 +5160,11 @@ pub struct SettingsConfig {
     /// providers or upstream names) on the public login page. Off by default:
     /// anyone who can reach the admin URL sees it.
     pub login_model_catalog: bool,
+    /// Also name the provider ids behind the catalog's models, for the login
+    /// page's provider map. Its own opt-in, off by default: which vendors a
+    /// deployment uses says more than its model names do. Inert unless
+    /// `login_model_catalog` is on.
+    pub login_show_providers: bool,
     pub webauthn_rp_id: Option<String>,
     pub webauthn_origin: Option<String>,
     pub max_key_lifetime_days: Option<i64>,
@@ -5134,6 +5216,7 @@ const SETTINGS_FIELDS: &[&str] = &[
     "rate_limit_redis_timeout_seconds",
     "budget_spend_cache_ttl_seconds",
     "budget_hold_seconds",
+    "open_regions",
     "observability",
     "alerts",
     "audit",
@@ -5155,6 +5238,7 @@ const SETTINGS_FIELDS: &[&str] = &[
     "password_login",
     "master_key_login",
     "login_model_catalog",
+    "login_show_providers",
     "webauthn_rp_id",
     "webauthn_origin",
     "max_key_lifetime_days",
@@ -5408,6 +5492,32 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         },
     )
     .unwrap_or(5.0);
+    let open_regions = match f_opt_str_list(&mut errs, entries, "open_regions") {
+        Some(names) => {
+            for (i, name) in names.iter().enumerate() {
+                if !crate::region::OPENABLE.contains(&name.as_str()) {
+                    errs.push(VErr {
+                        loc: vec![Seg::Field("open_regions".to_string()), Seg::Index(i)],
+                        msg: String::new(),
+                        kind: Kind::Enum(
+                            crate::region::OPENABLE
+                                .iter()
+                                .map(|s| s.to_string())
+                                .collect(),
+                        ),
+                        input: Some(Value::Str(name.clone())),
+                    });
+                }
+            }
+            let mut names = names;
+            names.dedup();
+            names
+        }
+        None => crate::region::DEFAULT_OPEN
+            .iter()
+            .map(|s| s.to_string())
+            .collect(),
+    };
     let budget_hold_seconds = f_opt_f64_bounded(
         &mut errs,
         entries,
@@ -5540,6 +5650,8 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
     let master_key_login = f_opt_bool(&mut errs, entries, "master_key_login").unwrap_or(true);
     let login_model_catalog =
         f_opt_bool(&mut errs, entries, "login_model_catalog").unwrap_or(false);
+    let login_show_providers =
+        f_opt_bool(&mut errs, entries, "login_show_providers").unwrap_or(false);
     let webauthn_rp_id = f_nullable_str(&mut errs, entries, "webauthn_rp_id");
     let webauthn_origin = f_nullable_str(&mut errs, entries, "webauthn_origin");
     let max_key_lifetime_days = f_nullable_i64_bound(
@@ -5786,6 +5898,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         rate_limit_redis_url,
         rate_limit_redis_timeout_seconds,
         budget_hold_seconds,
+        open_regions,
         observability,
         alerts,
         audit,
@@ -5815,6 +5928,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         password_login,
         master_key_login,
         login_model_catalog,
+        login_show_providers,
         webauthn_rp_id,
         webauthn_origin,
         max_key_lifetime_days,
@@ -6812,6 +6926,33 @@ mod team_refs {
     }
 
     const OWNER: &str = "  - {id: owner, org: acme, type: human, email: o@example.com}\n";
+
+    /// An org's region list: absent or `null` follows the deployment default,
+    /// a list is its own, the legacy `allow_non_eu: true` opens every
+    /// continent, and `unassigned` (or no region at all) is refused.
+    #[test]
+    fn an_org_names_its_regions_or_follows_the_default() {
+        let org = |body: &str| {
+            validate_tenancy(
+                &parse(&format!("organizations:\n  - {{id: a, name: A{body}}}\n")).unwrap(),
+            )
+            .map(|t| t.organizations[0].allowed_regions.clone())
+            .map_err(|errs| errs.render())
+        };
+        assert_eq!(org("").unwrap(), None);
+        assert_eq!(org(", allowed_regions: null").unwrap(), None);
+        assert_eq!(
+            org(", allowed_regions: [asia, eu]").unwrap(),
+            Some(vec!["asia".to_owned(), "eu".to_owned()])
+        );
+        assert_eq!(
+            org(", allow_non_eu: true").unwrap().map(|r| r.len()),
+            Some(crate::region::OPENABLE.len())
+        );
+        assert_eq!(org(", allow_non_eu: false").unwrap(), None);
+        assert!(org(", allowed_regions: [unassigned]").is_err());
+        assert!(org(", allowed_regions: [mars]").is_err());
+    }
 
     #[test]
     fn an_agent_block_is_parsed_and_checked_against_the_file() {

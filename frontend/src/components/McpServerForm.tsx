@@ -12,6 +12,8 @@ import {
 import { McpArgRulesEditor } from "./McpArgRulesEditor";
 import { Button, Card, Field, Input, Select } from "./ui";
 import { useT } from "../lib/i18n";
+import { normalizeRegion } from "../lib/regions";
+import { RegionNotice, RegionSelect } from "./RegionPicker";
 import { publish, writeErrorMessage } from "../lib/publish";
 
 // Add / edit one upstreams.mcp.servers entry while the gateway runs. The entry
@@ -23,7 +25,6 @@ import { publish, writeErrorMessage } from "../lib/publish";
 // (offered only where that store exists) or a ${ENV_VAR} / secret-manager
 // reference; the OAuth client secret is always a reference.
 
-const REGIONS = ["local", "eu", "other"] as const;
 type AuthMode = "none" | "api_key" | "client_credentials" | "authorization_code";
 
 interface McpDraft {
@@ -64,7 +65,7 @@ function draftFrom(item: ConfigItem | null): McpDraft {
       : "none";
   return {
     id: str(item?.id),
-    region: str(item?.region) || "eu",
+    region: str(item?.region) ? normalizeRegion(str(item?.region)) : "eu",
     base_url: str(item?.base_url),
     authMode,
     // An existing reference is shown as such; a new bearer defaults to the
@@ -238,13 +239,7 @@ export function McpServerForm({
           />
         </Field>
         <Field label={t("mcpForm.region")}>
-          <Select value={draft.region} onChange={(e) => set({ region: e.target.value })}>
-            {REGIONS.map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </Select>
+          <RegionSelect value={draft.region} onChange={(region) => set({ region })} />
         </Field>
         <Field label={t("mcpForm.auth")}>
           <Select
@@ -433,9 +428,7 @@ export function McpServerForm({
         />
       </div>
 
-      {draft.region === "other" && (
-        <p className="mt-3 text-xs text-amber-700">{t("mcpForm.nonEuWarning")}</p>
-      )}
+      <RegionNotice region={draft.region} />
 
       <div className="mt-4 flex items-center gap-3">
         <Button

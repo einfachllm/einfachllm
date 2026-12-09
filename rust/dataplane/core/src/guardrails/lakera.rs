@@ -2,8 +2,9 @@
 //! one built-in that sends request content off-box.
 //!
 //! The sovereignty ceiling around it is the security-relevant half: the
-//! request path allows a step declaring `egress` only when the key *and* its
-//! organization set `allow_non_eu`, exactly like provider routing.
+//! step's `region` says where the content goes, and the request path runs
+//! the policy only for a caller whose organization has that region open,
+//! exactly like provider routing. A step with no region is `unassigned`.
 //!
 //! Detection-only: the verdict carries no spans, so the registry restricts
 //! this type to `block` and `log` and the redactor never sees it.

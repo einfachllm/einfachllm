@@ -201,7 +201,7 @@ security reports: [SECURITY.md](../SECURITY.md).
 | **Budget** | A spend limit (in money) for a period, per key, team or organization. |
 | **Rate limit (RPM / TPM)** | Requests per minute / tokens per minute. |
 | **Guardrail** | A check on prompts or answers, for example PII redaction. |
-| **`allow_non_eu`** | The switch that permits traffic to providers outside the EU. Off by default. |
+| **Region** | Where a provider runs: on-prem (`local`) or a continent. Only on-prem and the EU are open by default; an organization can be given its own list. |
 | **SSO / OIDC** | Sign-in with your company's existing identity provider. |
 | **SCIM** | Your identity provider tells einfachllm about new and departed users automatically. |
 | **MCP** | Model Context Protocol: a standard way for AI tools such as Claude Code to call external tools. einfachllm can serve MCP tool servers behind the same keys. |

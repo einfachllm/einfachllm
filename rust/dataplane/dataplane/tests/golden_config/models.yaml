@@ -452,19 +452,19 @@ aliases:
     targets: [broken-model, bench-model]
     policy:
       fallback: true
-  # Default alias policy: allow_non_eu false, so its non-EU target is out of
-  # reach even for a cleared key and org (the alias ceiling).
+  # Its only target runs in North America: refused to an org that follows
+  # the default, served to one that opened North America. An alias has no
+  # region ceiling of its own; the legacy `allow_non_eu` key is ignored.
   - name: non-eu-alias
     targets: [non-eu-model]
+    policy:
+      allow_non_eu: false
   # The feature-endpoint candidate filter: the EU target speaks Anthropic (no
-  # embeddings), the OpenAI one is non-EU — so an EU-locked key loses its only
-  # compatible target to its ceiling (403 region_blocked), while a cleared key
-  # still cannot serve the feature (the alias ceiling hides the non-EU target;
-  # 404 does-not-support).
+  # embeddings), the OpenAI one runs in North America — so a key of an org
+  # following the default loses its only compatible target to the region
+  # check (403 region_blocked), while one that opened North America is served.
   - name: embed-mixed-alias
     targets: [non-eu-model, anthropic-model]
-    policy:
-      allow_non_eu: true
   # No fallback + a fixed Anthropic leader: the alias serves exactly one
   # target per request, so its OpenAI follower can never lead — embeddings
   # answer 404 does-not-support, never dispatch to the follower (the
@@ -474,12 +474,6 @@ aliases:
     targets: [anthropic-model, embed-model]
     policy:
       fallback: false
-  # The alias's own ceiling (allow_non_eu false, the default) is what hides
-  # the non-EU OpenAI target — not the caller's — so embeddings answer 404
-  # does-not-support with no region.denied audit row, for an EU-locked key
-  # and a cleared one alike.
-  - name: embed-alias-ceiling-alias
-    targets: [non-eu-model, anthropic-model]
   # Every routing strategy and alias policy. The strategy cases pair
   # bench-model with targets whose upstream names differ, so the recorded
   # `model` says which target served.

@@ -193,9 +193,6 @@ export function KeyDetail() {
           />
           <div className="text-sm">
             <Meta label={t("keyDetail.spend")}>{money(k.spend)}</Meta>
-            <Meta label={t("keyDetail.nonEu")}>
-              {k.allow_non_eu ? t("keyDetail.allowed") : t("keyDetail.blocked")}
-            </Meta>
             <Meta label={t("keyDetail.contentAudit")}>
               {k.audit_content ? t("keyDetail.enabled") : t("keyDetail.off")}
             </Meta>

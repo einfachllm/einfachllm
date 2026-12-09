@@ -742,7 +742,6 @@ mod tests {
         ModelCfg {
             direct: false,
             description: None,
-            allow_non_eu: false,
             fallback,
             strategy,
             local_first: false,

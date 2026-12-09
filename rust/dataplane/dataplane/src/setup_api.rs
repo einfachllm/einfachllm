@@ -7,8 +7,10 @@
 //!
 //! `/admin/public/models` is **unauthenticated** too, and answers only when
 //! the operator opted in (`access.login.model_catalog`): the served models
-//! with their specifications for the login page — never prices, providers,
-//! upstream model names or anything a key's entitlements would narrow.
+//! with their specifications for the login page — never prices, upstream
+//! model names or anything a key's entitlements would narrow. The provider
+//! ids behind them are named only under a second opt-in
+//! (`access.login.show_providers`), for the page's provider map.
 //!
 //! `/admin/api/setup` is the wizard's detailed environment check, gated by
 //! `reload:write`. Every check reports red rather than raising: a broken
@@ -26,7 +28,7 @@ use einfachllm_core::dbx::all_rows;
 use einfachllm_core::rbac::Permission;
 
 use crate::admin_api::{json_response, require};
-use crate::proxy::{model_ceiling_allows, model_spec, AppState};
+use crate::proxy::{model_spec, region_openable, AppState};
 use einfachllm_core::config::Target;
 
 /// A minted key alone says nothing about a working route. Use actual,
@@ -58,6 +60,7 @@ pub async fn setup_status(State(state): State<Arc<AppState>>, headers: HeaderMap
             "master_key_login": config.master_key_login,
             "webauthn_enabled": config.webauthn_available,
             "model_catalog": config.login_model_catalog,
+            "show_providers": config.login_model_catalog && config.login_show_providers,
         }),
         &request_id,
     )
@@ -68,15 +71,24 @@ pub async fn setup_status(State(state): State<Arc<AppState>>, headers: HeaderMap
 /// switches it): with the option off, the endpoint does not exist.
 ///
 /// Every model the gateway serves, in catalog order, described over the
-/// targets the model's own sovereignty ceiling allows (a non-EU target only
-/// where the model opts in) — the most any caller could reach. Which of
-/// them a given key may use is not public: no entitlement narrows this list.
+/// targets in a region some organization could open (an `unassigned` target
+/// serves nobody) — the most any caller could reach. Which of them a given
+/// key may use is not public: neither an entitlement nor an organization's
+/// region list narrows this list. `open_regions` is the deployment default
+/// (what an organization without its own list may reach), so the page can
+/// tell an open region from one opened per organization.
+///
+/// With `access.login.show_providers` each model also names its providers
+/// (`providers`, ids in target order) and the answer lists every provider
+/// that serves one of them with its region; without it neither key appears.
 pub async fn public_models(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     let request_id = einfachllm_core::errors::request_id(&headers);
     let config = state.current_config();
     if !config.login_model_catalog {
         return StatusCode::NOT_FOUND.into_response();
     }
+    let show_providers = config.login_show_providers;
+    let mut providers: Vec<(String, String)> = Vec::new();
     let models: Vec<serde_json::Value> = config
         .catalog_order
         .iter()
@@ -85,24 +97,49 @@ pub async fn public_models(State(state): State<Arc<AppState>>, headers: HeaderMa
             let targets: Vec<&Target> = cfg
                 .targets
                 .iter()
-                .filter(|t| model_ceiling_allows(cfg, &t.region))
+                .filter(|t| region_openable(&t.region))
                 .collect();
             if targets.is_empty() {
                 return None;
             }
             let spec = model_spec(&targets);
-            Some(json!({
+            let mut model = json!({
                 "name": name,
                 "kind": if cfg.direct { "model" } else { "alias" },
                 "description": cfg.description,
                 "region": spec.region,
+                "regions": spec.regions,
                 "context_length": spec.context_length,
                 "max_output_tokens": spec.max_output_tokens,
                 "capabilities": spec.capabilities,
-            }))
+            });
+            if show_providers {
+                let mut ids: Vec<&str> = Vec::new();
+                for t in &targets {
+                    if !ids.contains(&t.provider_id.as_str()) {
+                        ids.push(&t.provider_id);
+                    }
+                    if !providers.iter().any(|(id, _)| *id == t.provider_id) {
+                        providers.push((t.provider_id.clone(), t.region.clone()));
+                    }
+                }
+                model["providers"] = json!(ids);
+            }
+            Some(model)
         })
         .collect();
-    json_response(json!({ "models": models }), &request_id)
+    let mut body = json!({
+        "models": models,
+        "open_regions": config.open_regions,
+    });
+    if show_providers {
+        providers.sort();
+        body["providers"] = providers
+            .iter()
+            .map(|(id, region)| json!({"id": id, "region": region}))
+            .collect();
+    }
+    json_response(body, &request_id)
 }
 
 /// `GET /admin/api/setup` — the wizard's environment checks.
