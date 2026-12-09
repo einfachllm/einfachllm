@@ -1345,7 +1345,9 @@ serves nobody) →
 "open_regions": [...]}`. `region` is the one region every target runs in, or
 `mixed`; `regions` lists them all (`local`, `eu`, `north_america`, …).
 `open_regions` is the deployment default (`governance.open_regions`), so the
-page can tell a region open to everyone from one an organization opens itself.
+page can tell a region open to organizations following the default from one an
+organization must open in its own `allowed_regions` list (an organization's own
+list replaces the default).
 The specification is computed as on `/v1/models`. No prices or upstream model
 names, and no entitlement or organization filtering — which models a key may
 use is not public.

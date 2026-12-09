@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useId, useMemo, useRef } from "react";
 import type { PublicModel, PublicProvider } from "../api";
 import { useT } from "../lib/i18n";
 import { OPENABLE_REGIONS, regionLabelKey } from "../lib/regions";
@@ -317,11 +317,13 @@ export function LoginMap({
       for (const k of packets) {
         k.t = Math.min(1, k.t + k.v);
         const [x, y] = route(k.s, k.t);
-        if (!isOpen(k.s.region) && Math.hypot(x - home[0], y - home[1]) > 34) {
+        const [endX, endY] = route(k.s, 1);
+        const rejectDist = Math.min(34, Math.hypot(endX - home[0], endY - home[1]) * 0.5);
+        if (!isOpen(k.s.region) && (Math.hypot(x - home[0], y - home[1]) > rejectDist || k.t >= 0.5)) {
           k.dead = true;
           flashes.push({ s: k.s, t: k.t, bad: true, life: 70 });
           replies.push({ s: k.s, t: k.t, v: 0.03, err: true });
-        } else if (k.t >= 1) {
+        } else if (isOpen(k.s.region) && k.t >= 1) {
           k.dead = true;
           flashes.push({ s: k.s, t: 1, bad: false, life: 34 });
           replies.push({ s: k.s, t: 1, v: 0.006 + Math.random() * 0.003 });
@@ -650,6 +652,7 @@ export function LoginMap({
     select.current(selected);
   }, [selected, stations]);
 
+  const idPrefix = useId();
   const has = new Set(stations.map((s) => s.region));
   const dot = (region: string | null) =>
     region === null
@@ -659,6 +662,14 @@ export function LoginMap({
         : openRegions.includes(region)
           ? "bg-accent"
           : "bg-accent2";
+  const statusId = (region: string | null) =>
+    region === null
+      ? undefined
+      : !has.has(region)
+        ? `${idPrefix}-none`
+        : openRegions.includes(region)
+          ? `${idPrefix}-open`
+          : `${idPrefix}-restricted`;
   const chips: [string | null, string, number][] = [
     [null, t("login.map.world"), models.length],
     ...OPENABLE_REGIONS.map((r): [string, string, number] => [r, t(regionLabelKey(r)), counts[r]]),
@@ -679,6 +690,7 @@ export function LoginMap({
               key={region ?? "world"}
               type="button"
               aria-pressed={pressed}
+              aria-describedby={statusId(region)}
               onClick={() => onSelect(region === null || pressed ? null : region)}
               className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-[13px] text-slate-900 ${
                 pressed ? "border-2 border-slate-900 bg-slate-100" : "border border-slate-200 bg-slate-50/90"
@@ -692,15 +704,15 @@ export function LoginMap({
         })}
       </div>
       <div className="absolute bottom-2.5 right-3 flex flex-wrap gap-x-3 gap-y-1 rounded-md bg-slate-50/90 px-2.5 py-1.5 text-xs text-slate-700">
-        <span className="flex items-center gap-1.5">
+        <span id={`${idPrefix}-open`} className="flex items-center gap-1.5">
           <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-accent" />
           {t("login.map.open")}
         </span>
-        <span className="flex items-center gap-1.5">
+        <span id={`${idPrefix}-restricted`} className="flex items-center gap-1.5">
           <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-accent2" />
           {t("login.map.restricted")}
         </span>
-        <span className="flex items-center gap-1.5">
+        <span id={`${idPrefix}-none`} className="flex items-center gap-1.5">
           <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-slate-300" />
           {t("login.map.none")}
         </span>
