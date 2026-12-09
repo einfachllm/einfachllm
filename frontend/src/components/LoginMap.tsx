@@ -654,6 +654,7 @@ export function LoginMap({
 
   const idPrefix = useId();
   const has = new Set(stations.map((s) => s.region));
+  const hasRestricted = OPENABLE_REGIONS.some((r) => has.has(r) && !openRegions.includes(r));
   const dot = (region: string | null) =>
     region === null
       ? "border-2 border-slate-900"
@@ -708,10 +709,12 @@ export function LoginMap({
           <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-accent" />
           {t("login.map.open")}
         </span>
-        <span id={`${idPrefix}-restricted`} className="flex items-center gap-1.5">
-          <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-accent2" />
-          {t("login.map.restricted")}
-        </span>
+        {hasRestricted && (
+          <span id={`${idPrefix}-restricted`} className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-accent2" />
+            {t("login.map.restricted")}
+          </span>
+        )}
         <span id={`${idPrefix}-none`} className="flex items-center gap-1.5">
           <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-slate-300" />
           {t("login.map.none")}

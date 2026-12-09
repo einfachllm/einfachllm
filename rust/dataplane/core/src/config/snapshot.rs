@@ -1146,7 +1146,7 @@ pub mod testutil {
                 "tpm_default_max_completion_tokens": 1024, "key_cache_ttl_secs": 30.0,
                 "admin_principal_cache_ttl_secs": 30.0,
                 "budget_hold_secs": 300.0,
-                "open_regions": ["local", "eu"],
+                "open_regions": ["local", "eu", "north_america", "south_america", "asia", "oceania", "africa"],
                 "upstream_model_check": true,
                 "end_user_header": "X-EinfachLLM-End-User", "agent_header": "X-EinfachLLM-Agent",
                 "session_header": "X-EinfachLLM-Session", "access_groups": [],
@@ -1207,10 +1207,7 @@ mod tests {
         assert_eq!(m.targets[1].protocol, Protocol::OpenAi);
         assert_eq!(m.targets[1].provider_type, "local");
         assert!(m.fallback);
-        assert_eq!(
-            cfg.open_region_set(),
-            RegionSet::parse(&["local", "eu"]).unwrap()
-        );
+        assert_eq!(cfg.open_region_set(), RegionSet::all());
         assert_eq!(m.strategy, Strategy::Priority);
     }
 
