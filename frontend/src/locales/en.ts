@@ -1268,6 +1268,9 @@ export const en = {
   "mcpDetail.newTools": "New tools policy",
   "mcpDetail.onToolChange": "On tool change",
   "mcpDetail.toolsSection": "Tool catalog",
+  "mcpForm.fromTemplate": "From template:",
+  "mcp.templates.title": "Popular MCP templates",
+  "mcp.templates.hint": "Click a template to prefill the form — nothing is saved or probed until you confirm.",
 
   // Organizations page
   "orgs.title": "Organizations",

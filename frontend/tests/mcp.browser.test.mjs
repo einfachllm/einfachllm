@@ -439,3 +439,23 @@ test("the MCP server list counts reachability and connections and filters to the
   await page.getByPlaceholder("filter by id / URL…").fill("nothing-matches");
   await page.getByText("No server matches the filter.", { exact: true }).waitFor();
 });
+
+test("popular MCP templates prefill the form without writing until saved", async (t) => {
+  const { state, page, goto } = await fixture(t, {
+    permissions: { "providers:read": "all", "config:write": "all", "reload:write": "all" },
+  });
+  await goto("mcp");
+  await page.getByRole("button", { name: /GitHub/ }).click();
+  await page.getByText("Add MCP server").first().waitFor();
+  assert.equal(await page.getByLabel("id", { exact: true }).inputValue(), "github");
+  assert.equal(
+    await page.getByLabel("MCP endpoint URL (Streamable HTTP)").inputValue(),
+    "https://api.githubcopilot.com/mcp/",
+  );
+  assert.equal(await page.getByLabel("upstream auth").inputValue(), "api_key");
+  // Switching to another template from the form's chip bar updates the draft.
+  await page.getByRole("button", { name: "Self-hosted MCP", exact: true }).click();
+  assert.equal(await page.getByLabel("id", { exact: true }).inputValue(), "internal-mcp");
+  assert.equal(await page.getByLabel("upstream auth").inputValue(), "none");
+  assert.equal(state.writes.length, 0);
+});

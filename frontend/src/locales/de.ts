@@ -1283,6 +1283,9 @@ export const de: Record<MessageKey, string> = {
   "mcpDetail.newTools": "Neue Tools",
   "mcpDetail.onToolChange": "Bei Tool-Änderung",
   "mcpDetail.toolsSection": "Tool-Katalog",
+  "mcpForm.fromTemplate": "Aus Vorlage:",
+  "mcp.templates.title": "Beliebte MCP-Vorlagen",
+  "mcp.templates.hint": "Vorlage anklicken, um das Formular vorauszufüllen — nichts wird gespeichert oder geprüft, bevor du bestätigst.",
 
   // Organizations page
   "orgs.title": "Organisationen",

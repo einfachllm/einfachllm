@@ -22,6 +22,7 @@ import { QuickFilters, useQuickFilter } from "../components/QuickFilters";
 import { useUrlParam, useUrlText } from "../lib/urlState";
 import { useT, useTn } from "../lib/i18n";
 import { publish, writeErrorMessage } from "../lib/publish";
+import { MCP_TEMPLATES, type McpTemplate } from "../lib/mcpTemplates";
 
 // Quick filters: the two ways a server is in the list but not usable.
 const QUICK_FILTERS = {
@@ -56,6 +57,7 @@ export function McpServers() {
   const canReload = "reload:write" in perms;
   // null = adding, an entry = editing it, undefined = form closed.
   const [editing, setEditing] = useState<ConfigItem | null | undefined>(undefined);
+  const [template, setTemplate] = useState<McpTemplate | null>(null);
   // The server whose Tools tab is open in Table layout (one at a time), null = none.
   const [toolsFor, setToolsFor] = useState<string | null>(null);
   // The draft entries: the form round-trips their secret references.
@@ -102,17 +104,22 @@ export function McpServers() {
   const probed = all.filter((s) => s.reachable !== null);
   const reachable = probed.filter((s) => s.reachable).length;
   const unconnected = all.filter(needsConnect).length;
+  const writable = canEdit && entries.data?.writable !== false;
 
   return (
     <div className="space-y-6">
       {canEdit && editing !== undefined && (
         <McpServerForm
-          // A fresh form per target: its state is seeded from the entry once.
-          key={editing ? String(editing.id) : "new"}
+          // A fresh form per target: its state is seeded from the entry/template once.
+          key={editing ? String(editing.id) : `new:${template?.id ?? ""}`}
           existing={editing}
+          initialTemplate={editing ? null : template}
           revision={entries.data?.revision}
           canReload={canReload}
-          onClose={() => setEditing(undefined)}
+          onClose={() => {
+            setEditing(undefined);
+            setTemplate(null);
+          }}
         />
       )}
       {servers.isSuccess && all.length > 0 && (
@@ -147,8 +154,14 @@ export function McpServers() {
             >
               {servers.isFetching ? t("mcp.probing") : t("mcp.reprobe")}
             </button>
-            {canEdit && entries.data?.writable !== false && (
-              <Button className="px-3 py-1 text-xs" onClick={() => setEditing(null)}>
+            {writable && (
+              <Button
+                className="px-3 py-1 text-xs"
+                onClick={() => {
+                  setTemplate(null);
+                  setEditing(null);
+                }}
+              >
                 {t("mcp.add")}
               </Button>
             )}
@@ -188,7 +201,45 @@ export function McpServers() {
           </p>
         )}
         {rows.length === 0 && !servers.isLoading ? (
-          <p className="text-sm text-slate-500">{all.length ? t("mcp.noMatch") : t("mcp.none")}</p>
+          <div className="space-y-4">
+            <p className="text-sm text-slate-500">{all.length ? t("mcp.noMatch") : t("mcp.none")}</p>
+            {all.length === 0 && writable && (
+              <div className="space-y-2 border-t border-line-soft pt-4">
+                <div>
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    {t("mcp.templates.title")}
+                  </h3>
+                  <p className="text-xs text-slate-500">{t("mcp.templates.hint")}</p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {MCP_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => {
+                        setTemplate(tpl);
+                        setEditing(null);
+                      }}
+                      className="group flex flex-col justify-between rounded-md border border-line bg-slate-50/50 p-3 text-left transition hover:border-line-strong hover:bg-hover-soft"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <McpMonogram id={tpl.id} size="sm" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-sm font-medium text-slate-900 group-hover:text-accent">
+                              {tpl.name}
+                            </span>
+                            <RegionBadge region={tpl.region} />
+                          </div>
+                          <p className="mt-1 text-xs text-slate-500">{tpl.summary}</p>
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         ) : layout === "grid" ? (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {rows.map((s) => (

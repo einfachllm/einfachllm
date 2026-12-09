@@ -15,6 +15,7 @@ import { useT } from "../lib/i18n";
 import { normalizeRegion } from "../lib/regions";
 import { RegionNotice, RegionSelect } from "./RegionPicker";
 import { publish, writeErrorMessage } from "../lib/publish";
+import { MCP_TEMPLATES, type McpTemplate } from "../lib/mcpTemplates";
 
 // Add / edit one upstreams.mcp.servers entry while the gateway runs. The entry
 // is written to the metadata draft and published with POST /admin/reload, like
@@ -154,11 +155,13 @@ function toEntry(draft: McpDraft): { entry: ConfigItem; remove: string[]; apiKey
 
 export function McpServerForm({
   existing,
+  initialTemplate = null,
   revision,
   canReload,
   onClose,
 }: {
   existing: ConfigItem | null; // null = add, otherwise edit that entry
+  initialTemplate?: McpTemplate | null;
   revision: string | undefined;
   canReload: boolean;
   onClose: () => void;
@@ -177,8 +180,25 @@ export function McpServerForm({
   });
   const storage = secretStorage(checks.data);
   const localAvailable = storage !== null;
-  const [draft, setDraft] = useState<McpDraft>(() => draftFrom(existing));
+  const [draft, setDraft] = useState<McpDraft>(() => {
+    const base = draftFrom(existing);
+    if (existing || !initialTemplate) return base;
+    return {
+      ...base,
+      id: initialTemplate.id,
+      region: initialTemplate.region,
+      base_url: initialTemplate.base_url,
+      authMode: initialTemplate.authMode,
+    };
+  });
   const set = (patch: Partial<McpDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  const prefill = (tpl: McpTemplate) =>
+    set({
+      id: tpl.id,
+      region: tpl.region,
+      base_url: tpl.base_url,
+      authMode: tpl.authMode,
+    });
   const credentialMode = localAvailable ? draft.credentialMode : "reference";
 
   const save = useMutation({
@@ -228,6 +248,23 @@ export function McpServerForm({
           {t("modelForms.close")}
         </button>
       </div>
+
+      {!editing && (
+        <div className="mb-4 flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-ink-70">{t("mcpForm.fromTemplate")}</span>
+          {MCP_TEMPLATES.map((tpl) => (
+            <button
+              key={tpl.id}
+              type="button"
+              title={tpl.summary}
+              onClick={() => prefill(tpl)}
+              className="rounded-sm border border-line bg-slate-50 px-2 py-0.5 text-xs text-slate-700 hover:border-line-strong hover:bg-hover"
+            >
+              {tpl.name}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label={t("mcpForm.id")}>
