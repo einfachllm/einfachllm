@@ -86,7 +86,8 @@ responses:
 5. **Sovereignty ceiling** — the model is looked up (unknown → 404) and its
    targets in a region the caller's organization has not opened are dropped:
    the org's own `allowed_regions`, else the deployment's
-   `governance.open_regions` (default `local`, `eu`). The org is a ceiling no
+   `governance.open_regions` (all openable regions by default; narrowable in
+   Settings). The org is a ceiling no
    key or team can widen. No eligible targets left → 403 `region_blocked`, no
    upstream call.
 6. **Resolve candidates** — the router orders what survived the ceiling (a

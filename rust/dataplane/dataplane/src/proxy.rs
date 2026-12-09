@@ -597,6 +597,25 @@ impl Health {
         Some(entry.ewma)
     }
 
+    /// Rounded EWMA time-to-first-byte in milliseconds for display (e.g. the
+    /// public login map), available as soon as one sample has been observed
+    /// within the last 5 minutes.
+    pub fn observed_latency_ms(&self, id: &str) -> Option<u64> {
+        const DISPLAY_TTL: Duration = Duration::from_secs(300);
+        let entry = self.latency.get(id)?;
+        if entry.samples == 0 {
+            return None;
+        }
+        let updated = entry.updated?;
+        if Instant::now().duration_since(updated) > DISPLAY_TTL {
+            return None;
+        }
+        if !entry.ewma.is_finite() || entry.ewma < 0.0 {
+            return None;
+        }
+        Some((entry.ewma * 1000.0).round().max(1.0) as u64)
+    }
+
     /// The estimate when the provider is over `threshold`, else 0.0.
     fn degraded_for(&self, id: &str, threshold: Option<f64>) -> f64 {
         let Some(threshold) = threshold else {
@@ -7969,19 +7988,21 @@ pub(crate) mod tests {
         use einfachllm_core::region::{RegionCeiling, RegionSet};
         let cfg = config(None, false);
         let open = cfg.open_region_set();
-        assert_eq!(open, RegionSet::parse(&["local", "eu"]).unwrap());
+        assert_eq!(open, RegionSet::all());
         let mut p = principal();
-        // An org that follows the default: local and EU, nothing else.
+        // Unset open_regions opens every openable region (local + all continents).
         assert!(region_eligible(&p, open, "eu"));
         assert!(region_eligible(&p, open, "local"));
-        assert!(!region_eligible(&p, open, "north_america"));
-        // A wider default applies at once to every org that follows it.
-        let wider = RegionSet::parse(&["local", "eu", "north_america"]).unwrap();
-        assert!(region_eligible(&p, wider, "north_america"));
+        assert!(region_eligible(&p, open, "asia"));
+        assert!(region_eligible(&p, open, "north_america"));
+        // A narrowed deployment default restricts every org that follows it.
+        let eu_only = RegionSet::parse(&["local", "eu"]).unwrap();
+        assert!(region_eligible(&p, eu_only, "eu"));
+        assert!(!region_eligible(&p, eu_only, "north_america"));
         // An org's own list replaces the default, in both directions.
         p.regions = RegionCeiling::own(RegionSet::parse(&["asia"]).unwrap());
-        assert!(region_eligible(&p, open, "asia"));
-        assert!(!region_eligible(&p, open, "eu"));
+        assert!(region_eligible(&p, eu_only, "asia"));
+        assert!(!region_eligible(&p, eu_only, "eu"));
         // `unassigned` (the old `other`) opens for nobody.
         p.regions = RegionCeiling::own(RegionSet::all());
         assert!(!region_eligible(&p, open, "unassigned"));
