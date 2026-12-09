@@ -1,5 +1,8 @@
 end_user_header: X-EinfachLLM-End-User
 key_cache_ttl_seconds: 30
+# Pin a restricted deployment default so the golden suite exercises
+# region_blocked refusals alongside org-level overrides.
+open_regions: [local, eu]
 # The circuit breaker, sized for the breaker cases: two failures open a
 # provider; the cooldown is long enough that the open-state cases, run
 # back to back, cannot straddle its end on a slow runner, and short enough

@@ -8,6 +8,7 @@ import { LoginMap } from "../components/LoginMap";
 import { Button, Card, Input, NO_PASSWORD_MANAGER, OtpInput } from "../components/ui";
 import { getPasskey, passkeysSupported } from "../lib/webauthn";
 import { useT, type MessageKey } from "../lib/i18n";
+import { OPENABLE_REGIONS } from "../lib/regions";
 
 // Ways in: per-user password (+ TOTP once enrolled, + passkeys) and the
 // master key — the latter only while settings.master_key_login is on (it is
@@ -424,7 +425,8 @@ export function Login({
             <LoginMap
               models={catalog.data.models}
               providers={showProviders ? catalog.data.providers : undefined}
-              openRegions={catalog.data.open_regions ?? ["local", "eu"]}
+              regions={catalog.data.regions}
+              openRegions={catalog.data.open_regions ?? [...OPENABLE_REGIONS]}
               selected={region}
               onSelect={setRegion}
             />
