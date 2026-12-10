@@ -49,7 +49,7 @@ libc = "0.2"
 scrypt = "0.12"
 # OIDC ID-token verification: RS256/384/512 + ES256/384 against the IdP's JWKS
 # (EdDSA excluded).
-jsonwebtoken = { version = "11", features = ["aws_lc_rs"] }
+jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }
 # OIDC state cookies and PKCE challenges: url-safe base64 without padding
 # (RFC 7636 §4.2).
 base64 = "0.23"
