@@ -278,7 +278,7 @@ routing). `aliases` — optional intent names → ordered targets (Level 2).
 | `reference_input_price` | float ≥ 0 \| null | `null` | Cloud-equivalent price for the local-savings estimate. Never used for billing or budgets. |
 | `reference_output_price` | float ≥ 0 \| null | `null` | As above, output side. |
 | `subscription` | bool | `false` | Marks a flat-rate subscription model: its per-token prices are `0` because billing happens outside the gateway. Informational — the catalog and the config editor carry it; routing never reads it. |
-| `capabilities` | list[`tools`\|`vision`\|`json_schema`\|`reasoning`\|`audio`\|`embeddings`\|`rerank`\|`transcriptions`\|`images`\|`responses`] | `[]` | Optional features this model supports. Empty = **undeclared**, not unsupported. See [Model capabilities](#model-capabilities). |
+| `capabilities` | list[`tools`\|`vision`\|`json_schema`\|`reasoning`\|`audio`\|`embeddings`\|`rerank`\|`transcriptions`\|`speech`\|`images`\|`responses`] | `[]` | Optional features this model supports. Empty = **undeclared**, not unsupported. See [Model capabilities](#model-capabilities). |
 | `parameter_override` | dict | `{}` | Request params forced for every request served by this entry, e.g. `{temperature: 0.2, top_p: 0.95}`. Merged over the client body — the override wins on conflict; params the client sent but the override doesn't name pass through untouched, except that a forced completion ceiling (`max_tokens`, `max_completion_tokens`, or `max_output_tokens` on a native Responses target) also removes the client's other spellings of it, so the forced figure is the one dispatched and billed. Reserved keys (`model`, `stream`, `messages`, `input`, `query`, `documents`) are rejected at load. On `protocol: anthropic` providers, keys the Messages translation doesn't carry (e.g. `frequency_penalty`) are dropped with a debug log. |
 | `parameter_drop` | list[str] | `[]` | Client params removed from every request served by this entry, e.g. `[logit_bias, reasoning_effort]` — the escape hatch for an upstream that 400s on a parameter it does not know (a 4xx is terminal, no fallback). Applied before `parameter_override`, so a key in both is forced, not removed. The same reserved keys are rejected at load. |
 
@@ -457,12 +457,12 @@ part in the content, a `response_format` of type `json_schema` — and demotes
 targets that declare capabilities but lack one of them. Plain `json_object` is
 near-universal and deliberately not gated.
 
-`embeddings`, `rerank`, `transcriptions` and `images` work the other way
-round, because a chat model cannot answer those endpoints at all:
-`/v1/embeddings`, `/v1/rerank`, `/v1/audio/transcriptions` and
-`/v1/images/generations` skip a target that declares capabilities without
-theirs, exactly as they skip an Anthropic-protocol target, and answer
-`404 model does not support …` when none is left. An entry with no
+`embeddings`, `rerank`, `transcriptions`, `speech` and `images` work the other
+way round, because a chat model cannot answer those endpoints at all:
+`/v1/embeddings`, `/v1/rerank`, `/v1/audio/transcriptions`,
+`/v1/audio/speech` and `/v1/images/generations` skip a target that declares
+capabilities without theirs, exactly as they skip an Anthropic-protocol target,
+and answer `404 model does not support …` when none is left. An entry with no
 `capabilities` stays reachable.
 `reasoning` and `audio` are catalog metadata (`/v1/models`) — nothing routes
 on them yet.
@@ -490,9 +490,9 @@ never what a chat request is ranked on.
 Declaring `responses` does, however, make the list **declared**. A model that
 goes from `[]` to `[responses]` stops being "undeclared, never demoted": it is
 demoted for every `tools`, vision or `json_schema` request, and
-`/v1/embeddings`, `/v1/rerank`, `/v1/audio/transcriptions` and
-`/v1/images/generations` start skipping it. List everything the model
-supports alongside `responses`, not `responses` alone.
+`/v1/embeddings`, `/v1/rerank`, `/v1/audio/transcriptions`,
+`/v1/audio/speech` and `/v1/images/generations` start skipping it. List
+everything the model supports alongside `responses`, not `responses` alone.
 
 `responses` only has an effect on an OpenAI-protocol provider; an
 Anthropic-protocol or Vertex target is always reached through the translation
