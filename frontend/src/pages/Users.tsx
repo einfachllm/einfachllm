@@ -2,7 +2,7 @@ import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, type User } from "../api";
 import { Button, Card, CopyButton, Field, Input, Kpi, rowCls, rowStaticCls, Seg, Select, Tag, Th, THead, ToggleChip } from "../components/ui";
-import { Form, FormActions, FormHeader, useUnsavedGuard } from "../components/form";
+import { Form, FormActions, FormHeader, RevealOnSubmit, useUnsavedGuard } from "../components/form";
 import { QueryStatus } from "../components/QueryStatus";
 import { ToolPolicySelect, useToolPolicyNames } from "../components/ToolPolicySelect";
 import { useT } from "../lib/i18n";
@@ -311,6 +311,10 @@ function AgentEditor({ user, users, onClose }: { user: User; users: User[]; onCl
   );
 }
 
+// The browser's own rule for <input type="email"> (HTML Living Standard). The
+// shared form turns native validation off, so it is checked here.
+const EMAIL = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
+
 /** Lower-cased local part of an email, as a suggested user id. */
 function idFromEmail(email: string): string {
   return (email.split("@")[0] ?? "").trim().toLowerCase().replace(/\s+/g, "");
@@ -361,13 +365,16 @@ function CreateUser({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
     email:
       type === "human" && !email.trim()
         ? t("users.errEmail")
-        : email.trim() && !email.includes("@")
+        : email.trim() && !EMAIL.test(email.trim())
           ? t("users.errEmailFormat")
           : null,
     id: !id.trim() ? t("form.fieldRequired") : /\s/.test(id.trim()) ? t("users.errIdSpace") : null,
     org: !chosenOrg ? t("form.fieldRequired") : null,
     owner: isAgent && !owner ? t("form.fieldRequired") : null,
+    // A team ID typed but not added would be dropped silently: add or clear it.
+    otherTeam: otherTeam.trim() ? t("users.errTeamNotAdded") : null,
   };
+  const [revealed, setRevealed] = useState(false);
   const valid = Object.values(errors).every((e) => !e);
 
   const body = () => ({
@@ -397,7 +404,8 @@ function CreateUser({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
       className="mb-4 overflow-hidden rounded-md border border-line bg-white"
       ariaLabel={t("users.createTitle")}
     >
-      <FormHeader title={t("users.createTitle")} onClose={() => leave(onCancel)} />
+      <FormHeader title={t("users.createTitle")} onClose={() => leave(onCancel)} pending={create.isPending} />
+      <RevealOnSubmit onReveal={() => setRevealed(true)} />
       <div className="grid gap-3 p-4 md:grid-cols-3">
         <div className="text-xs font-medium text-slate-600">
           <Seg
@@ -478,9 +486,11 @@ function CreateUser({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
               <span className="text-xs text-slate-500">{t("users.noTeamsInOrg")}</span>
             )}
           </div>
-          <div className="mt-2 flex max-w-sm items-center gap-2">
+          <div className="mt-2 flex max-w-sm items-center gap-2" data-invalid={errors.otherTeam ? "" : undefined}>
             <Input
               aria-label={t("users.otherTeam")}
+              aria-invalid={revealed && errors.otherTeam ? true : undefined}
+              aria-describedby={revealed && errors.otherTeam ? "create-user-other-team-error" : undefined}
               placeholder={t("users.otherTeamPlaceholder")}
               value={otherTeam}
               onChange={(e) => setOtherTeam(e.target.value)}
@@ -503,6 +513,11 @@ function CreateUser({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
               {t("users.addTeamBtn")}
             </Button>
           </div>
+          {revealed && errors.otherTeam && (
+            <p id="create-user-other-team-error" className="mt-1 text-xs text-danger">
+              {errors.otherTeam}
+            </p>
+          )}
         </div>
         {type === "service" && (
           <div className="grid gap-3 md:col-span-3 md:grid-cols-3">

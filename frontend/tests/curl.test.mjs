@@ -1,44 +1,37 @@
 // "Copy as curl" (src/lib/curl.ts): the copied command is run through bash
 // with `curl` replaced by a recorder, so what is checked is what a shell
-// really sends, not what the string looks like.
+// really sends, not what the string looks like. Needs `bash`, and `jq` for
+// the secret stand-ins the command itself expands.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { metadataSpecs, secretVar, toCurl } from "../src/lib/curl.ts";
+import { metadataSpecs, secretVar, secretVarName, toCurl } from "../src/lib/curl.ts";
 
-// Records each call's method, path and parsed body; exits 22 (curl's HTTP
-// error code under --fail-with-body) for a path listed in FAIL_PATH.
+// Records each call as METHOD, PATH, BODY separated by tabs, NUL-terminated.
+// Like curl, a path listed in FAIL_PATH fails with 22 only under
+// --fail-with-body; without it an HTTP error still exits 0.
 const FAKE_CURL = `
 curl() {
-  local method="" url="" data=""
+  local method="" url="" data="" fail=""
   while [ $# -gt 0 ]; do
     case "$1" in
       -X) method="$2"; shift 2 ;;
       -d) data="$2"; shift 2 ;;
       -H) shift 2 ;;
-      --fail-with-body|-sS) shift ;;
+      --fail-with-body) fail=1; shift ;;
+      -sS) shift ;;
       *) url="$1"; shift ;;
     esac
   done
   local path="\${url#$EINFACHLLM_URL}"
-  if [ -n "$data" ]; then
-    printf '%s %s %s\\n' "$method" "$path" "$(printf '%s' "$data" | jq -c .)" >> "$LOG"
-  else
-    printf '%s %s\\n' "$method" "$path" >> "$LOG"
-  fi
-  [ "$path" = "$FAIL_PATH" ] && return 22
+  printf '%s\\t%s\\t%s\\0' "$method" "$path" "$data" >> "$LOG"
+  [ "$path" = "$FAIL_PATH" ] && [ -n "$fail" ] && return 22
   return 0
 }
 `;
-
-// "METHOD PATH BODY…": the body may hold spaces.
-function parts(line) {
-  const [method, path, ...rest] = line.split(" ");
-  return [method, path, rest.join(" ")];
-}
 
 function run(command, env = {}) {
   const dir = mkdtempSync(join(tmpdir(), "curl-test-"));
@@ -52,41 +45,78 @@ function run(command, env = {}) {
   } catch (error) {
     status = error.status;
   }
-  let calls = [];
+  let raw = "";
   try {
-    calls = readFileSync(log, "utf8").trim().split("\n").filter(Boolean);
+    raw = readFileSync(log, "utf8");
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
   rmSync(dir, { recursive: true, force: true });
+  const calls = raw
+    .split("\0")
+    .filter(Boolean)
+    .map((record) => {
+      const [method, path, data] = record.split("\t");
+      return { call: `${method} ${path}`, body: data ? JSON.parse(data) : undefined };
+    });
   return { status, calls };
 }
 
 test("a secret is filled in at run time as a JSON string, quotes and backslashes included", () => {
   const sa = '{"type":"service_account","private_key":"-----BEGIN KEY-----\\nabc\\n","q":"it\'s"}';
   const command = toCurl(
-    metadataSpecs("providers", null, { entry: { id: "vertex" }, google_service_account_json: secretVar("vertex_SA_JSON") }, undefined),
+    metadataSpecs("providers", null, { entry: { id: "vertex" }, google_service_account_json: secretVar("vertex_SA_JSON") }, undefined, true),
   );
   assert.ok(!command.includes(sa), "the secret itself is never in the command");
   const { status, calls } = run(command, { VERTEX_SA_JSON: sa });
   assert.equal(status, 0);
-  const [method, path, body] = parts(calls[0]);
-  assert.equal(`${method} ${path}`, "POST /admin/api/config/items/providers");
-  assert.equal(JSON.parse(body).google_service_account_json, sa);
-  assert.equal(calls[1], "POST /admin/reload");
+  assert.equal(calls[0].call, "POST /admin/api/config/items/providers");
+  assert.equal(calls[0].body.google_service_account_json, sa);
+  assert.equal(calls[1].call, "POST /admin/reload");
+});
+
+test("only a marked secret is substituted; typed text shaped like a marker is sent as typed", () => {
+  const command = toCurl(
+    metadataSpecs("providers", null, { entry: { id: "__ENV:USER__", name: "__SECRET_x:USER__" }, api_key: secretVar("p_API_KEY") }, undefined, true),
+  );
+  const { calls } = run(command, { USER: "someone", P_API_KEY: "k" });
+  assert.equal(calls[0].body.entry.id, "__ENV:USER__");
+  assert.equal(calls[0].body.entry.name, "__SECRET_x:USER__");
+  assert.equal(calls[0].body.api_key, "k");
+});
+
+test("a secret variable never starts with a digit", () => {
+  assert.equal(secretVarName("123_API_KEY"), "_123_API_KEY");
+  const command = toCurl(metadataSpecs("providers", null, { entry: { id: "123" }, api_key: secretVar("123_API_KEY") }, undefined, true));
+  const { calls } = run(command, { _123_API_KEY: "k" });
+  assert.equal(calls[0].body.api_key, "k");
 });
 
 test("a refused write stops the chain before the publish", () => {
-  const command = toCurl(metadataSpecs("mcp_servers", null, { entry: { id: "jira" } }, undefined));
+  const command = toCurl(metadataSpecs("mcp_servers", null, { entry: { id: "jira" } }, undefined, true));
   const { status, calls } = run(command, { FAIL_PATH: "/admin/api/config/items/mcp_servers" });
   assert.notEqual(status, 0);
   assert.equal(calls.length, 1, "no /admin/reload after the failed write");
 });
 
+test("without reload permission the command stores the draft only, as the form does", () => {
+  const command = toCurl(metadataSpecs("mcp_servers", null, { entry: { id: "jira" } }, undefined, false));
+  const { status, calls } = run(command);
+  assert.equal(status, 0);
+  assert.deepEqual(calls.map((c) => c.call), ["POST /admin/api/config/items/mcp_servers"]);
+});
+
 test("an edit carries the revision it was filled from", () => {
-  const command = toCurl(metadataSpecs("models", "llama", { entry: { name: "llama" }, remove: [] }, "rev-7"));
+  const command = toCurl(metadataSpecs("models", "llama", { entry: { name: "llama" }, remove: [] }, "rev-7", true));
   const { calls } = run(command);
-  const [method, path, body] = parts(calls[0]);
-  assert.equal(`${method} ${path}`, "PATCH /admin/api/config/items/models/llama");
-  assert.equal(JSON.parse(body).revision, "rev-7");
+  assert.equal(calls[0].call, "PATCH /admin/api/config/items/models/llama");
+  assert.equal(calls[0].body.revision, "rev-7");
+});
+
+test("a credential field holds a reference by the server's rule, anything else is a literal", async () => {
+  const { isSecretReference } = await import("../src/lib/secretStorage.ts");
+  for (const ok of ["${OPENAI_API_KEY}", "${local:abc}", "${vault:kv/app#token}"]) assert.ok(isSecretReference(ok), ok);
+  for (const bad of ["sk-live-123", "${}", "${a{b}}", "${#field}", "${vault:kv/app#}", "x${KEY}", "${KEY}x"]) {
+    assert.ok(!isSecretReference(bad), bad);
+  }
 });

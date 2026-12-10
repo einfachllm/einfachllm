@@ -549,7 +549,7 @@ function CreateTeam({
       className="mb-4 overflow-hidden rounded-md border border-line bg-white"
       ariaLabel={t("teams.createTitle")}
     >
-      <FormHeader title={t("teams.createTitle")} onClose={() => leave(onCancel)} />
+      <FormHeader title={t("teams.createTitle")} onClose={() => leave(onCancel)} pending={create.isPending} />
       <RevealOnSubmit onReveal={() => setRevealed(true)} />
       <FormSection title={t("teams.section.identity")} description={t("teams.identityIntro")}>
         <div className="grid gap-3 md:grid-cols-3">

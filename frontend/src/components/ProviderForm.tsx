@@ -2,7 +2,7 @@ import { useState } from "react";
 import { BudgetPicker, LimitPicker } from "./PolicyPickers";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type CatalogEntry, type ConfigItem } from "../api";
-import { isStoredReference, secretStorage } from "../lib/secretStorage";
+import { isSecretReference, isStoredReference, secretStorage } from "../lib/secretStorage";
 import { Field, FormSection, Input, SecretInput, Select, Textarea, ToggleChip } from "./ui";
 import { Form, FormActions, FormHeader, isDirty, metadataSpecs, secretVar, useUnsavedGuard } from "./form";
 import { useT } from "../lib/i18n";
@@ -292,12 +292,18 @@ export function ProviderForm({
   const curl = () => {
     const { entry, remove, apiKey, googleServiceAccountJson, azureClientSecret } = request();
     const stem = draft.id.trim() || "provider";
+    // A literal typed where a reference belongs never reaches the clipboard
+    // either: it is exported as the same $VARIABLE a staged secret gets.
+    for (const [field, suffix] of [["api_key", "API_KEY"], ["azure_client_secret", "CLIENT_SECRET"]] as const) {
+      const value = entry[field];
+      if (typeof value === "string" && !isSecretReference(value)) entry[field] = secretVar(`${stem}_${suffix}`);
+    }
     const body: Record<string, unknown> = { entry };
     if (editing) body.remove = remove;
     if (apiKey) body.api_key = secretVar(`${stem}_API_KEY`);
     if (googleServiceAccountJson) body.google_service_account_json = secretVar(`${stem}_SA_JSON`);
     if (azureClientSecret) body.azure_client_secret = secretVar(`${stem}_CLIENT_SECRET`);
-    return metadataSpecs("providers", editing ? draft.id.trim() : null, body, revision);
+    return metadataSpecs("providers", editing ? draft.id.trim() : null, body, revision, canReload);
   };
 
   const entra = draft.protocol === "azure" && draft.azureAuth === "entra";
@@ -343,6 +349,7 @@ export function ProviderForm({
       <FormHeader
         title={editing ? t("providerForm.edit", { id: draft.id }) : t("providerForm.add")}
         onClose={() => leave(onClose)}
+        pending={save.isPending}
       />
 
       {!editing && (catalog.data ?? []).length > 0 && (

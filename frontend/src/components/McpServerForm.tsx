@@ -2,7 +2,7 @@ import { useState } from "react";
 import { LimitPicker } from "./PolicyPickers";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ConfigItem } from "../api";
-import { isStoredReference, secretStorage } from "../lib/secretStorage";
+import { isSecretReference, isStoredReference, secretStorage } from "../lib/secretStorage";
 import {
   argRulesToEntry,
   parseArgRules,
@@ -277,16 +277,21 @@ export function McpServerForm({
   const leave = useUnsavedGuard(isDirty(initial, draft));
   const curl = () => {
     const { entry, remove, apiKey } = toEntry({ ...draft, credentialMode });
-    // The OAuth client secret is meant to be a `${…}` reference; a literal
-    // pasted into it never reaches the clipboard.
+    // The OAuth client secret and a reference-mode bearer are meant to be
+    // `${…}` references; a literal pasted into either never reaches the
+    // clipboard: it is exported as a $VARIABLE.
+    const stem = draft.id.trim() || "mcp";
     const auth = entry.auth as Record<string, unknown> | undefined;
-    if (auth && typeof auth.client_secret === "string" && !/^\$\{[^}]*\}$/.test(auth.client_secret)) {
-      auth.client_secret = secretVar(`${draft.id.trim() || "mcp"}_CLIENT_SECRET`);
+    if (auth && typeof auth.client_secret === "string" && !isSecretReference(auth.client_secret)) {
+      auth.client_secret = secretVar(`${stem}_CLIENT_SECRET`);
+    }
+    if (typeof entry.api_key === "string" && !isSecretReference(entry.api_key)) {
+      entry.api_key = secretVar(`${stem}_TOKEN`);
     }
     const body: Record<string, unknown> = { entry };
     if (editing) body.remove = remove;
     if (apiKey) body.api_key = secretVar(`${draft.id.trim() || "mcp"}_TOKEN`);
-    return metadataSpecs("mcp_servers", editing ? draft.id.trim() : null, body, revision);
+    return metadataSpecs("mcp_servers", editing ? draft.id.trim() : null, body, revision, canReload);
   };
   const title = editing ? t("mcpForm.edit", { id: draft.id }) : t("mcpForm.add");
 
@@ -302,7 +307,7 @@ export function McpServerForm({
       className="overflow-hidden rounded-md border border-line bg-white"
       ariaLabel={title}
     >
-      <FormHeader title={title} onClose={() => leave(onClose)} />
+      <FormHeader title={title} onClose={() => leave(onClose)} pending={save.isPending} />
 
       {!editing && (
         <div className="space-y-2 border-b border-line-soft px-4 py-3">

@@ -1679,6 +1679,7 @@ export const en = {
   "users.otherTeam": "Team by ID",
   "users.otherTeamPlaceholder": "Another team by ID",
   "users.addTeamBtn": "Add team",
+  "users.errTeamNotAdded": "Add this team or clear the field.",
   "users.newUserBtn": "Add user",
   "users.filterPlaceholder": "filter by id / email / team…",
   "users.noEmailService": "no email",

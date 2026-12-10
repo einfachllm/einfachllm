@@ -512,6 +512,7 @@ test("a key being minted cannot be cancelled away", { timeout: 30_000 }, async t
   await f.page.getByRole("button", { name: "Create key", exact: true }).click();
   await f.page.getByRole("button", { name: "Creating…", exact: true }).waitFor();
   assert.ok(await cancel.isDisabled(), "cancel is off while the mint is in flight");
+  assert.ok(await f.page.getByRole("button", { name: "Close", exact: true }).isDisabled(), "so is the header's Close");
   await Promise.all([
     f.page.waitForResponse(response => response.url().endsWith("/admin/keys") && response.request().method() === "POST"),
     release(),
@@ -558,6 +559,8 @@ test("mixed team grants limit key controls and issuance to the backend reach", {
   await teamSelect.selectOption("team-a");
   assert.equal(await teamSelect.locator('option[value="team-b"]').count(), 0);
   await f.page.getByRole("link", { name: "Own key in readonly B", exact: true }).click();
+  // A team picked by hand is the operator's input: leaving asks first.
+  await f.page.getByRole("dialog").getByRole("button", { name: "Discard changes", exact: true }).click();
   await f.page.getByRole("heading", { name: "Own key in readonly B", exact: true }).waitFor();
   assert.equal(await f.page.getByRole("button", { name: "Edit", exact: true }).count(), 0);
   f.state.permissionReach["keys:write"].own = true;
@@ -951,12 +954,30 @@ test("Copy as curl refuses an empty \"Only these\" scope, as Save does", { timeo
   const f = await fixture(t);
   await f.open("/keys");
   await openKeyForm(f);
+  // Everything else is complete, so the empty scope is the only reason left.
+  await f.page.getByRole("combobox", { name: "Team", exact: true }).selectOption("team-a");
+  await f.page.getByRole("combobox", { name: "User", exact: true }).selectOption("alice");
   await f.page.getByRole("textbox", { name: "Key name", exact: true }).fill("Scoped key");
+  // Record every clipboard write, by either path copyText takes.
+  await f.page.evaluate(() => {
+    window.__copies = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: text => { window.__copies.push(text); return Promise.resolve(); } },
+    });
+    document.execCommand = () => { window.__copies.push("execCommand"); return true; };
+  });
+  const copies = () => f.page.evaluate(() => window.__copies.length);
   // "Only these" with nothing picked would serialize exactly like "All".
   await f.page.getByRole("button", { name: "Only these", exact: true }).first().click();
-  await f.page.getByRole("button", { name: "Copy as curl", exact: true }).click();
+  const copy = f.page.getByRole("button", { name: "Copy as curl", exact: true });
+  await copy.click();
   await f.page.getByText("Pick at least one, or choose “All models”.", { exact: true }).waitFor();
-  assert.equal(await f.page.getByRole("button", { name: "Copied", exact: true }).count(), 0);
+  assert.equal(await copies(), 0, "nothing is copied while the scope is empty");
+  // The control: with "All models" the same form copies.
+  await f.page.getByRole("button", { name: "All models", exact: true }).click();
+  await copy.click();
+  await f.page.waitForFunction(() => window.__copies.length === 1);
   assert.equal(f.state.writes.length, 0);
   assert.deepEqual(f.errors, []);
 });

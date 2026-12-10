@@ -310,14 +310,6 @@ export function BudgetPicker({
         <div
           className="mt-2 flex flex-wrap items-end gap-2"
           data-testid="custom-budget"
-          // Inside a form, Enter would submit it with the amount not yet
-          // applied: here Enter means "Use".
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void useCustom();
-            }
-          }}
         >
           <Input
             aria-label={t("pickers.customAmountLabel")}
@@ -326,6 +318,15 @@ export function BudgetPicker({
             value={amount}
             placeholder="500"
             onChange={(e) => setAmount(e.target.value)}
+            // Inside a form, Enter in the amount would submit it with the
+            // amount not yet applied: here Enter means "Use" — once, as the
+            // button, which stays disabled while a budget is being created.
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                if (!busy) void useCustom();
+              }
+            }}
           />
           <Select
             aria-label={t("pickers.customPeriodLabel")}

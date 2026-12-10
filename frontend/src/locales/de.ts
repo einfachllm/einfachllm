@@ -1692,6 +1692,7 @@ export const de: Record<MessageKey, string> = {
   "users.otherTeam": "Team per ID",
   "users.otherTeamPlaceholder": "Weiteres Team per ID",
   "users.addTeamBtn": "Team hinzufügen",
+  "users.errTeamNotAdded": "Team hinzufügen oder das Feld leeren.",
   "users.newUserBtn": "Benutzer hinzufügen",
   "users.filterPlaceholder": "nach ID / E-Mail / Team filtern…",
   "users.noEmailService": "keine E-Mail",

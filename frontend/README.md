@@ -96,6 +96,9 @@ npx playwright install chromium  # once
 npm run test:browser
 ```
 
+`npm test` also runs the "Copy as curl" commands through `bash`, so it needs
+`bash` and `jq` on the `PATH`.
+
 Browser tests serve the production build with a local HTTP/SSE fixture; they do
 not require provider credentials. `PLAYWRIGHT_CHROMIUM_EXECUTABLE` optionally
 selects an existing Chromium binary. Set `PLAYGROUND_SCREENSHOTS` to a directory

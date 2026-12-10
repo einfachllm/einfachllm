@@ -298,7 +298,7 @@ export function CatalogEntryForm({
     : t(kind === "model" ? "modelForms.addModel" : "modelForms.addAlias");
   const curl = () => {
     const { entry: body, remove } = entry();
-    return metadataSpecs(section, editing ? name.trim() : null, editing ? { entry: body, remove } : { entry: body }, revision);
+    return metadataSpecs(section, editing ? name.trim() : null, editing ? { entry: body, remove } : { entry: body }, revision, canReload);
   };
   const prices = [
     inputPrice, outputPrice, cachedInputPrice, cacheWritePrice, reasoningOutputPrice,
@@ -334,7 +334,7 @@ export function CatalogEntryForm({
       className="overflow-hidden rounded-md border border-line bg-white"
       ariaLabel={title}
     >
-      <FormHeader title={title} onClose={() => leave(onClose)} />
+      <FormHeader title={title} onClose={() => leave(onClose)} pending={save.isPending} />
 
       <FormSection
         title={t(kind === "model" ? "modelForms.sectionIdentity" : "modelForms.sectionIdentityAlias")}
@@ -376,41 +376,44 @@ export function CatalogEntryForm({
                   />
                 )}
               </Field>
-              <Field
-                label={t("modelForms.upstreamModel")}
-                required
-                error={errors.upstream}
-                hint={
-                  provider.trim() === "" ? undefined : discoverFor !== provider ? (
-                    <button
-                      type="button"
-                      className="text-accent hover:underline"
-                      onClick={() => setDiscoverFor(provider)}
-                    >
-                      {t("modelForms.discover")}
-                    </button>
-                  ) : discovered.isPending ? (
-                    t("modelForms.discovering")
-                  ) : discovered.data?.status === "ok" ? (
-                    t("modelForms.discovered", { n: discovered.data.models.length })
-                  ) : (
-                    t("modelForms.discoverFailed", {
-                      status:
-                        discovered.error instanceof ApiError
-                          ? discovered.error.message
-                          : (discovered.data?.status ?? "error"),
-                    })
-                  )
-                }
-              >
-                <Input
-                  className="font-mono"
-                  value={upstream}
-                  onChange={(e) => setUpstream(e.target.value)}
-                  placeholder={t("modelForms.upstreamPlaceholder")}
-                  list="upstream-models"
-                />
-              </Field>
+              {/* Discovery sits below the field, not in its hint: a revealed
+                  "required" error replaces the hint, and discovery is how
+                  the operator fixes that error. */}
+              <div className="min-w-0">
+                <Field label={t("modelForms.upstreamModel")} required error={errors.upstream}>
+                  <Input
+                    className="font-mono"
+                    value={upstream}
+                    onChange={(e) => setUpstream(e.target.value)}
+                    placeholder={t("modelForms.upstreamPlaceholder")}
+                    list="upstream-models"
+                  />
+                </Field>
+                {provider.trim() !== "" && (
+                  <p className="mt-1 text-xs text-ink-60" aria-live="polite">
+                    {discoverFor !== provider ? (
+                      <button
+                        type="button"
+                        className="text-accent hover:underline"
+                        onClick={() => setDiscoverFor(provider)}
+                      >
+                        {t("modelForms.discover")}
+                      </button>
+                    ) : discovered.isPending ? (
+                      t("modelForms.discovering")
+                    ) : discovered.data?.status === "ok" ? (
+                      t("modelForms.discovered", { n: discovered.data.models.length })
+                    ) : (
+                      t("modelForms.discoverFailed", {
+                        status:
+                          discovered.error instanceof ApiError
+                            ? discovered.error.message
+                            : (discovered.data?.status ?? "error"),
+                      })
+                    )}
+                  </p>
+                )}
+              </div>
               <datalist id="upstream-models">
                 {(discovered.data?.models ?? []).map((m) => (
                   <option key={m} value={m} />

@@ -249,13 +249,22 @@ export function FormActions({
 
 /** Card header for an inline form: title, and a Close that goes through the
  * unsaved-changes guard like Cancel does. */
-export function FormHeader({ title, onClose }: { title: string; onClose?: () => void }) {
+export function FormHeader({
+  title,
+  onClose,
+  pending = false,
+}: {
+  title: string;
+  onClose?: () => void;
+  /** A write in flight: Close is off, like Cancel (FormActions). */
+  pending?: boolean;
+}) {
   const t = useT();
   return (
     <div className="flex items-center justify-between gap-3 border-b border-line-soft px-4 py-3">
       <h2 className="text-sm font-semibold">{title}</h2>
       {onClose && (
-        <Button variant="ghost" size="sm" onClick={onClose} aria-label={t("form.close")}>
+        <Button variant="ghost" size="sm" onClick={onClose} disabled={pending} aria-label={t("form.close")}>
           ✕
         </Button>
       )}

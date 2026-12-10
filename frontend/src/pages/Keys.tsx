@@ -105,10 +105,12 @@ function CreateKeyForm({
   const [mcpMode, setMcpMode] = useState<ScopeMode>("all");
   const [a2aMode, setA2aMode] = useState<ScopeMode>("all");
   const [expiryPreset, setExpiryPreset] = useState("none");
-  // Team and user are pre-filled when there is only one choice, so they do
-  // not count as the operator's input.
+  // Team and user are pre-filled when there is only one choice, so a value
+  // there counts as the operator's input only once they picked it by hand.
   // Every other field counts: credential, workload and delegation input too.
+  const [whoPicked, setWhoPicked] = useState(false);
   const dirty =
+    whoPicked ||
     JSON.stringify({ ...form, team_id: "", user_id: "" }) !== JSON.stringify({ ...EMPTY, team_id: "", user_id: "" }) ||
     modelsMode !== "all" ||
     mcpMode !== "all" ||
@@ -148,6 +150,7 @@ function CreateKeyForm({
       setMcpMode("all");
       setA2aMode("all");
       setExpiryPreset("none");
+      setWhoPicked(false);
       qc.invalidateQueries({ queryKey: ["keys"] });
     },
   });
@@ -163,8 +166,7 @@ function CreateKeyForm({
     (selfService || !form.delegationIssuer === !form.delegationClient.trim()) &&
     !scopeInvalid(modelsMode, form.models) &&
     !scopeInvalid(mcpMode, form.mcpServers) &&
-    !scopeInvalid(a2aMode, form.a2aAgents) &&
-    !(expiryPreset === "custom" && !form.expires);
+    !scopeInvalid(a2aMode, form.a2aAgents);
   // The server caps a key at now + max days, and the key is sent as expiring
   // at 23:59:59Z of the chosen date: the last allowed date is the one whose
   // end of day still falls inside the cap.
@@ -176,6 +178,11 @@ function CreateKeyForm({
     const day = endOfDay <= limit ? d : new Date(limit - 86_400_000);
     return day.toISOString().slice(0, 10);
   })();
+  const today = new Date();
+  const presetDate = (days: number) => {
+    const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + days));
+    return d.toISOString().slice(0, 10);
+  };
   const errors = {
     team: form.team_id ? null : t("keys.errTeam"),
     user: selfService || form.user_id ? null : t("keys.errUser"),
@@ -186,13 +193,16 @@ function CreateKeyForm({
       !selfService && form.delegationIssuer && !form.delegationClient.trim()
         ? t("form.fieldRequired")
         : null,
+    // One check for the message and for Save/Copy: the shared form turns
+    // native validation off, so the date input's min/max decide nothing.
     expires:
-      expiryPreset === "custom" && !form.expires
+      expiryPreset === "custom" && (!form.expires || form.expires < presetDate(1))
         ? t("keys.errExpiry")
         : lastAllowedDate !== null && form.expires > lastAllowedDate
           ? t("keys.errExpiryMax", { date: lastAllowedDate })
           : null,
   };
+  const valid = ready && errors.expires === null;
   const [revealed, setRevealed] = useState(false);
   const restrictions =
     (modelsMode === "only" ? 1 : 0) +
@@ -200,11 +210,6 @@ function CreateKeyForm({
     (a2aMode === "only" ? 1 : 0) +
     (form.ips.trim() ? 1 : 0) +
     (form.expires ? 1 : 0);
-  const today = new Date();
-  const presetDate = (days: number) => {
-    const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + days));
-    return d.toISOString().slice(0, 10);
-  };
   const PRESETS = [30, 90, 365].filter((days) => lastAllowedDate === null || presetDate(days) <= lastAllowedDate);
   const pickPreset = (preset: string) => {
     setExpiryPreset(preset);
@@ -214,12 +219,16 @@ function CreateKeyForm({
 
   return (
     <Form
-      valid={!!ready}
+      valid={valid}
       onSubmit={() => create.mutate()}
       className="overflow-hidden rounded-md border border-line bg-white"
       ariaLabel={t("keys.createTitle")}
     >
-      <FormHeader title={t("keys.createTitle")} onClose={onCancel ? () => leave(onCancel) : undefined} />
+      <FormHeader
+        title={t("keys.createTitle")}
+        onClose={onCancel ? () => leave(onCancel) : undefined}
+        pending={create.isPending}
+      />
       <RevealOnSubmit onReveal={() => setRevealed(true)} />
       {options.isError && (
         <div className="px-4 pt-3">
@@ -232,7 +241,10 @@ function CreateKeyForm({
           <Field label={t("common.team")} required error={errors.team}>
             <Select
               value={form.team_id}
-              onChange={(e) => setForm({ ...form, team_id: e.target.value, user_id: "" })}
+              onChange={(e) => {
+                setWhoPicked(true);
+                setForm({ ...form, team_id: e.target.value, user_id: "" });
+              }}
             >
               <option value="">{t("keys.selectTeam")}</option>
               {availableTeams.map((team) => (
@@ -248,7 +260,10 @@ function CreateKeyForm({
             ) : (
               <Select
                 value={form.user_id}
-                onChange={(e) => setForm({ ...form, user_id: e.target.value })}
+                onChange={(e) => {
+                  setWhoPicked(true);
+                  setForm({ ...form, user_id: e.target.value });
+                }}
                 disabled={!form.team_id || options.isFetching || options.isError}
               >
                 <option value="">{t("keys.selectUser")}</option>
@@ -386,7 +401,9 @@ function CreateKeyForm({
           onChange={(models) => setForm((f) => ({ ...f, models }))}
           revealError={revealed}
         />
-        {allMcpServers.length > 0 && (
+        {/* Kept while "Only these" is chosen even if the catalog emptied
+            meanwhile: the choice blocks Save and must stay changeable. */}
+        {(allMcpServers.length > 0 || mcpMode === "only") && (
           <ScopePicker
             label={t("keys.allowedMcp")}
             allLabel={t("keys.allServers")}
@@ -398,7 +415,7 @@ function CreateKeyForm({
             revealError={revealed}
           />
         )}
-        {allA2aAgents.length > 0 && (
+        {(allA2aAgents.length > 0 || a2aMode === "only") && (
           <ScopePicker
             label={t("keys.allowedA2a")}
             allLabel={t("keys.allAgents")}
