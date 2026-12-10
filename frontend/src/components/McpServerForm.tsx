@@ -13,7 +13,7 @@ import { McpArgRulesEditor } from "./McpArgRulesEditor";
 import { Field, FormSection, Input, SecretInput, Select } from "./ui";
 import { Form, FormActions, FormHeader, isDirty, metadataSpecs, secretVar, useUnsavedGuard } from "./form";
 import { useT } from "../lib/i18n";
-import { normalizeRegion } from "../lib/regions";
+import { normalizeRegion, regionLabelKey } from "../lib/regions";
 import { RegionNotice, RegionSelect } from "./RegionPicker";
 import { publish, writeErrorMessage } from "../lib/publish";
 import { MCP_TEMPLATES, type McpTemplate } from "../lib/mcpTemplates";
@@ -304,7 +304,7 @@ export function McpServerForm({
         if (!rulesValid) setShowAdvanced(true);
       }}
       onSubmit={() => save.mutate()}
-      className="max-w-4xl overflow-hidden rounded-md border border-line bg-white"
+      className="max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
       ariaLabel={title}
     >
       <FormHeader title={title} onClose={() => leave(onClose)} pending={save.isPending} />
@@ -576,7 +576,28 @@ export function McpServerForm({
         onCancel={() => leave(onClose)}
         curl={curl}
         error={error}
-        status={!canReload ? t("mcpForm.savedNoReload") : undefined}
+        status={
+          <>
+            <span className="flex flex-wrap items-center gap-1.5">
+              <strong className="font-mono font-semibold text-slate-900">
+                {draft.id.trim() || t("modelForms.unnamed")}
+              </strong>
+              <span>·</span>
+              <span>{t(regionLabelKey(normalizeRegion(draft.region)))}</span>
+              <span>·</span>
+              <span>
+                {draft.authMode === "none"
+                  ? t("mcpForm.authNone")
+                  : draft.authMode === "api_key"
+                    ? t("mcp.auth.apiKey")
+                    : draft.authMode === "client_credentials"
+                      ? t("mcp.auth.m2m")
+                      : t("mcp.auth.delegated")}
+              </span>
+            </span>
+            {!canReload && <span className="block">{t("mcpForm.savedNoReload")}</span>}
+          </>
+        }
       />
     </Form>
   );

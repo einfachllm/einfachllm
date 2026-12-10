@@ -401,7 +401,7 @@ function CreateUser({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
     <Form
       valid={valid}
       onSubmit={() => create.mutate()}
-      className="mb-4 max-w-4xl overflow-hidden rounded-md border border-line bg-white"
+      className="mb-4 max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
       ariaLabel={t("users.createTitle")}
     >
       <FormHeader title={t("users.createTitle")} onClose={() => leave(onCancel)} pending={create.isPending} />

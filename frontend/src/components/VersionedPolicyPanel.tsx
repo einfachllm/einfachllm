@@ -359,7 +359,7 @@ export function VersionedPolicyPanel({
         <Form
           valid={!!newName.trim()}
           onSubmit={() => void submitCreate()}
-          className="mb-4 max-w-4xl overflow-hidden rounded-md border border-line bg-white"
+          className="mb-4 max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
           ariaLabel={t("policies.newPolicy")}
         >
           <FormHeader

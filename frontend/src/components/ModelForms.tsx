@@ -300,7 +300,7 @@ export function CatalogEntryForm({
     <Form
       valid={valid}
       onSubmit={() => save.mutate()}
-      className="max-w-4xl overflow-hidden rounded-md border border-line bg-white"
+      className="max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
       ariaLabel={title}
     >
       <FormHeader title={title} onClose={() => leave(onClose)} pending={save.isPending} />

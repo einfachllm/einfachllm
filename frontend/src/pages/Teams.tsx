@@ -550,7 +550,7 @@ function CreateTeam({
         if (errors.models) setLimitsOpen(true);
       }}
       onSubmit={() => create.mutate()}
-      className="mb-4 max-w-4xl overflow-hidden rounded-md border border-line bg-white"
+      className="mb-4 max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
       ariaLabel={t("teams.createTitle")}
     >
       <FormHeader title={t("teams.createTitle")} onClose={() => leave(onCancel)} pending={create.isPending} />
@@ -679,7 +679,7 @@ export function EditUseCase({ team, onDone }: { team: Team; onDone: () => void }
         setError(null);
         save.mutate();
       }}
-      className="mb-4 max-w-4xl overflow-hidden rounded-md border border-line bg-white"
+      className="mb-4 max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
       ariaLabel={t("teams.editUseCaseIntro", { team: team.name })}
     >
       <FormHeader title={team.name} onClose={() => leave(onDone)} pending={save.isPending} />
@@ -748,7 +748,7 @@ export function EditLimits({
         setError(null);
         save.mutate();
       }}
-      className="mb-4 max-w-4xl overflow-hidden rounded-md border border-line bg-white"
+      className="mb-4 max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
       ariaLabel={t("teams.editLimitsIntro", { team: team.name })}
     >
       <FormHeader title={team.name} onClose={() => leave(onDone)} pending={save.isPending} />
@@ -805,7 +805,7 @@ export function EditSsoGroups({ team, onDone }: { team: Team; onDone: () => void
         setError(null);
         save.mutate();
       }}
-      className="mb-4 max-w-4xl overflow-hidden rounded-md border border-line bg-white"
+      className="mb-4 max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
       ariaLabel={t("teams.editSsoIntro", { team: team.name })}
     >
       <FormHeader title={team.name} onClose={() => leave(onDone)} pending={save.isPending} />

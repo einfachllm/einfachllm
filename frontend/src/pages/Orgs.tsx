@@ -63,7 +63,7 @@ function CreateOrg({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
         setError(null);
         create.mutate();
       }}
-      className="mb-4 max-w-4xl overflow-hidden rounded-md border border-line bg-white"
+      className="mb-4 max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
       ariaLabel={t("orgs.newBtn")}
     >
       <FormHeader title={t("orgs.newBtn")} onClose={() => leave(onCancel)} pending={create.isPending} />
@@ -151,7 +151,7 @@ export function EditOrg({ org, onDone }: { org: Org; onDone: () => void }) {
         setError(null);
         save.mutate();
       }}
-      className="mb-4 max-w-4xl overflow-hidden rounded-md border border-line bg-white"
+      className="mb-4 max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
       ariaLabel={t("orgs.editIntro", { name: org.name })}
     >
       <FormHeader title={org.name} onClose={() => leave(onDone)} pending={save.isPending} />

@@ -153,18 +153,37 @@ export function Textarea({
   return <textarea className={fieldCls + "resize-y " + className} {...props} />;
 }
 
-/** A secret field. Typed secrets are masked; a `${ENV}` / `${local:…}`
- * reference is not a secret, so it stays readable while it is one. */
-export function SecretInput({ value, ...props }: InputHTMLAttributes<HTMLInputElement>) {
-  const reference = typeof value === "string" && /^\$\{[^}]*\}$/.test(value.trim());
+/** A secret field. Typed secrets are masked by default with an optional peek
+ * toggle so operators can verify pasted values before saving; a `${ENV}` /
+ * `${local:…}` reference is not a secret, so it stays readable while it is one. */
+export function SecretInput({ value, className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  const t = useT();
+  const [revealed, setRevealed] = useState(false);
+  const text = typeof value === "string" ? value : "";
+  const reference = /^\$\{[^}]*\}$/.test(text.trim());
+  const canPeek = !reference && text.length > 0 && !props.disabled;
   return (
-    <Input
-      {...props}
-      value={value}
-      type={reference ? "text" : "password"}
-      autoComplete="off"
-      spellCheck={false}
-    />
+    <div className="relative flex items-center">
+      <Input
+        {...props}
+        value={value}
+        className={(canPeek ? "pr-14 " : "") + className}
+        type={reference || revealed ? "text" : "password"}
+        autoComplete="off"
+        spellCheck={false}
+      />
+      {canPeek && (
+        <button
+          type="button"
+          aria-pressed={revealed}
+          aria-label={revealed ? t("form.hideSecret") : t("form.showSecret")}
+          onClick={() => setRevealed((v) => !v)}
+          className="absolute right-2 rounded-sm px-1.5 py-0.5 text-[11px] font-medium text-ink-60 hover:bg-hover hover:text-slate-900"
+        >
+          {revealed ? t("form.hideSecret") : t("form.showSecret")}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -615,9 +634,17 @@ export function Field({
   const errorId = shown ? `${id}-error` : undefined;
   const describedBy = errorId ?? hintId;
   let control = children;
+  let explicitFor: string | undefined;
   if (isValidElement(children) && decoratable.has(children.type)) {
     const props = children.props as Record<string, unknown>;
+    const needsExplicitLabel =
+      children.type === SecretInput ||
+      (children.type === Input && Boolean(props.unit));
+    if (needsExplicitLabel) {
+      explicitFor = typeof props.id === "string" ? props.id : `${id}-control`;
+    }
     control = cloneElement(children as ReactElement<Record<string, unknown>>, {
+      ...(explicitFor ? { id: explicitFor } : {}),
       "aria-describedby":
         [props["aria-describedby"], describedBy].filter(Boolean).join(" ") || undefined,
       "aria-invalid": shown ? true : props["aria-invalid"],
@@ -626,10 +653,22 @@ export function Field({
   }
   return (
     <div className={"min-w-0 " + className} data-invalid={error ? "" : undefined}>
-      <label className="block space-y-1">
-        <span className={"text-xs text-ink-70" + (required ? " required-mark" : "")}>{label}</span>
-        {control}
-      </label>
+      {explicitFor ? (
+        <div className="space-y-1">
+          <label
+            htmlFor={explicitFor}
+            className={"block text-xs text-ink-70" + (required ? " required-mark" : "")}
+          >
+            {label}
+          </label>
+          {control}
+        </div>
+      ) : (
+        <label className="block space-y-1">
+          <span className={"text-xs text-ink-70" + (required ? " required-mark" : "")}>{label}</span>
+          {control}
+        </label>
+      )}
       {shown ? (
         <p id={errorId} className="mt-1 text-xs text-danger">
           {shown}

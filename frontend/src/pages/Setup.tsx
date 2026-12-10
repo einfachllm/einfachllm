@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api, type CreatedKey } from "../api";
+import { api, currencySymbol, type CreatedKey } from "../api";
 import { secretStorage } from "../lib/secretStorage";
 import { ConfigWriteNotice } from "../components/ConfigWriteNotice";
 import { QueryStatus } from "../components/QueryStatus";
@@ -53,6 +53,7 @@ export function Setup() {
   // The deployment's default open regions; keep unknown separate from loaded
   // defaults so we never persist fallback regions if /admin/api/meta fails.
   const metaQuery = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity, retry: false });
+  const priceUnit = t("modelForms.priceUnit", { symbol: currencySymbol(metaQuery.data?.currency ?? "EUR") });
   const defaultRegions = metaQuery.data?.open_regions;
   const defaultsKnown = defaultRegions !== undefined;
   const providerRegion = normalizeRegion(provider?.region);
@@ -671,6 +672,7 @@ export function Setup() {
                     type="number"
                     min={0}
                     step="any"
+                    unit={priceUnit}
                     value={inputPrice}
                     disabled={busy || !!savedModel}
                     onChange={e => {
@@ -684,6 +686,7 @@ export function Setup() {
                     type="number"
                     min={0}
                     step="any"
+                    unit={priceUnit}
                     value={outputPrice}
                     disabled={busy || !!savedModel}
                     onChange={e => {

@@ -527,7 +527,7 @@ function ServerForm({
     <Form
       valid={valid}
       onSubmit={() => save.mutate()}
-      className="max-w-4xl overflow-hidden rounded-md border border-line bg-white"
+      className="max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
       ariaLabel={title}
     >
       <FormHeader title={title} onClose={() => leave(onClose)} pending={save.isPending} />
@@ -545,7 +545,7 @@ function ServerForm({
           <Input type="number" min={1} max={64} value={gpuCount} onChange={(e) => setGpuCount(e.target.value)} />
         </Field>
         <Field label={t("hardware.f.gpuMemory")} required error={errors.gpuMemory}>
-          <Input type="number" min={1} max={4096} value={gpuMemory} onChange={(e) => setGpuMemory(e.target.value)} />
+          <Input type="number" min={1} max={4096} unit={t("unit.gb")} value={gpuMemory} onChange={(e) => setGpuMemory(e.target.value)} />
         </Field>
         <Field label={t("hardware.f.notes")}>
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -626,7 +626,7 @@ function DeploymentForm({
     <Form
       valid={valid}
       onSubmit={() => save.mutate()}
-      className="max-w-4xl overflow-hidden rounded-md border border-line bg-white"
+      className="max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
       ariaLabel={title}
     >
       <FormHeader title={title} onClose={() => leave(onClose)} pending={save.isPending} />
@@ -691,6 +691,7 @@ function DeploymentForm({
             type="number"
             min={0}
             max={gpus.length * (server?.gpu_memory_gb ?? 0)}
+            unit={t("unit.gb")}
             value={memory}
             onChange={(e) => setMemory(e.target.value)}
           />

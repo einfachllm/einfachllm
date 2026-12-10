@@ -223,7 +223,7 @@ function CreateKeyForm({
     <Form
       valid={valid}
       onSubmit={() => create.mutate()}
-      className="max-w-4xl overflow-hidden rounded-md border border-line bg-white"
+      className="max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
       ariaLabel={t("keys.createTitle")}
     >
       <FormHeader
@@ -491,6 +491,33 @@ function CreateKeyForm({
         onCancel={onCancel ? () => leave(onCancel) : undefined}
         // The response holds the one-time key: saved to a private file, not printed.
         curl={() => [{ method: "POST", path: "/admin/keys", body: request(), saveAs: "einfachllm-key.json" }]}
+        status={
+          <span className="flex flex-wrap items-center gap-1.5">
+            <strong className="font-mono font-semibold text-slate-900">
+              {form.name.trim() || t("modelForms.unnamed")}
+            </strong>
+            {form.team_id && (
+              <>
+                <span>·</span>
+                <span className="font-mono">{form.team_id}</span>
+              </>
+            )}
+            <span>·</span>
+            <span>
+              {form.expires
+                ? t("keys.expiresOn", { date: form.expires })
+                : maxLifetimeDays !== null
+                  ? t("keys.expiryDefault", { days: maxLifetimeDays })
+                  : t("keys.expiryNever")}
+            </span>
+            <span>·</span>
+            <span>
+              {modelsMode === "all"
+                ? t("keys.allModels")
+                : t("scope.selected", { n: form.models.length, total: allModels.length })}
+            </span>
+          </span>
+        }
         error={
           create.isError
             ? create.error instanceof ApiError
@@ -538,6 +565,7 @@ function RotateKeyForm({
               min="0"
               max="168"
               step="1"
+              unit={t("unit.hours")}
               value={hours}
               onChange={(e) => setHours(e.target.value)}
             />
