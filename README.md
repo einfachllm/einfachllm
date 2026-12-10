@@ -119,6 +119,16 @@ Read the generated master key from the container:
 docker exec einfachllm cat /home/app/.local/share/einfachllm/master-key
 ```
 
+To build the standalone image from local source instead of pulling from GHCR:
+
+```bash
+docker build -f docker/Dockerfile -t einfachllm .
+docker run -d --name einfachllm -p 127.0.0.1:8000:8000 \
+  -v einfachllm-data:/home/app \
+  -e EINFACHLLM_CONFIG_DIR= \
+  einfachllm einfachllm serve --host 0.0.0.0 --port 8000 --no-browser
+```
+
 ### 3. Docker Compose (local build + Postgres + load balancer)
 
 Clone the repository and build/start the stack locally — no files to copy:

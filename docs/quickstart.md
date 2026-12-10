@@ -99,6 +99,16 @@ docker run -d --name einfachllm -p 127.0.0.1:8000:8000 \
 own config and generated `master-key` inside `/home/app`. To set your own master
 key instead of generating one, pass `-e EINFACHLLM_MASTER_KEY="$(head -c 32 /dev/urandom | base64)"`.
 
+To build the image from a local checkout instead of pulling from GHCR:
+
+```bash
+docker build -f docker/Dockerfile -t einfachllm .
+docker run -d --name einfachllm -p 127.0.0.1:8000:8000 \
+  -v einfachllm-data:/home/app \
+  -e EINFACHLLM_CONFIG_DIR= \
+  einfachllm einfachllm serve --host 0.0.0.0 --port 8000 --no-browser
+```
+
 ### Option C: Docker Compose (recommended for teams, Postgres)
 
 Clone the repository — `docker-compose.yml` works out of the box without copying
