@@ -112,6 +112,7 @@ pub fn table() -> Vec<Route> {
         route!("/v1/rerank", Access::ApiKey, post => proxy::rerank),
         route!("/v1/responses", Access::ApiKey, post => proxy::responses),
         route!("/v1/audio/transcriptions", Access::ApiKey, post => proxy::transcriptions),
+        route!("/v1/audio/speech", Access::ApiKey, post => proxy::speech),
         route!("/v1/images/generations", Access::ApiKey, post => proxy::images),
         route!("/v1/messages", Access::ApiKey, post => messages::messages),
         route!("/v1/messages/count_tokens", Access::ApiKey, post => messages::count_tokens),

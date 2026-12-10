@@ -958,9 +958,11 @@ fn audit_prompt(payload: &serde_json::Value, endpoint: Endpoint) -> Option<Strin
         // The feature endpoints carry no prompt to retain: embeddings and
         // rerank have no `messages`, and the audio/image passthroughs carry
         // an opaque `file`/`prompt`/`image` that is not audit content.
-        Endpoint::Embeddings | Endpoint::Rerank | Endpoint::Transcriptions | Endpoint::Images => {
-            return None
-        }
+        Endpoint::Embeddings
+        | Endpoint::Rerank
+        | Endpoint::Transcriptions
+        | Endpoint::Speech
+        | Endpoint::Images => return None,
     };
     payload
         .get(field)
@@ -2201,11 +2203,16 @@ async fn dispatch_target<'a>(
             // Committed: health settles when the relayed stream finishes.
             return Attempt::Picked(Picked::Streaming(target, resp));
         }
+        let default_content_type = if endpoint == Endpoint::Speech {
+            "application/octet-stream"
+        } else {
+            "application/json"
+        };
         let content_type = resp
             .headers()
             .get(header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
-            .unwrap_or("application/json")
+            .unwrap_or(default_content_type)
             .to_owned();
         match read_bounded(resp, state.max_response_bytes).await {
             Ok(bytes) => {
@@ -2878,6 +2885,13 @@ pub enum Endpoint {
     /// transcription object. The body carries `model` and `file` (plus any
     /// upstream parameters) and is forwarded as sent, the same way chat is.
     Transcriptions,
+    /// `POST /v1/audio/speech`: the text-to-speech passthrough. The gateway
+    /// does not synthesise audio — it forwards the request to an upstream that
+    /// does (OpenAI `/v1/audio/speech`) and relays the resulting audio bytes
+    /// with the upstream's `Content-Type`. The body requires `model` and
+    /// `input` (plus any upstream parameters such as `voice`,
+    /// `response_format`, `speed`, `instructions`) and is forwarded as sent.
+    Speech,
     /// `POST /v1/images/generations`: the image-generation passthrough. The
     /// gateway does not generate images — it forwards the request to an
     /// upstream that does, which answers with an OpenAI
@@ -2901,6 +2915,7 @@ impl Endpoint {
             Endpoint::Rerank => "/v1/rerank",
             Endpoint::Responses => "/v1/responses",
             Endpoint::Transcriptions => "/v1/audio/transcriptions",
+            Endpoint::Speech => "/v1/audio/speech",
             Endpoint::Images => "/v1/images/generations",
             Endpoint::Messages => "/v1/messages",
         }
@@ -2926,6 +2941,7 @@ impl Endpoint {
             Endpoint::Embeddings => Some("embeddings"),
             Endpoint::Rerank => Some("rerank"),
             Endpoint::Transcriptions => Some("transcriptions"),
+            Endpoint::Speech => Some("speech"),
             Endpoint::Images => Some("images"),
         }
     }
@@ -2970,6 +2986,13 @@ impl Endpoint {
                 None | Some(serde_json::Value::Null) => Some(missing("file")),
                 Some(serde_json::Value::String(s)) if s.is_empty() => Some(missing("file")),
                 _ => None,
+            },
+            // The text-to-speech passthrough's own field is `input` (the text
+            // to synthesise): absent, null, non-string or empty means there is
+            // nothing to speak, answered 400 before any budget check.
+            Endpoint::Speech => match payload.get("input") {
+                Some(serde_json::Value::String(s)) if !s.is_empty() => None,
+                _ => Some(missing("input")),
             },
             // The image-generation passthrough's own field is `prompt`: a
             // description of what to draw, answered 400 like every other
@@ -3337,9 +3360,11 @@ async fn precheck(
     // estimate is the prompt alone, or a request that reported no usage would
     // be charged a completion ceiling it could never have produced.
     let tpm_estimate = match endpoint {
-        Endpoint::Embeddings | Endpoint::Rerank | Endpoint::Transcriptions | Endpoint::Images => {
-            tpm_reserve
-        }
+        Endpoint::Embeddings
+        | Endpoint::Rerank
+        | Endpoint::Transcriptions
+        | Endpoint::Speech
+        | Endpoint::Images => tpm_reserve,
         Endpoint::Chat | Endpoint::Responses | Endpoint::Messages => tpm_reserve.saturating_add(
             routing::completion_estimate(&payload, config.tpm_default_max_completion_tokens) as i64,
         ),
@@ -3650,9 +3675,11 @@ fn request_tool_results(payload: &serde_json::Value, endpoint: Endpoint) -> Vec<
         Endpoint::Chat => Wire::Chat,
         Endpoint::Messages => Wire::Messages,
         Endpoint::Responses => Wire::Responses,
-        Endpoint::Embeddings | Endpoint::Rerank | Endpoint::Transcriptions | Endpoint::Images => {
-            return Vec::new()
-        }
+        Endpoint::Embeddings
+        | Endpoint::Rerank
+        | Endpoint::Transcriptions
+        | Endpoint::Speech
+        | Endpoint::Images => return Vec::new(),
     };
     einfachllm_core::tool_outcomes::trailing_results(payload, wire)
 }
@@ -5016,11 +5043,11 @@ fn meter_feature_usage(
     (usage.tokens_in, usage.tokens_out, usage.cached_tokens)
 }
 
-/// `POST /v1/embeddings`, `POST /v1/rerank`, `POST /v1/audio/transcriptions`
-/// and `POST /v1/images/generations`: the shared pipeline, then a
-/// buffered-only dispatch loop over the OpenAI-protocol candidates. Falls
-/// back across targets on transient failures; a terminal upstream 4xx is
-/// rewrapped, never relayed raw.
+/// `POST /v1/embeddings`, `POST /v1/rerank`, `POST /v1/audio/transcriptions`,
+/// `POST /v1/audio/speech` and `POST /v1/images/generations`: the shared
+/// pipeline, then a buffered-only dispatch loop over the OpenAI-protocol
+/// candidates. Falls back across targets on transient failures; a terminal
+/// upstream 4xx is rewrapped, never relayed raw.
 async fn feature_endpoint(
     State(state): State<Arc<AppState>>,
     peer: SocketAddr,
@@ -5156,6 +5183,23 @@ pub async fn transcriptions(
     body: Body,
 ) -> Response {
     feature_endpoint(State(state), peer, headers, body, Endpoint::Transcriptions).await
+}
+
+/// `POST /v1/audio/speech`: the text-to-speech passthrough. The gateway does
+/// not synthesise speech — it routes the request to an upstream that does
+/// (OpenAI `/v1/audio/speech`) and relays the resulting audio bytes with the
+/// upstream's `Content-Type`. The body requires `input` (the text to speak)
+/// and `model`; the remaining body (`voice`, `response_format`, `speed`,
+/// `instructions`, etc.) is forwarded as sent, `model` substituted. Only
+/// OpenAI-protocol targets whose `capabilities` include `speech` (or that
+/// declare none) are eligible.
+pub async fn speech(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    feature_endpoint(State(state), peer, headers, body, Endpoint::Speech).await
 }
 
 /// `POST /v1/images/generations`: the image-generation passthrough. The
@@ -7359,6 +7403,65 @@ pub(crate) mod tests {
         assert_eq!(tokens, (0, 0, 0));
         assert!(!event.estimated);
         assert_eq!(event.cost, 0.0);
+
+        // Speech returns raw binary audio (non-UTF-8 MP3 frame header): no JSON
+        // usage is present, so it falls back to the input-only token estimate.
+        let mut event = ctx.event(Some(&target), "success", None, false);
+        let mp3_bytes: &[u8] = &[0xff, 0xfb, 0x90, 0x00, 0xde, 0xad, 0xbe, 0xef];
+        let tokens = meter_feature_usage(&mut event, &target, Endpoint::Speech, mp3_bytes, 0, 12);
+        assert_eq!(tokens, (12, 0, 0));
+        assert!(event.estimated);
+        assert_eq!(event.tokens_out, 0);
+        assert!((event.cost - 12.0 / 1e6 * 3.0).abs() < 1e-12);
+    }
+
+    #[tokio::test]
+    async fn speech_validate_and_binary_passthrough() {
+        assert!(Endpoint::Speech
+            .validate_fields(&serde_json::json!({"model": "tts-1", "input": "hello"}))
+            .is_none());
+        assert_eq!(
+            Endpoint::Speech
+                .validate_fields(&serde_json::json!({"model": "tts-1"}))
+                .map(|(s, _)| s),
+            Some(400)
+        );
+        assert_eq!(
+            Endpoint::Speech
+                .validate_fields(&serde_json::json!({"model": "tts-1", "input": ""}))
+                .map(|(s, _)| s),
+            Some(400)
+        );
+        assert_eq!(
+            Endpoint::Speech
+                .validate_fields(&serde_json::json!({"model": "tts-1", "input": 123}))
+                .map(|(s, _)| s),
+            Some(400)
+        );
+
+        let target: Target =
+            serde_json::from_str(&einfachllm_core::config::testutil::target("p", "eu", ""))
+                .expect("target");
+        let raw_audio: Vec<u8> = vec![0xff, 0xfb, 0x90, 0x00, 0x01, 0x02, 0xfe, 0xff];
+        let resp = passthrough(
+            StatusCode::OK,
+            "audio/mpeg",
+            "req-speech",
+            &target,
+            None,
+            Body::from(raw_audio.clone()),
+        );
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("audio/mpeg")
+        );
+        let body = axum::body::to_bytes(resp.into_body(), 1024)
+            .await
+            .expect("bytes");
+        assert_eq!(body.as_ref(), raw_audio.as_slice());
     }
 
     /// `costed_default`: the deployment default names a policy carrying a

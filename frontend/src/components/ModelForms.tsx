@@ -36,6 +36,7 @@ const CAPABILITIES = [
   "embeddings",
   "rerank",
   "transcriptions",
+  "speech",
   "images",
   "responses",
 ] as const;

@@ -999,6 +999,7 @@ export const en = {
   "modelForms.cap.embeddings": "Serves /v1/embeddings.",
   "modelForms.cap.rerank": "Serves /v1/rerank.",
   "modelForms.cap.transcriptions": "Serves /v1/audio/transcriptions.",
+  "modelForms.cap.speech": "Serves /v1/audio/speech.",
   "modelForms.cap.images": "Serves /v1/images/generations.",
   "modelForms.cap.responses": "OpenAI-protocol providers only: serve /v1/responses natively instead of through the chat translation.",
   "chooseModels.button": "Choose models",
