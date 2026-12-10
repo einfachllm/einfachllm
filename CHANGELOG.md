@@ -37,6 +37,17 @@ under **Changed** with a migration note.
   providers, MCP servers and agents stop serving until you set their real
   region. A SaaS guardrail step (`lakera`) without a `region` never runs.
 
+### Fixed
+- Inbound connections that never finish a request are closed. The server
+  left hyper's HTTP/1 header-read timeout unarmed, so a client that connected
+  and sent nothing, trickled its request head, stalled inside the HTTP/2
+  preface or parked an idle keep-alive connection held a socket and a task
+  until the kernel dropped the peer. Each of these is now closed after 75 s
+  (`DP_HEADER_READ_TIMEOUT_SECS`); a request whose head has arrived (a slow
+  handler, an upload, an `/mcp` SSE stream) is not affected. Behind a reverse
+  proxy whose upstream keep-alive idle timeout is 75 s or longer (Caddy,
+  Google Cloud load balancers, Envoy), raise the variable above it.
+
 ## [0.4.0] - 2026-12-05
 
 ### Added
