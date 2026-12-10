@@ -489,7 +489,8 @@ function CreateKeyForm({
         pendingLabel={t("keys.creating")}
         pending={create.isPending}
         onCancel={onCancel ? () => leave(onCancel) : undefined}
-        curl={() => [{ method: "POST", path: "/admin/keys", body: request() }]}
+        // The response holds the one-time key: saved to a private file, not printed.
+        curl={() => [{ method: "POST", path: "/admin/keys", body: request(), saveAs: "einfachllm-key.json" }]}
         error={
           create.isError
             ? create.error instanceof ApiError

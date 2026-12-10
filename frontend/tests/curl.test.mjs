@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { metadataSpecs, secretVar, secretVarName, toCurl } from "../src/lib/curl.ts";
@@ -15,12 +15,13 @@ import { metadataSpecs, secretVar, secretVarName, toCurl } from "../src/lib/curl
 // --fail-with-body; without it an HTTP error still exits 0.
 const FAKE_CURL = `
 curl() {
-  local method="" url="" data="" fail=""
+  local method="" url="" data="" fail="" out=""
   while [ $# -gt 0 ]; do
     case "$1" in
       -X) method="$2"; shift 2 ;;
       -d) data="$2"; shift 2 ;;
       -H) shift 2 ;;
+      -o) out="$2"; shift 2 ;;
       --fail-with-body) fail=1; shift ;;
       -sS) shift ;;
       *) url="$1"; shift ;;
@@ -28,23 +29,29 @@ curl() {
   done
   local path="\${url#$EINFACHLLM_URL}"
   printf '%s\\t%s\\t%s\\0' "$method" "$path" "$data" >> "$LOG"
+  # The response, as curl writes it: to -o's file, else to standard output.
+  if [ -n "$out" ]; then printf '{"key":"sk-minted"}' > "$out"; else printf '{"key":"sk-minted"}'; fi
   [ "$path" = "$FAIL_PATH" ] && [ -n "$fail" ] && return 22
   return 0
 }
 `;
 
-function run(command, env = {}) {
+function run(command, env = {}, inspect = () => {}) {
   const dir = mkdtempSync(join(tmpdir(), "curl-test-"));
   const log = join(dir, "calls.log");
   let status = 0;
+  let stdout = "";
   try {
-    execFileSync("bash", ["-c", `${FAKE_CURL}\n${command}`], {
+    stdout = execFileSync("bash", ["-c", `umask 022\n${FAKE_CURL}\n${command}`], {
+      cwd: dir,
       env: { PATH: process.env.PATH, EINFACHLLM_URL: "http://gw", EINFACHLLM_ADMIN_TOKEN: "t", LOG: log, ...env },
       stdio: "pipe",
+      encoding: "utf8",
     });
   } catch (error) {
     status = error.status;
   }
+  inspect(dir);
   let raw = "";
   try {
     raw = readFileSync(log, "utf8");
@@ -59,7 +66,7 @@ function run(command, env = {}) {
       const [method, path, data] = record.split("\t");
       return { call: `${method} ${path}`, body: data ? JSON.parse(data) : undefined };
     });
-  return { status, calls };
+  return { status, calls, stdout };
 }
 
 test("a secret is filled in at run time as a JSON string, quotes and backslashes included", () => {
@@ -119,4 +126,20 @@ test("a credential field holds a reference by the server's rule, anything else i
   for (const bad of ["sk-live-123", "${}", "${a{b}}", "${#field}", "${vault:kv/app#}", "x${KEY}", "${KEY}x"]) {
     assert.ok(!isSecretReference(bad), bad);
   }
+});
+
+test("a minted key goes to a file only its owner can read, never to standard output", () => {
+  const command = toCurl([{ method: "POST", path: "/admin/keys", body: { name: "ci" }, saveAs: "einfachllm-key.json" }]);
+  let mode = 0;
+  let saved = "";
+  const { status, stdout, calls } = run(command, {}, (dir) => {
+    const file = join(dir, "einfachllm-key.json");
+    mode = statSync(file).mode & 0o777;
+    saved = readFileSync(file, "utf8");
+  });
+  assert.equal(status, 0);
+  assert.equal(calls[0].call, "POST /admin/keys");
+  assert.equal(stdout, "", "the key is not printed");
+  assert.equal(saved, '{"key":"sk-minted"}');
+  assert.equal(mode, 0o600);
 });
