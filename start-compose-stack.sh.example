@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Start the local stack — requires live compose files copied from .example templates.
-# Copy each *.yml.example you use to its live name first (live names are gitignored).
+# Start the local stack — uses docker-compose.yml plus live overlay files
+# copied from the *.yml.example templates (live overlay names are gitignored).
 # Extra args passed to `docker compose up`.
 #
 #   ./start-compose-stack.sh              # start, then follow the logs (Ctrl-C stops following)

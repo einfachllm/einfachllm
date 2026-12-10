@@ -91,21 +91,34 @@ Run the published image with a named volume for SQLite, config, and secrets:
 docker run -d --name einfachllm -p 127.0.0.1:8000:8000 \
   -v einfachllm-data:/home/app \
   -e EINFACHLLM_CONFIG_DIR= \
-  --entrypoint einfachllm ghcr.io/einfachllm/einfachllm:latest \
-  serve --host 0.0.0.0 --port 8000 --no-browser
+  ghcr.io/einfachllm/einfachllm:latest \
+  einfachllm serve --host 0.0.0.0 --port 8000 --no-browser
 ```
 
 `EINFACHLLM_CONFIG_DIR=` clears the image's sample config so `serve` stores its
 own config and generated `master-key` inside `/home/app`. To set your own master
 key instead of generating one, pass `-e EINFACHLLM_MASTER_KEY="$(head -c 32 /dev/urandom | base64)"`.
 
+To build the image from a local checkout instead of pulling from GHCR:
+
+```bash
+docker build -f docker/Dockerfile -t einfachllm .
+docker run -d --name einfachllm -p 127.0.0.1:8000:8000 \
+  -v einfachllm-data:/home/app \
+  -e EINFACHLLM_CONFIG_DIR= \
+  einfachllm einfachllm serve --host 0.0.0.0 --port 8000 --no-browser
+```
+
 ### Option C: Docker Compose (recommended for teams, Postgres)
+
+Clone the repository — `docker-compose.yml` works out of the box without copying
+files (put personal overrides in a gitignored `docker-compose.override.yml`, or
+set `EINFACHLLM_CONFIG_FILE=./config/einfachllm.yaml` in `.env` if you want to
+seed from a custom copy):
 
 ```bash
 git clone https://github.com/einfachllm/einfachllm.git
 cd einfachllm
-cp config/einfachllm.yaml.example config/einfachllm.yaml
-cp docker-compose.yml.example docker-compose.yml
 ```
 
 Create a `.env` file next to `docker-compose.yml` with a strong master key (at
@@ -117,7 +130,7 @@ EINFACHLLM_MASTER_KEY=<output of: head -c 32 /dev/urandom | base64>
 # OPENAI_API_KEY=sk-...
 ```
 
-Start the stack (Postgres 16 + gateway + nginx load balancer on `:8000`):
+Start the stack (Postgres 16 + locally built gateway + nginx load balancer on `:8000`):
 
 ```bash
 docker compose up --build
