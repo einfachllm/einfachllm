@@ -631,6 +631,7 @@ mod tests {
             delegation_team_id: Some("support".to_owned()),
             expires_at: chrono::Utc::now(),
             caller_keys: vec!["key-a".to_owned()],
+            session_id: None,
         });
         let mut event =
             einfachllm_core::metering::UsageEvent::tool_call(&principal, "srv", "srv__search", 0.0);

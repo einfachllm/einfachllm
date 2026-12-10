@@ -173,7 +173,24 @@ pub struct Prices {
 /// usage block can never produce a negative cost — a negative
 /// `usage_logs.cost` row subtracts from the windowed budget sums in
 /// `limits::cost` and reopens a window other requests had closed.
-pub fn compute_cost(prices: Prices, usage: ParsedUsage) -> f64 {
+/// Per-token-class cost breakdown computed from a row's stored price receipt.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct CostBreakdown {
+    pub input: f64,
+    pub cache_read: f64,
+    pub cache_write: f64,
+    pub output: f64,
+    pub reasoning: f64,
+}
+
+impl CostBreakdown {
+    pub fn total(&self) -> f64 {
+        self.input + self.cache_read + self.cache_write + self.output + self.reasoning
+    }
+}
+
+/// Exact per-token-class breakdown matching [`compute_cost`].
+pub fn compute_cost_breakdown(prices: Prices, usage: ParsedUsage) -> CostBreakdown {
     let usage = usage.floored();
     let in_price = prices.input.unwrap_or(0.0);
     let out_price = prices.output.unwrap_or(0.0);
@@ -185,11 +202,17 @@ pub fn compute_cost(prices: Prices, usage: ParsedUsage) -> f64 {
     let cached_price = prices.cached_input.unwrap_or(in_price * prices.cache_ratio);
     let cache_write_price = prices.cache_write.unwrap_or(in_price);
     let reasoning_price = prices.reasoning_output.unwrap_or(out_price);
-    billable_in / 1e6 * in_price
-        + cached / 1e6 * cached_price
-        + cache_write / 1e6 * cache_write_price
-        + billable_out / 1e6 * out_price
-        + reasoning / 1e6 * reasoning_price
+    CostBreakdown {
+        input: billable_in / 1e6 * in_price,
+        cache_read: cached / 1e6 * cached_price,
+        cache_write: cache_write / 1e6 * cache_write_price,
+        output: billable_out / 1e6 * out_price,
+        reasoning: reasoning / 1e6 * reasoning_price,
+    }
+}
+
+pub fn compute_cost(prices: Prices, usage: ParsedUsage) -> f64 {
+    compute_cost_breakdown(prices, usage).total()
 }
 
 /// A token count as `i64`: an integer, a float (truncated toward zero), a
@@ -452,6 +475,8 @@ pub struct PendingSpend {
     member: HashMap<(String, String), f64>,
     model: HashMap<String, f64>,
     provider: HashMap<String, f64>,
+    /// Per `(key_id, session_id)` — the per-session money ceiling's predicate.
+    session: HashMap<(String, String), f64>,
 }
 
 enum MeterMsg {
@@ -615,6 +640,15 @@ impl Meter {
 /// its org and — on `/v1` — the model. What a hold is placed against, and
 /// the scopes a budget reading is built from.
 pub fn caller_scopes(p: &Principal, model: &str) -> Vec<BudgetScope> {
+    caller_scopes_with_session(p, model, None)
+}
+
+/// Caller scopes including the per-session scope when a session tag is present.
+pub fn caller_scopes_with_session(
+    p: &Principal,
+    model: &str,
+    session_id: Option<&str>,
+) -> Vec<BudgetScope> {
     let mut scopes = vec![
         BudgetScope::Member {
             user: p.user_id.clone(),
@@ -627,6 +661,12 @@ pub fn caller_scopes(p: &Principal, model: &str) -> Vec<BudgetScope> {
     }
     if !model.is_empty() {
         scopes.push(BudgetScope::Model(model.to_owned()));
+    }
+    if let Some(sid) = session_id.filter(|s| !s.is_empty()) {
+        scopes.push(BudgetScope::Session {
+            key_id: p.key_id.clone(),
+            session_id: sid.to_owned(),
+        });
     }
     scopes
 }
@@ -645,7 +685,35 @@ impl Meter {
             BudgetScope::Org(id) => get(&pending.org, id),
             BudgetScope::Model(name) => get(&pending.model, name),
             BudgetScope::Provider(id) => get(&pending.provider, id),
+            BudgetScope::Session { key_id, session_id } => pending
+                .session
+                .get(&(key_id.clone(), session_id.clone()))
+                .copied()
+                .unwrap_or(0.0),
         }
+    }
+
+    /// Pending (charged, unflushed) cost for one scope, excluding in-flight
+    /// holds — used for exact live session cost headers after settlement.
+    pub fn pending_spend(&self, scope: &BudgetScope) -> f64 {
+        let pending = self.pending.lock().expect("pending lock");
+        Self::pending_for(&pending, scope)
+    }
+
+    /// Reconciled cumulative spend for one scope (DB/cache reading + unflushed
+    /// local deltas, excluding in-flight holds) under the `pending` lock so a
+    /// concurrent flush cannot double-count or miss a batch.
+    pub fn reconciled_scope_spend(
+        &self,
+        scope_reading: &crate::limits::cost::ScopeReading,
+        window: &crate::limits::cost::WindowReading,
+    ) -> f64 {
+        let pending = self.pending.lock().expect("pending lock");
+        let persisted = match self.spend_cache.get() {
+            Some(cache) => cache.reconciled_spent(scope_reading, window).unwrap_or(0.0),
+            None => window.spent.unwrap_or(0.0),
+        };
+        persisted + Self::pending_for(&pending, &scope_reading.scope)
     }
 
     /// What this process adds to a scope's persisted spend: charged but not
@@ -920,6 +988,12 @@ impl Meter {
             if let Some(provider) = &event.provider_id {
                 *pending.provider.entry(provider.clone()).or_default() += event.cost;
             }
+            if let Some(session_id) = event.session_id.as_deref().filter(|s| !s.is_empty()) {
+                *pending
+                    .session
+                    .entry((event.key_id.clone(), session_id.to_owned()))
+                    .or_default() += event.cost;
+            }
         }
         // Bounded: when the flusher cannot keep up (a DB stall under load)
         // the queue must not grow until the process is OOM-killed. A full
@@ -1013,6 +1087,7 @@ impl Meter {
         let mut member_totals: HashMap<(&str, &str), f64> = HashMap::new();
         let mut model_totals: HashMap<&str, f64> = HashMap::new();
         let mut provider_totals: HashMap<&str, f64> = HashMap::new();
+        let mut session_totals: HashMap<(&str, &str), f64> = HashMap::new();
         for event in events.iter().filter(|e| e.cost > 0.0) {
             *key_totals.entry(event.key_id.as_str()).or_default() += event.cost;
             *team_totals.entry(event.team_id.as_str()).or_default() += event.cost;
@@ -1027,6 +1102,11 @@ impl Meter {
             }
             if let Some(provider) = &event.provider_id {
                 *provider_totals.entry(provider.as_str()).or_default() += event.cost;
+            }
+            if let Some(session_id) = event.session_id.as_deref().filter(|s| !s.is_empty()) {
+                *session_totals
+                    .entry((event.key_id.as_str(), session_id))
+                    .or_default() += event.cost;
             }
         }
 
@@ -1070,6 +1150,15 @@ impl Meter {
         }
         for (id, cost) in provider_totals {
             sub(&mut pending.provider, id, cost);
+        }
+        for ((key_id, session_id), cost) in session_totals {
+            let session_key = (key_id.to_owned(), session_id.to_owned());
+            if let Some(v) = pending.session.get_mut(&session_key) {
+                *v -= cost;
+                if *v <= 1e-12 {
+                    pending.session.remove(&session_key);
+                }
+            }
         }
     }
 }
@@ -1327,6 +1416,16 @@ async fn after_commit(meter: &Meter, events: &[UsageEvent], flush_meta: Option<(
             if let Some(provider) = event.provider_id.as_deref().filter(|p| !p.is_empty()) {
                 push_delta(
                     BudgetScope::Provider(provider.to_owned()),
+                    event.ts,
+                    event.cost,
+                );
+            }
+            if let Some(session_id) = event.session_id.as_deref().filter(|s| !s.is_empty()) {
+                push_delta(
+                    BudgetScope::Session {
+                        key_id: event.key_id.clone(),
+                        session_id: session_id.to_owned(),
+                    },
                     event.ts,
                     event.cost,
                 );
@@ -2655,6 +2754,32 @@ mod tests {
     }
 
     #[test]
+    fn compute_cost_breakdown_splits_all_five_token_classes_and_sums_to_compute_cost() {
+        let prices = Prices {
+            input: Some(3.0),
+            output: Some(15.0),
+            cache_ratio: 0.1,
+            cached_input: Some(0.3),
+            cache_write: Some(3.75),
+            reasoning_output: Some(20.0),
+        };
+        let usage = ParsedUsage {
+            tokens_in: 1_000_000,
+            tokens_out: 500_000,
+            cached_tokens: 200_000,
+            cache_write_tokens: 100_000,
+            reasoning_tokens: 100_000,
+        };
+        let b = compute_cost_breakdown(prices, usage);
+        assert!((b.input - 2.1).abs() < 1e-12); // 700k * $3/1M
+        assert!((b.cache_read - 0.06).abs() < 1e-12); // 200k * $0.30/1M
+        assert!((b.cache_write - 0.375).abs() < 1e-12); // 100k * $3.75/1M
+        assert!((b.output - 6.0).abs() < 1e-12); // 400k * $15/1M
+        assert!((b.reasoning - 2.0).abs() < 1e-12); // 100k * $20/1M
+        assert!((b.total() - compute_cost(prices, usage)).abs() < 1e-12);
+    }
+
+    #[test]
     fn float_and_string_token_counts_truncate_to_int() {
         // int(float) truncates toward zero; numeric strings parse; a string
         // that is not an integer ("12.5") is 0. Without this,
@@ -2744,6 +2869,64 @@ mod tests {
         for scope in &scopes {
             assert_eq!(meter.local_spend(scope), 0.0, "{scope:?}");
         }
+    }
+
+    #[test]
+    fn session_scope_tracks_pending_holds_and_isolates_by_key() {
+        let meter = Meter::detached();
+        let p = budgeted();
+        let mut event = UsageEvent::tool_call(&p, "prov", "tool", 0.75);
+        event.session_id = Some("ses-1".into());
+        meter.record(event.clone());
+
+        let mine = BudgetScope::Session {
+            key_id: p.key_id.clone(),
+            session_id: "ses-1".into(),
+        };
+        let other_key = BudgetScope::Session {
+            key_id: "other-key".into(),
+            session_id: "ses-1".into(),
+        };
+        let other_ses = BudgetScope::Session {
+            key_id: p.key_id.clone(),
+            session_id: "ses-2".into(),
+        };
+        assert_eq!(meter.pending_spend(&mine), 0.75);
+        assert_eq!(meter.local_spend(&mine), 0.75);
+        assert_eq!(meter.local_spend(&other_key), 0.0);
+        assert_eq!(meter.local_spend(&other_ses), 0.0);
+
+        // Session budget reading of 1.0: 0.75 pending passes first hold of 0.5,
+        // and the second concurrent request is refused under the holds lock.
+        let ses_reading = BudgetReading {
+            scopes: vec![crate::limits::cost::ScopeReading {
+                scope: mine.clone(),
+                windows: vec![crate::limits::cost::WindowReading {
+                    window: crate::limits::cost::Window {
+                        limit: 1.0,
+                        period: crate::limits::cost::Period::Session,
+                    },
+                    spent: Some(0.0),
+                    commit_seq: 0,
+                    ambiguous_flush_id: None,
+                }],
+                read_at: chrono::DateTime::UNIX_EPOCH,
+            }],
+        };
+        let scopes = caller_scopes_with_session(&p, "", Some("ses-1"));
+        let hold = meter
+            .reserve(&p.key_id, scopes.clone(), &ses_reading, 0.5, 60.0)
+            .unwrap();
+        assert!(hold.is_some());
+        let denied = meter
+            .reserve(&p.key_id, scopes, &ses_reading, 0.5, 60.0)
+            .err()
+            .expect("second concurrent request must be refused");
+        assert_eq!(denied.scope, "session");
+        drop(hold);
+
+        meter.forget(&[event]);
+        assert_eq!(meter.pending_spend(&mine), 0.0);
     }
 
     /// Counts what a span sink is handed.
