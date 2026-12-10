@@ -10,10 +10,10 @@ import {
   type ArgRuleDraft,
 } from "../lib/argRules";
 import { McpArgRulesEditor } from "./McpArgRulesEditor";
-import { Field, FormSection, Input, SecretInput, Select, Tag } from "./ui";
+import { Field, FormSection, Input, SecretInput, Select } from "./ui";
 import { Form, FormActions, FormHeader, isDirty, metadataSpecs, secretVar, useUnsavedGuard } from "./form";
 import { useT } from "../lib/i18n";
-import { normalizeRegion } from "../lib/regions";
+import { normalizeRegion, regionLabelKey } from "../lib/regions";
 import { RegionNotice, RegionSelect } from "./RegionPicker";
 import { publish, writeErrorMessage } from "../lib/publish";
 import { MCP_TEMPLATES, type McpTemplate } from "../lib/mcpTemplates";
@@ -304,7 +304,7 @@ export function McpServerForm({
         if (!rulesValid) setShowAdvanced(true);
       }}
       onSubmit={() => save.mutate()}
-      className="overflow-hidden rounded-md border border-line bg-white"
+      className="max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
       ariaLabel={title}
     >
       <FormHeader title={title} onClose={() => leave(onClose)} pending={save.isPending} />
@@ -494,93 +494,80 @@ export function McpServerForm({
         <RegionNotice region={draft.region} />
       </FormSection>
 
-      <section className="border-b border-line-soft">
-        <button
-          type="button"
-          aria-expanded={showAdvanced}
-          onClick={() => setShowAdvanced((v) => !v)}
-          className="flex w-full items-center justify-between gap-3 p-4 text-left hover:bg-hover-soft"
-        >
-          <span className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-slate-900">{t("mcpForm.advanced")}</span>
-            <Tag>{t("form.optional")}</Tag>
-            <span className="truncate text-xs text-ink-60">
-              {t("mcpForm.advancedSummary", {
-                newTools: t(`mcpForm.newTools.${draft.new_tools}`),
-                pricing: pricingSummary,
-                rules: draft.arg_rules.length,
-              })}
-            </span>
-          </span>
-          <span aria-hidden="true" className={"text-xs text-ink-60 transition-transform " + (showAdvanced ? "rotate-180" : "")}>
-            ▾
-          </span>
-        </button>
-
-        {showAdvanced && (
-          <div className="space-y-4 px-4 pb-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label={t("mcpForm.newTools")}>
-                <Select
-                  value={draft.new_tools}
-                  onChange={(e) => set({ new_tools: e.target.value as McpDraft["new_tools"] })}
-                >
-                  <option value="allow">{t("mcpForm.newTools.allow")}</option>
-                  <option value="pending">{t("mcpForm.newTools.pending")}</option>
-                </Select>
-              </Field>
-              <Field label={t("mcpForm.onToolChange")}>
-                <Select
-                  value={draft.on_tool_change}
-                  onChange={(e) =>
-                    set({ on_tool_change: e.target.value as McpDraft["on_tool_change"] })
-                  }
-                >
-                  <option value="keep">{t("mcpForm.onToolChange.keep")}</option>
-                  <option value="pending">{t("mcpForm.onToolChange.pending")}</option>
-                </Select>
-              </Field>
-              <Field label={t("mcpForm.price")}>
-                <Input
-                  type="number"
-                  min={0}
-                  step="0.001"
-                  value={draft.tool_call_price}
-                  onChange={(e) => set({ tool_call_price: e.target.value })}
-                  placeholder={t("mcp.free")}
-                />
-              </Field>
-              <div>
-                <LimitPicker
-                  label={t("modelForms.limitPolicy")}
-                  noneLabel={t("teams.policyNone")}
-                  value={draft.limit_policy}
-                  onChange={(v) => set({ limit_policy: v })}
-                />
-                <p className="mt-1 text-xs text-ink-60">{t("mcpForm.limitPolicyHint")}</p>
-              </div>
-            </div>
-            {!editing && <p className="text-xs text-ink-60">{t("mcpForm.catalogHint")}</p>}
-
-            <McpArgRulesEditor
-              serverId={editing ? draft.id.trim() : null}
-              rules={draft.arg_rules}
-              onChange={(arg_rules) => set({ arg_rules })}
-              disabled={false}
-            />
-
-            <div className="border-t border-line-soft pt-3">
-              <Field label={t("mcpForm.allowedTools")} hint={t("mcpForm.allowedToolsHint")}>
-                <Input
-                  value={draft.allowed_tools}
-                  onChange={(e) => set({ allowed_tools: e.target.value })}
-                  placeholder={t("mcpForm.allowedToolsPlaceholder")}
-                />
-              </Field>
+      <FormSection
+        title={t("mcpForm.advanced")}
+        optional
+        collapsible
+        open={showAdvanced}
+        onOpenChange={setShowAdvanced}
+        summary={t("mcpForm.advancedSummary", {
+          newTools: t(`mcpForm.newTools.${draft.new_tools}`),
+          pricing: pricingSummary,
+          rules: draft.arg_rules.length,
+        })}
+      >
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={t("mcpForm.newTools")}>
+              <Select
+                value={draft.new_tools}
+                onChange={(e) => set({ new_tools: e.target.value as McpDraft["new_tools"] })}
+              >
+                <option value="allow">{t("mcpForm.newTools.allow")}</option>
+                <option value="pending">{t("mcpForm.newTools.pending")}</option>
+              </Select>
+            </Field>
+            <Field label={t("mcpForm.onToolChange")}>
+              <Select
+                value={draft.on_tool_change}
+                onChange={(e) =>
+                  set({ on_tool_change: e.target.value as McpDraft["on_tool_change"] })
+                }
+              >
+                <option value="keep">{t("mcpForm.onToolChange.keep")}</option>
+                <option value="pending">{t("mcpForm.onToolChange.pending")}</option>
+              </Select>
+            </Field>
+            <Field label={t("mcpForm.price")}>
+              <Input
+                type="number"
+                min={0}
+                step="0.001"
+                value={draft.tool_call_price}
+                onChange={(e) => set({ tool_call_price: e.target.value })}
+                placeholder={t("mcp.free")}
+              />
+            </Field>
+            <div>
+              <LimitPicker
+                label={t("modelForms.limitPolicy")}
+                noneLabel={t("teams.policyNone")}
+                value={draft.limit_policy}
+                onChange={(v) => set({ limit_policy: v })}
+              />
+              <p className="mt-1 text-xs text-ink-60">{t("mcpForm.limitPolicyHint")}</p>
             </div>
           </div>
-        )}
-      </section>
+          {!editing && <p className="text-xs text-ink-60">{t("mcpForm.catalogHint")}</p>}
+
+          <McpArgRulesEditor
+            serverId={editing ? draft.id.trim() : null}
+            rules={draft.arg_rules}
+            onChange={(arg_rules) => set({ arg_rules })}
+            disabled={false}
+          />
+
+          <div className="border-t border-line-soft pt-3">
+            <Field label={t("mcpForm.allowedTools")} hint={t("mcpForm.allowedToolsHint")}>
+              <Input
+                value={draft.allowed_tools}
+                onChange={(e) => set({ allowed_tools: e.target.value })}
+                placeholder={t("mcpForm.allowedToolsPlaceholder")}
+              />
+            </Field>
+          </div>
+        </div>
+      </FormSection>
 
       <FormActions
         submitLabel={t("providerForm.save")}
@@ -589,7 +576,28 @@ export function McpServerForm({
         onCancel={() => leave(onClose)}
         curl={curl}
         error={error}
-        status={!canReload ? t("mcpForm.savedNoReload") : undefined}
+        status={
+          <>
+            <span className="flex flex-wrap items-center gap-1.5">
+              <strong className="font-mono font-semibold text-slate-900">
+                {draft.id.trim() || t("modelForms.unnamed")}
+              </strong>
+              <span>·</span>
+              <span>{t(regionLabelKey(normalizeRegion(draft.region)))}</span>
+              <span>·</span>
+              <span>
+                {draft.authMode === "none"
+                  ? t("mcpForm.authNone")
+                  : draft.authMode === "api_key"
+                    ? t("mcp.auth.apiKey")
+                    : draft.authMode === "client_credentials"
+                      ? t("mcp.auth.m2m")
+                      : t("mcp.auth.delegated")}
+              </span>
+            </span>
+            {!canReload && <span className="block">{t("mcpForm.savedNoReload")}</span>}
+          </>
+        }
       />
     </Form>
   );

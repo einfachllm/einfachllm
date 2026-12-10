@@ -13,6 +13,7 @@ import {
 import { QueryStatus } from "../components/QueryStatus";
 import { RefreshAll } from "../components/RefreshAll";
 import { Button, Card, Empty, Field, Input, Kpi, rowCls, Select, Th, THead } from "../components/ui";
+import { Form, FormActions, FormHeader, isDirty, RevealOnSubmit, useUnsavedGuard } from "../components/form";
 import { ms, num } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { tokenCount } from "../lib/tokens";
@@ -481,13 +482,37 @@ function ServerForm({
   const [gpuCount, setGpuCount] = useState(String(existing?.gpu_count ?? 1));
   const [gpuMemory, setGpuMemory] = useState(String(existing?.gpu_memory_gb ?? 80));
   const [notes, setNotes] = useState(existing?.notes ?? "");
+  const [initial] = useState(() => ({
+    id: existing?.id ?? "",
+    location: existing?.location ?? "",
+    gpuModel: existing?.gpu_model ?? "",
+    gpuCount: String(existing?.gpu_count ?? 1),
+    gpuMemory: String(existing?.gpu_memory_gb ?? 80),
+    notes: existing?.notes ?? "",
+  }));
+  const leave = useUnsavedGuard(isDirty(initial, { id, location, gpuModel, gpuCount, gpuMemory, notes }));
+  const countNum = Number(gpuCount);
+  const memNum = Number(gpuMemory);
+  const errors = {
+    id: !existing && !id.trim() ? t("form.fieldRequired") : null,
+    gpuModel: !gpuModel.trim() ? t("form.fieldRequired") : null,
+    gpuCount:
+      !gpuCount.trim() || !Number.isInteger(countNum) || countNum < 1 || countNum > 64
+        ? t("form.errPositiveRange", { min: 1, max: 64 })
+        : null,
+    gpuMemory:
+      !gpuMemory.trim() || !Number.isInteger(memNum) || memNum < 1 || memNum > 4096
+        ? t("form.errPositiveRange", { min: 1, max: 4096 })
+        : null,
+  };
+  const valid = Object.values(errors).every((e) => e === null);
   const save = useMutation({
     mutationFn: () => {
       const input = {
         location: location || null,
         gpu_model: gpuModel,
-        gpu_count: Number(gpuCount),
-        gpu_memory_gb: Number(gpuMemory),
+        gpu_count: countNum,
+        gpu_memory_gb: memNum,
         notes: notes || null,
       };
       return existing ? api.replaceHardwareServer(existing.id, input) : api.createHardwareServer(id, input);
@@ -497,44 +522,42 @@ function ServerForm({
       onClose();
     },
   });
+  const title = existing ? t("hardware.editServer", { id: existing.id }) : t("hardware.addServer");
   return (
-    <FormCard title={existing ? t("hardware.editServer", { id: existing.id }) : t("hardware.addServer")}>
-      <form
-        className="grid gap-3 md:grid-cols-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save.mutate();
-        }}
-      >
-        <Field label={t("hardware.f.id")}>
-          <Input value={id} onChange={(e) => setId(e.target.value)} disabled={!!existing} required placeholder="gpu-fra-01" />
+    <Form
+      valid={valid}
+      onSubmit={() => save.mutate()}
+      className="max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
+      ariaLabel={title}
+    >
+      <FormHeader title={title} onClose={() => leave(onClose)} pending={save.isPending} />
+      <div className="grid gap-3 p-4 md:grid-cols-3">
+        <Field label={t("hardware.f.id")} required={!existing} error={errors.id}>
+          <Input value={id} onChange={(e) => setId(e.target.value)} disabled={!!existing} placeholder="gpu-fra-01" />
         </Field>
         <Field label={t("hardware.f.location")}>
           <Input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="RZ Frankfurt · Rack B4" />
         </Field>
-        <Field label={t("hardware.f.gpuModel")}>
-          <Input value={gpuModel} onChange={(e) => setGpuModel(e.target.value)} required placeholder="NVIDIA H100" />
+        <Field label={t("hardware.f.gpuModel")} required error={errors.gpuModel}>
+          <Input value={gpuModel} onChange={(e) => setGpuModel(e.target.value)} placeholder="NVIDIA H100" />
         </Field>
-        <Field label={t("hardware.f.gpuCount")}>
-          <Input type="number" min={1} max={64} value={gpuCount} onChange={(e) => setGpuCount(e.target.value)} required />
+        <Field label={t("hardware.f.gpuCount")} required error={errors.gpuCount}>
+          <Input type="number" min={1} max={64} value={gpuCount} onChange={(e) => setGpuCount(e.target.value)} />
         </Field>
-        <Field label={t("hardware.f.gpuMemory")}>
-          <Input type="number" min={1} max={4096} value={gpuMemory} onChange={(e) => setGpuMemory(e.target.value)} required />
+        <Field label={t("hardware.f.gpuMemory")} required error={errors.gpuMemory}>
+          <Input type="number" min={1} max={4096} unit={t("unit.gb")} value={gpuMemory} onChange={(e) => setGpuMemory(e.target.value)} />
         </Field>
         <Field label={t("hardware.f.notes")}>
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
-        <div className="flex items-center gap-3 md:col-span-3">
-          <Button type="submit" size="sm" disabled={save.isPending}>
-            {t("hardware.save")}
-          </Button>
-          <button type="button" className="text-xs text-slate-600 hover:underline" onClick={onClose}>
-            {t("common.cancel")}
-          </button>
-          {save.isError && <span className="text-sm text-danger">{errorText(save.error)}</span>}
-        </div>
-      </form>
-    </FormCard>
+      </div>
+      <FormActions
+        submitLabel={t("hardware.save")}
+        pending={save.isPending}
+        onCancel={() => leave(onClose)}
+        error={save.isError ? errorText(save.error) : null}
+      />
+    </Form>
   );
 }
 
@@ -556,15 +579,41 @@ function DeploymentForm({
   const [serverId, setServerId] = useState(existing?.server_id ?? servers[0]?.id ?? "");
   const [gpus, setGpus] = useState<number[]>(existing?.gpus ?? []);
   const [memory, setMemory] = useState(existing?.memory_gb != null ? String(existing.memory_gb) : "");
+  const [memoryBadInput, setMemoryBadInput] = useState(false);
   const [engine, setEngine] = useState(existing?.engine ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
+  const [revealed, setRevealed] = useState(false);
+  const [initial] = useState(() => ({
+    provider: existing?.provider_id ?? providers[0] ?? "",
+    serverId: existing?.server_id ?? servers[0]?.id ?? "",
+    gpus: existing?.gpus ?? [],
+    memory: existing?.memory_gb != null ? String(existing.memory_gb) : "",
+    engine: existing?.engine ?? "",
+    notes: existing?.notes ?? "",
+  }));
+  const leave = useUnsavedGuard(
+    memoryBadInput || isDirty(initial, { provider, serverId, gpus, memory, engine, notes }),
+  );
   const server = servers.find((s) => s.id === serverId);
+  const maxMemory = gpus.length * (server?.gpu_memory_gb ?? 0);
+  const memoryTrimmed = memory.trim();
+  const memoryValue = memoryTrimmed === "" ? null : Number(memoryTrimmed);
+  const errors = {
+    provider: !provider ? t("form.fieldRequired") : null,
+    gpus: gpus.length === 0 ? t("form.fieldRequired") : null,
+    memory:
+      memoryBadInput ||
+      (memoryValue !== null && (!Number.isInteger(memoryValue) || memoryValue < 0 || memoryValue > maxMemory))
+        ? t("form.errPositiveRange", { min: 0, max: maxMemory })
+        : null,
+  };
+  const valid = !errors.provider && !errors.gpus && !errors.memory;
   const save = useMutation({
     mutationFn: () =>
       api.putHardwareDeployment(provider, {
         server_id: serverId,
         gpus,
-        memory_gb: memory === "" ? null : Number(memory),
+        memory_gb: memoryValue,
         engine: engine || null,
         notes: notes || null,
       }),
@@ -577,22 +626,24 @@ function DeploymentForm({
     return (
       <FormCard title={t("hardware.addDeployment")}>
         <p className="text-sm text-slate-500">{t("hardware.noUnplaced")}</p>
-        <button type="button" className="mt-2 text-xs text-slate-600 hover:underline" onClick={onClose}>
+        <Button variant="secondary" size="sm" className="mt-2" onClick={onClose}>
           {t("common.cancel")}
-        </button>
+        </Button>
       </FormCard>
     );
   }
+  const title = existing ? t("hardware.editDeployment", { id: existing.provider_id }) : t("hardware.addDeployment");
   return (
-    <FormCard title={existing ? t("hardware.editDeployment", { id: existing.provider_id }) : t("hardware.addDeployment")}>
-      <form
-        className="grid gap-3 md:grid-cols-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save.mutate();
-        }}
-      >
-        <Field label={t("hardware.f.provider")}>
+    <Form
+      valid={valid}
+      onSubmit={() => save.mutate()}
+      className="max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
+      ariaLabel={title}
+    >
+      <FormHeader title={title} onClose={() => leave(onClose)} pending={save.isPending} />
+      <RevealOnSubmit onReveal={() => setRevealed(true)} />
+      <div className="grid gap-3 p-4 md:grid-cols-3">
+        <Field label={t("hardware.f.provider")} required error={errors.provider}>
           <Select value={provider} onChange={(e) => setProvider(e.target.value)} disabled={!!existing}>
             {providers.map((p) => (
               <option key={p} value={p}>
@@ -601,7 +652,7 @@ function DeploymentForm({
             ))}
           </Select>
         </Field>
-        <Field label={t("hardware.f.server")}>
+        <Field label={t("hardware.f.server")} required>
           <Select
             value={serverId}
             onChange={(e) => {
@@ -619,8 +670,13 @@ function DeploymentForm({
         <Field label={t("hardware.f.engine")}>
           <Input value={engine} onChange={(e) => setEngine(e.target.value)} placeholder="vLLM" />
         </Field>
-        <fieldset className="space-y-1 md:col-span-3">
-          <legend className="text-xs text-ink-70">{t("hardware.f.gpus")}</legend>
+        <fieldset
+          className="space-y-1 md:col-span-3"
+          data-invalid={errors.gpus ? "" : undefined}
+          aria-invalid={revealed && !!errors.gpus ? true : undefined}
+          aria-describedby={revealed && errors.gpus ? "hardware-gpus-error" : undefined}
+        >
+          <legend className="text-xs text-ink-70 required-mark">{t("hardware.f.gpus")}</legend>
           <div className="flex flex-wrap gap-3">
             {Array.from({ length: server?.gpu_count ?? 0 }, (_, gpu) => {
               const taken = server?.deployments.filter((d) => d.provider_id !== provider && d.gpus.includes(gpu)) ?? [];
@@ -628,7 +684,10 @@ function DeploymentForm({
                 <label key={gpu} className="flex items-center gap-1.5 text-sm">
                   <input
                     type="checkbox"
+                    className="accent-accent"
                     checked={gpus.includes(gpu)}
+                    aria-invalid={revealed && !!errors.gpus ? true : undefined}
+                    aria-describedby={revealed && errors.gpus ? "hardware-gpus-error" : undefined}
                     onChange={(e) =>
                       setGpus((current) =>
                         e.target.checked ? [...current, gpu].sort((a, b) => a - b) : current.filter((g) => g !== gpu),
@@ -643,29 +702,35 @@ function DeploymentForm({
               );
             })}
           </div>
+          {revealed && errors.gpus && (
+            <p id="hardware-gpus-error" className="text-xs text-danger">
+              {errors.gpus}
+            </p>
+          )}
         </fieldset>
-        <Field label={t("hardware.f.memory")}>
+        <Field label={t("hardware.f.memory")} error={errors.memory}>
           <Input
             type="number"
             min={0}
-            max={gpus.length * (server?.gpu_memory_gb ?? 0)}
+            max={maxMemory}
+            unit={t("unit.gb")}
             value={memory}
-            onChange={(e) => setMemory(e.target.value)}
+            onChange={(e) => {
+              setMemory(e.target.value);
+              setMemoryBadInput(e.target.validity.badInput);
+            }}
           />
         </Field>
         <Field label={t("hardware.f.notes")}>
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
-        <div className="flex items-center gap-3 md:col-span-3">
-          <Button type="submit" size="sm" disabled={save.isPending || gpus.length === 0 || !provider}>
-            {t("hardware.save")}
-          </Button>
-          <button type="button" className="text-xs text-slate-600 hover:underline" onClick={onClose}>
-            {t("common.cancel")}
-          </button>
-          {save.isError && <span className="text-sm text-danger">{errorText(save.error)}</span>}
-        </div>
-      </form>
-    </FormCard>
+      </div>
+      <FormActions
+        submitLabel={t("hardware.save")}
+        pending={save.isPending}
+        onCancel={() => leave(onClose)}
+        error={save.isError ? errorText(save.error) : null}
+      />
+    </Form>
   );
 }

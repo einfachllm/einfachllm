@@ -1,7 +1,7 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, type ConfigItem } from "../api";
-import { Button, Field, FormSection, Input, Select, ToggleChip } from "./ui";
+import { api, ApiError, currencySymbol, type ConfigItem } from "../api";
+import { Button, Checkbox, Field, FormSection, Input, Select, ToggleChip } from "./ui";
 import { Form, FormActions, FormHeader, metadataSpecs, RevealOnSubmit, useUnsavedGuard } from "./form";
 import { useT } from "../lib/i18n";
 import { publish, writeErrorMessage } from "../lib/publish";
@@ -71,42 +71,6 @@ function policyFlag(item: ConfigItem | null, key: string): boolean {
     : false;
 }
 
-function Check({
-  label,
-  checked,
-  onChange,
-  hint,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  hint?: string;
-}) {
-  // The hint is printed, not hidden in a tooltip: it is the only place that
-  // says what the switch does. It sits outside the <label> and describes the
-  // box, so the box's name stays the label alone.
-  const id = useId();
-  return (
-    <div className="text-sm">
-      <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          className="accent-accent"
-          checked={checked}
-          aria-describedby={hint ? `${id}-hint` : undefined}
-          onChange={(e) => onChange(e.target.checked)}
-        />
-        {label}
-      </label>
-      {hint && (
-        <p id={`${id}-hint`} className="ml-5 text-xs text-ink-60">
-          {hint}
-        </p>
-      )}
-    </div>
-  );
-}
-
 export function CatalogEntryForm({
   kind,
   existing,
@@ -131,7 +95,13 @@ export function CatalogEntryForm({
   const editing = existing !== null;
 
   const [name, setName] = useState(str(existing, "name"));
+  const [nameTouched, setNameTouched] = useState(editing);
   const [description, setDescription] = useState(str(existing, "description"));
+  const [discoverFilter, setDiscoverFilter] = useState("");
+  const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
+  const priceUnit = meta.data?.currency
+    ? t("modelForms.priceUnit", { symbol: currencySymbol(meta.data.currency) })
+    : undefined;
   const [provider, setProvider] = useState(str(existing, "provider") || (providerIds[0] ?? ""));
   const [upstream, setUpstream] = useState(str(existing, "upstream_model"));
   const [inputPrice, setInputPrice] = useState(str(existing, "input_price"));
@@ -320,6 +290,7 @@ export function CatalogEntryForm({
         min={0}
         step="any"
         inputMode="decimal"
+        unit={priceUnit}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
@@ -331,7 +302,7 @@ export function CatalogEntryForm({
     <Form
       valid={valid}
       onSubmit={() => save.mutate()}
-      className="overflow-hidden rounded-md border border-line bg-white"
+      className="max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
       ariaLabel={title}
     >
       <FormHeader title={title} onClose={() => leave(onClose)} pending={save.isPending} />
@@ -352,7 +323,10 @@ export function CatalogEntryForm({
             <Input
               className="font-mono"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                setNameTouched(e.target.value !== "");
+              }}
               placeholder={kind === "model" ? "e.g. gpt-x-eu" : "e.g. eu-fast"}
               disabled={editing}
             />
@@ -361,7 +335,7 @@ export function CatalogEntryForm({
             <>
               <Field label={t("modelForms.providerId")} required error={errors.provider}>
                 {providerIds.length > 0 ? (
-                  <Select value={provider} onChange={(e) => setProvider(e.target.value)}>
+                  <Select value={provider} onChange={(e) => { setProvider(e.target.value); setDiscoverFilter(""); }}>
                     {providerIds.map((p) => (
                       <option key={p} value={p}>
                         {p}
@@ -371,7 +345,7 @@ export function CatalogEntryForm({
                 ) : (
                   <Input
                     value={provider}
-                    onChange={(e) => setProvider(e.target.value)}
+                    onChange={(e) => { setProvider(e.target.value); setDiscoverFilter(""); }}
                     placeholder={t("modelForms.providerPlaceholder")}
                   />
                 )}
@@ -386,7 +360,6 @@ export function CatalogEntryForm({
                     value={upstream}
                     onChange={(e) => setUpstream(e.target.value)}
                     placeholder={t("modelForms.upstreamPlaceholder")}
-                    list="upstream-models"
                   />
                 </Field>
                 {provider.trim() !== "" && (
@@ -395,7 +368,10 @@ export function CatalogEntryForm({
                       <button
                         type="button"
                         className="text-accent hover:underline"
-                        onClick={() => setDiscoverFor(provider)}
+                        onClick={() => {
+                          setDiscoverFilter("");
+                          setDiscoverFor(provider);
+                        }}
                       >
                         {t("modelForms.discover")}
                       </button>
@@ -414,11 +390,48 @@ export function CatalogEntryForm({
                   </p>
                 )}
               </div>
-              <datalist id="upstream-models">
-                {(discovered.data?.models ?? []).map((m) => (
-                  <option key={m} value={m} />
-                ))}
-              </datalist>
+              {discoverFor === provider &&
+                discovered.data?.status === "ok" &&
+                discovered.data.models.length > 0 && (
+                  <div className="space-y-2 rounded-md border border-line-soft bg-slate-50 p-3 md:col-span-3">
+                    {(discovered.data.models.length > 12 || discoverFilter.length > 0) && (
+                      <div className="max-w-xs">
+                        <Input
+                          value={discoverFilter}
+                          onChange={(e) => setDiscoverFilter(e.target.value)}
+                          placeholder={t("modelForms.discoverFilter")}
+                          aria-label={t("modelForms.discoverFilter")}
+                        />
+                      </div>
+                    )}
+                    <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
+                      {discovered.data.models
+                        .filter(
+                          (m) =>
+                            !discoverFilter.trim() ||
+                            m.toLowerCase().includes(discoverFilter.trim().toLowerCase()),
+                        )
+                        .map((m) => (
+                          <ToggleChip
+                            key={m}
+                            pressed={upstream === m}
+                            onToggle={() => {
+                              setUpstream(m);
+                              if (!editing && !nameTouched) {
+                                const suggested = m
+                                  .replace(/[^a-zA-Z0-9_-]+/g, "-")
+                                  .replace(/^[^a-zA-Z0-9]+/, "")
+                                  .slice(0, 64);
+                                if (suggested) setName(suggested);
+                              }
+                            }}
+                          >
+                            <span className="font-mono">{m}</span>
+                          </ToggleChip>
+                        ))}
+                    </div>
+                  </div>
+                )}
             </>
           ) : (
             <Field label={t("modelForms.routing")} hint={t(`modelForms.routingHint.${routing}`)}>
@@ -506,19 +519,19 @@ export function CatalogEntryForm({
               {t("modelForms.addTarget")}
             </Button>
             <div className="grid gap-2 pt-1 sm:grid-cols-3">
-              <Check
+              <Checkbox
                 label={t("modelForms.fallback")}
                 checked={fallback}
                 onChange={setFallback}
                 hint={t("modelForms.fallbackHint")}
               />
-              <Check
+              <Checkbox
                 label={t("modelForms.localFirst")}
                 checked={localFirst}
                 onChange={setLocalFirst}
                 hint={t("modelForms.localFirstHint")}
               />
-              <Check
+              <Checkbox
                 label={t("modelForms.sessionAffinity")}
                 checked={sessionAffinity}
                 onChange={setSessionAffinity}
@@ -609,13 +622,18 @@ export function CatalogEntryForm({
             }
             description={t("modelForms.priceHint")}
           >
-            <Check
+            <Checkbox
               label={t("modelForms.subscription")}
               checked={subscription}
               onChange={setSubscription}
               hint={t("modelForms.subscriptionHint")}
             />
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <div
+              className={
+                "grid grid-cols-1 gap-3 transition-opacity sm:grid-cols-2 lg:grid-cols-3 " +
+                (subscription ? "opacity-55" : "")
+              }
+            >
               {priceField(t("modelForms.inputPrice"), inputPrice, setInputPrice, t("modelForms.unpriced"))}
               {priceField(t("modelForms.outputPrice"), outputPrice, setOutputPrice, t("modelForms.unpriced"))}
               {priceField(t("modelForms.cachedInputPrice"), cachedInputPrice, setCachedInputPrice)}

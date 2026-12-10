@@ -285,7 +285,9 @@ export function McpArgRulesEditor({
       {!disabled && (
         <Button
           type="button"
-          className="mt-2 px-2 py-1 text-xs"
+          variant="secondary"
+          size="sm"
+          className="mt-2"
           onClick={() => update([...rules, emptyRule()], [...rowIds, nextRowId.current++])}
         >
           {t("mcp.argRules.add")}
@@ -327,6 +329,7 @@ export function McpArgRulesEditor({
             <div className="flex flex-wrap items-center gap-3">
               <Button
                 type="button"
+                variant="secondary"
                 size="sm"
                 disabled={test.isPending || testTool.trim() === ""}
                 onClick={runTest}

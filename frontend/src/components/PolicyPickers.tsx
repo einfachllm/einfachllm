@@ -8,7 +8,7 @@
 // so a policy is told apart by its content, not only by its name.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type BudgetPeriod, type BudgetPolicy, type LimitPolicy } from "../api";
+import { api, currencySymbol, type BudgetPeriod, type BudgetPolicy, type LimitPolicy } from "../api";
 import { BUDGET_PERIODS, guardrailText, rateText, toolAccessText, windowsText } from "../lib/budget";
 import { useMoney } from "../lib/format";
 import { useT, type MessageKey } from "../lib/i18n";
@@ -223,6 +223,8 @@ export function BudgetPicker({
 }) {
   const t = useT();
   const money = useMoney();
+  const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
+  const symbol = currencySymbol(meta.data?.currency ?? "EUR");
   const qc = useQueryClient();
   const q = usePolicies(enabled);
   const summaries = usePolicySummaries(enabled);
@@ -314,7 +316,8 @@ export function BudgetPicker({
           <Input
             aria-label={t("pickers.customAmountLabel")}
             inputMode="decimal"
-            className="w-28"
+            className="w-32"
+            unit={symbol}
             value={amount}
             placeholder="500"
             onChange={(e) => setAmount(e.target.value)}
@@ -340,19 +343,20 @@ export function BudgetPicker({
               </option>
             ))}
           </Select>
-          <Button type="button" disabled={busy} onClick={() => void useCustom()}>
+          <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => void useCustom()}>
             {t("pickers.customUse")}
           </Button>
-          <button
+          <Button
             type="button"
-            className="text-xs text-slate-500 underline"
+            variant="ghost"
+            size="sm"
             onClick={() => {
               setPicking(false);
               setError(null);
             }}
           >
             {t("common.cancel")}
-          </button>
+          </Button>
         </div>
       )}
       {error && <p className="mt-1 text-xs text-danger">{error}</p>}
