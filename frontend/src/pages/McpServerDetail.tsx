@@ -17,6 +17,7 @@ import { RegionTag } from "../components/RegionPicker";
 import { Card, CopyButton, Tag } from "../components/ui";
 import { useT, useTn } from "../lib/i18n";
 import { publish, writeErrorMessage } from "../lib/publish";
+import { useConfirm } from "../components/confirm";
 
 // One MCP server at a glance: endpoint & reachability, OAuth connections
 // (deployment-wide and per-user), governance/pricing settings, and its live
@@ -33,6 +34,7 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
 
 export function McpServerDetail() {
   const t = useT();
+  const confirm = useConfirm();
   const tn = useTn();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -81,7 +83,7 @@ export function McpServerDetail() {
   if (servers.isError || !s) {
     return (
       <Card>
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {servers.error instanceof Error ? servers.error.message : t("mcpDetail.notFound", { id })}
         </p>
         <Link to="/mcp" className="mt-2 inline-block text-sm text-accent hover:underline">
@@ -146,10 +148,10 @@ export function McpServerDetail() {
             {writable && (
               <button
                 type="button"
-                className="px-2 py-1 text-xs text-red-600 hover:underline disabled:opacity-45"
+                className="px-2 py-1 text-xs text-danger hover:underline disabled:opacity-45"
                 disabled={remove.isPending}
-                onClick={() => {
-                  if (window.confirm(t("mcp.confirmDelete", { id: s.id }))) remove.mutate();
+                onClick={async () => {
+                  if ((await confirm({ title: t("mcp.confirmDelete", { id: s.id }), confirmLabel: t("confirm.remove"), danger: true }))) remove.mutate();
                 }}
               >
                 {t("mcp.delete")}
@@ -159,7 +161,7 @@ export function McpServerDetail() {
         </div>
         {canEdit && <ConfigWriteNotice reason={entries.data?.reason} />}
         {remove.isError && (
-          <p role="alert" className="mt-3 text-sm text-red-600">
+          <p role="alert" className="mt-3 text-sm text-danger">
             {writeErrorMessage(remove.error, t, "mcp.deleteFailed")}
           </p>
         )}

@@ -54,7 +54,7 @@ function PatternColumn({
               <button
                 type="button"
                 aria-label={t("toolEditor.remove", { pattern: p })}
-                className="text-slate-400 hover:text-red-600"
+                className="text-slate-400 hover:text-danger"
                 onClick={() => onChange(patterns.filter((x) => x !== p))}
               >
                 ×
@@ -140,7 +140,7 @@ function SectionEditor({
       {present && (
         <div className="mt-2 flex flex-col gap-3 sm:flex-row">
           <div className="min-w-0 flex-1">
-            <p className="mb-1 text-[11px] uppercase tracking-wide text-emerald-700">
+            <p className="mb-1 text-[11px] uppercase tracking-wide text-accent-700">
               {t("toolEditor.allow")}
             </p>
             <PatternColumn

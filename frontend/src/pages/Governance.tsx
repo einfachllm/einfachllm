@@ -169,7 +169,7 @@ function Section({
           </Link>
         </div>
         {error ? (
-          <p role="alert" className="text-xs text-accent2">{error.message}</p>
+          <p role="alert" className="text-xs text-danger">{error.message}</p>
         ) : loading || total === undefined ? (
           <p role="status" className="text-xs text-slate-500">{t("common.loading")}</p>
         ) : (
@@ -339,7 +339,7 @@ function Structure({ orgs, teams, users, keys }: {
         <div className="mt-3 text-[13px]">
           {errors.length > 0 ? (
             errors.map((error, index) => (
-              <p key={index} role="alert" className="text-xs text-accent2">{error?.message}</p>
+              <p key={index} role="alert" className="text-xs text-danger">{error?.message}</p>
             ))
           ) : orgs.isPending || teams.isPending || users.isPending ? (
             <p role="status" className="text-xs text-slate-500">{t("common.loading")}</p>
@@ -446,7 +446,7 @@ export function Governance() {
               </Link>
             </div>
             {audit.error ? (
-              <p role="alert" className="text-xs text-accent2">{audit.error.message}</p>
+              <p role="alert" className="text-xs text-danger">{audit.error.message}</p>
             ) : audit.isPending ? (
               <p role="status" className="text-xs text-slate-500">{t("common.loading")}</p>
             ) : audit.data.items.length === 0 ? (

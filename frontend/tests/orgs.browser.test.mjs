@@ -227,7 +227,7 @@ test("organization create validates the id and budget then posts", { timeout: 30
   const f = await fixture(t);
   await f.open("/orgs");
   await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).waitFor();
-  await f.page.getByRole("button", { name: "+ new organization", exact: true }).click();
+  await f.page.getByRole("button", { name: "Add organization", exact: true }).click();
   const idField = f.page.getByRole("textbox", { name: "Organization id", exact: true });
   const create = f.page.getByRole("button", { name: "Create organization", exact: true });
   await idField.fill("Bad ID");
@@ -268,7 +268,7 @@ test("organization edit patches name, budget and regions", { timeout: 30_000 }, 
   await f.open("/orgs");
   await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).waitFor();
   const acmeRow = f.page.getByRole("row").filter({ has: f.page.getByRole("link", { name: "Acme GmbH", exact: true }) });
-  await acmeRow.getByRole("button", { name: "edit", exact: true }).click();
+  await acmeRow.getByRole("button", { name: "Edit", exact: true }).click();
   const nameField = f.page.getByRole("textbox", { name: "Display name", exact: true });
   await nameField.waitFor();
   assert.equal(await nameField.inputValue(), "Acme GmbH");
@@ -296,7 +296,7 @@ test("organization edit patches name, budget and regions", { timeout: 30_000 }, 
   // its own regions.
   await f.page.getByRole("link", { name: "Acme International", exact: true }).waitFor();
   const renamedRow = f.page.getByRole("row").filter({ has: f.page.getByRole("link", { name: "Acme International", exact: true }) });
-  await renamedRow.getByRole("button", { name: "edit", exact: true }).click();
+  await renamedRow.getByRole("button", { name: "Edit", exact: true }).click();
   await f.page.getByRole("radio", { name: "Own list", exact: true }).check();
   await f.page.getByRole("checkbox", { name: "On-prem", exact: true }).uncheck();
   await f.page.getByRole("checkbox", { name: "Asia", exact: true }).check();
@@ -320,12 +320,22 @@ test("organization delete is refused while teams or users remain, then removes a
   await f.open("/orgs");
   await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).waitFor();
   const acmeRow = f.page.getByRole("row").filter({ has: f.page.getByRole("link", { name: "Acme GmbH", exact: true }) });
-  await acmeRow.getByRole("button", { name: "delete", exact: true }).click();
-  assert.match(f.state.dialogs[0], /Delete organization acme\?/);
+  await acmeRow.getByRole("button", { name: "Delete", exact: true }).click();
+  // A delete that takes an organization asks for its ID to be typed first.
+  const dialog = f.page.getByRole("dialog");
+  assert.match(await dialog.getByRole("heading").textContent(), /Delete organization acme\?/);
+  const confirmDelete = dialog.getByRole("button", { name: "Delete", exact: true });
+  assert.equal(await confirmDelete.isDisabled(), true);
+  await dialog.getByRole("textbox").fill("acm");
+  assert.equal(await confirmDelete.isDisabled(), true);
+  await dialog.getByRole("textbox").fill("acme");
+  await confirmDelete.click();
   await f.page.getByRole("alert").getByText(/still has 2 team\(s\) and 2 user\(s\)/).waitFor();
   await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).waitFor();
   const emptyRow = f.page.getByRole("row").filter({ has: f.page.getByRole("link", { name: "empty-org", exact: true }) });
-  await emptyRow.getByRole("button", { name: "delete", exact: true }).click();
+  await emptyRow.getByRole("button", { name: "Delete", exact: true }).click();
+  await dialog.getByRole("textbox").fill("empty-org");
+  await dialog.getByRole("textbox").press("Enter");
   await f.page.getByRole("link", { name: "empty-org", exact: true }).waitFor({ state: "detached" });
   assert.deepEqual(f.errors, []);
 });
@@ -334,16 +344,16 @@ test("read-only tenancy hides organization mutations but lists them", { timeout:
   const f = await fixture(t, { "tenancy:read": "all" });
   await f.open("/orgs");
   await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).waitFor();
-  assert.equal(await f.page.getByRole("button", { name: "+ new organization", exact: true }).count(), 0);
-  assert.equal(await f.page.getByRole("button", { name: "edit", exact: true }).count(), 0);
-  assert.equal(await f.page.getByRole("button", { name: "delete", exact: true }).count(), 0);
+  assert.equal(await f.page.getByRole("button", { name: "Add organization", exact: true }).count(), 0);
+  assert.equal(await f.page.getByRole("button", { name: "Edit", exact: true }).count(), 0);
+  assert.equal(await f.page.getByRole("button", { name: "Delete", exact: true }).count(), 0);
   assert.deepEqual(f.errors, []);
 });
 test("a budget picker's custom amount finds or creates the policy and attaches it", { timeout: 30_000 }, async t => {
   const f = await fixture(t, { ...adminPermissions, "policies:read": "all", "policies:write": "all" });
   await f.open("/orgs");
   await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).waitFor();
-  await f.page.getByRole("button", { name: "+ new organization", exact: true }).click();
+  await f.page.getByRole("button", { name: "Add organization", exact: true }).click();
   await f.page.getByRole("textbox", { name: "Organization id", exact: true }).fill("custom-org");
   const budgetPicker = f.page.locator("select").filter({ hasText: "house-budget" });
   await budgetPicker.waitFor();
@@ -435,17 +445,25 @@ test("teams overview summarises spend and AI Act status and filters by quick chi
   assert.deepEqual(f.errors, []);
 });
 
-test("create-team form groups its fields, summarises the team and resets", { timeout: 30_000 }, async t => {
+test("create-team form groups its fields, summarises the team and guards a cancel", { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   await f.open("/teams");
-  await f.page.getByRole("button", { name: "+ new team", exact: true }).click();
+  await f.page.getByRole("button", { name: "Add team", exact: true }).click();
   for (const heading of ["Team identity", "EU AI Act use case & compliance", "Budgets, guardrails & models", "SSO groups"]) {
-    await f.page.getByRole("heading", { name: heading, exact: true }).waitFor();
+    await f.page.getByText(heading, { exact: true }).waitFor();
   }
-  await f.page.getByText("Enter a team id to create the team.", { exact: true }).waitFor();
-  assert.equal(await f.page.getByRole("button", { name: "Create team", exact: true }).isDisabled(), true);
-  await f.page.getByRole("textbox", { name: "Team id", exact: true }).fill("windowsautomation");
-  await f.page.getByRole("combobox", { name: "Risk class", exact: true }).selectOption("limited");
+  await f.page.getByText("Enter a team ID to create the team.", { exact: true }).waitFor();
+  // Submitting without an ID reveals the error on the field and focuses it.
+  await f.page.getByRole("button", { name: "Create team", exact: true }).click();
+  const idBox = f.page.getByRole("textbox", { name: "Team ID", exact: true });
+  await until(async () => (await idBox.getAttribute("aria-invalid")) === "true");
+  await until(async () => await idBox.evaluate(el => el === document.activeElement));
+  await idBox.fill("windowsautomation");
+  // Optional sections start folded; opening one shows its fields.
+  const risk = f.page.getByRole("combobox", { name: "Risk class", exact: true });
+  assert.equal(await risk.isVisible(), false);
+  await f.page.getByText("EU AI Act use case & compliance", { exact: true }).click();
+  await risk.selectOption("limited");
   // The switch keeps its label as name and the one-line hint as description.
   const annex = f.page.getByRole("checkbox", { name: "Annex III high-risk use", exact: true });
   assert.equal(await annex.getAttribute("aria-describedby") !== null, true);
@@ -458,10 +476,14 @@ test("create-team form groups its fields, summarises the team and resets", { tim
   await f.page.getByText("EU AI Act use case & compliance", { exact: true }).click();
   assert.equal(await annex.isChecked(), true);
   if (process.env.TEAMS_SCREENSHOT) await f.page.screenshot({ path: `${process.env.TEAMS_SCREENSHOT}/teams-create.png`, fullPage: true });
-  await f.page.getByRole("button", { name: "Reset", exact: true }).click();
-  assert.equal(await f.page.getByRole("textbox", { name: "Team id", exact: true }).inputValue(), "");
-  assert.equal(await annex.isChecked(), false);
-  await f.page.getByText("Enter a team id to create the team.", { exact: true }).waitFor();
+  // Cancel with input pending asks first; keeping edits keeps the form.
+  await f.page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await f.page.getByRole("button", { name: "Keep editing", exact: true }).click();
+  assert.equal(await idBox.inputValue(), "windowsautomation");
+  await f.page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await f.page.getByRole("button", { name: "Discard changes", exact: true }).click();
+  await f.page.getByRole("button", { name: "Add team", exact: true }).waitFor();
+  assert.equal(await idBox.count(), 0);
   assert.deepEqual(f.errors, []);
 });
 

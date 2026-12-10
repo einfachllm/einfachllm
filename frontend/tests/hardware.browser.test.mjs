@@ -141,7 +141,7 @@ test("the overview shows GPUs, free slots, the engine reconcile and a deployment
 test("a server is created and a local provider placed on chosen GPUs", async (t) => {
   const { state, page, goto } = await fixture(t);
   await goto("hardware");
-  await page.getByRole("button", { name: "+ Server", exact: true }).click();
+  await page.getByRole("button", { name: "Add server", exact: true }).click();
   await page.getByPlaceholder("gpu-fra-01", { exact: true }).fill("gpu-fra-02");
   await page.getByPlaceholder("NVIDIA H100", { exact: true }).fill("NVIDIA L40S");
   await page.getByLabel("Number of GPUs", { exact: true }).fill("4");
@@ -154,7 +154,7 @@ test("a server is created and a local provider placed on chosen GPUs", async (t)
     body: { id: "gpu-fra-02", location: null, gpu_model: "NVIDIA L40S", gpu_count: 4, gpu_memory_gb: 48, notes: null },
   });
 
-  await page.getByRole("button", { name: "+ Place provider", exact: true }).click();
+  await page.getByRole("button", { name: "Place provider", exact: true }).click();
   // A select's accessible name includes its selected option, so find it by its label's caption.
   await page.locator("label", { hasText: /^Server/ }).locator("select").selectOption("gpu-fra-02");
   await page.getByLabel("GPU 2", { exact: true }).check();
@@ -173,6 +173,6 @@ test("a reader without config:write gets no edit controls", async (t) => {
   const { page, goto } = await fixture(t, { permissions: { "providers:read": "all" } });
   await goto("hardware");
   await page.getByText("Servers & GPUs", { exact: true }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "+ Server", exact: true }).count(), 0);
-  assert.equal(await page.getByRole("button", { name: "edit", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Add server", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Edit", exact: true }).count(), 0);
 });

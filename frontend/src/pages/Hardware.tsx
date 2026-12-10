@@ -16,6 +16,7 @@ import { Button, Card, Empty, Field, Input, Kpi, rowCls, Select, Th, THead } fro
 import { ms, num } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { tokenCount } from "../lib/tokens";
+import { useConfirm } from "../components/confirm";
 
 /** In-flight requests at or above this share of `max_concurrency` read as "at the limit". */
 const NEAR_LIMIT = 0.9;
@@ -90,6 +91,7 @@ function Bar({ share, tone }: { share: number; tone: "ok" | "warn" | "full" }) {
 
 export function Hardware() {
   const t = useT();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const session = useQuery({ queryKey: ["session"], queryFn: api.session });
   const canEdit = "config:write" in (session.data?.permissions ?? {});
@@ -140,11 +142,11 @@ export function Hardware() {
           <RefreshAll />
           {canEdit && (
             <>
-              <Button className="px-3 py-1 text-xs" onClick={() => setServerForm("")}>
+              <Button size="sm" onClick={() => setServerForm("")}>
                 {t("hardware.addServer")}
               </Button>
               {servers.length > 0 && (
-                <Button className="px-3 py-1 text-xs" onClick={() => setDeploymentForm("")}>
+                <Button size="sm" onClick={() => setDeploymentForm("")}>
                   {t("hardware.addDeployment")}
                 </Button>
               )}
@@ -192,7 +194,7 @@ export function Hardware() {
                   <span className="text-amber-700">{t("hardware.kpi.mismatches", { count: mismatches })}</span>
                 )}
                 {atLimit.length > 0 && (
-                  <span className="text-red-600">{t("hardware.kpi.atLimit", { count: atLimit.length })}</span>
+                  <span className="text-danger">{t("hardware.kpi.atLimit", { count: atLimit.length })}</span>
                 )}
               </span>
             }
@@ -201,7 +203,7 @@ export function Hardware() {
       )}
 
       {(removeServer.isError || removeDeployment.isError) && (
-        <p className="text-sm text-red-600">{errorText(removeServer.error ?? removeDeployment.error)}</p>
+        <p className="text-sm text-danger">{errorText(removeServer.error ?? removeDeployment.error)}</p>
       )}
 
       <section>
@@ -243,10 +245,10 @@ export function Hardware() {
                     </button>
                     <button
                       type="button"
-                      className="text-red-600 hover:underline"
+                      className="text-danger hover:underline"
                       disabled={removeServer.isPending}
-                      onClick={() => {
-                        if (window.confirm(t("hardware.confirmDeleteServer", { id: server.id }))) {
+                      onClick={async () => {
+                        if ((await confirm({ title: t("hardware.confirmDeleteServer", { id: server.id }), confirmLabel: t("confirm.delete"), danger: true }))) {
                           removeServer.mutate(server.id);
                         }
                       }}
@@ -305,7 +307,7 @@ export function Hardware() {
                             share={share(d.inflight, d.max_concurrency)}
                             tone={nearLimit(d) ? "full" : share(d.inflight, d.max_concurrency) >= 0.7 ? "warn" : "ok"}
                           />
-                          <span className={"text-xs tabular-nums " + (nearLimit(d) ? "text-red-600" : "text-slate-600")}>
+                          <span className={"text-xs tabular-nums " + (nearLimit(d) ? "text-danger" : "text-slate-600")}>
                             {d.inflight} / {d.max_concurrency}
                           </span>
                         </div>
@@ -325,10 +327,10 @@ export function Hardware() {
                         </button>
                         <button
                           type="button"
-                          className="ml-3 text-red-600 hover:underline"
+                          className="ml-3 text-danger hover:underline"
                           disabled={removeDeployment.isPending}
-                          onClick={() => {
-                            if (window.confirm(t("hardware.confirmDeleteDeployment", { id: d.provider_id }))) {
+                          onClick={async () => {
+                            if ((await confirm({ title: t("hardware.confirmDeleteDeployment", { id: d.provider_id }), confirmLabel: t("confirm.remove"), danger: true }))) {
                               removeDeployment.mutate(d.provider_id);
                             }
                           }}
@@ -445,7 +447,7 @@ function ReconcileLine({
   const entry = reconcile?.[deployment.provider_id];
   if (!entry) return <div className="text-xs text-slate-400">…</div>;
   if (entry.status !== "ok") {
-    return <div className="text-xs text-red-600">● {t("hardware.engine", { status: entry.status })}</div>;
+    return <div className="text-xs text-danger">● {t("hardware.engine", { status: entry.status })}</div>;
   }
   const mismatch = mismatchOf(reconcile, deployment.provider_id);
   if (!hasMismatch(mismatch)) {
@@ -523,13 +525,13 @@ function ServerForm({
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
         <div className="flex items-center gap-3 md:col-span-3">
-          <Button type="submit" className="px-3 py-1 text-xs" disabled={save.isPending}>
+          <Button type="submit" size="sm" disabled={save.isPending}>
             {t("hardware.save")}
           </Button>
           <button type="button" className="text-xs text-slate-600 hover:underline" onClick={onClose}>
             {t("common.cancel")}
           </button>
-          {save.isError && <span className="text-sm text-red-600">{errorText(save.error)}</span>}
+          {save.isError && <span className="text-sm text-danger">{errorText(save.error)}</span>}
         </div>
       </form>
     </FormCard>
@@ -655,13 +657,13 @@ function DeploymentForm({
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
         <div className="flex items-center gap-3 md:col-span-3">
-          <Button type="submit" className="px-3 py-1 text-xs" disabled={save.isPending || gpus.length === 0 || !provider}>
+          <Button type="submit" size="sm" disabled={save.isPending || gpus.length === 0 || !provider}>
             {t("hardware.save")}
           </Button>
           <button type="button" className="text-xs text-slate-600 hover:underline" onClick={onClose}>
             {t("common.cancel")}
           </button>
-          {save.isError && <span className="text-sm text-red-600">{errorText(save.error)}</span>}
+          {save.isError && <span className="text-sm text-danger">{errorText(save.error)}</span>}
         </div>
       </form>
     </FormCard>

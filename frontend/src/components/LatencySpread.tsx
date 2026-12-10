@@ -180,7 +180,7 @@ export function LatencySpread({
                 <div className="text-[11px] tabular-nums text-slate-500">
                   {t("performance.requestsCount", { n: num.format(r.requests) })}
                   {r.errors > 0 && (
-                    <span className="ml-1 text-red-600">
+                    <span className="ml-1 text-danger">
                       · {t("performance.spread.errors", { p: (r.error_rate * 100).toFixed(1) })}
                     </span>
                   )}
@@ -208,7 +208,7 @@ export function LatencySpread({
                         width: grown ? `${Math.max(p99 - p50, 0.5)}%` : "0%",
                         transitionDelay: delay,
                         background:
-                          "linear-gradient(90deg, var(--color-accent), var(--color-accent2))",
+                          "linear-gradient(90deg, var(--color-accent-300), var(--color-accent-800))",
                       }}
                     />
                     <span
@@ -218,7 +218,7 @@ export function LatencySpread({
                     />
                     <span
                       aria-hidden="true"
-                      className={"absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent2 ring-2 ring-white " + motion}
+                      className={"absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent-800 ring-2 ring-white " + motion}
                       style={{ left: `${grown ? p99 : p50}%`, transitionDelay: delay }}
                     />
                     {ttft !== null && (
@@ -319,12 +319,12 @@ function Legend() {
         <span className="h-3 w-0.5 rounded-full bg-slate-800" /> p95
       </span>
       <span className="inline-flex items-center gap-1.5">
-        <span className="size-2 rounded-full bg-accent2" /> p99
+        <span className="size-2 rounded-full bg-accent-800" /> p99
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span
           className="h-2 w-8 rounded-full"
-          style={{ background: "linear-gradient(90deg, var(--color-accent), var(--color-accent2))" }}
+          style={{ background: "linear-gradient(90deg, var(--color-accent-300), var(--color-accent-800))" }}
         />
         {t("performance.spread.tail")}
       </span>

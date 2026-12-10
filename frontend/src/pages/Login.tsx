@@ -69,7 +69,7 @@ function FormField({
       </label>
       {children}
       {error && (
-        <p id={`${id}-error`} className="mt-1 text-sm text-red-600">
+        <p id={`${id}-error`} className="mt-1 text-sm text-danger">
           {error}
         </p>
       )}
@@ -264,7 +264,7 @@ export function Login({
           >
             {t("login.sso.button")}
           </a>
-          {ssoErrorText && <p className="mt-2 text-sm text-red-600">{ssoErrorText}</p>}
+          {ssoErrorText && <p className="mt-2 text-sm text-danger">{ssoErrorText}</p>}
           {tabs.length > 0 && (
             <div className="mt-4 flex items-center gap-3 text-xs text-slate-400">
               <span className="h-px flex-1 bg-slate-200" />
@@ -376,7 +376,7 @@ export function Login({
                 server rejected outright (e.g. a rate-limit message). Field
                 refusals render under their own field, not here. */}
             {errorText && !codeError && !firstFactorError && (
-              <p className="text-sm text-red-600">{errorText}</p>
+              <p className="text-sm text-danger">{errorText}</p>
             )}
           </form>
           {mode === "user" && webauthnEnabled && passkeysSupported() && (
@@ -392,7 +392,7 @@ export function Login({
               {!username && (
                 <p className="mt-1 text-xs text-slate-500">{t("login.passkey.needUsername")}</p>
               )}
-              {passkeyError && <p className="mt-2 text-sm text-red-600">{passkeyError}</p>}
+              {passkeyError && <p className="mt-2 text-sm text-danger">{passkeyError}</p>}
             </div>
           )}
         </>

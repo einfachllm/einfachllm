@@ -132,7 +132,7 @@ function BreakdownRows({
       t("performance.breakdownFailed", {
         error: String(query.error.message ?? query.error),
       }),
-      "text-red-600",
+      "text-danger",
     );
   if (rows.length === 0) return note(t("performance.noData"));
   return (
@@ -331,7 +331,7 @@ function SelectionDetail({
           value={num.format(row.errors)}
           delta={
             row.errors > 0 ? (
-              <span className="text-red-600">
+              <span className="text-danger">
                 {(row.error_rate * 100).toFixed(1)}%
               </span>
             ) : undefined

@@ -113,20 +113,16 @@ test("reload secrets publishes at once when the draft holds nothing pending", as
 test("pending draft edits are named first; declining leaves everything unpublished", async (t) => {
   const { state, page, goto } = await fixture(t, { permissions: admin });
   state.draft.routing.providers[0].base_url = "https://edited.example";
-  let accept = false;
-  page.on("dialog", (dialog) => {
-    state.dialogs.push(dialog.message());
-    return accept ? dialog.accept() : dialog.dismiss();
-  });
   await goto("settings");
   const button = page.getByRole("button", { name: "Reload secrets" });
   await button.click();
-  for (let i = 0; i < 100 && state.dialogs.length < 1; i++)
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.match(state.dialogs[0], /not applied yet/);
+  const dialog = page.getByRole("dialog");
+  assert.match(await dialog.getByRole("heading").textContent(), /not applied yet/);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await button.waitFor();
   assert.equal(state.reloads, 0);
-  accept = true;
   await button.click();
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByText("Secrets reloaded and applied.").waitFor();
   assert.equal(state.reloads, 1);
   assert.equal(state.active.routing.providers[0].base_url, "https://edited.example");
@@ -166,6 +162,7 @@ test("the integration map shows what the active config wires up, and follows a p
   assert.equal(await map.locator('path[id^="wire-"]').count(), await map.locator("[data-integration]").count());
 
   await page.getByRole("button", { name: "Reload secrets" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByText("Secrets reloaded and applied.").waitFor();
   await page.waitForFunction(() => document.querySelector('[data-integration="scim"]')?.dataset.on === "true");
 

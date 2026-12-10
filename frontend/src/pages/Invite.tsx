@@ -44,9 +44,9 @@ export function Invite() {
       </>
     );
   } else if (invalid) {
-    content = <p role="alert" className="mt-3 text-sm text-red-600">{t("invite.invalid")}</p>;
+    content = <p role="alert" className="mt-3 text-sm text-danger">{t("invite.invalid")}</p>;
   } else if (invite.isError) {
-    content = <p role="alert" className="mt-3 text-sm text-red-600">{invite.error.message}</p>;
+    content = <p role="alert" className="mt-3 text-sm text-danger">{invite.error.message}</p>;
   } else if (!invite.data) {
     content = <p className="mt-3 text-sm text-slate-500">{t("common.loading")}</p>;
   } else {
@@ -82,7 +82,7 @@ export function Invite() {
           autoComplete="new-password"
         />
         {tooShort && <p className="text-xs text-slate-500">{t("security.password.tooShort")}</p>}
-        {mismatch && <p className="text-xs text-red-600">{t("invite.mismatch")}</p>}
+        {mismatch && <p className="text-xs text-danger">{t("invite.mismatch")}</p>}
         <Button
           type="submit"
           className="w-full"
@@ -91,7 +91,7 @@ export function Invite() {
           {t("invite.submit")}
         </Button>
         {accept.isError && (
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className="text-sm text-danger">
             {accept.error instanceof ApiError && accept.error.status === 404
               ? t("invite.invalid")
               : accept.error.message}

@@ -11,6 +11,7 @@ import { useUrlText } from "../lib/urlState";
 import { SpendBar } from "./Teams";
 import { BudgetPicker, LimitPicker } from "../components/PolicyPickers";
 import { OrgRegionsField, OrgRegionsSummary } from "../components/RegionPicker";
+import { useConfirm } from "../components/confirm";
 
 // The org id rule, mirrored from the backend so the form refuses what the
 // server would 422 before a round trip: lowercase alphanumerics and hyphens,
@@ -87,7 +88,7 @@ function CreateOrg({ onDone }: { onDone: () => void }) {
       </div>
       <div className="md:col-span-4 flex items-center gap-3">
         <Button
-          className="px-3 py-1 text-sm"
+          size="sm"
           disabled={create.isPending || !valid}
           onClick={() => {
             setError(null);
@@ -96,7 +97,7 @@ function CreateOrg({ onDone }: { onDone: () => void }) {
         >
           {t("orgs.createBtn")}
         </Button>
-        {error && <span className="text-xs text-red-600">{error}</span>}
+        {error && <span className="text-xs text-danger">{error}</span>}
       </div>
     </div>
   );
@@ -159,7 +160,7 @@ export function EditOrg({ org, onDone }: { org: Org; onDone: () => void }) {
       </div>
       <div className="md:col-span-4 flex items-center gap-3">
         <Button
-          className="px-3 py-1 text-sm"
+          size="sm"
           disabled={save.isPending}
           onClick={() => {
             setError(null);
@@ -171,7 +172,7 @@ export function EditOrg({ org, onDone }: { org: Org; onDone: () => void }) {
         <button className="text-xs text-slate-500 hover:underline" onClick={onDone}>
           {t("teams.closeBtn")}
         </button>
-        {error && <span className="text-xs text-red-600">{error}</span>}
+        {error && <span className="text-xs text-danger">{error}</span>}
       </div>
     </div>
   );
@@ -230,6 +231,7 @@ const QUICK_FILTERS = {
 
 export function Orgs() {
   const t = useT();
+  const confirm = useConfirm();
   const tn = useTn();
   const qc = useQueryClient();
   const session = useQuery({ queryKey: ["session"], queryFn: api.session });
@@ -311,7 +313,7 @@ export function Orgs() {
         {/* Keyed by id so switching rows remounts the panel with that org's
             values rather than keeping the previous row's in-progress edits. */}
         {canWrite && editingOrg && <EditOrg key={editingOrg.id} org={editingOrg} onDone={doneEditing} />}
-        {actionError && <p role="alert" className="mb-2 text-sm text-red-600">{actionError}</p>}
+        {actionError && <p role="alert" className="mb-2 text-sm text-danger">{actionError}</p>}
         <QuickFilters
           label={t("orgs.quickFilter")}
           filters={QUICK_FILTERS}
@@ -334,7 +336,7 @@ export function Orgs() {
             <>
               {canWrite && (
                 <Button
-                  className="px-3 py-1 text-xs"
+                  size="sm"
                   disabled={orgs.isPending || orgs.isError}
                   onClick={() => setShowCreate((v) => !v)}
                 >
@@ -362,11 +364,11 @@ export function Orgs() {
                       {t("orgs.editBtn")}
                     </button>
                     <button
-                      className="ml-3 text-xs text-red-600 hover:underline"
+                      className="ml-3 text-xs text-danger hover:underline"
                       disabled={deleteOrg.isPending}
                       title={t("orgs.deleteTitle")}
-                      onClick={() => {
-                        if (confirm(t("orgs.deleteConfirm", { id: org.id }))) deleteOrg.mutate(org.id);
+                      onClick={async () => {
+                        if ((await confirm({ title: t("orgs.deleteConfirm", { id: org.id }), confirmLabel: t("confirm.delete"), danger: true, typeToConfirm: org.id }))) deleteOrg.mutate(org.id);
                       }}
                     >
                       {t("orgs.deleteBtn")}
@@ -377,7 +379,7 @@ export function Orgs() {
           }
         />
         {[orgs.error, teams.error, users.error].filter(Boolean).map((error, index) => (
-          <p key={index} role="alert" className="text-sm text-red-600">{error?.message}</p>
+          <p key={index} role="alert" className="text-sm text-danger">{error?.message}</p>
         ))}
         {!orgs.isError && rows.length === 0 &&
           (orgs.isLoading ? (

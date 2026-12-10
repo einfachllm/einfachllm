@@ -33,7 +33,7 @@ export function QueryStatus({ query, quiet = false }: {
         </button>
       </div>
       {query.isError && (
-        <div role="alert" className="rounded-md border border-accent2 p-3 text-accent2">
+        <div role="alert" className="rounded-md border border-danger p-3 text-danger">
           <p>{t("monitoring.loadError")} {query.error?.message}</p>
           {query.data != null && <p className="mt-1">{t("monitoring.stale")}</p>}
         </div>

@@ -65,7 +65,7 @@ export function ConfigEditor() {
         </Button>
       </div>
 
-      {exportConfig.error && <p role="alert" className="text-sm text-red-600">{exportConfig.error.message}</p>}
+      {exportConfig.error && <p role="alert" className="text-sm text-danger">{exportConfig.error.message}</p>}
 
       <div className="flex gap-1 rounded-lg border border-slate-200 p-1">
         {names.map((n) => (
@@ -86,7 +86,7 @@ export function ConfigEditor() {
       <Card>
         <div className="mb-2 flex items-center justify-end gap-2">
           <CopyButton text={content} label={t("common.copy")} />
-          <Button className="px-3 py-1 text-xs" onClick={download}>
+          <Button size="sm" onClick={download}>
             {t("config.download")}
           </Button>
         </div>
