@@ -196,7 +196,9 @@ function CreateKeyForm({
     // One check for the message and for Save/Copy: the shared form turns
     // native validation off, so the date input's min/max decide nothing.
     expires:
-      expiryPreset === "custom" && (!form.expires || form.expires < presetDate(1))
+      // The key is sent as expiring at 23:59:59Z of the date, so today is
+      // still a future expiry.
+      expiryPreset === "custom" && (!form.expires || form.expires < presetDate(0))
         ? t("keys.errExpiry")
         : lastAllowedDate !== null && form.expires > lastAllowedDate
           ? t("keys.errExpiryMax", { date: lastAllowedDate })
@@ -377,7 +379,7 @@ function CreateKeyForm({
                   type="date"
                   aria-label={t("keys.expiryDate")}
                   aria-invalid={revealed && !!errors.expires ? true : undefined}
-                  min={presetDate(1)}
+                  min={presetDate(0)}
                   max={lastAllowedDate ?? undefined}
                   value={form.expires}
                   onChange={(e) => setForm({ ...form, expires: e.target.value })}

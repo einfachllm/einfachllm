@@ -539,10 +539,12 @@ export function Models() {
                   <button
                     type="button"
                     className="ml-3 text-xs text-accent hover:underline"
-                    // Replacing an open form asks first, as leaving the page does.
-                    onClick={() =>
-                      void confirmLeave().then((ok) => ok && setForm({ kind: e.kind, entry: rawByName(e.kind, e.name) }))
-                    }
+                    // Replacing an open form asks first, as leaving the page does;
+                    // the entry already open stays as it is, edits included.
+                    onClick={() => {
+                      if (form?.kind === e.kind && form.entry?.name === e.name) return;
+                      void confirmLeave().then((ok) => ok && setForm({ kind: e.kind, entry: rawByName(e.kind, e.name) }));
+                    }}
                     disabled={!writable.ok || rawByName(e.kind, e.name) === null}
                   >
                     {t("models.edit")}
