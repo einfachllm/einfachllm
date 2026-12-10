@@ -7,7 +7,7 @@
 //   button that never says what it is waiting for.
 // - Leaving with unsaved input asks first — a sidebar link, Cancel, Close, or
 //   the tab itself — so a pasted API key is not thrown away by one click.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Button, copyText, FormContext } from "./ui";
 import { useConfirm } from "./confirm";
@@ -124,6 +124,19 @@ export function Form({
       </form>
     </FormContext.Provider>
   );
+}
+
+/** Runs `onReveal` once a submit has revealed the field errors — for
+ * controls that are not a `Field` (repeated rows) but must show theirs too. */
+export function RevealOnSubmit({ onReveal }: { onReveal: () => void }) {
+  const form = useContext(FormContext);
+  const revealed = form?.revealed ?? false;
+  const run = useRef(onReveal);
+  run.current = onReveal;
+  useEffect(() => {
+    if (revealed) run.current();
+  }, [revealed]);
+  return null;
 }
 
 /** One admin API request, as the form is about to send it. */

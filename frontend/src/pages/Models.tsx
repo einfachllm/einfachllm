@@ -490,28 +490,17 @@ export function Models() {
           title={<h2 className="text-sm font-semibold">{t("models.title")}</h2>}
           toolbar={
             <>
-              {canEdit && (
+              {canEdit && !form && (
                 <>
-                  <Button
-                    className="px-3 py-1 text-xs"
-                    onClick={() => setForm({ kind: "model", entry: null })}
-                  >
+                  <Button size="sm" onClick={() => setForm({ kind: "model", entry: null })}>
                     {t("models.addModel")}
                   </Button>
-                  <button
-                    type="button"
-                    className="rounded-md border border-line px-3 py-1 text-xs text-slate-700 hover:border-line-strong"
-                    onClick={() => setForm({ kind: "alias", entry: null })}
-                  >
+                  <Button variant="secondary" size="sm" onClick={() => setForm({ kind: "alias", entry: null })}>
                     {t("models.addAlias")}
-                  </button>
-                  <button
-                    type="button"
-                    className="rounded-md border border-line px-3 py-1 text-xs text-slate-700 hover:border-line-strong"
-                    onClick={() => setChoose(true)}
-                  >
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={() => setChoose(true)}>
                     {t("chooseModels.button")}
-                  </button>
+                  </Button>
                 </>
               )}
               {canAnalytics && (

@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, type ConfigItem } from "../api";
-import { Button, Field, Input, Select, Tag } from "./ui";
+import { Button, Field, FormSection, Input, Select, ToggleChip } from "./ui";
+import { Form, FormActions, FormHeader, metadataSpecs, RevealOnSubmit, useUnsavedGuard } from "./form";
 import { useT } from "../lib/i18n";
 import { publish, writeErrorMessage } from "../lib/publish";
 import { BudgetPicker, LimitPicker } from "./PolicyPickers";
@@ -81,11 +82,28 @@ function Check({
   onChange: (v: boolean) => void;
   hint?: string;
 }) {
+  // The hint is printed, not hidden in a tooltip: it is the only place that
+  // says what the switch does. It sits outside the <label> and describes the
+  // box, so the box's name stays the label alone.
+  const id = useId();
   return (
-    <label className="flex items-center gap-1.5 text-sm" title={hint}>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      {label}
-    </label>
+    <div className="text-sm">
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          className="accent-accent"
+          checked={checked}
+          aria-describedby={hint ? `${id}-hint` : undefined}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        {label}
+      </label>
+      {hint && (
+        <p id={`${id}-hint`} className="ml-5 text-xs text-ink-60">
+          {hint}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -256,57 +274,92 @@ export function CatalogEntryForm({
     onSuccess: onClose,
   });
 
-  const valid =
-    name.trim() !== "" &&
-    (kind === "model"
-      ? provider.trim() !== "" && upstream.trim() !== ""
-      : targets.length > 0 && targets.every((target) => target.model !== ""));
+  // Everything the operator can change, for "is there unsaved input".
+  const snapshot = {
+    name, description, provider, upstream, inputPrice, outputPrice, cachedInputPrice,
+    cacheWritePrice, reasoningOutputPrice, referenceInputPrice, referenceOutputPrice,
+    subscription, limitPolicy, budgetPolicy, contextLength, maxOutputTokens, capabilities,
+    routing, targets, fallback, localFirst, sessionAffinity,
+  };
+  const [initial] = useState(() => JSON.stringify(snapshot));
+  const leave = useUnsavedGuard(JSON.stringify(snapshot) !== initial);
+
+  const errors = {
+    name: name.trim() === "" ? t("modelForms.errName") : null,
+    provider: kind === "model" && provider.trim() === "" ? t("modelForms.errProvider") : null,
+    upstream: kind === "model" && upstream.trim() === "" ? t("modelForms.errUpstream") : null,
+  };
+  const targetsValid =
+    kind === "model" || (targets.length > 0 && targets.every((target) => target.model !== ""));
+  const valid = Object.values(errors).every((e) => e === null) && targetsValid;
+  const [targetsRevealed, setTargetsRevealed] = useState(false);
   const title = editing
     ? t(kind === "model" ? "modelForms.editModel" : "modelForms.editAlias", { name })
     : t(kind === "model" ? "modelForms.addModel" : "modelForms.addAlias");
+  const curl = () => {
+    const { entry: body, remove } = entry();
+    return metadataSpecs(section, editing ? name.trim() : null, editing ? { entry: body, remove } : { entry: body });
+  };
+  const prices = [
+    inputPrice, outputPrice, cachedInputPrice, cacheWritePrice, reasoningOutputPrice,
+    referenceInputPrice, referenceOutputPrice,
+  ].filter((v) => v.trim() !== "").length;
+  const policiesSet = [limitPolicy, budgetPolicy, contextLength, maxOutputTokens].filter(
+    (v) => v.trim() !== "",
+  ).length;
+  const priceField = (
+    label: string,
+    value: string,
+    onChange: (v: string) => void,
+    placeholder = t("form.notSet"),
+  ) => (
+    <Field label={label}>
+      <Input
+        className="font-mono"
+        type="number"
+        min={0}
+        step="any"
+        inputMode="decimal"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+      />
+    </Field>
+  );
 
   return (
-    <div className="overflow-hidden rounded-md border border-line bg-white">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft bg-slate-50 px-5 py-3">
-        <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
-        <button
-          type="button"
-          className="rounded-md border border-line bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-hover"
-          onClick={onClose}
-        >
-          {t("modelForms.close")}
-        </button>
-      </div>
+    <Form
+      valid={valid}
+      onSubmit={() => save.mutate()}
+      className="overflow-hidden rounded-md border border-line bg-white"
+      ariaLabel={title}
+    >
+      <FormHeader title={title} onClose={() => leave(onClose)} />
 
-      {/* Section 1: Identity (Required) */}
-      <section className="space-y-4 border-b border-line-soft p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <h3 className="text-sm font-semibold text-slate-900">
-              {t(kind === "model" ? "modelForms.sectionIdentity" : "modelForms.sectionIdentityAlias")}
-            </h3>
-            <Tag color="accent">{t("modelForms.required")}</Tag>
-          </div>
-          <span className="text-xs text-ink-60">
-            {t(kind === "model" ? "modelForms.sectionIdentityHint" : "modelForms.sectionIdentityAliasHint")}
-          </span>
-        </div>
-
+      <FormSection
+        title={t(kind === "model" ? "modelForms.sectionIdentity" : "modelForms.sectionIdentityAlias")}
+        description={t(
+          kind === "model" ? "modelForms.sectionIdentityHint" : "modelForms.sectionIdentityAliasHint",
+        )}
+      >
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <Field label={`${t("modelForms.publicName")} *`}>
+          <Field
+            label={t("modelForms.publicName")}
+            required
+            error={errors.name}
+            hint={editing ? t("modelForms.nameFixed") : t("modelForms.publicNameHint")}
+          >
             <Input
               className="font-mono"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder={kind === "model" ? "gpt-x-eu" : "eu-fast"}
+              placeholder={kind === "model" ? "e.g. gpt-x-eu" : "e.g. eu-fast"}
               disabled={editing}
-              title={editing ? t("modelForms.nameFixed") : undefined}
             />
           </Field>
           {kind === "model" ? (
             <>
-              <Field label={`${t("modelForms.providerId")} *`}>
+              <Field label={t("modelForms.providerId")} required error={errors.provider}>
                 {providerIds.length > 0 ? (
                   <Select value={provider} onChange={(e) => setProvider(e.target.value)}>
                     {providerIds.map((p) => (
@@ -323,83 +376,164 @@ export function CatalogEntryForm({
                   />
                 )}
               </Field>
-              <div>
-                <Field label={`${t("modelForms.upstreamModel")} *`}>
-                  <Input
-                    className="font-mono"
-                    value={upstream}
-                    onChange={(e) => setUpstream(e.target.value)}
-                    placeholder={t("modelForms.upstreamPlaceholder")}
-                    list="upstream-models"
-                  />
-                  <datalist id="upstream-models">
-                    {(discovered.data?.models ?? []).map((m) => (
-                      <option key={m} value={m} />
-                    ))}
-                  </datalist>
-                </Field>
-                {provider.trim() !== "" && (
-                  <p className="mt-1 text-xs text-ink-60">
-                    {discoverFor !== provider ? (
-                      <button
-                        type="button"
-                        className="text-accent hover:underline"
-                        onClick={() => setDiscoverFor(provider)}
-                      >
-                        {t("modelForms.discover")}
-                      </button>
-                    ) : discovered.isPending ? (
-                      t("modelForms.discovering")
-                    ) : discovered.data?.status === "ok" ? (
-                      t("modelForms.discovered", { n: discovered.data.models.length })
-                    ) : (
-                      t("modelForms.discoverFailed", {
-                        status:
-                          discovered.error instanceof ApiError
-                            ? discovered.error.message
-                            : (discovered.data?.status ?? "error"),
-                      })
-                    )}
-                  </p>
-                )}
-              </div>
+              <Field
+                label={t("modelForms.upstreamModel")}
+                required
+                error={errors.upstream}
+                hint={
+                  provider.trim() === "" ? undefined : discoverFor !== provider ? (
+                    <button
+                      type="button"
+                      className="text-accent hover:underline"
+                      onClick={() => setDiscoverFor(provider)}
+                    >
+                      {t("modelForms.discover")}
+                    </button>
+                  ) : discovered.isPending ? (
+                    t("modelForms.discovering")
+                  ) : discovered.data?.status === "ok" ? (
+                    t("modelForms.discovered", { n: discovered.data.models.length })
+                  ) : (
+                    t("modelForms.discoverFailed", {
+                      status:
+                        discovered.error instanceof ApiError
+                          ? discovered.error.message
+                          : (discovered.data?.status ?? "error"),
+                    })
+                  )
+                }
+              >
+                <Input
+                  className="font-mono"
+                  value={upstream}
+                  onChange={(e) => setUpstream(e.target.value)}
+                  placeholder={t("modelForms.upstreamPlaceholder")}
+                  list="upstream-models"
+                />
+              </Field>
+              <datalist id="upstream-models">
+                {(discovered.data?.models ?? []).map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
             </>
           ) : (
-            <Field label={t("modelForms.routing")}>
+            <Field label={t("modelForms.routing")} hint={t(`modelForms.routingHint.${routing}`)}>
               <Select value={routing} onChange={(e) => setRouting(e.target.value as Routing)}>
                 {ROUTINGS.map((value) => (
                   <option key={value} value={value}>
-                    {value}
+                    {t(`modelForms.routingLabel.${value}`)}
                   </option>
                 ))}
               </Select>
             </Field>
           )}
+          <Field className="md:col-span-3" label={t("modelForms.description")}>
+            <Input
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder={t("modelForms.descriptionPlaceholder")}
+            />
+          </Field>
         </div>
 
-        <Field label={t("modelForms.description")}>
-          <Input
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder={t("modelForms.descriptionPlaceholder")}
-          />
-        </Field>
-      </section>
-
-      {/* Section 2: Policies & token limits (cleanly separated from pricing) */}
-      <section className="space-y-4 border-b border-line-soft p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <h3 className="text-sm font-semibold text-slate-900">
-              {t(kind === "model" ? "modelForms.sectionPolicies" : "modelForms.sectionPoliciesAlias")}
-            </h3>
-            <Tag>{t("modelForms.optional")}</Tag>
+        {kind === "alias" && (
+          <div
+            className="space-y-2 border-t border-line-soft pt-3"
+            data-invalid={targetsValid ? undefined : ""}
+          >
+            <span className="text-xs text-ink-70">{t("modelForms.targets")}</span>
+            {targets.map((tgt, i) => (
+              <div key={i} className="flex flex-wrap items-center gap-2">
+                <span className="w-5 text-right font-mono text-xs text-ink-60">{i + 1}.</span>
+                <div className="w-64">
+                  <Select
+                    aria-label={t("modelForms.targetN", { n: i + 1 })}
+                    aria-invalid={targetsRevealed && tgt.model === "" ? true : undefined}
+                    value={tgt.model}
+                    onChange={(e) =>
+                      setTargets((ts) =>
+                        ts.map((x, j) => (j === i ? { ...x, model: e.target.value } : x)),
+                      )
+                    }
+                  >
+                    <option value="">{t("modelForms.pickModel")}</option>
+                    {modelNames.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                {routing === "weighted" && (
+                  <div className="w-24">
+                    <Input
+                      className="font-mono"
+                      type="number"
+                      min={1}
+                      aria-label={t("modelForms.weightTitle")}
+                      value={tgt.weight}
+                      onChange={(e) =>
+                        setTargets((ts) =>
+                          ts.map((x, j) => (j === i ? { ...x, weight: e.target.value } : x)),
+                        )
+                      }
+                      title={t("modelForms.weightTitle")}
+                    />
+                  </div>
+                )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setTargets((ts) => ts.filter((_, j) => j !== i))}
+                  disabled={targets.length === 1}
+                >
+                  {t("modelForms.remove")}
+                </Button>
+              </div>
+            ))}
+            {targetsRevealed && !targetsValid && (
+              <p className="text-xs text-danger">{t("modelForms.errTargets")}</p>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setTargets((ts) => [...ts, { model: "", weight: "1" }])}
+            >
+              {t("modelForms.addTarget")}
+            </Button>
+            <div className="grid gap-2 pt-1 sm:grid-cols-3">
+              <Check
+                label={t("modelForms.fallback")}
+                checked={fallback}
+                onChange={setFallback}
+                hint={t("modelForms.fallbackHint")}
+              />
+              <Check
+                label={t("modelForms.localFirst")}
+                checked={localFirst}
+                onChange={setLocalFirst}
+                hint={t("modelForms.localFirstHint")}
+              />
+              <Check
+                label={t("modelForms.sessionAffinity")}
+                checked={sessionAffinity}
+                onChange={setSessionAffinity}
+                hint={t("modelForms.sessionAffinityHint")}
+              />
+            </div>
           </div>
-          {kind === "model" && (
-            <span className="text-xs text-ink-60">{t("modelForms.sectionPoliciesHint")}</span>
-          )}
-        </div>
+        )}
+      </FormSection>
 
+      <FormSection
+        title={t(kind === "model" ? "modelForms.sectionPolicies" : "modelForms.sectionPoliciesAlias")}
+        optional
+        collapsible
+        defaultOpen={policiesSet > 0}
+        summary={policiesSet > 0 ? t("modelForms.nSet", { n: policiesSet }) : t("modelForms.noneSet")}
+        description={kind === "model" ? t("modelForms.sectionPoliciesHint") : undefined}
+      >
         <div
           className={
             "grid grid-cols-1 gap-3 sm:grid-cols-2 " +
@@ -436,7 +570,7 @@ export function CatalogEntryForm({
                   min={1}
                   value={contextLength}
                   onChange={(e) => setContextLength(e.target.value)}
-                  placeholder={t("modelForms.unset")}
+                  placeholder={t("form.notSet")}
                 />
               </Field>
               <Field label={t("modelForms.maxOutputTokens")}>
@@ -446,300 +580,113 @@ export function CatalogEntryForm({
                   min={1}
                   value={maxOutputTokens}
                   onChange={(e) => setMaxOutputTokens(e.target.value)}
-                  placeholder={t("modelForms.unset")}
+                  placeholder={t("form.notSet")}
                 />
               </Field>
             </>
           )}
         </div>
-
-        {kind === "alias" && (
-          <div className="space-y-2 border-t border-line-soft pt-3">
-            <span className="text-xs text-ink-70">{t("modelForms.targets")}</span>
-            {targets.map((tgt, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <div className="w-64">
-                  <Select
-                    value={tgt.model}
-                    onChange={(e) =>
-                      setTargets((ts) =>
-                        ts.map((x, j) => (j === i ? { ...x, model: e.target.value } : x)),
-                      )
-                    }
-                  >
-                    <option value="">{t("modelForms.pickModel")}</option>
-                    {modelNames.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                {routing === "weighted" && (
-                  <div className="w-24">
-                    <Input
-                      className="font-mono"
-                      type="number"
-                      min={1}
-                      value={tgt.weight}
-                      onChange={(e) =>
-                        setTargets((ts) =>
-                          ts.map((x, j) => (j === i ? { ...x, weight: e.target.value } : x)),
-                        )
-                      }
-                      title={t("modelForms.weightTitle")}
-                    />
-                  </div>
-                )}
-                <button
-                  type="button"
-                  className="text-xs text-slate-500 hover:underline"
-                  onClick={() => setTargets((ts) => ts.filter((_, j) => j !== i))}
-                  disabled={targets.length === 1}
-                >
-                  {t("modelForms.remove")}
-                </button>
-              </div>
-            ))}
-            <button
-              type="button"
-              className="text-xs text-accent hover:underline"
-              onClick={() => setTargets((ts) => [...ts, { model: "", weight: "1" }])}
-            >
-              {t("modelForms.addTarget")}
-            </button>
-            <div className="flex flex-wrap gap-4 pt-1">
-              <Check
-                label={t("modelForms.fallback")}
-                checked={fallback}
-                onChange={setFallback}
-                hint={t("modelForms.fallbackHint")}
-              />
-              <Check
-                label={t("modelForms.localFirst")}
-                checked={localFirst}
-                onChange={setLocalFirst}
-                hint={t("modelForms.localFirstHint")}
-              />
-              <Check
-                label={t("modelForms.sessionAffinity")}
-                checked={sessionAffinity}
-                onChange={setSessionAffinity}
-                hint={t("modelForms.sessionAffinityHint")}
-              />
-            </div>
-          </div>
-        )}
-      </section>
+      </FormSection>
 
       {kind === "model" && (
         <>
-          {/* Section 3: Pricing & Billing (Collapsible, grouped with Subscription toggle) */}
-          <details open className="group border-b border-line-soft">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-3.5 transition hover:bg-hover-soft">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-60">
-                  {t("modelForms.sectionPricing")}
-                </span>
-                <Tag color={subscription ? "accent" : "neutral"}>
-                  {subscription ? t("modelForms.subscription") : t("modelForms.billingPayg")}
-                </Tag>
-              </div>
-              <span
-                aria-hidden="true"
-                className="text-xs text-ink-60 transition-transform group-open:rotate-180"
-              >
-                ▾
-              </span>
-            </summary>
-
-            <div className="space-y-4 px-5 pb-5 pt-1">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line-soft bg-slate-50 px-3.5 py-2.5">
-                <p className="max-w-2xl text-xs text-ink-70">{t("modelForms.priceHint")}</p>
-                <div className="shrink-0">
-                  <Check
-                    label={t("modelForms.subscription")}
-                    checked={subscription}
-                    onChange={setSubscription}
-                    hint={t("modelForms.subscriptionHint")}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-                <Field label={t("modelForms.inputPrice")}>
-                  <Input
-                    className="font-mono"
-                    type="number"
-                    min={0}
-                    step="any"
-                    value={inputPrice}
-                    onChange={(e) => setInputPrice(e.target.value)}
-                    placeholder={t("modelForms.unpriced")}
-                  />
-                </Field>
-                <Field label={t("modelForms.outputPrice")}>
-                  <Input
-                    className="font-mono"
-                    type="number"
-                    min={0}
-                    step="any"
-                    value={outputPrice}
-                    onChange={(e) => setOutputPrice(e.target.value)}
-                    placeholder={t("modelForms.unpriced")}
-                  />
-                </Field>
-                <Field label={t("modelForms.cachedInputPrice")}>
-                  <Input
-                    className="font-mono"
-                    type="number"
-                    min={0}
-                    step="any"
-                    value={cachedInputPrice}
-                    onChange={(e) => setCachedInputPrice(e.target.value)}
-                    placeholder={t("modelForms.unset")}
-                  />
-                </Field>
-                <Field label={t("modelForms.cacheWritePrice")}>
-                  <Input
-                    className="font-mono"
-                    type="number"
-                    min={0}
-                    step="any"
-                    value={cacheWritePrice}
-                    onChange={(e) => setCacheWritePrice(e.target.value)}
-                    placeholder={t("modelForms.unset")}
-                  />
-                </Field>
-                <Field label={t("modelForms.reasoningOutputPrice")}>
-                  <Input
-                    className="font-mono"
-                    type="number"
-                    min={0}
-                    step="any"
-                    value={reasoningOutputPrice}
-                    onChange={(e) => setReasoningOutputPrice(e.target.value)}
-                    placeholder={t("modelForms.unset")}
-                  />
-                </Field>
-              </div>
-
-              <div className="space-y-2 border-t border-line-soft pt-3">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <Field label={t("modelForms.referenceInputPrice")}>
-                    <Input
-                      className="font-mono"
-                      type="number"
-                      min={0}
-                      step="any"
-                      value={referenceInputPrice}
-                      onChange={(e) => setReferenceInputPrice(e.target.value)}
-                      placeholder={t("modelForms.unset")}
-                    />
-                  </Field>
-                  <Field label={t("modelForms.referenceOutputPrice")}>
-                    <Input
-                      className="font-mono"
-                      type="number"
-                      min={0}
-                      step="any"
-                      value={referenceOutputPrice}
-                      onChange={(e) => setReferenceOutputPrice(e.target.value)}
-                      placeholder={t("modelForms.unset")}
-                    />
-                  </Field>
-                </div>
-                <p className="text-xs text-ink-60">{t("modelForms.referenceHint")}</p>
-              </div>
+          {/* Folded unless prices are set: a local model costs nothing, and
+              most operators never open it. */}
+          <FormSection
+            title={t("modelForms.sectionPricing")}
+            optional
+            collapsible
+            defaultOpen={prices > 0 || subscription}
+            summary={
+              subscription
+                ? t("modelForms.subscription")
+                : prices > 0
+                  ? t("modelForms.nSet", { n: prices })
+                  : t("modelForms.unpricedSummary")
+            }
+            description={t("modelForms.priceHint")}
+          >
+            <Check
+              label={t("modelForms.subscription")}
+              checked={subscription}
+              onChange={setSubscription}
+              hint={t("modelForms.subscriptionHint")}
+            />
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              {priceField(t("modelForms.inputPrice"), inputPrice, setInputPrice, t("modelForms.unpriced"))}
+              {priceField(t("modelForms.outputPrice"), outputPrice, setOutputPrice, t("modelForms.unpriced"))}
+              {priceField(t("modelForms.cachedInputPrice"), cachedInputPrice, setCachedInputPrice)}
+              {priceField(t("modelForms.cacheWritePrice"), cacheWritePrice, setCacheWritePrice)}
+              {priceField(t("modelForms.reasoningOutputPrice"), reasoningOutputPrice, setReasoningOutputPrice)}
             </div>
-          </details>
-
-          {/* Section 4: Capabilities (Interactive Chips) */}
-          <section className="space-y-3 border-b border-line-soft p-5">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-semibold text-slate-900">
-                  {t("modelForms.capabilities")}
-                </h3>
-                <Tag>{t("modelForms.capsSelected", { n: capabilities.length })}</Tag>
-              </div>
-              <p className="text-xs text-ink-60">{t("modelForms.capabilitiesHint")}</p>
+            <div className="grid grid-cols-1 gap-3 border-t border-line-soft pt-3 sm:grid-cols-2">
+              {priceField(t("modelForms.referenceInputPrice"), referenceInputPrice, setReferenceInputPrice)}
+              {priceField(t("modelForms.referenceOutputPrice"), referenceOutputPrice, setReferenceOutputPrice)}
             </div>
+            <p className="text-xs text-ink-60">{t("modelForms.referenceHint")}</p>
+          </FormSection>
+
+          <FormSection
+            title={t("modelForms.capabilities")}
+            optional
+            summary={t("modelForms.capsSelected", { n: capabilities.length })}
+            description={t("modelForms.capabilitiesHint")}
+          >
             <div className="flex flex-wrap gap-2">
               {CAPABILITIES.map((capability) => {
                 const active = capabilities.includes(capability);
                 return (
-                  <button
+                  <ToggleChip
                     key={capability}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() =>
+                    pressed={active}
+                    title={t(`modelForms.cap.${capability}`)}
+                    onToggle={() =>
                       setCapabilities((cs) =>
                         active ? cs.filter((c) => c !== capability) : [...cs, capability],
                       )
                     }
-                    className={
-                      "inline-flex items-center rounded-sm border px-2.5 py-1 text-xs font-medium transition " +
-                      (active
-                        ? "border-slate-900 bg-slate-900 text-slate-50"
-                        : "border-line bg-white text-slate-700 hover:bg-hover")
-                    }
                   >
                     {capability}
-                  </button>
+                  </ToggleChip>
                 );
               })}
             </div>
-          </section>
+          </FormSection>
         </>
       )}
 
-      {/* Footer with live summary + actions */}
-      <footer className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 px-5 py-3.5">
-        <div className="min-w-0 space-y-1">
-          <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-70">
-            <span
-              aria-hidden="true"
-              className={"h-2 w-2 shrink-0 rounded-full " + (valid ? "bg-accent" : "bg-slate-400")}
-            />
-            <strong className="font-mono font-semibold text-slate-900">
-              {name.trim() || t("modelForms.unnamed")}
-            </strong>
-            <span>·</span>
-            <span>
-              {kind === "model"
-                ? t("modelForms.summaryModel", {
-                    provider: provider.trim() || "—",
-                    n: capabilities.length,
-                  })
-                : t("modelForms.summaryAlias", { n: targets.length, routing })}
+      <FormActions
+        submitLabel={t("modelForms.saveApply")}
+        pendingLabel={t("modelForms.validating")}
+        pending={save.isPending}
+        onCancel={() => leave(onClose)}
+        curl={curl}
+        error={save.isError ? writeErrorMessage(save.error, t, "modelForms.saveFailed") : null}
+        status={
+          <>
+            <span className="flex flex-wrap items-center gap-1.5">
+              <strong className="font-mono font-semibold text-slate-900">
+                {name.trim() || t("modelForms.unnamed")}
+              </strong>
+              <span>·</span>
+              <span>
+                {kind === "model"
+                  ? t("modelForms.summaryModel", {
+                      provider: provider.trim() || "—",
+                      n: capabilities.length,
+                    })
+                  : t("modelForms.summaryAlias", {
+                      n: targets.length,
+                      routing: t(`modelForms.routingLabel.${routing}`),
+                    })}
+              </span>
             </span>
-          </p>
-          {!canReload && <p className="text-xs text-ink-60">{t("modelForms.savedNoReload")}</p>}
-          {save.isError && (
-            <p role="alert" className="text-xs text-accent2">
-              {writeErrorMessage(save.error, t, "modelForms.saveFailed")}
-            </p>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            className="rounded-md border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-hover"
-            onClick={onClose}
-          >
-            {t("modelForms.cancel")}
-          </button>
-          <Button
-            className="px-4 py-1.5 text-xs"
-            onClick={() => save.mutate()}
-            disabled={!valid || save.isPending}
-          >
-            {save.isPending ? t("modelForms.validating") : t("modelForms.saveApply")}
-          </Button>
-        </div>
-      </footer>
-    </div>
+            {!canReload && <span className="block">{t("modelForms.savedNoReload")}</span>}
+          </>
+        }
+      />
+      {/* Target rows are not Fields; reveal their error with the others. */}
+      <RevealOnSubmit onReveal={() => setTargetsRevealed(true)} />
+    </Form>
   );
 }
