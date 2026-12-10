@@ -1,90 +1,28 @@
 import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { api, currencySymbol, type ConfigItem, type McpServerRow } from "../api";
 import { ConfigWriteNotice } from "../components/ConfigWriteNotice";
 import { McpServerForm } from "../components/McpServerForm";
 import { McpToolsPanel } from "../components/McpToolsPanel";
-import { Button, Card, Input, Kpi, rowCls, Th, THead } from "../components/ui";
+import {
+  AUTH_KEYS,
+  ConnectionBadge,
+  formatMcpPricing,
+  McpCardStatus,
+  McpMonogram,
+  mcpHost,
+  needsConnect,
+  ReachableBadge,
+  UserConnectionBadge,
+} from "../components/mcpUi";
+import { Button, Card, Input, Kpi, rowCls, Seg, Th, THead } from "../components/ui";
 import { RegionBadge } from "../components/RegionPicker";
 import { QuickFilters, useQuickFilter } from "../components/QuickFilters";
-import { useUrlText } from "../lib/urlState";
-import { useT, useTn, type MessageKey } from "../lib/i18n";
+import { useUrlParam, useUrlText } from "../lib/urlState";
+import { useT, useTn } from "../lib/i18n";
 import { publish, writeErrorMessage } from "../lib/publish";
-
-// Human labels for McpServerRow.auth_mode — message keys, translated at render
-// (hooks stay inside components).
-const AUTH_KEYS: Record<McpServerRow["auth_mode"], MessageKey> = {
-  none: "mcp.auth.none",
-  api_key: "mcp.auth.apiKey",
-  oauth_client_credentials: "mcp.auth.m2m",
-  oauth_authorization_code: "mcp.auth.delegated",
-};
-
-function ReachableBadge({ reachable }: { reachable: boolean | null }) {
-  const t = useT();
-  if (reachable == null) return <span className="text-slate-400">…</span>;
-  return (
-    <span
-      className={
-        "rounded px-2 py-0.5 text-xs font-medium " +
-        (reachable ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700")
-      }
-    >
-      {reachable ? t("mcp.reachable") : t("mcp.unreachable")}
-    </span>
-  );
-}
-
-function ConnectionBadge({ s }: { s: McpServerRow }) {
-  const t = useT();
-  if (s.connected == null) return <span className="text-slate-400">—</span>;
-  if (!s.connected) {
-    return (
-      <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
-        {t("mcp.notConnected")}
-      </span>
-    );
-  }
-  return (
-    <span
-      className="rounded bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700"
-      title={
-        s.token_updated_at
-          ? t("mcp.updatedAt", { date: new Date(s.token_updated_at).toLocaleString() })
-          : ""
-      }
-    >
-      {s.token_expires_at
-        ? t("mcp.connectedExpires", { date: new Date(s.token_expires_at).toLocaleString() })
-        : t("mcp.connected")}
-    </span>
-  );
-}
-
-// The requesting user's own account, under the deployment-wide badge: keys
-// of this user resolve their calls through this credential first.
-function UserConnectionBadge({ s }: { s: McpServerRow }) {
-  const t = useT();
-  if (s.user_connected == null) return null;
-  if (!s.user_connected) {
-    return (
-      <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-        {t("mcp.userNotConnected")}
-      </span>
-    );
-  }
-  return (
-    <span className="rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700">
-      {s.user_token_expires_at
-        ? t("mcp.userConnectedExpires", { date: new Date(s.user_token_expires_at).toLocaleString() })
-        : t("mcp.userConnected")}
-    </span>
-  );
-}
-
-/** A delegated server nobody has connected yet: its tools cannot be called. */
-const needsConnect = (s: McpServerRow) =>
-  s.auth_mode === "oauth_authorization_code" && !s.connected;
+import { MCP_TEMPLATES, type McpTemplate } from "../lib/mcpTemplates";
 
 // Quick filters: the two ways a server is in the list but not usable.
 const QUICK_FILTERS = {
@@ -93,23 +31,15 @@ const QUICK_FILTERS = {
   not_connected: needsConnect,
 };
 
+const LAYOUTS = ["grid", "table"] as const;
+type Layout = (typeof LAYOUTS)[number];
+
 export function McpServers() {
   const t = useT();
   const tn = useTn();
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
   const symbol = currencySymbol(meta.data?.currency ?? "EUR");
-  // Per-call prices are fractions of a cent — show up to 6 decimals, trimmed,
-  // instead of the 2-decimal money format that would round 0.001 to 0.00.
-  const price = (n: number) => symbol + n.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
-  const pricing = (s: McpServerRow): string => {
-    const overrides = Object.keys(s.tool_prices).length;
-    if (s.tool_call_price == null && overrides === 0) return t("mcp.free");
-    const parts: string[] = [];
-    if (s.tool_call_price != null)
-      parts.push(t("mcp.perCall", { price: price(s.tool_call_price) }));
-    if (overrides) parts.push(tn("mcp.overrides", overrides));
-    return parts.join(" · ");
-  };
+  const pricing = (s: McpServerRow) => formatMcpPricing(s, symbol, t, tn);
   const queryClient = useQueryClient();
   // One load probes reachability (bounded server-side); "re-probe" refetches.
   const servers = useQuery({ queryKey: ["mcp-servers"], queryFn: () => api.mcpServers(true) });
@@ -127,7 +57,8 @@ export function McpServers() {
   const canReload = "reload:write" in perms;
   // null = adding, an entry = editing it, undefined = form closed.
   const [editing, setEditing] = useState<ConfigItem | null | undefined>(undefined);
-  // The server whose Tools tab is open (one at a time), null = none.
+  const [template, setTemplate] = useState<McpTemplate | null>(null);
+  // The server whose Tools tab is open in Table layout (one at a time), null = none.
   const [toolsFor, setToolsFor] = useState<string | null>(null);
   // The draft entries: the form round-trips their secret references.
   const entries = useQuery({
@@ -145,6 +76,7 @@ export function McpServers() {
       queryClient.invalidateQueries({ queryKey: ["mcp-servers"] });
       queryClient.invalidateQueries({ queryKey: ["config-items", "mcp_servers"] });
       queryClient.invalidateQueries({ queryKey: ["config-files"] });
+      queryClient.invalidateQueries({ queryKey: ["config-export"] });
     },
   });
 
@@ -162,6 +94,7 @@ export function McpServers() {
 
   const [filter, setFilter] = useUrlText("q", { delayMs: 200 });
   const [view, setView] = useQuickFilter(QUICK_FILTERS);
+  const [layout, setLayout] = useUrlParam<Layout>("layout", "grid", { allowed: LAYOUTS });
   const all = servers.data ?? [];
   const q = filter.toLowerCase();
   const matching = all.filter(
@@ -171,16 +104,22 @@ export function McpServers() {
   const probed = all.filter((s) => s.reachable !== null);
   const reachable = probed.filter((s) => s.reachable).length;
   const unconnected = all.filter(needsConnect).length;
+  const writable = canEdit && entries.data?.writable !== false;
+
   return (
     <div className="space-y-6">
       {canEdit && editing !== undefined && (
         <McpServerForm
-          // A fresh form per target: its state is seeded from the entry once.
-          key={editing ? String(editing.id) : "new"}
+          // A fresh form per target: its state is seeded from the entry/template once.
+          key={editing ? String(editing.id) : `new:${template?.id ?? ""}`}
           existing={editing}
+          initialTemplate={editing ? null : template}
           revision={entries.data?.revision}
           canReload={canReload}
-          onClose={() => setEditing(undefined)}
+          onClose={() => {
+            setEditing(undefined);
+            setTemplate(null);
+          }}
         />
       )}
       {servers.isSuccess && all.length > 0 && (
@@ -206,7 +145,7 @@ export function McpServers() {
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               className="rounded-sm border border-line px-2 py-0.5 text-xs text-slate-600 hover:bg-hover"
@@ -215,8 +154,14 @@ export function McpServers() {
             >
               {servers.isFetching ? t("mcp.probing") : t("mcp.reprobe")}
             </button>
-            {canEdit && entries.data?.writable !== false && (
-              <Button className="px-3 py-1 text-xs" onClick={() => setEditing(null)}>
+            {writable && (
+              <Button
+                className="px-3 py-1 text-xs"
+                onClick={() => {
+                  setTemplate(null);
+                  setEditing(null);
+                }}
+              >
                 {t("mcp.add")}
               </Button>
             )}
@@ -227,6 +172,16 @@ export function McpServers() {
                 onChange={(e) => setFilter(e.target.value)}
               />
             </div>
+            {all.length > 0 && (
+              <Seg
+                options={[
+                  { id: "grid", label: t("mcp.view.grid") },
+                  { id: "table", label: t("mcp.view.table") },
+                ]}
+                value={layout}
+                onChange={setLayout}
+              />
+            )}
           </div>
         </div>
         {all.length > 0 && (
@@ -246,139 +201,225 @@ export function McpServers() {
           </p>
         )}
         {rows.length === 0 && !servers.isLoading ? (
-          <p className="text-sm text-slate-500">{all.length ? t("mcp.noMatch") : t("mcp.none")}</p>
+          <div className="space-y-4">
+            <p className="text-sm text-slate-500">{all.length ? t("mcp.noMatch") : t("mcp.none")}</p>
+            {all.length === 0 && writable && (
+              <div className="space-y-2 border-t border-line-soft pt-4">
+                <div>
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    {t("mcp.templates.title")}
+                  </h3>
+                  <p className="text-xs text-slate-500">{t("mcp.templates.hint")}</p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {MCP_TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => {
+                        setTemplate(tpl);
+                        setEditing(null);
+                      }}
+                      className="group flex flex-col justify-between rounded-md border border-line bg-slate-50/50 p-3 text-left transition hover:border-line-strong hover:bg-hover-soft"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <McpMonogram id={tpl.id} size="sm" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-sm font-medium text-slate-900 group-hover:text-accent">
+                              {tpl.name}
+                            </span>
+                            <RegionBadge region={tpl.region} />
+                          </div>
+                          <p className="mt-1 text-xs text-slate-500">{tpl.summary}</p>
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : layout === "grid" ? (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {rows.map((s) => (
+              <Link
+                key={s.id}
+                to={`/mcp/${encodeURIComponent(s.id)}`}
+                className="group flex min-h-[124px] flex-col justify-between rounded-md border border-line bg-slate-50/50 p-4 transition hover:border-line-strong hover:bg-hover-soft"
+              >
+                <div className="flex items-start gap-3">
+                  <McpMonogram id={s.id} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-semibold text-slate-900 group-hover:text-accent">
+                        {s.id}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="shrink-0 text-sm text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-accent"
+                      >
+                        →
+                      </span>
+                    </div>
+                    <div className="mt-1 flex items-center gap-2">
+                      <span className="truncate font-mono text-xs text-slate-500" title={s.base_url}>
+                        {mcpHost(s.base_url)}
+                      </span>
+                      <RegionBadge region={s.region} />
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-4 flex items-center justify-between gap-2 border-t border-line-soft pt-2.5">
+                  <McpCardStatus s={s} pricingLabel={pricing(s)} />
+                </div>
+              </Link>
+            ))}
+          </div>
         ) : (
           <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <THead>
-              <Th>{t("mcp.th.id")}</Th>
-              <Th>{t("mcp.th.region")}</Th>
-              <Th>{t("mcp.th.baseUrl")}</Th>
-              <Th>{t("mcp.th.auth")}</Th>
-              <Th>{t("mcp.th.tools")}</Th>
-              <Th>{t("mcp.th.pricing")}</Th>
-              <Th>{t("mcp.th.health")}</Th>
-              <Th>{t("mcp.th.connection")}</Th>
-              <Th />
-            </THead>
-            <tbody>
-              {rows.map((s) => (
-                <Fragment key={s.id}>
-                <tr className={rowCls}>
-                  <td className="py-1.5 font-medium">{s.id}</td>
-                  <td className="py-1.5"><RegionBadge region={s.region} /></td>
-                  <td className="py-1.5 text-slate-500">{s.base_url}</td>
-                  <td className="py-1.5">
-                    <span className={s.auth_mode === "none" ? "text-slate-400" : undefined}>
-                      {t(AUTH_KEYS[s.auth_mode])}
-                    </span>
-                  </td>
-                  <td
-                    className="py-1.5"
-                    title={s.allowed_tools.length ? s.allowed_tools.join(", ") : ""}
-                  >
-                    {s.allowed_tools.length
-                      ? t("mcp.toolsAllowed", { count: s.allowed_tools.length })
-                      : t("mcp.toolsAll")}
-                  </td>
-                  <td className="py-1.5" title={JSON.stringify(s.tool_prices)}>
-                    {pricing(s)}
-                  </td>
-                  <td className="py-1.5">
-                    <ReachableBadge reachable={s.reachable} />
-                  </td>
-                  <td className="py-1.5">
-                    <div className="flex flex-col items-start gap-1">
-                      <ConnectionBadge s={s} />
-                      <UserConnectionBadge s={s} />
-                    </div>
-                  </td>
-                  <td className="whitespace-nowrap py-1.5 text-right">
-                    <button
-                      type="button"
-                      className="text-xs text-accent hover:underline"
-                      onClick={() => setToolsFor(toolsFor === s.id ? null : s.id)}
-                    >
-                      {t("mcp.tools.tab")} {toolsFor === s.id ? "▾" : "▸"}
-                    </button>
-                    {s.auth_mode === "oauth_authorization_code" && (
-                      <span className="inline-flex gap-2">
-                        <button
-                          type="button"
-                          className="text-xs text-accent hover:underline"
-                          onClick={() => connect(s.id)}
+            <table className="w-full text-sm">
+              <THead>
+                <Th>{t("mcp.th.id")}</Th>
+                <Th>{t("mcp.th.region")}</Th>
+                <Th>{t("mcp.th.baseUrl")}</Th>
+                <Th>{t("mcp.th.auth")}</Th>
+                <Th>{t("mcp.th.tools")}</Th>
+                <Th>{t("mcp.th.pricing")}</Th>
+                <Th>{t("mcp.th.health")}</Th>
+                <Th>{t("mcp.th.connection")}</Th>
+                <Th />
+              </THead>
+              <tbody>
+                {rows.map((s) => (
+                  <Fragment key={s.id}>
+                    <tr className={rowCls}>
+                      <td className="py-1.5 font-medium">
+                        <Link
+                          to={`/mcp/${encodeURIComponent(s.id)}`}
+                          className="inline-flex items-center gap-2 text-slate-900 hover:text-accent hover:underline"
                         >
-                          {s.connected ? t("mcp.reconnect") : t("mcp.connect")}
-                        </button>
-                        {s.connected && (
+                          <McpMonogram id={s.id} size="sm" />
+                          <span>{s.id}</span>
+                        </Link>
+                      </td>
+                      <td className="py-1.5">
+                        <RegionBadge region={s.region} />
+                      </td>
+                      <td className="py-1.5 font-mono text-xs text-slate-500">{s.base_url}</td>
+                      <td className="py-1.5">
+                        <span className={s.auth_mode === "none" ? "text-slate-400" : undefined}>
+                          {t(AUTH_KEYS[s.auth_mode])}
+                        </span>
+                      </td>
+                      <td
+                        className="py-1.5"
+                        title={s.allowed_tools.length ? s.allowed_tools.join(", ") : ""}
+                      >
+                        {s.allowed_tools.length
+                          ? t("mcp.toolsAllowed", { count: s.allowed_tools.length })
+                          : t("mcp.toolsAll")}
+                      </td>
+                      <td className="py-1.5" title={JSON.stringify(s.tool_prices)}>
+                        {pricing(s)}
+                      </td>
+                      <td className="py-1.5">
+                        <ReachableBadge reachable={s.reachable} />
+                      </td>
+                      <td className="py-1.5">
+                        <div className="flex flex-col items-start gap-1">
+                          <ConnectionBadge s={s} />
+                          <UserConnectionBadge s={s} />
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap py-1.5 text-right">
+                        {canEdit && (
                           <button
                             type="button"
-                            className="text-xs text-red-700 hover:underline"
-                            onClick={() => disconnect.mutate(s.id)}
-                            disabled={disconnect.isPending}
+                            className="text-xs text-accent hover:underline"
+                            onClick={() => setToolsFor(toolsFor === s.id ? null : s.id)}
                           >
-                            {t("mcp.disconnect")}
+                            {t("mcp.tools.tab")} {toolsFor === s.id ? "▾" : "▸"}
                           </button>
                         )}
-                        {isUser && (
-                          <>
+                        {s.auth_mode === "oauth_authorization_code" && (
+                          <span className="ml-2 inline-flex gap-2">
                             <button
                               type="button"
                               className="text-xs text-accent hover:underline"
-                              onClick={() => connectUser(s.id)}
+                              onClick={() => connect(s.id)}
                             >
-                              {s.user_connected ? t("mcp.userReconnect") : t("mcp.userConnect")}
+                              {s.connected ? t("mcp.reconnect") : t("mcp.connect")}
                             </button>
-                            {s.user_connected && (
+                            {s.connected && (
                               <button
                                 type="button"
                                 className="text-xs text-red-700 hover:underline"
-                                onClick={() => userDisconnect.mutate(s.id)}
-                                disabled={userDisconnect.isPending}
+                                onClick={() => disconnect.mutate(s.id)}
+                                disabled={disconnect.isPending}
                               >
-                                {t("mcp.userDisconnect")}
+                                {t("mcp.disconnect")}
                               </button>
                             )}
-                          </>
+                            {isUser && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="text-xs text-accent hover:underline"
+                                  onClick={() => connectUser(s.id)}
+                                >
+                                  {s.user_connected ? t("mcp.userReconnect") : t("mcp.userConnect")}
+                                </button>
+                                {s.user_connected && (
+                                  <button
+                                    type="button"
+                                    className="text-xs text-red-700 hover:underline"
+                                    onClick={() => userDisconnect.mutate(s.id)}
+                                    disabled={userDisconnect.isPending}
+                                  >
+                                    {t("mcp.userDisconnect")}
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </span>
                         )}
-                      </span>
+                        {canEdit && entries.data?.writable !== false && (
+                          <span className="ml-3 inline-flex gap-3">
+                            <button
+                              type="button"
+                              className="text-xs text-accent hover:underline disabled:opacity-45"
+                              onClick={() => setEditing(byId.get(s.id) ?? null)}
+                              disabled={!byId.has(s.id)}
+                            >
+                              {t("mcp.edit")}
+                            </button>
+                            <button
+                              type="button"
+                              className="text-xs text-red-600 hover:underline"
+                              onClick={() => {
+                                if (window.confirm(t("mcp.confirmDelete", { id: s.id })))
+                                  remove.mutate(s.id);
+                              }}
+                              disabled={remove.isPending}
+                            >
+                              {t("mcp.delete")}
+                            </button>
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                    {toolsFor === s.id && (
+                      <tr>
+                        <td colSpan={9} className="p-0">
+                          <McpToolsPanel serverId={s.id} canEdit={canEdit} />
+                        </td>
+                      </tr>
                     )}
-                    {canEdit && entries.data?.writable !== false && (
-                      <span className="ml-3 inline-flex gap-3">
-                        <button
-                          type="button"
-                          className="text-xs text-accent hover:underline disabled:opacity-45"
-                          onClick={() => setEditing(byId.get(s.id) ?? null)}
-                          disabled={!byId.has(s.id)}
-                        >
-                          {t("mcp.edit")}
-                        </button>
-                        <button
-                          type="button"
-                          className="text-xs text-red-600 hover:underline"
-                          onClick={() => {
-                            if (window.confirm(t("mcp.confirmDelete", { id: s.id })))
-                              remove.mutate(s.id);
-                          }}
-                          disabled={remove.isPending}
-                        >
-                          {t("mcp.delete")}
-                        </button>
-                      </span>
-                    )}
-                  </td>
-                </tr>
-                {toolsFor === s.id && (
-                  <tr>
-                    <td colSpan={9} className="p-0">
-                      <McpToolsPanel serverId={s.id} canEdit={canEdit} />
-                    </td>
-                  </tr>
-                )}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
         {disconnect.isError && (

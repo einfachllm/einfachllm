@@ -23,6 +23,7 @@ import { Keys } from "./pages/Keys";
 import { Invite } from "./pages/Invite";
 import { Login } from "./pages/Login";
 import { Hardware } from "./pages/Hardware";
+import { McpServerDetail } from "./pages/McpServerDetail";
 import { McpServers } from "./pages/McpServers";
 import { ModelDetail } from "./pages/ModelDetail";
 import { Models } from "./pages/Models";
@@ -942,6 +943,7 @@ export function App() {
         <Route path="/providers/:id" element={guarded("providers:read", <ProviderDetail />)} />
         <Route path="/hardware" element={guarded("providers:read", <Hardware />)} />
         <Route path="/mcp" element={guarded("providers:read", <McpServers />)} />
+        <Route path="/mcp/:id" element={guarded("providers:read", <McpServerDetail />)} />
         <Route path="/keys" element={guarded("keys:read", <Keys />)} />
         <Route path="/keys/:id" element={guarded("keys:read", <KeyDetail />)} />
         <Route path="/policies" element={guarded("policies:read", <Policies />)} />
