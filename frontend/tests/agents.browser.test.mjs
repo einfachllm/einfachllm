@@ -159,7 +159,7 @@ test("an agent's A2A link and description are changed in place", { timeout: 30_0
   await f.page.getByText("A2A: helpdesk", { exact: true }).waitFor();
   await f.page.getByRole("button", { name: "Edit agent", exact: true }).first().click();
   const a2a = f.page.getByLabel("Reachable as A2A agent");
-  assert.deepEqual(await a2a.locator("option").allTextContents(), ["— none —", "helpdesk", "planner"]);
+  assert.deepEqual(await a2a.locator("option").allTextContents(), ["None", "helpdesk", "planner"]);
   await a2a.selectOption("planner");
   await f.page.getByLabel("Description").fill("");
   const save = f.page.getByRole("button", { name: "Save", exact: true });
