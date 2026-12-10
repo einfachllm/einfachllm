@@ -15,6 +15,7 @@ import { USAGE_WINDOWS, useTopUsage, type UsageWindow } from "../lib/usage";
 import { RegionBadge as RegionTagBadge } from "../components/RegionPicker";
 import { useUrlParam, useUrlText } from "../lib/urlState";
 import { useConfirm } from "../components/confirm";
+import { confirmLeave } from "../components/form";
 
 // The end-user model catalog: every requestable model/alias with region,
 // prices, and context — OpenRouter-style discovery. Visible to every role with
@@ -528,7 +529,7 @@ export function Models() {
                 <button
                   type="button"
                   className="ml-2 rounded-sm border border-line px-2 py-0.5 text-xs text-slate-600 hover:bg-hover"
-                  onClick={() => navigate(`/playground?model=${encodeURIComponent(e.name)}`)}
+                  onClick={() => void confirmLeave().then((ok) => ok && navigate(`/playground?model=${encodeURIComponent(e.name)}`))}
                 >
                   {t("models.try")}
                 </button>

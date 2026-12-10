@@ -107,13 +107,9 @@ function CreateKeyForm({
   const [expiryPreset, setExpiryPreset] = useState("none");
   // Team and user are pre-filled when there is only one choice, so they do
   // not count as the operator's input.
+  // Every other field counts: credential, workload and delegation input too.
   const dirty =
-    form.name.trim() !== "" ||
-    form.ips.trim() !== "" ||
-    form.use_case.trim() !== "" ||
-    form.expires !== "" ||
-    form.audit_content ||
-    form.risk_class !== "" ||
+    JSON.stringify({ ...form, team_id: "", user_id: "" }) !== JSON.stringify({ ...EMPTY, team_id: "", user_id: "" }) ||
     modelsMode !== "all" ||
     mcpMode !== "all" ||
     a2aMode !== "all";
@@ -169,6 +165,17 @@ function CreateKeyForm({
     !scopeInvalid(mcpMode, form.mcpServers) &&
     !scopeInvalid(a2aMode, form.a2aAgents) &&
     !(expiryPreset === "custom" && !form.expires);
+  // The server caps a key at now + max days, and the key is sent as expiring
+  // at 23:59:59Z of the chosen date: the last allowed date is the one whose
+  // end of day still falls inside the cap.
+  const lastAllowedDate = (() => {
+    if (maxLifetimeDays === null) return null;
+    const limit = Date.now() + maxLifetimeDays * 86_400_000;
+    const d = new Date(limit);
+    const endOfDay = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59);
+    const day = endOfDay <= limit ? d : new Date(limit - 86_400_000);
+    return day.toISOString().slice(0, 10);
+  })();
   const errors = {
     team: form.team_id ? null : t("keys.errTeam"),
     user: selfService || form.user_id ? null : t("keys.errUser"),
@@ -179,7 +186,12 @@ function CreateKeyForm({
       !selfService && form.delegationIssuer && !form.delegationClient.trim()
         ? t("form.fieldRequired")
         : null,
-    expires: expiryPreset === "custom" && !form.expires ? t("keys.errExpiry") : null,
+    expires:
+      expiryPreset === "custom" && !form.expires
+        ? t("keys.errExpiry")
+        : lastAllowedDate !== null && form.expires > lastAllowedDate
+          ? t("keys.errExpiryMax", { date: lastAllowedDate })
+          : null,
   };
   const [revealed, setRevealed] = useState(false);
   const restrictions =
@@ -193,7 +205,7 @@ function CreateKeyForm({
     const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + days));
     return d.toISOString().slice(0, 10);
   };
-  const PRESETS = [30, 90, 365].filter((days) => maxLifetimeDays === null || days <= maxLifetimeDays);
+  const PRESETS = [30, 90, 365].filter((days) => lastAllowedDate === null || presetDate(days) <= lastAllowedDate);
   const pickPreset = (preset: string) => {
     setExpiryPreset(preset);
     if (preset === "none") setForm((f) => ({ ...f, expires: "" }));
@@ -351,7 +363,7 @@ function CreateKeyForm({
                   aria-label={t("keys.expiryDate")}
                   aria-invalid={revealed && !!errors.expires ? true : undefined}
                   min={presetDate(1)}
-                  max={maxLifetimeDays !== null ? presetDate(maxLifetimeDays) : undefined}
+                  max={lastAllowedDate ?? undefined}
                   value={form.expires}
                   onChange={(e) => setForm({ ...form, expires: e.target.value })}
                 />

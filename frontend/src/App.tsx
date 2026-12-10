@@ -44,6 +44,7 @@ import { Teams } from "./pages/Teams";
 import { Security } from "./pages/Security";
 import { Usage } from "./pages/Usage";
 import { Users } from "./pages/Users";
+import { confirmLeave } from "./components/form";
 
 const Playground = lazy(() => import("./pages/Playground").then(module => ({ default: module.Playground })));
 
@@ -505,11 +506,14 @@ function Sidebar({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && firstMatch) {
+              if (e.key === "Enter" && firstMatch && !e.nativeEvent.isComposing) {
+                const to = firstMatch.to;
                 setQuery("");
-                navigate(firstMatch.to);
                 searchRef.current?.blur();
                 if (isOverlayViewport()) onClose();
+                // Programmatic, so the forms' link guard does not see it:
+                // ask here before a form's unsaved input is thrown away.
+                void confirmLeave().then((ok) => ok && navigate(to));
               } else if (e.key === "Escape") {
                 setQuery("");
                 searchRef.current?.blur();

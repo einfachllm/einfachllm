@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useContext, useId, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, type McpArgRulesTestResult } from "../api";
 import {
@@ -6,9 +6,10 @@ import {
   emptyRule,
   moveRule,
   pathsForTool,
+  ruleComplete,
   type ArgRuleDraft,
 } from "../lib/argRules";
-import { Button, Input, Select } from "./ui";
+import { Button, FormContext, Input, Select } from "./ui";
 import { useT } from "../lib/i18n";
 import { writeErrorMessage } from "../lib/publish";
 
@@ -37,6 +38,7 @@ export function McpArgRulesEditor({
   disabled: boolean;
 }) {
   const t = useT();
+  const form = useContext(FormContext);
   const uid = useId();
   const toolListId = `${uid}-tools`;
   // The same query key the Tools tab uses: one fetch, shared cache.
@@ -144,9 +146,13 @@ export function McpArgRulesEditor({
               const argListId = `${uid}-arg-${index}`;
               const paths = pathsForTool(toolRows, rule.tool);
               const matched = matchedIndex === index;
+              // After a refused save, an incomplete row is marked, and the
+              // form's focus-the-first-error lands on it.
+              const invalid = !!form?.revealed && !ruleComplete(rule);
               return (
                 <li
                   key={rowIds[index]}
+                  data-invalid={invalid ? "" : undefined}
                   draggable={!disabled}
                   onDragStart={(e) => {
                     setDragFrom(index);
@@ -190,6 +196,7 @@ export function McpArgRulesEditor({
                         className="px-2 py-1 font-mono text-xs"
                         placeholder={t("mcp.argRules.toolPlaceholder")}
                         aria-label={t("mcp.argRules.tool")}
+                        aria-invalid={invalid && rule.tool.trim() === "" ? true : undefined}
                         onChange={(e) => setRow(index, { tool: e.target.value })}
                       />
                       <Input
@@ -199,6 +206,7 @@ export function McpArgRulesEditor({
                         className="px-2 py-1 font-mono text-xs"
                         placeholder={t("mcp.argRules.argumentPlaceholder")}
                         aria-label={t("mcp.argRules.argument")}
+                        aria-invalid={invalid && rule.argument.trim() === "" ? true : undefined}
                         onChange={(e) => setRow(index, { argument: e.target.value })}
                       />
                       <Input

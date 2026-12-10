@@ -1089,7 +1089,9 @@ export function Playground() {
     if (busy || (dirty && !(await confirm({ title: t("playground.discardChanges"), confirmLabel: t("form.discard"), danger: false })))) return;
     setConversationId(conversation?.id ?? null);
     setTitle(conversation?.title ?? "");
-    setLanes(conversation?.lanes ?? lanes.map((lane) => ({ ...lane, messages: [] })));
+    // Functional: models filled in while the dialog was open must survive.
+    if (conversation) setLanes(conversation.lanes);
+    else setLanes((current) => current.map((lane) => ({ ...lane, messages: [] })));
     setPrompt("");
     setDirty(false);
     setError(null);

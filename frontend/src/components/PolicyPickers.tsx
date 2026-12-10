@@ -307,7 +307,18 @@ export function BudgetPicker({
         </Select>
       </Field>
       {picking && (
-        <div className="mt-2 flex flex-wrap items-end gap-2" data-testid="custom-budget">
+        <div
+          className="mt-2 flex flex-wrap items-end gap-2"
+          data-testid="custom-budget"
+          // Inside a form, Enter would submit it with the amount not yet
+          // applied: here Enter means "Use".
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void useCustom();
+            }
+          }}
+        >
           <Input
             aria-label={t("pickers.customAmountLabel")}
             inputMode="decimal"

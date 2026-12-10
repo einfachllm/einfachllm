@@ -349,7 +349,13 @@ function CreateUser({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
   // renders — so a typo can no longer mint a role that unlocks nothing.
   const policiesQ = useQuery({ queryKey: ["policies"], queryFn: api.policies, retry: false });
   const roles = Object.keys(policiesQ.data?.roles ?? {}).sort();
-  const leave = useUnsavedGuard(!!(id || email || teams.length || owner || description));
+  // Anything the operator changed counts, a team ID typed but not yet added
+  // included; an untouched form closes at once.
+  const leave = useUnsavedGuard(
+    !!(id || email || org || teams.length || otherTeam.trim() || owner || a2a || description || agent) ||
+      type !== "human" ||
+      role !== "member",
+  );
 
   const errors = {
     email:
@@ -480,7 +486,8 @@ function CreateUser({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
               onChange={(e) => setOtherTeam(e.target.value)}
               onKeyDown={(e) => {
                 // Enter adds the team instead of submitting the form.
-                if (e.key === "Enter") {
+                // Not while Enter only confirms an IME composition.
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   addOther();
                 }

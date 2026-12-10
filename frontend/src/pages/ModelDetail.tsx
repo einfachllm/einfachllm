@@ -11,6 +11,7 @@ import { USAGE_WINDOWS, usePerformanceRow, useTopUsage, type UsageWindow } from 
 import { useUrlParam } from "../lib/urlState";
 import { AliasDetail, curlFor, RegionBadge, ROUTING_KEYS, SubscriptionBadge, useRawCatalog } from "./Models";
 import { useConfirm } from "../components/confirm";
+import { confirmLeave } from "../components/form";
 
 // One model or alias: what it costs, what it can do, where it routes, and how
 // it is used. Visible with catalog:read like the catalog itself; the usage
@@ -119,7 +120,7 @@ export function ModelDetail() {
             <button
               type="button"
               className="rounded-sm border border-line px-2 py-0.5 text-xs text-slate-600 hover:bg-hover"
-              onClick={() => navigate(`/playground?model=${encodeURIComponent(entry.name)}`)}
+              onClick={() => void confirmLeave().then((ok) => ok && navigate(`/playground?model=${encodeURIComponent(entry.name)}`))}
             >
               {t("modelDetail.try")}
             </button>
