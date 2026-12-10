@@ -217,7 +217,7 @@ test("an end user sees the catalog and details without usage, links or edit cont
   await page.getByRole("link", { name: "mistral-small", exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "requests", exact: true }).count(), 0);
   assert.ok((await page.getByRole("group", { name: "Model type" }).getByRole("button").count()) > 0);
-  assert.equal(await page.getByRole("button", { name: "edit", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Edit", exact: true }).count(), 0);
   await page.getByRole("link", { name: "mistral-small", exact: true }).click();
   await page.getByText("Pricing (per 1M tokens)", { exact: true }).waitFor();
   assert.ok((await page.getByText("needs analytics:read", { exact: true }).count()) > 0);
@@ -279,11 +279,13 @@ test("without analytics the models list offers no usage-based filter", async (t)
 test("add model form groups identity, policies, collapsible pricing, and capability chips", async (t) => {
   const { page, goto } = await fixture(t);
   await goto("models");
-  await page.getByRole("button", { name: "+ model", exact: true }).click();
+  await page.getByRole("button", { name: "Add model", exact: true }).click();
   await page.getByRole("heading", { name: "Model identity", exact: true }).waitFor();
-  await page.getByLabel("public name *", { exact: true }).fill("qwen3.8");
-  await page.getByLabel("upstream model *", { exact: true }).fill("qwen3.8");
-  await page.getByRole("checkbox", { name: "subscription (flat rate)", exact: true }).check();
+  await page.getByLabel("Public name", { exact: true }).fill("qwen3.8");
+  await page.getByLabel("Upstream model", { exact: true }).fill("qwen3.8");
+  // Pricing is folded until a price is set; open it.
+  await page.getByText("Pricing (per 1M tokens)", { exact: true }).click();
+  await page.getByRole("checkbox", { name: "Subscription (flat rate)", exact: true }).check();
   await page.getByRole("button", { name: "tools", exact: true }).click();
   await page.getByRole("button", { name: "vision", exact: true }).click();
   await page.getByRole("button", { name: "reasoning", exact: true }).click();
@@ -299,8 +301,8 @@ test("the alias form round-trips session affinity", async (t) => {
   await goto("models/smart");
   await page.getByText("Routing", { exact: true }).waitFor();
 
-  await page.getByRole("button", { name: "edit", exact: true }).click();
-  const pin = page.getByRole("checkbox", { name: "session affinity", exact: true });
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const pin = page.getByRole("checkbox", { name: "Session affinity", exact: true });
   await pin.waitFor();
   // Prefilled from the stored entry, not defaulted to off: an edit that
   // rendered it unchecked would silently switch the pin off on save.
@@ -320,9 +322,9 @@ test("the alias form round-trips session affinity", async (t) => {
   });
 
   // Reopening shows the saved value, so the checkbox never lies about the pin.
-  await page.getByRole("button", { name: "edit", exact: true }).click();
-  assert.equal(await page.getByRole("checkbox", { name: "session affinity", exact: true }).isChecked(), false);
-  await page.getByRole("checkbox", { name: "session affinity", exact: true }).check();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  assert.equal(await page.getByRole("checkbox", { name: "Session affinity", exact: true }).isChecked(), false);
+  await page.getByRole("checkbox", { name: "Session affinity", exact: true }).check();
   await page.getByRole("button", { name: "Save and apply", exact: true }).click();
   await until(() => state.writes.length === 2 && state.reloads === 2);
   assert.equal(state.writes[1].entry.policy.session_affinity, true);
@@ -335,8 +337,8 @@ test("the alias form round-trips session affinity", async (t) => {
 test("a new alias offers session affinity unchecked", async (t) => {
   const { page, goto } = await fixture(t);
   await goto("models");
-  await page.getByRole("button", { name: "+ alias", exact: true }).click();
-  const pin = page.getByRole("checkbox", { name: "session affinity", exact: true });
+  await page.getByRole("button", { name: "Add alias", exact: true }).click();
+  const pin = page.getByRole("checkbox", { name: "Session affinity", exact: true });
   await pin.waitFor();
   assert.equal(await pin.isChecked(), false);
 });

@@ -4,11 +4,14 @@ import { ApiError, api, currencySymbol, type ApiKeyRow, type Team, type User } f
 import { DataTable, type Column } from "../components/DataTable";
 import { BudgetPicker, GuardrailPicker, LimitPicker } from "../components/PolicyPickers";
 import { ToolPolicyPicker, useToolPolicyNoneLabel } from "../components/ToolPolicySelect";
-import { Button, Card, Empty, Field, Input, Kpi, Select } from "../components/ui";
+import { Button, Card, Empty, Field, FormSection, Input, Kpi, Select } from "../components/ui";
+import { Form, FormActions, FormHeader, RevealOnSubmit, useUnsavedGuard, type RequestSpec } from "../components/form";
+import { ScopePicker, scopeInvalid, scopeValue } from "../components/ScopePicker";
 import { num, useMoney } from "../lib/format";
 import { useT, useTn } from "../lib/i18n";
 import { useUrlText } from "../lib/urlState";
 import { QuickFilters, useQuickFilter } from "../components/QuickFilters";
+import { useConfirm } from "../components/confirm";
 
 // Sentinel option in the org select that reveals the new-org input — the only
 // way to start a brand-new organization from the team form.
@@ -96,20 +99,12 @@ function SsoGroupsInputs({
               </option>
             ))}
           </Select>
-          <button
-            type="button"
-            className="text-xs text-slate-500 hover:underline"
-            onClick={() => onChange(value.filter((_, i) => i !== index))}
-          >
+          <Button variant="ghost" size="sm" onClick={() => onChange(value.filter((_, i) => i !== index))}>
             {t("teams.ssoRemove")}
-          </button>
+          </Button>
         </div>
       ))}
-      <Button
-        type="button"
-        className="px-3 py-1 text-xs"
-        onClick={() => onChange([...value, { group: "", role: "" }])}
-      >
+      <Button variant="secondary" size="sm" onClick={() => onChange([...value, { group: "", role: "" }])}>
         {t("teams.ssoAddGroup")}
       </Button>
     </div>
@@ -229,61 +224,6 @@ function FlagCard({
   );
 }
 
-/** One block of the create form: a title, a required/optional badge and a
- *  one-line description. Optional blocks fold away (open by default) so a
- *  team that only needs an id and an org reads as a short form. */
-function FormSection({
-  title,
-  badge,
-  description,
-  required = false,
-  action,
-  children,
-}: {
-  title: string;
-  badge: string;
-  description?: string;
-  required?: boolean;
-  /** A control beside the heading (e.g. "Add group"). */
-  action?: ReactNode;
-  children: ReactNode;
-}) {
-  const head = (
-    <div className="flex flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-      <h3 className="text-sm font-semibold text-slate-800">{title}</h3>
-      <span
-        className={
-          "rounded-full px-2 py-0.5 text-[11px] font-medium " +
-          (required ? "bg-slate-900 text-white" : "border border-line-soft text-slate-500")
-        }
-      >
-        {badge}
-      </span>
-      {description && <p className="w-full text-xs text-slate-500">{description}</p>}
-    </div>
-  );
-  if (required) {
-    return (
-      <section className="space-y-3 border-b border-line-soft p-4">
-        {head}
-        {children}
-      </section>
-    );
-  }
-  return (
-    <details open className="group border-b border-line-soft">
-      <summary className="flex cursor-pointer list-none items-start gap-3 p-4 hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
-        {head}
-        {action}
-        <span aria-hidden className="mt-0.5 text-xs text-slate-500 transition group-open:rotate-180">
-          ▾
-        </span>
-      </summary>
-      <div className="px-4 pb-4">{children}</div>
-    </details>
-  );
-}
-
 // The four text fields are nullable; the flags are plain booleans.
 const CLEARABLE = ["use_case", "risk_class", "owner", "contact"] as const;
 
@@ -345,7 +285,10 @@ interface LimitFields {
   limit_policy: string; // "" = none, "unlimited", or a defined policy name
   member_limit_policy: string;
   guardrail_policy: string;
-  allowed_models: string[]; // empty = unrestricted
+  allowed_models: string[]; // the picks; stored only when models_only
+  /** "Only these models" rather than every model. Kept apart from the list
+   *  so un-ticking the last model is an error, not a silent widening. */
+  models_only: boolean;
 }
 
 const EMPTY_LIMITS: LimitFields = {
@@ -355,6 +298,7 @@ const EMPTY_LIMITS: LimitFields = {
   member_limit_policy: "",
   guardrail_policy: "",
   allowed_models: [],
+  models_only: false,
 };
 
 function toLimitFields(tm: Team): LimitFields {
@@ -365,13 +309,18 @@ function toLimitFields(tm: Team): LimitFields {
     member_limit_policy: tm.member_limit_policy ?? "",
     guardrail_policy: tm.guardrail_policy ?? "",
     allowed_models: tm.allowed_models ?? [],
+    models_only: (tm.allowed_models ?? []).length > 0,
   };
 }
 
-/** The limits section has no numeric boxes left: every ceiling is a policy
- *  reference. Kept as a function so the callers' shape does not churn. */
-function limitsNumericValid(_f: LimitFields): boolean {
-  return true;
+/** Every ceiling is a policy reference; what is left to check is the model
+ *  scope: "only these" with nothing picked. */
+function limitsValid(f: LimitFields): boolean {
+  return !scopeInvalid(f.models_only ? "only" : "all", f.allowed_models);
+}
+
+function allowedModels(f: LimitFields): string[] {
+  return scopeValue(f.models_only ? "only" : "all", f.allowed_models);
 }
 
 /** Create body: an unset (null) field is simply left off the row. */
@@ -382,7 +331,7 @@ function limitCreateBody(f: LimitFields): Record<string, unknown> {
     limit_policy: f.limit_policy || null,
     member_limit_policy: f.member_limit_policy || null,
     guardrail_policy: f.guardrail_policy.trim() || null,
-    allowed_models: f.allowed_models,
+    allowed_models: allowedModels(f),
   };
 }
 
@@ -391,7 +340,7 @@ function limitCreateBody(f: LimitFields): Record<string, unknown> {
  *  always sent — an empty list is the unrestricted state, not a clear. */
 function limitPatchBody(f: LimitFields): Record<string, unknown> {
   const body: Record<string, unknown> = {
-    allowed_models: f.allowed_models,
+    allowed_models: allowedModels(f),
     clear: [] as string[],
   };
   const clear = body.clear as string[];
@@ -416,6 +365,7 @@ function LimitsInputs({
   modelNames,
   symbol,
   toolPolicy,
+  revealError = true,
 }: {
   value: LimitFields;
   onChange: (patch: Partial<LimitFields>) => void;
@@ -424,6 +374,8 @@ function LimitsInputs({
   /** The tool-access ceiling, beside the guardrail; only the edit panel has
    *  it (it is attached through its own route once the team exists). */
   toolPolicy?: ReactNode;
+  /** Whether a missing model pick shows yet (the create form reveals on submit). */
+  revealError?: boolean;
 }) {
   const t = useT();
   // The member scope's defaults, shown in its pickers as what an empty
@@ -431,22 +383,6 @@ function LimitsInputs({
   const enabled = true;
   const defaults = useQuery({ queryKey: ["policies"], queryFn: api.policies, retry: false }).data
     ?.limit_policy_defaults;
-  const toggleModel = (name: string) =>
-    onChange({
-      allowed_models: value.allowed_models.includes(name)
-        ? value.allowed_models.filter((m) => m !== name)
-        : [...value.allowed_models, name],
-    });
-  const [modelFilter, setModelFilter] = useState("");
-  const shownModels = modelFilter
-    ? modelNames.filter((m) => m.toLowerCase().includes(modelFilter.toLowerCase()))
-    : modelNames;
-  const allModels = value.allowed_models.length === 0;
-  const chip = (on: boolean) =>
-    "rounded-full border px-3 py-1 text-xs transition " +
-    (on
-      ? "border-slate-900 bg-slate-900 text-white"
-      : "border-slate-300 text-slate-600 hover:border-slate-400");
   return (
     <div className="space-y-5 md:col-span-4">
       {/* The resolved values show inline under each picker, including what
@@ -505,49 +441,17 @@ function LimitsInputs({
         </div>
       </section>
       <section>
-        <SectionHeading>
-          {t("teams.fieldAllowedModels")}{" "}
-          <span className="font-normal normal-case tracking-normal text-slate-500">
-            {allModels
-              ? t("teams.modelsAll")
-              : t("teams.modelsSelected", { n: value.allowed_models.length, total: modelNames.length })}
-          </span>
-        </SectionHeading>
-        {modelNames.length > 12 && (
-          <Input
-            aria-label={t("teams.modelFilter")}
-            placeholder={t("teams.modelFilter")}
-            className="mb-2 max-w-xs"
-            value={modelFilter}
-            onChange={(e) => setModelFilter(e.target.value)}
-          />
-        )}
-        <div className="flex flex-wrap gap-2">
-          {/* The unrestricted state is a choice of its own, not the absence
-              of one: selecting it clears the list. */}
-          <button
-            type="button"
-            aria-pressed={allModels}
-            onClick={() => onChange({ allowed_models: [] })}
-            className={chip(allModels)}
-          >
-            {t("teams.allModelsChip")}
-          </button>
-          {shownModels.map((name) => {
-            const on = value.allowed_models.includes(name);
-            return (
-              <button
-                type="button"
-                key={name}
-                aria-pressed={on}
-                onClick={() => toggleModel(name)}
-                className={chip(on)}
-              >
-                {name}
-              </button>
-            );
-          })}
-        </div>
+        <SectionHeading>{t("teams.fieldAllowedModels")}</SectionHeading>
+        <ScopePicker
+          label={t("teams.modelsScopeLabel")}
+          allLabel={t("teams.allModelsChip")}
+          options={modelNames}
+          mode={value.models_only ? "only" : "all"}
+          selected={value.allowed_models}
+          onMode={(mode) => onChange({ models_only: mode === "only" })}
+          onChange={(allowed_models) => onChange({ allowed_models })}
+          revealError={revealError}
+        />
       </section>
     </div>
   );
@@ -566,10 +470,12 @@ function CreateTeam({
   orgs,
   modelNames,
   onDone,
+  onCancel,
 }: {
   orgs: string[];
   modelNames: string[];
   onDone: () => void;
+  onCancel: () => void;
 }) {
   const t = useT();
   const tn = useTn();
@@ -580,11 +486,28 @@ function CreateTeam({
   const [limits, setLimits] = useState<LimitFields>(EMPTY_LIMITS);
   const [useCase, setUseCase] = useState<UseCaseFields>(EMPTY_USE_CASE);
   const [ssoGroups, setSsoGroups] = useState<SsoGroupFields[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [revealed, setRevealed] = useState(false);
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
   const symbol = currencySymbol(meta.data?.currency ?? "EUR");
   const effectiveOrg = org === NEW_ORG ? newOrg.trim() : org || orgs[0] || "";
-  const numbersValid = limitsNumericValid(limits);
+  const errors = {
+    id: !id.trim() ? t("form.fieldRequired") : null,
+    newOrg: org === NEW_ORG && !newOrg.trim() ? t("form.fieldRequired") : null,
+    models: !limitsValid(limits),
+  };
+  const valid = !errors.id && !errors.newOrg && !errors.models;
+  const leave = useUnsavedGuard(
+    !!(id || name || newOrg || ssoGroups.length) ||
+      JSON.stringify([limits, useCase]) !== JSON.stringify([EMPTY_LIMITS, EMPTY_USE_CASE]),
+  );
+  const body = () => ({
+    id: id.trim(),
+    org: effectiveOrg,
+    name: name.trim() || id.trim(),
+    ...useCaseCreateBody(useCase),
+    ...limitCreateBody(limits),
+    sso_groups: ssoGroupsBody(ssoGroups),
+  });
   const create = useMutation({
     mutationFn: async () => {
       if (org === NEW_ORG) {
@@ -596,69 +519,57 @@ function CreateTeam({
           if (!(e instanceof ApiError && e.status === 409)) throw e;
         }
       }
-      return api.createTeam({
-        id: id.trim(),
-        org: effectiveOrg,
-        name: name.trim() || id.trim(),
-        ...useCaseCreateBody(useCase),
-        ...limitCreateBody(limits),
-        sso_groups: ssoGroupsBody(ssoGroups),
-      });
+      return api.createTeam(body());
     },
     onSuccess: onDone,
-    onError: (e) => setError(e instanceof ApiError ? e.message : String(e)),
   });
-  const reset = () => {
-    setId("");
-    setName("");
-    setOrg(orgs.length === 0 ? NEW_ORG : "");
-    setNewOrg("");
-    setLimits(EMPTY_LIMITS);
-    setUseCase(EMPTY_USE_CASE);
-    setSsoGroups([]);
-    setError(null);
-  };
   const shownName = name.trim() || id.trim();
-  const summary = [
-    t("teams.summaryRisk", {
-      risk: useCase.risk_class
-        ? t(`teams.risk.${useCase.risk_class as (typeof RISK_CLASSES)[number]}`)
-        : t("teams.riskUnclassified"),
-    }),
-    limits.allowed_models.length === 0
-      ? t("teams.summaryAllModels")
-      : tn("teams.summaryModels", limits.allowed_models.length),
-  ];
+  const riskSummary = t("teams.summaryRisk", {
+    risk: useCase.risk_class
+      ? t(`teams.risk.${useCase.risk_class as (typeof RISK_CLASSES)[number]}`)
+      : t("teams.riskUnclassified"),
+  });
+  const modelsSummary = !limits.models_only
+    ? t("teams.summaryAllModels")
+    : tn("teams.summaryModels", limits.allowed_models.length);
+  const policiesSet = [
+    limits.budget_policy,
+    limits.member_budget_policy,
+    limits.limit_policy,
+    limits.member_limit_policy,
+    limits.guardrail_policy,
+  ].filter(Boolean).length;
   const ssoCount = ssoGroups.filter((g) => g.group.trim()).length;
+  const summary = [riskSummary, modelsSummary];
   if (ssoCount > 0) summary.push(tn("teams.summarySso", ssoCount));
   return (
-    <div className="mb-4 overflow-hidden rounded-md border border-line-soft">
-      <FormSection
-        title={t("teams.section.identity")}
-        badge={t("teams.badgeRequired")}
-        description={t("teams.identityIntro")}
-        required
-      >
+    <Form
+      valid={valid}
+      onSubmit={() => create.mutate()}
+      className="mb-4 overflow-hidden rounded-md border border-line bg-white"
+      ariaLabel={t("teams.createTitle")}
+    >
+      <FormHeader title={t("teams.createTitle")} onClose={() => leave(onCancel)} pending={create.isPending} />
+      <RevealOnSubmit onReveal={() => setRevealed(true)} />
+      <FormSection title={t("teams.section.identity")} description={t("teams.identityIntro")}>
         <div className="grid gap-3 md:grid-cols-3">
-          <Field label={t("teams.fieldId")}>
+          <Field label={t("teams.fieldId")} required hint={t("teams.idHint")} error={errors.id}>
             <Input
+              autoComplete="off"
               placeholder={t("teams.idPlaceholder")}
               value={id}
               onChange={(e) => setId(e.target.value)}
             />
           </Field>
-          <Field label={t("teams.fieldName")}>
+          <Field label={t("teams.fieldName")} hint={t("teams.nameHint")}>
             <Input
-              placeholder={t("teams.namePlaceholder")}
+              placeholder={id.trim() || t("teams.namePlaceholder")}
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
           </Field>
-          <Field label={t("teams.fieldOrg")}>
-            <Select
-              value={org || orgs[0] || NEW_ORG}
-              onChange={(e) => setOrg(e.target.value)}
-            >
+          <Field label={t("teams.fieldOrg")} required>
+            <Select value={org || orgs[0] || NEW_ORG} onChange={(e) => setOrg(e.target.value)}>
               {orgs.map((o) => (
                 <option key={o}>{o}</option>
               ))}
@@ -666,7 +577,7 @@ function CreateTeam({
             </Select>
           </Field>
           {org === NEW_ORG && (
-            <Field label={t("teams.fieldNewOrgId")}>
+            <Field label={t("teams.fieldNewOrgId")} required error={errors.newOrg}>
               <Input
                 placeholder={t("teams.newOrgPlaceholder")}
                 value={newOrg}
@@ -675,73 +586,73 @@ function CreateTeam({
             </Field>
           )}
         </div>
-        {shownName && (
-          <p className="text-xs text-slate-500">
-            {t("teams.effectiveName")} <span className="font-medium text-slate-800">{shownName}</span>
-          </p>
-        )}
       </FormSection>
       <FormSection
         title={t("teams.section.useCase")}
-        badge={t("teams.badgeOptional")}
+        optional
+        collapsible
+        defaultOpen={false}
         description={t("teams.useCaseIntro")}
+        summary={riskSummary}
       >
         <div className="grid gap-3 md:grid-cols-4">
-          <UseCaseInputs
-            value={useCase}
-            onChange={(patch) => setUseCase((v) => ({ ...v, ...patch }))}
-          />
+          <UseCaseInputs value={useCase} onChange={(patch) => setUseCase((v) => ({ ...v, ...patch }))} />
         </div>
       </FormSection>
       <FormSection
         title={t("teams.section.limitsAndModels")}
-        badge={t("teams.badgeOptional")}
+        optional
+        collapsible
+        // Opens itself when a submit finds the model scope incomplete.
+        defaultOpen={revealed && errors.models}
         description={t("teams.limitsIntro")}
+        summary={[
+          policiesSet > 0 ? tn("teams.summaryPolicies", policiesSet) : t("teams.summaryNoPolicies"),
+          modelsSummary,
+        ].join(" · ")}
       >
         <LimitsInputs
           value={limits}
           onChange={(patch) => setLimits((v) => ({ ...v, ...patch }))}
           modelNames={modelNames}
           symbol={symbol}
+          revealError={revealed}
         />
       </FormSection>
-      <FormSection title={t("teams.section.sso")} badge={t("teams.badgeOptional")}>
+      <FormSection
+        title={t("teams.section.sso")}
+        optional
+        collapsible
+        defaultOpen={false}
+        summary={ssoCount > 0 ? tn("teams.summarySso", ssoCount) : t("teams.ssoEmpty")}
+      >
         <SsoGroupsInputs value={ssoGroups} onChange={setSsoGroups} />
       </FormSection>
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-4">
-        <p className="text-xs text-slate-500">
-          {id.trim() ? (
-            <>
+      <FormActions
+        submitLabel={t("teams.createBtn")}
+        pendingLabel={t("teams.creating")}
+        pending={create.isPending}
+        onCancel={() => leave(onCancel)}
+        curl={() => {
+          const specs: RequestSpec[] = [];
+          if (org === NEW_ORG) specs.push({ method: "POST", path: "/admin/api/orgs", body: { id: newOrg.trim(), name: newOrg.trim() } });
+          specs.push({ method: "POST", path: "/admin/api/teams", body: body() });
+          return specs;
+        }}
+        status={
+          id.trim() ? (
+            <p>
               {t("teams.summaryReady")} <span className="font-medium text-slate-800">{shownName}</span>
               {" · "}
               {summary.join(" · ")}
-            </>
+            </p>
           ) : (
-            t("teams.summaryNeedsId")
-          )}
-        </p>
-        <div className="flex items-center gap-3">
-          {error && <span className="text-xs text-red-600">{error}</span>}
-          <button
-            type="button"
-            className="rounded-md border border-line px-3 py-1 text-sm text-slate-700 hover:border-line-strong"
-            onClick={reset}
-          >
-            {t("teams.resetBtn")}
-          </button>
-          <Button
-            className="px-3 py-1 text-sm"
-            disabled={create.isPending || !id.trim() || !effectiveOrg || !numbersValid}
-            onClick={() => {
-              setError(null);
-              create.mutate();
-            }}
-          >
-            {t("teams.createBtn")}
-          </Button>
-        </div>
-      </div>
-    </div>
+            <p>{t("teams.summaryNeedsId")}</p>
+          )
+        }
+        error={create.isError ? (create.error instanceof ApiError ? create.error.message : String(create.error)) : null}
+      />
+    </Form>
   );
 }
 
@@ -764,7 +675,7 @@ export function EditUseCase({ team, onDone }: { team: Team; onDone: () => void }
       <UseCaseInputs value={fields} onChange={(patch) => setFields((v) => ({ ...v, ...patch }))} />
       <div className="md:col-span-4 flex items-center gap-3">
         <Button
-          className="px-3 py-1 text-sm"
+          size="sm"
           disabled={save.isPending}
           onClick={() => {
             setError(null);
@@ -776,7 +687,7 @@ export function EditUseCase({ team, onDone }: { team: Team; onDone: () => void }
         <button className="text-xs text-slate-500 hover:underline" onClick={onDone}>
           {t("teams.closeBtn")}
         </button>
-        {error && <span className="text-xs text-red-600">{error}</span>}
+        {error && <span className="text-xs text-danger">{error}</span>}
       </div>
     </div>
   );
@@ -843,8 +754,8 @@ export function EditLimits({
       />
       <div className="md:col-span-4 flex items-center gap-3">
         <Button
-          className="px-3 py-1 text-sm"
-          disabled={save.isPending || !dirty || !limitsNumericValid(fields)}
+          size="sm"
+          disabled={save.isPending || !dirty || !limitsValid(fields)}
           onClick={() => {
             setError(null);
             save.mutate();
@@ -852,17 +763,13 @@ export function EditLimits({
         >
           {save.isPending ? t("common.loading") : t("teams.saveLimitsBtn")}
         </Button>
-        <button
-          type="button"
-          className="rounded-md border border-line px-3 py-1 text-sm text-slate-700 hover:border-line-strong"
-          onClick={onDone}
-        >
+        <Button variant="secondary" size="sm" onClick={onDone}>
           {t("teams.cancelBtn")}
-        </button>
+        </Button>
         {dirty && !save.isPending && (
           <span className="text-xs text-amber-700">{t("teams.unsaved")}</span>
         )}
-        {error && <span className="text-xs text-red-600">{error}</span>}
+        {error && <span className="text-xs text-danger">{error}</span>}
       </div>
     </div>
   );
@@ -889,7 +796,7 @@ export function EditSsoGroups({ team, onDone }: { team: Team; onDone: () => void
       <SsoGroupsInputs value={groups} onChange={setGroups} />
       <div className="md:col-span-4 flex items-center gap-3">
         <Button
-          className="px-3 py-1 text-sm"
+          size="sm"
           disabled={save.isPending}
           onClick={() => {
             setError(null);
@@ -901,7 +808,7 @@ export function EditSsoGroups({ team, onDone }: { team: Team; onDone: () => void
         <button className="text-xs text-slate-500 hover:underline" onClick={onDone}>
           {t("teams.closeBtn")}
         </button>
-        {error && <span className="text-xs text-red-600">{error}</span>}
+        {error && <span className="text-xs text-danger">{error}</span>}
       </div>
     </div>
   );
@@ -1131,6 +1038,7 @@ const QUICK_FILTERS = {
 
 export function Teams() {
   const t = useT();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const session = useQuery({ queryKey: ["session"], queryFn: api.session });
   const perms = session.data?.permissions ?? {};
@@ -1200,6 +1108,7 @@ export function Teams() {
       <Card>
         {showCreate && (
           <CreateTeam
+            onCancel={() => setShowCreate(false)}
             orgs={orgs}
             modelNames={modelNames}
             onDone={() => {
@@ -1229,18 +1138,14 @@ export function Teams() {
           title={
             <>
               <h2 className="text-sm font-semibold">{t("teams.title")}</h2>
-              {actionError && <span className="text-xs text-red-600">{actionError}</span>}
+              {actionError && <span className="text-xs text-danger">{actionError}</span>}
             </>
           }
           toolbar={
             <>
-              {canWrite && (
-                <Button
-                  className="px-3 py-1 text-xs"
-                  disabled={orgsQ.isPending || orgsQ.isError}
-                  onClick={() => setShowCreate((v) => !v)}
-                >
-                  {showCreate ? t("teams.closeBtn") : t("teams.newTeamBtn")}
+              {canWrite && !showCreate && (
+                <Button size="sm" disabled={orgsQ.isPending || orgsQ.isError} onClick={() => setShowCreate(true)}>
+                  {t("teams.newTeamBtn")}
                 </Button>
               )}
               <div className="w-56">
@@ -1256,11 +1161,11 @@ export function Teams() {
             canWrite
               ? ({ tm }) => (
                   <button
-                    className="text-xs text-red-600 hover:underline"
+                    className="text-xs text-danger hover:underline"
                     disabled={deleteTeam.isPending}
                     title={t("teams.deleteTitle")}
-                    onClick={() => {
-                      if (confirm(t("teams.deleteConfirm", { id: tm.id }))) deleteTeam.mutate(tm.id);
+                    onClick={async () => {
+                      if ((await confirm({ title: t("teams.deleteConfirm", { id: tm.id }), confirmLabel: t("confirm.delete"), danger: true, typeToConfirm: tm.id }))) deleteTeam.mutate(tm.id);
                     }}
                   >
                     {t("teams.deleteBtn")}
@@ -1270,7 +1175,7 @@ export function Teams() {
           }
         />
         {[teams.error, users.error, orgsQ.error].filter(Boolean).map((error, index) => (
-          <p key={index} role="alert" className="text-sm text-red-600">{error?.message}</p>
+          <p key={index} role="alert" className="text-sm text-danger">{error?.message}</p>
         ))}
         {!teams.isError && rows.length === 0 &&
           (teams.isLoading ? (

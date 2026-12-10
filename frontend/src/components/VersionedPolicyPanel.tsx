@@ -75,7 +75,7 @@ export function StatusBadge({ status }: { status: string }) {
   const t = useT();
   const cls =
     status === "active"
-      ? "bg-emerald-100 text-emerald-700"
+      ? "bg-accent-100 text-accent-700"
       : status === "draft"
         ? "bg-amber-100 text-amber-700"
         : "bg-slate-100 text-slate-600";
@@ -395,7 +395,7 @@ export function VersionedPolicyPanel({
           <Button type="button" disabled={busy || !canWrite} onClick={() => void submitCreate()}>
             {t("policies.create")}
           </Button>
-          {error && !selected && <p className="text-sm text-red-600">{error}</p>}
+          {error && !selected && <p className="text-sm text-danger">{error}</p>}
         </div>
       )}
 
@@ -524,7 +524,7 @@ export function VersionedPolicyPanel({
                 <p className="mt-1 text-xs text-slate-500">{t("policies.selectPolicyHint")}</p>
               </div>
             ) : detail.isError ? (
-              <p className="text-sm text-red-600">{(detail.error as Error).message}</p>
+              <p className="text-sm text-danger">{(detail.error as Error).message}</p>
             ) : !policy || body == null ? (
               <p className="text-sm text-slate-500">{t("common.loading")}</p>
             ) : (
@@ -593,7 +593,7 @@ export function VersionedPolicyPanel({
                     {t("policies.impact")}
                   </Button>
                 </div>
-                {error && <p className="text-sm text-red-600">{error}</p>}
+                {error && <p className="text-sm text-danger">{error}</p>}
                 {warnings.length > 0 && selectedSpec.renderWarnings?.(warnings)}
                 {impact && <ImpactPanel impact={impact} />}
                 {selectedSpec.renderDiff(policy.active?.body, policy.draft?.body)}

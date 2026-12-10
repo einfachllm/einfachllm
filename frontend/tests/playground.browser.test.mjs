@@ -451,6 +451,7 @@ test("removing the middle running model cancels only its request and leaves othe
   const betaRequest = first.find(request => request.body.model === "beta");
   const disconnected = once(betaRequest.res, "close");
   await page.getByRole("button", { name: "Remove beta", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
   await disconnected;
   assert.equal(await page.getByRole("region", { name: "beta", exact: true }).count(), 0);
   assert.equal(await page.getByRole("combobox", { name: "Model 2", exact: true }).inputValue(), "gamma");
@@ -460,6 +461,7 @@ test("removing the middle running model cancels only its request and leaves othe
     await page.getByRole("region", { name: request.body.model, exact: true }).getByText(`${request.body.model} survives removal`, { exact: true }).waitFor();
   }
   await page.getByRole("button", { name: "Remove alpha", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
   assert.equal(await page.getByRole("region", { name: "alpha", exact: true }).count(), 0);
   await page.getByRole("region", { name: "gamma", exact: true }).getByText("gamma survives removal", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Remove gamma", exact: true }).isDisabled(), true);

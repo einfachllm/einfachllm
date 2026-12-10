@@ -10,6 +10,7 @@ import { loadColumns, saveColumns } from "../lib/prefs";
 import { csvCell } from "../lib/safeExport";
 import { useUrlState } from "../lib/urlState";
 import { rowCls, Th, THead } from "./ui";
+import { confirmLeave } from "./form";
 
 export type CellValue = string | number | null;
 
@@ -246,7 +247,7 @@ export function DataTable<R>({
               <tr
                 key={rowKey(r)}
                 className={rowCls + " cursor-pointer"}
-                onClick={() => navigate(href(r))}
+                onClick={() => void confirmLeave().then((ok) => ok && navigate(href(r)))}
                 title={rowTitle?.(r)}
               >
                 {shown.map((c) => {

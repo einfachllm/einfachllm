@@ -11,6 +11,7 @@ import { useUrlParam } from "../lib/urlState";
 import { EditOrg } from "./Orgs";
 import { OrgRegionsSummary } from "../components/RegionPicker";
 import { RiskBadge, SpendBar } from "./Teams";
+import { useConfirm } from "../components/confirm";
 
 // One organization at a glance: what it may spend, whether it may leave the
 // EU, and the teams and people beneath it. Like TeamDetail, the row comes from
@@ -32,6 +33,7 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
 
 export function OrgDetail() {
   const t = useT();
+  const confirm = useConfirm();
   const tn = useTn();
   const money = useMoney();
   const navigate = useNavigate();
@@ -69,7 +71,7 @@ export function OrgDetail() {
   if (orgs.isError || !org) {
     return (
       <Card>
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {orgs.error?.message ?? t("orgDetail.notFound", { id })}
         </p>
         <Link to="/orgs" className="mt-2 inline-block text-sm text-slate-500 hover:underline">
@@ -121,11 +123,11 @@ export function OrgDetail() {
                 {t("orgs.editBtn")}
               </button>
               <button
-                className="text-xs text-red-600 hover:underline"
+                className="text-xs text-danger hover:underline"
                 disabled={deleteOrg.isPending}
                 title={t("orgs.deleteTitle")}
-                onClick={() => {
-                  if (confirm(t("orgs.deleteConfirm", { id: org.id }))) deleteOrg.mutate();
+                onClick={async () => {
+                  if ((await confirm({ title: t("orgs.deleteConfirm", { id: org.id }), confirmLabel: t("confirm.delete"), danger: true, typeToConfirm: org.id }))) deleteOrg.mutate();
                 }}
               >
                 {t("orgDetail.deleteBtn")}
@@ -134,7 +136,7 @@ export function OrgDetail() {
           )}
         </div>
       </div>
-      {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
+      {actionError && <p role="alert" className="text-sm text-danger">{actionError}</p>}
       {canWrite && editing && <EditOrg org={org} onDone={done} />}
 
       <div className={"grid gap-4 sm:grid-cols-2 " + (canReadKeys ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
@@ -250,7 +252,7 @@ export function OrgDetail() {
       {tab === "teams" && (
         <Card>
           {teams.isError && (
-            <p role="alert" className="text-sm text-red-600">{teams.error.message}</p>
+            <p role="alert" className="text-sm text-danger">{teams.error.message}</p>
           )}
           {teams.isSuccess && node.teams.length === 0 ? (
             <Empty title={t("orgDetail.noTeams")} />
@@ -303,7 +305,7 @@ export function OrgDetail() {
       {tab === "users" && (
         <Card>
           {users.isError && (
-            <p role="alert" className="text-sm text-red-600">{users.error.message}</p>
+            <p role="alert" className="text-sm text-danger">{users.error.message}</p>
           )}
           {users.isSuccess && orgUsers.length === 0 ? (
             <Empty title={t("orgDetail.noUsers")} />
@@ -335,7 +337,7 @@ export function OrgDetail() {
                       <td className="py-2">{u.source}</td>
                       <td className="py-2">
                         {u.disabled ? (
-                          <span className="text-red-600">{t("teamDetail.disabled")}</span>
+                          <span className="text-danger">{t("teamDetail.disabled")}</span>
                         ) : (
                           <span className="text-green-700">{t("common.active")}</span>
                         )}
@@ -352,7 +354,7 @@ export function OrgDetail() {
       {tab === "keys" && canReadKeys && (
         <Card>
           {keys.isError && (
-            <p role="alert" className="text-sm text-red-600">{keys.error.message}</p>
+            <p role="alert" className="text-sm text-danger">{keys.error.message}</p>
           )}
           {keys.isSuccess && orgKeys.length === 0 ? (
             <Empty title={t("orgDetail.noKeys")} />
@@ -391,7 +393,7 @@ export function OrgDetail() {
                         </td>
                         <td className="py-2">
                           {k.revoked ? (
-                            <span className="text-red-600">{t("common.revoked")}</span>
+                            <span className="text-danger">{t("common.revoked")}</span>
                           ) : expired ? (
                             <span className="text-amber-700">{t("keys.expired")}</span>
                           ) : (

@@ -14,28 +14,6 @@ export const AUTH_KEYS: Record<McpServerRow["auth_mode"], MessageKey> = {
 export const needsConnect = (s: McpServerRow) =>
   s.auth_mode === "oauth_authorization_code" && !s.connected;
 
-// Deterministic editorial ink swatches for server monograms — zero external
-// requests and zero persisted config fields, legible across all themes.
-const MONOGRAM_SWATCHES = [
-  "#006786", // deep cyan
-  "#3b4a6b", // slate indigo
-  "#2f6f68", // muted teal
-  "#6d4478", // plum ink
-  "#8c4a2f", // rust sienna
-  "#44583c", // forest olive
-  "#5a4a82", // violet slate
-  "#2d2b2b", // charcoal ink
-] as const;
-
-function hashId(id: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < id.length; i++) {
-    h ^= id.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
 /** Two-character uppercase monogram derived from a server id (e.g. "jira-internal" -> "JI"). */
 export function mcpInitials(id: string): string {
   const parts = id
@@ -64,7 +42,6 @@ export function McpMonogram({
   id: string;
   size?: "sm" | "md" | "lg";
 }) {
-  const bg = MONOGRAM_SWATCHES[hashId(id) % MONOGRAM_SWATCHES.length];
   const dims =
     size === "sm"
       ? "h-6 w-6 text-[10px]"
@@ -74,9 +51,10 @@ export function McpMonogram({
   return (
     <span
       aria-hidden="true"
-      style={{ backgroundColor: bg, color: "#f8f8f8" }}
+      // One ink for every server: the initials tell them apart, a colour per
+      // server only added hues that mean nothing.
       className={
-        "inline-flex shrink-0 items-center justify-center rounded-md font-mono font-semibold tracking-tight " +
+        "inline-flex shrink-0 items-center justify-center rounded-md bg-slate-800 font-mono font-semibold tracking-tight text-slate-50 " +
         dims
       }
     >
@@ -155,7 +133,7 @@ export function UserConnectionBadge({ s }: { s: McpServerRow }) {
     );
   }
   return (
-    <span className="rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700">
+    <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
       {s.user_token_expires_at
         ? t("mcp.userConnectedExpires", { date: new Date(s.user_token_expires_at).toLocaleString() })
         : t("mcp.userConnected")}

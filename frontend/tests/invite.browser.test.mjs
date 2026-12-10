@@ -124,7 +124,7 @@ test("the users page invites local humans only, by link or by email", { timeout:
   const f = await fixture(t, { authenticated: true });
   await f.open("/users");
   await f.page.getByText("alice@example.com", { exact: true }).waitFor();
-  const inviteButtons = f.page.getByRole("button", { name: "invite", exact: true });
+  const inviteButtons = f.page.getByRole("button", { name: "Invite", exact: true });
   // alice and no-mail; never the IdP-managed or the service user.
   assert.equal(await inviteButtons.count(), 2);
 
@@ -135,7 +135,7 @@ test("the users page invites local humans only, by link or by email", { timeout:
   await f.page.getByText("Sent to alice@example.com.", { exact: false }).waitFor();
   assert.equal(await f.page.getByLabel("Invite link").inputValue(), "https://llm.example/admin/app/invite#minted-alice");
   assert.deepEqual(f.state.bodies["/admin/api/users/alice/invite"], { send_email: true });
-  await f.page.getByRole("button", { name: "close", exact: true }).click();
+  await f.page.getByRole("button", { name: "Close", exact: true }).click();
 
   await inviteButtons.nth(1).click();
   await f.page.getByText("no email address on file", { exact: false }).waitFor();
@@ -150,6 +150,6 @@ test("with password login off the users page offers no invites", { timeout: 30_0
   await f.open("/users");
   await f.page.getByText("alice@example.com", { exact: true }).waitFor();
   await f.page.waitForResponse(r => r.url().endsWith("/admin/setup-status")).catch(() => {});
-  assert.equal(await f.page.getByRole("button", { name: "invite", exact: true }).count(), 0);
+  assert.equal(await f.page.getByRole("button", { name: "Invite", exact: true }).count(), 0);
   assert.deepEqual(f.errors, []);
 });

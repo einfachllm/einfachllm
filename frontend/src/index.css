@@ -104,6 +104,16 @@
   --color-ink-70: #201e1db3;
   --color-ink-faint: #201e1d0d;
 
+  /* Role tokens. Components name the role, not a hue, so a scheme retints a
+     role in one place. They follow the scheme's own ramps by default. */
+  /* Text on an accent or danger fill (primary buttons, pressed chips). */
+  --color-on-accent: var(--color-slate-50);
+  /* Errors, destructive actions, refused states. */
+  --color-danger: var(--color-red-600);
+  /* Placeholder text: visibly lighter than a typed value, so an empty field
+     never reads as a filled one. */
+  --color-ink-placeholder: color-mix(in srgb, var(--color-slate-900) 45%, transparent);
+
   /* Print-shop corners. */
   --radius-sm: 1px;
   --radius-md: 2px;
@@ -198,6 +208,15 @@ h1 {
 }
 .nav-scroll::-webkit-scrollbar {
   display: none;
+}
+
+/* Required-field marker (ui.tsx Field). Generated content with an empty
+   alternative text: seen, but not part of the field's accessible name. */
+.required-mark::after {
+  content: "*";
+  content: "*" / "";
+  margin-left: 0.15em;
+  color: var(--color-danger);
 }
 
 /* Page-enter: a short settle when navigating between areas. */
@@ -412,8 +431,8 @@ html[data-theme="terminal"] {
 }
 
 /* Colorful ("Bunt") — friendly and light: violet as the interactive ink,
-   coral as the second spot, real green/amber/blue for good/warn/info, six
-   distinct chart hues and rounder corners. */
+   coral for problems, real green/amber for good/warn, six distinct chart
+   hues (series must stay tellable apart) and rounder corners. */
 html[data-theme="colorful"] {
   --color-white: #ffffff;
   --color-slate-50: #f7f5fc;
@@ -459,7 +478,7 @@ html[data-theme="colorful"] {
   --color-amber-500: #f5b400;
   --color-amber-600: #d49600;
   --color-amber-700: #a87600;
-  --color-sky-500: #3b8fe8;
+  --color-sky-500: #8a86a0;
   --color-line: #1f1a3324;
   --color-line-soft: #1f1a3312;
   --color-line-strong: #1f1a3366;
@@ -481,45 +500,19 @@ html[data-theme="colorful"] {
   --radius-xl: 18px;
 }
 
-/* Colorful: one ink per navigation group (its heading, the page eyebrow and
-   the active item), five rotating KPI inks, and six tool-chip tints. Inks
-   are dark enough for white text on the active item. */
-html[data-theme="colorful"] [data-group-ink="overview"] { --group-ink: #6d35e8; }
-html[data-theme="colorful"] [data-group-ink="traffic"] { --group-ink: #d92d4b; }
-html[data-theme="colorful"] [data-group-ink="gateway"] { --group-ink: #0f8a7e; }
-html[data-theme="colorful"] [data-group-ink="access"] { --group-ink: #c2410c; }
-html[data-theme="colorful"] [data-group-ink="settings"] { --group-ink: #2563eb; }
-html[data-theme="colorful"] .nav-group-title {
-  color: var(--group-ink);
-}
-html[data-theme="colorful"] [data-group-ink] .nav-link[aria-current="page"] {
-  background: var(--group-ink);
+/* Colorful: the active item is filled with the theme's accent and KPIs carry
+   an accent rule. One ink throughout — a hue per navigation group, per KPI
+   tile and per tool chip read as decoration, never as meaning. */
+html[data-theme="colorful"] .nav-link[aria-current="page"] {
+  background: var(--color-accent);
   color: #fff;
 }
-html[data-theme="colorful"] [data-group-ink] .nav-link[aria-current="page"]::before {
-  background: var(--group-ink);
+html[data-theme="colorful"] .nav-link:not([aria-current]):hover {
+  background: var(--color-hover);
 }
-html[data-theme="colorful"] [data-group-ink] .nav-link:not([aria-current]):hover {
-  background: color-mix(in srgb, var(--group-ink) 10%, transparent);
-}
-html[data-theme="colorful"] .kpi:nth-child(5n + 1) { --kpi-ink: #6d35e8; }
-html[data-theme="colorful"] .kpi:nth-child(5n + 2) { --kpi-ink: #d92d4b; }
-html[data-theme="colorful"] .kpi:nth-child(5n + 3) { --kpi-ink: #0f8a7e; }
-html[data-theme="colorful"] .kpi:nth-child(5n + 4) { --kpi-ink: #c2410c; }
-html[data-theme="colorful"] .kpi:nth-child(5n + 5) { --kpi-ink: #2563eb; }
 html[data-theme="colorful"] .kpi {
-  border-top: 4px solid var(--kpi-ink);
-  background: color-mix(in srgb, var(--kpi-ink) 5%, var(--color-white));
+  border-top: 4px solid var(--color-accent);
 }
-html[data-theme="colorful"] .kpi .kpi-label {
-  color: var(--kpi-ink);
-}
-html[data-theme="colorful"] [data-hue="0"] { background: #efe7ff; color: #5b27c4; }
-html[data-theme="colorful"] [data-hue="1"] { background: #dcf3fb; color: #0b6584; }
-html[data-theme="colorful"] [data-hue="2"] { background: #dcf7f2; color: #0b6e64; }
-html[data-theme="colorful"] [data-hue="3"] { background: #ffefd9; color: #a3400b; }
-html[data-theme="colorful"] [data-hue="4"] { background: #e2ecff; color: #1e4fc2; }
-html[data-theme="colorful"] [data-hue="5"] { background: #e2f6e8; color: #17703f; }
 
 /* Keep streamed Markdown readable in narrow comparison columns. */
 .playground-markdown { overflow-wrap: anywhere; }

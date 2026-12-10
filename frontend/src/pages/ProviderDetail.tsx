@@ -11,6 +11,7 @@ import { publish, writeErrorMessage } from "../lib/publish";
 import { USAGE_WINDOWS, usePerformanceRow, useTopUsage, type UsageWindow } from "../lib/usage";
 import { useUrlParam } from "../lib/urlState";
 import { HealthBadge, keySource, KeySourceLabel } from "./Providers";
+import { useConfirm } from "../components/confirm";
 
 // One provider at a glance: its traffic and errors, what it is configured as,
 // which models route to it, and what its upstream actually lists. There is no
@@ -28,6 +29,7 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
 
 export function ProviderDetail() {
   const t = useT();
+  const confirm = useConfirm();
   const money = useMoney();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -81,7 +83,7 @@ export function ProviderDetail() {
   if (providers.isError || !p) {
     return (
       <Card>
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {providers.error?.message ?? t("providerDetail.notFound", { id })}
         </p>
         <Link to="/providers" className="mt-2 inline-block text-sm text-slate-500 hover:underline">
@@ -132,10 +134,10 @@ export function ProviderDetail() {
           )}
           {canEdit && (
             <button
-              className="text-xs text-red-600 hover:underline"
+              className="text-xs text-danger hover:underline"
               disabled={remove.isPending}
-              onClick={() => {
-                if (window.confirm(t("providers.confirmDelete", { id: p.id }))) remove.mutate();
+              onClick={async () => {
+                if ((await confirm({ title: t("providers.confirmDelete", { id: p.id }), confirmLabel: t("confirm.remove"), danger: true }))) remove.mutate();
               }}
             >
               {t("providers.delete")}
@@ -144,7 +146,7 @@ export function ProviderDetail() {
         </div>
       </div>
       {remove.isError && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {writeErrorMessage(remove.error, t, "providers.deleteFailed")}
         </p>
       )}
@@ -213,7 +215,7 @@ export function ProviderDetail() {
           </div>
           {!probe && <p className="text-sm text-slate-500">{t("providerDetail.probeHint")}</p>}
           {upstream.isError && (
-            <p role="alert" className="text-sm text-red-600">{upstream.error.message}</p>
+            <p role="alert" className="text-sm text-danger">{upstream.error.message}</p>
           )}
           {upstream.data && (
             <>

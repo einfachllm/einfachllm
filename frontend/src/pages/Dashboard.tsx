@@ -45,7 +45,7 @@ function Delta({
     if (Math.abs(diff) < 0.05) return null;
     const up = diff > 0;
     return (
-      <span className={(invert ? !up : up) ? "text-green-600" : "text-red-600"}>
+      <span className={(invert ? !up : up) ? "text-green-600" : "text-danger"}>
         {up ? "▲" : "▼"} {Math.abs(diff).toFixed(1)} pp
       </span>
     );
@@ -56,7 +56,7 @@ function Delta({
   const up = pct >= 0;
   const good = invert ? !up : up;
   return (
-    <span className={good ? "text-green-600" : "text-red-600"}>
+    <span className={good ? "text-green-600" : "text-danger"}>
       {up ? "▲" : "▼"} {Math.abs(pct).toFixed(0)}%
     </span>
   );
@@ -432,7 +432,7 @@ function BudgetsAtRisk({ money, team }: { money: (n: number) => string; team: st
                   <span
                     className={
                       "tabular-nums text-xs font-medium " +
-                      (over ? "text-red-600" : "text-amber-600")
+                      (over ? "text-danger" : "text-amber-600")
                     }
                   >
                     {money(window.spend ?? 0)} / {money(window.amount)} ({pct.toFixed(0)}%)
@@ -496,7 +496,7 @@ function TokenSplit({ local = 0, cloud = 0 }: { local?: number; cloud?: number }
       <h2 className="mb-3 text-sm font-semibold">{t("dashboard.tokenSplit")}</h2>
       <div className="flex h-3 overflow-hidden rounded bg-slate-100">
         <div className="bg-green-500" style={{ width: localPct + "%" }} />
-        <div className="bg-sky-500" style={{ width: 100 - localPct + "%" }} />
+        <div className="bg-slate-300" style={{ width: 100 - localPct + "%" }} />
       </div>
       <div className="mt-2 flex justify-between text-xs text-slate-500">
         <span className="inline-flex items-center gap-1.5">
@@ -504,7 +504,7 @@ function TokenSplit({ local = 0, cloud = 0 }: { local?: number; cloud?: number }
           {t("dashboard.localShare", { n: num.format(local), pct: localPct.toFixed(0) })}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-sky-500" />
+          <span className="h-2 w-2 rounded-full bg-slate-300" />
           {t("dashboard.cloudShare", { n: num.format(cloud), pct: (100 - localPct).toFixed(0) })}
         </span>
       </div>
@@ -542,16 +542,16 @@ function ResponseCacheSplit({
         </span>
       </div>
       <div className="flex h-3 overflow-hidden rounded bg-slate-100">
-        <div className="bg-violet-500" style={{ width: cachePct + "%" }} />
-        <div className="bg-sky-500" style={{ width: 100 - cachePct + "%" }} />
+        <div className="bg-accent" style={{ width: cachePct + "%" }} />
+        <div className="bg-slate-300" style={{ width: 100 - cachePct + "%" }} />
       </div>
       <div className="mt-2 flex justify-between text-xs text-slate-500">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-violet-500" />
+          <span className="h-2 w-2 rounded-full bg-accent" />
           {t("dashboard.responseCacheShare", { n: num.format(saved), pct: cachePct.toFixed(0) })}
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-sky-500" />
+          <span className="h-2 w-2 rounded-full bg-slate-300" />
           {t("dashboard.providerShare", { n: num.format(providers), pct: (100 - cachePct).toFixed(0) })}
         </span>
       </div>
@@ -748,7 +748,6 @@ export function Dashboard() {
           <Kpi
             label={t("dashboard.kpiLocalSavings")}
             value={s ? money(s.local_savings) : "—"}
-            accent2
           />
           <Kpi
             label={t("dashboard.kpiAvgRpm")}

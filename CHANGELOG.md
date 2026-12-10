@@ -20,6 +20,16 @@ under **Changed** with a migration note.
   always carries `open_regions`.
 
 ### Changed
+- Admin UI forms (provider, model/alias, MCP server, API key, user, team)
+  share one layout: required fields are marked, optional sections fold away,
+  Enter submits, a submit with missing input points at the field instead of
+  a silently disabled button, unsaved input is guarded on leave, and each form
+  offers "Copy as curl". A key's, team's or MCP scope is an explicit "All" or
+  "Only these" choice, so emptying the selection no longer widens it to
+  everything. Destructive actions confirm in an in-app dialog (deleting an
+  organization or team asks for its ID). The palette is reduced to ink, one
+  accent, danger and warn; the Colorful theme keeps its accent and distinct
+  chart hues only.
 - Regions are continents, opened per organization. A provider, MCP server,
   A2A agent or SaaS guardrail step names where it runs: `local` (on-prem),
   `eu`, `north_america`, `south_america`, `asia`, `oceania` or `africa`. A

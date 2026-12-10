@@ -136,7 +136,7 @@ export function McpToolsPanel({
             </button>
             <button
               type="button"
-              className="rounded-sm border border-red-300 px-2 py-0.5 text-xs text-red-700 hover:bg-red-50 disabled:opacity-45"
+              className="rounded-sm border border-danger px-2 py-0.5 text-xs text-red-700 hover:bg-red-50 disabled:opacity-45"
               onClick={() => bulk.mutate({ names: [...selected], status: "blocked" })}
               disabled={busy || selected.size === 0}
             >
@@ -153,8 +153,8 @@ export function McpToolsPanel({
       {tools.data?.upstream === "unavailable" && (
         <p className="text-xs text-amber-700">{t("mcp.tools.upstreamDown")}</p>
       )}
-      {refresh.isError && <p className="text-xs text-red-600">{t("mcp.tools.refreshFailed")}</p>}
-      {writeError && <p className="text-xs text-red-600">{t("mcp.tools.writeFailed")}</p>}
+      {refresh.isError && <p className="text-xs text-danger">{t("mcp.tools.refreshFailed")}</p>}
+      {writeError && <p className="text-xs text-danger">{t("mcp.tools.writeFailed")}</p>}
       {tools.isLoading ? (
         <p className="text-xs text-slate-500">{t("common.loading")}</p>
       ) : rows.length === 0 ? (
@@ -198,7 +198,7 @@ export function McpToolsPanel({
                   <td className="py-1.5 font-medium">
                     {row.name}
                     {row.status === "pending" && row.decided_at == null && (
-                      <span className="ml-2 rounded bg-blue-100 px-1.5 py-0.5 text-xs font-medium text-blue-700">
+                      <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700">
                         {t("mcp.tools.new")}
                       </span>
                     )}

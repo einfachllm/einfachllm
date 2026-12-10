@@ -108,7 +108,7 @@ function FallbackRow({
           {busy ? t("common.loading") : t("policies.fallbacks.save")}
         </Button>
       )}
-      {error && <p className="mt-1 text-sm text-red-600">{error}</p>}
+      {error && <p className="mt-1 text-sm text-danger">{error}</p>}
     </div>
   );
 }

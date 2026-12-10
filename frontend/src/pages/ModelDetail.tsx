@@ -10,6 +10,8 @@ import { publish, writeErrorMessage } from "../lib/publish";
 import { USAGE_WINDOWS, usePerformanceRow, useTopUsage, type UsageWindow } from "../lib/usage";
 import { useUrlParam } from "../lib/urlState";
 import { AliasDetail, curlFor, RegionBadge, ROUTING_KEYS, SubscriptionBadge, useRawCatalog } from "./Models";
+import { useConfirm } from "../components/confirm";
+import { confirmLeave } from "../components/form";
 
 // One model or alias: what it costs, what it can do, where it routes, and how
 // it is used. Visible with catalog:read like the catalog itself; the usage
@@ -26,6 +28,7 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
 
 export function ModelDetail() {
   const t = useT();
+  const confirm = useConfirm();
   const money = useMoney();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -75,7 +78,7 @@ export function ModelDetail() {
   if (catalog.isError || !entry) {
     return (
       <Card>
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {catalog.error?.message ?? t("modelDetail.notFound", { name })}
         </p>
         <Link to="/models" className="mt-2 inline-block text-sm text-slate-500 hover:underline">
@@ -107,7 +110,7 @@ export function ModelDetail() {
         <RegionBadge entry={entry} />
         <SubscriptionBadge entry={entry} />
         {entry.kind === "alias" && entry.routing && (
-          <Tag color="accent2">
+          <Tag color="neutral">
             {ROUTING_KEYS[entry.routing] ? t(ROUTING_KEYS[entry.routing]) : entry.routing}
           </Tag>
         )}
@@ -117,7 +120,7 @@ export function ModelDetail() {
             <button
               type="button"
               className="rounded-sm border border-line px-2 py-0.5 text-xs text-slate-600 hover:bg-hover"
-              onClick={() => navigate(`/playground?model=${encodeURIComponent(entry.name)}`)}
+              onClick={() => void confirmLeave().then((ok) => ok && navigate(`/playground?model=${encodeURIComponent(entry.name)}`))}
             >
               {t("modelDetail.try")}
             </button>
@@ -149,10 +152,10 @@ export function ModelDetail() {
           )}
           {canEdit && (
             <button
-              className="text-xs text-red-600 hover:underline"
+              className="text-xs text-danger hover:underline"
               disabled={!writable.ok || remove.isPending}
-              onClick={() => {
-                if (window.confirm(t("models.confirmDelete", { name: entry.name }))) {
+              onClick={async () => {
+                if ((await confirm({ title: t("models.confirmDelete", { name: entry.name }), confirmLabel: t("confirm.remove"), danger: true }))) {
                   remove.mutate(entry.kind);
                 }
               }}
@@ -164,7 +167,7 @@ export function ModelDetail() {
       </div>
       {entry.description && <p className="text-sm text-ink-70">{entry.description}</p>}
       {remove.isError && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {writeErrorMessage(remove.error, t, "models.deleteFailed")}
         </p>
       )}
@@ -284,7 +287,7 @@ export function ModelDetail() {
               <Link
                 key={a.name}
                 to={`/models/${encodeURIComponent(a.name)}`}
-                className="rounded-sm bg-accent2-100 px-2.5 py-[3px] text-[11px] text-accent2-800 hover:underline"
+                className="rounded-sm bg-accent-100 px-2.5 py-[3px] text-[11px] text-accent-800 hover:underline"
               >
                 {a.name}
               </Link>

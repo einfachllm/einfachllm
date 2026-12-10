@@ -53,7 +53,7 @@ export function KeyDetail() {
   if (detail.isError || !detail.data) {
     return (
       <Card>
-        <p role="alert" className="text-sm text-red-600">{detail.error?.message ?? t("keyDetail.notFound")}</p>
+        <p role="alert" className="text-sm text-danger">{detail.error?.message ?? t("keyDetail.notFound")}</p>
         <Link to="/keys" className="mt-2 inline-block text-sm text-slate-500 hover:underline">
           {t("keyDetail.backToKeys")}
         </Link>
@@ -134,7 +134,7 @@ export function KeyDetail() {
           </div>
         </div>
         {series.isError ? (
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className="text-sm text-danger">
             {series.error.message}
           </p>
         ) : (

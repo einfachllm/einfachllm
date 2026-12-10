@@ -106,14 +106,17 @@ test("an agent is created with an enabled human owner of its org", { timeout: 30
   const f = await fixture(t);
   await f.open("/users");
   await f.page.getByText("owner: alice", { exact: true }).waitFor();
-  await f.page.getByRole("button", { name: "+ new user", exact: true }).click();
+  await f.page.getByRole("button", { name: "Add user", exact: true }).click();
   await f.page.getByPlaceholder("e.g. alice").fill("new-bot");
-  await f.page.getByLabel("Type").selectOption("service");
+  await f.page.getByRole("button", { name: "Service account", exact: true }).click();
   await f.page.getByLabel("This service user is an agent").check();
   const create = f.page.getByRole("button", { name: "Create user", exact: true });
-  // No owner yet: nothing to submit.
-  assert.ok(await create.isDisabled());
+  // No owner yet: submitting reveals the error and sends nothing.
+  await create.click();
   const owner = f.page.getByLabel("Owner (answers for the agent)");
+  await f.page.getByText("Required.", { exact: true }).waitFor();
+  assert.equal(await owner.getAttribute("aria-invalid"), "true");
+  assert.equal(f.state.bodies.filter(b => b.method === "POST").length, 0);
   // Humans of acme that are enabled: not bob (other org), gone (disabled),
   // robot or the agents (service users).
   const options = (await owner.locator("option").allTextContents()).slice(1);
@@ -137,7 +140,7 @@ test("an agent's owner is changed in place", { timeout: 30_000 }, async t => {
   await f.open("/users");
   await f.page.getByText("owner: alice", { exact: true }).waitFor();
   // Only the two agents offer it.
-  const ownerButtons = f.page.getByRole("button", { name: "edit agent", exact: true });
+  const ownerButtons = f.page.getByRole("button", { name: "Edit agent", exact: true });
   assert.equal(await ownerButtons.count(), 2);
   await ownerButtons.first().click();
   const save = f.page.getByRole("button", { name: "Save", exact: true });
@@ -154,9 +157,9 @@ test("an agent's A2A link and description are changed in place", { timeout: 30_0
   const f = await fixture(t);
   await f.open("/users");
   await f.page.getByText("A2A: helpdesk", { exact: true }).waitFor();
-  await f.page.getByRole("button", { name: "edit agent", exact: true }).first().click();
+  await f.page.getByRole("button", { name: "Edit agent", exact: true }).first().click();
   const a2a = f.page.getByLabel("Reachable as A2A agent");
-  assert.deepEqual(await a2a.locator("option").allTextContents(), ["— none —", "helpdesk", "planner"]);
+  assert.deepEqual(await a2a.locator("option").allTextContents(), ["None", "helpdesk", "planner"]);
   await a2a.selectOption("planner");
   await f.page.getByLabel("Description").fill("");
   const save = f.page.getByRole("button", { name: "Save", exact: true });
@@ -167,7 +170,7 @@ test("an agent's A2A link and description are changed in place", { timeout: 30_0
     body: { a2a_agent: "planner", clear_agent_description: true } });
   // Back to none clears the link.
   f.state.bodies.length = 0;
-  await f.page.getByRole("button", { name: "edit agent", exact: true }).first().click();
+  await f.page.getByRole("button", { name: "Edit agent", exact: true }).first().click();
   await f.page.getByLabel("Reachable as A2A agent").selectOption("");
   await f.page.getByRole("button", { name: "Save", exact: true }).click();
   await f.page.getByRole("button", { name: "Save", exact: true }).waitFor({ state: "detached" });
@@ -189,7 +192,7 @@ test("an agent's delegation teams are set in place and shown", { timeout: 30_000
   const f = await fixture(t);
   await f.open("/users");
   await f.page.getByText("A2A: helpdesk", { exact: true }).waitFor();
-  await f.page.getByRole("button", { name: "edit agent", exact: true }).first().click();
+  await f.page.getByRole("button", { name: "Edit agent", exact: true }).first().click();
   await f.page.getByLabel("May delegate to it (teams)").fill("support, sales ,");
   const save = f.page.getByRole("button", { name: "Save", exact: true });
   await save.click();
@@ -214,7 +217,7 @@ test("an agent is made chain-only in place and shown as such", { timeout: 30_000
   const f = await fixture(t);
   await f.open("/users");
   await f.page.getByText("A2A: helpdesk", { exact: true }).waitFor();
-  await f.page.getByRole("button", { name: "edit agent", exact: true }).first().click();
+  await f.page.getByRole("button", { name: "Edit agent", exact: true }).first().click();
   await f.page.getByLabel("Acts only within a chain").check();
   const save = f.page.getByRole("button", { name: "Save", exact: true });
   await save.click();

@@ -24,6 +24,8 @@ const secondaryBtnCls =
 
 // Deliberately in-memory: leaving this page forgets both provider credentials
 // and application keys. A real inference uses only the application key.
+const STEPS_BLOCKED = ["provider", "model", "access"] as const;
+
 export function Setup() {
   const t = useT();
   const qc = useQueryClient();
@@ -286,7 +288,17 @@ export function Setup() {
   const connectionUrl = `${window.location.origin}/v1`;
   const curl = `curl ${connectionUrl}/chat/completions \\\n  -H "Authorization: Bearer $EINFACHLLM_API_KEY" \\\n  -H 'Content-Type: application/json' \\\n  -d '${JSON.stringify({ model: selectedModel, messages: [{ role: "user", content: "Hello" }], max_tokens: 16 }).replaceAll("'", "'\\''")}'`;
 
-  const stepDone = (i: number) => (i < 3 ? canAdvance[i] && i !== step : realTest.isSuccess);
+  // A step is done once it and every step before it can advance: a later
+  // step that happens to be satisfied is not "done" while an earlier one is
+  // still open.
+  const stepDone = (i: number) => (i < 3 ? i < maxStep && i !== step : realTest.isSuccess);
+  // Why Next is off, said next to it rather than left to guess.
+  const nextBlocked =
+    step >= 3 || busy || canAdvance[step]
+      ? null
+      : checks.data && !healthy
+        ? t("guided.nextBlocked.env")
+        : t(`guided.nextBlocked.${STEPS_BLOCKED[step]}`);
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
@@ -404,7 +416,7 @@ export function Setup() {
             </p>
             <h2 className="mt-0.5 text-lg font-semibold">{t("guided.provider")}</h2>
           </div>
-          {!canProviders ? <p className="text-sm text-ink-70">{t("guided.permission")}</p> : <QueryStatus query={providers} />}
+          {!canProviders ? <p className="text-sm text-ink-70">{t("guided.permission")}</p> : <QueryStatus query={providers} quiet />}
           {canConfigure && (
             <>
               <ConfigWriteNotice reason={providerConfig.data?.reason} />
@@ -499,7 +511,7 @@ export function Setup() {
                   {savedProvider ? t("guided.retryReload") : t("guided.saveProvider")}
                 </Button>
               </div>
-              {saveProvider.isError && <p role="alert" className="text-sm text-accent2">{saveProvider.error.message}</p>}
+              {saveProvider.isError && <p role="alert" className="text-sm text-danger">{saveProvider.error.message}</p>}
             </div>
           )}
           {!writableProvider && !provider && !providers.isFetching && <p className="text-sm text-ink-70">{t("guided.readOnly")}</p>}
@@ -526,7 +538,7 @@ export function Setup() {
               {t("guided.discover")}
             </button>
           </div>
-          {discovery.isError && <p role="alert" className="text-sm text-accent2">{discovery.error.message}</p>}
+          {discovery.isError && <p role="alert" className="text-sm text-danger">{discovery.error.message}</p>}
           {discovery.data && (
             <p
               role="status"
@@ -633,7 +645,7 @@ export function Setup() {
                   {savedModel ? t("guided.retryReload") : t("guided.saveModel")}
                 </Button>
               </div>
-              {saveModel.isError && <p role="alert" className="text-sm text-accent2">{saveModel.error.message}</p>}
+              {saveModel.isError && <p role="alert" className="text-sm text-danger">{saveModel.error.message}</p>}
             </div>
           )}
           {!writableModel && !model && <p className="text-sm text-ink-70">{t("guided.readOnly")}</p>}
@@ -764,14 +776,14 @@ export function Setup() {
                           {t("guided.createWorkspace")}
                         </Button>
                       </div>
-                      {createWorkspace.isError && <p role="alert" className="text-sm text-accent2">{createWorkspace.error.message}</p>}
+                      {createWorkspace.isError && <p role="alert" className="text-sm text-danger">{createWorkspace.error.message}</p>}
                     </>
                   ) : (
                     <p className="text-sm text-ink-70">{t("guided.noWorkspace")}</p>
                   )}
                 </div>
               )}
-              {mintKey.isError && <p role="alert" className="text-sm text-accent2">{mintKey.error.message}</p>}
+              {mintKey.isError && <p role="alert" className="text-sm text-danger">{mintKey.error.message}</p>}
               {created && (
                 <p role="status" className="rounded-md border border-accent-200 bg-accent-100/60 px-3 py-2 text-sm text-accent-800">
                   {t("guided.keyCreated")}
@@ -872,9 +884,20 @@ export function Setup() {
         <button type="button" className={secondaryBtnCls} disabled={step === 0 || busy} onClick={() => setStep(s => s - 1)}>
           {t("setup.back")}
         </button>
-        <Button disabled={busy || !canAdvance[step]} onClick={() => setStep(s => s + 1)}>
-          {t("setup.next")}
-        </Button>
+        <div className="flex items-center gap-3">
+          {nextBlocked && (
+            <p id="setup-next-reason" className="text-xs text-ink-60">
+              {nextBlocked}
+            </p>
+          )}
+          <Button
+            disabled={busy || !canAdvance[step]}
+            aria-describedby={nextBlocked ? "setup-next-reason" : undefined}
+            onClick={() => setStep(s => s + 1)}
+          >
+            {t("setup.next")}
+          </Button>
+        </div>
       </div>
     </div>
   );
