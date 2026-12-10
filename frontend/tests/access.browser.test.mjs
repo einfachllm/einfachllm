@@ -258,7 +258,7 @@ test("organization without teams accepts a user and is available for the first t
   await f.page.getByRole("cell", { name: "new-person", exact: true }).waitFor();
   assert.equal(f.state.writes[0].body.org, "empty-org");
   await f.open("/teams");
-  await f.page.getByRole("button", { name: "+ new team", exact: true }).click();
+  await f.page.getByRole("button", { name: "Add team", exact: true }).click();
   await f.page.getByRole("combobox", { name: "Organization", exact: true }).selectOption("empty-org");
   assert.deepEqual(f.errors, []);
 });
@@ -617,9 +617,11 @@ test("membership writes remain available when team read reach omits the writable
 test("team creation picks budget policies and leaves the retired columns alone", { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   await f.open("/teams");
-  await f.page.getByRole("button", { name: "+ new team", exact: true }).click();
-  await f.page.getByRole("textbox", { name: "Team id", exact: true }).fill("budget-team");
+  await f.page.getByRole("button", { name: "Add team", exact: true }).click();
+  await f.page.getByRole("textbox", { name: "Team ID", exact: true }).fill("budget-team");
   const create = f.page.getByRole("button", { name: "Create team", exact: true });
+  // Limits are an optional section, folded until opened.
+  await f.page.getByText("Budgets, guardrails & models", { exact: true }).click();
   // The money ceilings are `budget` policies now: the form offers pickers and
   // no numeric boxes, because the inline columns are retired and the API
   // refuses them.
@@ -642,8 +644,8 @@ test("team creation picks budget policies and leaves the retired columns alone",
   assert.equal(created.budget_limit, undefined, "the retired inline column is never sent");
   assert.equal(created.member_budget, undefined);
   // An unset policy is an empty box, which the create body leaves out.
-  await f.page.getByRole("button", { name: "+ new team", exact: true }).click();
-  await f.page.getByRole("textbox", { name: "Team id", exact: true }).fill("unlimited-team");
+  await f.page.getByRole("button", { name: "Add team", exact: true }).click();
+  await f.page.getByRole("textbox", { name: "Team ID", exact: true }).fill("unlimited-team");
   await Promise.all([
     f.page.waitForResponse(response => response.url().endsWith("/admin/api/teams") && response.request().method() === "POST"),
     create.click(),

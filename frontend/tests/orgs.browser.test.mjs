@@ -435,17 +435,25 @@ test("teams overview summarises spend and AI Act status and filters by quick chi
   assert.deepEqual(f.errors, []);
 });
 
-test("create-team form groups its fields, summarises the team and resets", { timeout: 30_000 }, async t => {
+test("create-team form groups its fields, summarises the team and guards a cancel", { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   await f.open("/teams");
-  await f.page.getByRole("button", { name: "+ new team", exact: true }).click();
+  await f.page.getByRole("button", { name: "Add team", exact: true }).click();
   for (const heading of ["Team identity", "EU AI Act use case & compliance", "Budgets, guardrails & models", "SSO groups"]) {
-    await f.page.getByRole("heading", { name: heading, exact: true }).waitFor();
+    await f.page.getByText(heading, { exact: true }).waitFor();
   }
-  await f.page.getByText("Enter a team id to create the team.", { exact: true }).waitFor();
-  assert.equal(await f.page.getByRole("button", { name: "Create team", exact: true }).isDisabled(), true);
-  await f.page.getByRole("textbox", { name: "Team id", exact: true }).fill("windowsautomation");
-  await f.page.getByRole("combobox", { name: "Risk class", exact: true }).selectOption("limited");
+  await f.page.getByText("Enter a team ID to create the team.", { exact: true }).waitFor();
+  // Submitting without an ID reveals the error on the field and focuses it.
+  await f.page.getByRole("button", { name: "Create team", exact: true }).click();
+  const idBox = f.page.getByRole("textbox", { name: "Team ID", exact: true });
+  await until(async () => (await idBox.getAttribute("aria-invalid")) === "true");
+  await until(async () => await idBox.evaluate(el => el === document.activeElement));
+  await idBox.fill("windowsautomation");
+  // Optional sections start folded; opening one shows its fields.
+  const risk = f.page.getByRole("combobox", { name: "Risk class", exact: true });
+  assert.equal(await risk.isVisible(), false);
+  await f.page.getByText("EU AI Act use case & compliance", { exact: true }).click();
+  await risk.selectOption("limited");
   // The switch keeps its label as name and the one-line hint as description.
   const annex = f.page.getByRole("checkbox", { name: "Annex III high-risk use", exact: true });
   assert.equal(await annex.getAttribute("aria-describedby") !== null, true);
@@ -458,10 +466,14 @@ test("create-team form groups its fields, summarises the team and resets", { tim
   await f.page.getByText("EU AI Act use case & compliance", { exact: true }).click();
   assert.equal(await annex.isChecked(), true);
   if (process.env.TEAMS_SCREENSHOT) await f.page.screenshot({ path: `${process.env.TEAMS_SCREENSHOT}/teams-create.png`, fullPage: true });
-  await f.page.getByRole("button", { name: "Reset", exact: true }).click();
-  assert.equal(await f.page.getByRole("textbox", { name: "Team id", exact: true }).inputValue(), "");
-  assert.equal(await annex.isChecked(), false);
-  await f.page.getByText("Enter a team id to create the team.", { exact: true }).waitFor();
+  // Cancel with input pending asks first; keeping edits keeps the form.
+  await f.page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await f.page.getByRole("button", { name: "Keep editing", exact: true }).click();
+  assert.equal(await idBox.inputValue(), "windowsautomation");
+  await f.page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await f.page.getByRole("button", { name: "Discard changes", exact: true }).click();
+  await f.page.getByRole("button", { name: "Add team", exact: true }).waitFor();
+  assert.equal(await idBox.count(), 0);
   assert.deepEqual(f.errors, []);
 });
 
