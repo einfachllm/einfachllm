@@ -7,8 +7,9 @@ export interface RequestSpec {
   path: string;
   body?: unknown;
   /** The response carries a secret (a minted key): it goes to this file,
-   * created readable by the owner only, never to standard output, where a
-   * CI job would keep it in its log. */
+   * never to standard output, where a CI job would keep it in its log. The
+   * file is reserved new and owner-only before the request is sent; if it
+   * already exists (an earlier key's only copy) nothing is sent. */
   saveAs?: string;
 }
 
@@ -32,7 +33,7 @@ export function toCurl(specs: RequestSpec[]): string {
   return specs
     .map((spec) => {
       const lines = [
-        `${spec.saveAs ? "(umask 077 && " : ""}curl --fail-with-body -sS -X ${spec.method} "$EINFACHLLM_URL${spec.path}"`,
+        `${spec.saveAs ? `(umask 077 && set -C && : > ${sq(spec.saveAs)} && ` : ""}curl --fail-with-body -sS -X ${spec.method} "$EINFACHLLM_URL${spec.path}"`,
         `  -H "Authorization: Bearer $EINFACHLLM_ADMIN_TOKEN"`,
       ];
       if (spec.body !== undefined) {

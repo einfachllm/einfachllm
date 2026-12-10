@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { metadataSpecs, secretVar, secretVarName, toCurl } from "../src/lib/curl.ts";
@@ -30,14 +30,16 @@ curl() {
   local path="\${url#$EINFACHLLM_URL}"
   printf '%s\\t%s\\t%s\\0' "$method" "$path" "$data" >> "$LOG"
   # The response, as curl writes it: to -o's file, else to standard output.
-  if [ -n "$out" ]; then printf '{"key":"sk-minted"}' > "$out"; else printf '{"key":"sk-minted"}'; fi
+  # curl opens -o itself, untouched by the shell's noclobber: hence >|.
+  if [ -n "$out" ]; then printf '{"key":"sk-minted"}' >| "$out"; else printf '{"key":"sk-minted"}'; fi
   [ "$path" = "$FAIL_PATH" ] && [ -n "$fail" ] && return 22
   return 0
 }
 `;
 
-function run(command, env = {}, inspect = () => {}) {
+function run(command, env = {}, inspect = () => {}, prepare = () => {}) {
   const dir = mkdtempSync(join(tmpdir(), "curl-test-"));
+  prepare(dir);
   const log = join(dir, "calls.log");
   let status = 0;
   let stdout = "";
@@ -142,4 +144,18 @@ test("a minted key goes to a file only its owner can read, never to standard out
   assert.equal(stdout, "", "the key is not printed");
   assert.equal(saved, '{"key":"sk-minted"}');
   assert.equal(mode, 0o600);
+});
+
+test("an earlier key file is never overwritten: nothing is minted", () => {
+  const command = toCurl([{ method: "POST", path: "/admin/keys", body: { name: "ci" }, saveAs: "einfachllm-key.json" }]);
+  let saved = "";
+  const { status, calls } = run(
+    command,
+    {},
+    (dir) => { saved = readFileSync(join(dir, "einfachllm-key.json"), "utf8"); },
+    (dir) => writeFileSync(join(dir, "einfachllm-key.json"), '{"key":"sk-earlier"}'),
+  );
+  assert.notEqual(status, 0);
+  assert.equal(calls.length, 0, "no key is minted");
+  assert.equal(saved, '{"key":"sk-earlier"}');
 });
