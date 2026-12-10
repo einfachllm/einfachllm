@@ -75,6 +75,7 @@ export function RegionChecklist({
           <label key={region} className="flex items-center gap-1.5 text-sm">
             <input
               type="checkbox"
+              className="accent-accent"
               checked={selected.has(region)}
               onChange={(e) => {
                 const next = new Set(selected);
@@ -131,7 +132,7 @@ export function OrgRegionsField({
     <fieldset className="space-y-2" disabled={disabled}>
       <legend className="text-xs text-ink-70">{t("orgs.fieldRegions")}</legend>
       <label className="flex items-center gap-2 text-sm">
-        <input type="radio" checked={value === null} onChange={() => onChange(null)} />
+        <input type="radio" className="accent-accent" checked={value === null} onChange={() => onChange(null)} />
         {defaults !== undefined
           ? t("orgs.regionsDefault", { regions: names(defaults) })
           : t("orgs.regionsFollowDefault")}
@@ -139,6 +140,7 @@ export function OrgRegionsField({
       <label className="flex items-center gap-2 text-sm">
         <input
           type="radio"
+          className="accent-accent"
           checked={value !== null}
           disabled={value === null && defaults === undefined}
           onChange={() => {

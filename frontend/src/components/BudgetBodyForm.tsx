@@ -2,10 +2,11 @@
 // windows, at most one per period. Amounts are edited as text (so "12." can
 // be typed) and turned into numbers when the body is sent; the server
 // validates them (amount ≥ 0, distinct periods) and its refusal is shown.
-import type { BudgetPeriod, BudgetWindow } from "../api";
+import { useQuery } from "@tanstack/react-query";
+import { api, currencySymbol, type BudgetPeriod, type BudgetWindow } from "../api";
 import { BUDGET_PERIODS } from "../lib/budget";
 import { useT, type MessageKey } from "../lib/i18n";
-import { Field, Input, Select } from "./ui";
+import { Button, Field, Input, Select } from "./ui";
 
 /** A budget body while it is edited: an amount may still be text. */
 export interface BudgetFormBody {
@@ -35,6 +36,8 @@ export function BudgetBodyForm({
   disabled: boolean;
 }) {
   const t = useT();
+  const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
+  const symbol = currencySymbol(meta.data?.currency ?? "EUR");
   const rows = body.windows ?? [];
   const set = (windows: BudgetFormBody["windows"]) => onChange({ ...body, windows });
   const used = new Set(rows.map((r) => r.period));
@@ -45,7 +48,8 @@ export function BudgetBodyForm({
           <Field label={t("policies.budgetAmount")}>
             <Input
               inputMode="decimal"
-              className="w-28"
+              className="w-32"
+              unit={symbol}
               value={String(row.amount)}
               disabled={disabled}
               onChange={(e) =>
@@ -74,21 +78,23 @@ export function BudgetBodyForm({
             </Select>
           </Field>
           {rows.length > 1 && (
-            <button
+            <Button
               type="button"
-              className="pb-2 text-xs text-slate-500 underline"
+              variant="ghost"
+              size="sm"
               disabled={disabled}
               onClick={() => set(rows.filter((_, j) => j !== i))}
             >
               {t("policies.budgetRemoveWindow")}
-            </button>
+            </Button>
           )}
         </div>
       ))}
       {rows.length < BUDGET_PERIODS.length && (
-        <button
+        <Button
           type="button"
-          className="text-xs text-slate-600 underline"
+          variant="secondary"
+          size="sm"
           disabled={disabled}
           onClick={() => {
             const free = BUDGET_PERIODS.find((p) => !used.has(p)) ?? "calendar_month";
@@ -96,7 +102,7 @@ export function BudgetBodyForm({
           }}
         >
           {t("policies.budgetAddWindow")}
-        </button>
+        </Button>
       )}
     </div>
   );
