@@ -98,7 +98,7 @@ test("a refused publish says the edit is saved but not live, and the next save i
   state.reloadError = "team 'platform': unknown allowed_models entries 'gone-model'";
   await goto("providers");
   await page.getByRole("button", { name: "edit", exact: true }).click();
-  const baseUrl = page.getByPlaceholder("https://api.mistral.ai", { exact: true });
+  const baseUrl = page.getByLabel("Base URL", { exact: true });
   const save = page.getByRole("button", { name: "Save and apply", exact: true });
 
   await baseUrl.fill("https://first.example");
@@ -125,8 +125,8 @@ test("with a local secret store a new provider's key is sent for the store, neve
   const { state, page, goto } = await fixture(t, { localSecrets: true });
   await goto("providers");
   await page.getByRole("button", { name: "Add provider", exact: true }).click();
-  await page.getByLabel("id", { exact: true }).fill("tokenharbor");
-  await page.getByPlaceholder("https://api.mistral.ai", { exact: true }).fill("https://tokenharbor.example");
+  await page.getByLabel("ID", { exact: true }).fill("tokenharbor");
+  await page.getByLabel("Base URL", { exact: true }).fill("https://tokenharbor.example");
   assert.equal(await page.getByLabel("API key source").inputValue(), "local");
   await page.getByLabel("API key", { exact: true }).fill("sk-plain");
   await page.getByRole("button", { name: "Save and apply", exact: true }).click();
@@ -140,8 +140,8 @@ test("on shared PostgreSQL a pasted key is stored encrypted, and editing keeps i
   const { state, page, goto } = await fixture(t, { storage: "encrypted" });
   await goto("providers");
   await page.getByRole("button", { name: "Add provider", exact: true }).click();
-  await page.getByLabel("id", { exact: true }).fill("tokenharbor");
-  await page.getByPlaceholder("https://api.mistral.ai", { exact: true }).fill("https://tokenharbor.example");
+  await page.getByLabel("ID", { exact: true }).fill("tokenharbor");
+  await page.getByLabel("Base URL", { exact: true }).fill("https://tokenharbor.example");
   const source = page.getByLabel("API key source");
   assert.equal(await source.inputValue(), "local");
   assert.equal(await source.locator("option:checked").textContent(), "Encrypted in the database");
@@ -157,8 +157,8 @@ test("on shared PostgreSQL a pasted key is stored encrypted, and editing keeps i
   await row.getByRole("button", { name: "edit", exact: true }).click();
   const key = page.getByLabel("API key", { exact: true });
   assert.equal(await key.inputValue(), "");
-  assert.equal(await key.getAttribute("placeholder"), "leave empty to keep the stored key");
-  await page.getByPlaceholder("https://api.mistral.ai", { exact: true }).fill("https://moved.example");
+  assert.equal(await key.getAttribute("placeholder"), "Leave empty to keep the stored key");
+  await page.getByLabel("Base URL", { exact: true }).fill("https://moved.example");
   await page.getByRole("button", { name: "Save and apply", exact: true }).click();
   await page.getByText("https://moved.example", { exact: true }).waitFor();
   const edit = state.writes[1];
@@ -175,8 +175,8 @@ test("without storage on this server a stored key survives an edit in reference 
   await page.getByRole("button", { name: "edit", exact: true }).click();
   assert.equal(await page.getByLabel("API key source").count(), 0);
   // The reference box is empty rather than showing ciphertext…
-  assert.equal(await page.getByPlaceholder("${MISTRAL_API_KEY}").inputValue(), "");
-  await page.getByPlaceholder("https://api.mistral.ai", { exact: true }).fill("https://moved.example");
+  assert.equal(await page.getByPlaceholder("e.g. ${MISTRAL_API_KEY}").inputValue(), "");
+  await page.getByLabel("Base URL", { exact: true }).fill("https://moved.example");
   await page.getByRole("button", { name: "Save and apply", exact: true }).click();
   await until(() => state.writes.length === 1);
   // …and the stored reference goes back unchanged instead of being removed.
@@ -188,11 +188,9 @@ test("an Azure provider signs in with Entra ID: the principal goes in the entry,
   const { state, page, goto } = await fixture(t, { localSecrets: true });
   await goto("providers");
   await page.getByRole("button", { name: "Add provider", exact: true }).click();
-  await page.getByLabel("id", { exact: true }).fill("azure-eu");
-  await page.getByLabel(/^protocol/).selectOption("azure");
-  await page
-    .getByPlaceholder("https://<resource>.openai.azure.com/openai/v1", { exact: true })
-    .fill("https://acme.openai.azure.com/openai/v1");
+  await page.getByLabel("ID", { exact: true }).fill("azure-eu");
+  await page.getByLabel(/^Protocol/).selectOption("azure");
+  await page.getByLabel("Base URL", { exact: true }).fill("https://acme.openai.azure.com/openai/v1");
   // The resource key is the default, through the same secret store.
   assert.equal(await page.getByLabel("Azure sign-in").inputValue(), "key");
   assert.equal(await page.getByLabel("API key source").count(), 1);
@@ -203,10 +201,17 @@ test("an Azure provider signs in with Entra ID: the principal goes in the entry,
   // The client secret stages like the resource key: a source of its own,
   // defaulting to the secret store where one exists.
   assert.equal(await page.getByLabel("Client secret source").inputValue(), "local");
-  // Incomplete principal: nothing to save yet.
+  // Incomplete principal: Save stays pressable, but saves nothing — it names
+  // the missing field and moves the focus there instead.
   await page.getByLabel("Tenant ID").fill("11111111-2222-3333-4444-555555555555");
   await page.getByLabel("Client ID").fill("app-id");
-  assert.ok(await save.isDisabled());
+  const writesBefore = state.writes?.length;
+  await save.click();
+  const secret = page.getByLabel("Client secret", { exact: true });
+  await page.getByText("Required.", { exact: true }).waitFor();
+  assert.equal(await secret.getAttribute("aria-invalid"), "true");
+  assert.ok(await secret.evaluate((el) => el === document.activeElement));
+  assert.equal(state.writes?.length, writesBefore);
   // References mode: the field itself is what the entry carries.
   await page.getByLabel("Client secret source").selectOption("reference");
   await page.getByLabel("Client secret reference").fill("${AZURE_CLIENT_SECRET}");

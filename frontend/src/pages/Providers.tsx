@@ -14,6 +14,7 @@ import { USAGE_WINDOWS, useTopUsage, type UsageWindow } from "../lib/usage";
 import { useUrlParam, useUrlText } from "../lib/urlState";
 import { normalizeRegion } from "../lib/regions";
 import { RegionBadge } from "../components/RegionPicker";
+import { useConfirm } from "../components/confirm";
 
 const STATUS_STYLES: Record<HealthStatus, string> = {
   ok: "bg-green-100 text-green-700",
@@ -202,7 +203,7 @@ export function Providers() {
     refetchInterval: 15_000,
   });
   const usage = useTopUsage("providers", usageWindow, canAnalytics);
-  const catalog = useQuery({ queryKey: ["catalog"], queryFn: api.catalog });
+  const confirm = useConfirm();
 
   const remove = useMutation({
     mutationFn: async (id: string) => {
@@ -264,10 +265,11 @@ export function Providers() {
         <div className={"grid gap-4 " + (windowCost != null ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
           <Kpi
             label={t("providers.kpi.providers")}
-            value={t("providers.kpi.regions", {
-              regions: new Set(all.map((p) => normalizeRegion(p.region)).filter((r) => r !== "unassigned")).size,
-              unassigned: all.filter((p) => normalizeRegion(p.region) === "unassigned").length,
-            })}
+            value={tn(
+              "providers.kpi.regions",
+              new Set(all.map((p) => normalizeRegion(p.region)).filter((r) => r !== "unassigned")).size,
+              { unassigned: all.filter((p) => normalizeRegion(p.region) === "unassigned").length },
+            )}
           />
           <Kpi
             label={t("providers.kpi.health")}
@@ -312,8 +314,8 @@ export function Providers() {
           title={<h2 className="text-sm font-semibold">{t("providers.title")}</h2>}
           toolbar={
             <>
-              {canEdit && entries.data?.writable !== false && (
-                <Button className="px-3 py-1 text-xs" onClick={() => setEditing(null)}>
+              {canEdit && entries.data?.writable !== false && editing === undefined && (
+                <Button size="sm" onClick={() => setEditing(null)}>
                   {t("providers.add")}
                 </Button>
               )}
@@ -347,9 +349,15 @@ export function Providers() {
                     </button>
                     <button
                       type="button"
-                      className="ml-3 text-xs text-red-600 hover:underline"
-                      onClick={() => {
-                        if (window.confirm(t("providers.confirmDelete", { id: p.id }))) {
+                      className="ml-3 text-xs text-danger hover:underline"
+                      onClick={async () => {
+                        if (
+                          await confirm({
+                            title: t("providers.confirmDelete", { id: p.id }),
+                            confirmLabel: t("providers.deleteConfirmBtn"),
+                            danger: true,
+                          })
+                        ) {
                           remove.mutate(p.id);
                         }
                       }}
@@ -378,25 +386,6 @@ export function Providers() {
         {providers.isError && (
           <p role="alert" className="text-sm text-red-600">{providers.error.message}</p>
         )}
-      </Card>
-
-      <Card>
-        <h2 className="mb-1 text-sm font-semibold">{t("providers.catalogTitle")}</h2>
-        <p className="mb-3 text-xs text-slate-500">{t("providers.catalogNote")}</p>
-        <div className="grid gap-3 md:grid-cols-2">
-          {(catalog.data ?? []).map((c) => (
-            <div key={c.id} className="min-w-0 rounded-md border border-line p-3">
-              <div className="flex items-baseline justify-between">
-                <span className="font-medium">{c.name}</span>
-                <span className="text-xs text-slate-500">{c.country}</span>
-              </div>
-              <p className="mt-1 text-xs text-slate-500">{c.note}</p>
-              <pre className="mt-2 overflow-x-auto rounded bg-slate-50 p-2 text-xs">
-                {c.snippet}
-              </pre>
-            </div>
-          ))}
-        </div>
       </Card>
     </div>
   );

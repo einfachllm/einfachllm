@@ -1,13 +1,24 @@
 // Broadsheet primitives (Tailwind). Hand-rolled against the design-system
 // recipes in the "AI Gateway Development" Claude Design project (broadsheet.css):
 // flat surface cards, print-shop corners, cyan as the one interactive ink.
-import { useEffect, useRef, useState } from "react";
+import {
+  cloneElement,
+  createContext,
+  isValidElement,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   ButtonHTMLAttributes,
   InputHTMLAttributes,
+  ReactElement,
   ReactNode,
   SelectHTMLAttributes,
+  TextareaHTMLAttributes,
 } from "react";
 import { useT } from "../lib/i18n";
 
@@ -65,16 +76,41 @@ export function CopyButton({ text, label }: { text: string; label?: string }) {
   );
 }
 
+/** One button vocabulary for the whole app.
+ *
+ * - `primary`: the one action a surface exists for (Save, Create). One per form.
+ * - `secondary`: every other action that sits beside it (Cancel, Add group,
+ *   Copy as curl), and the "Add …" toggles in list headers.
+ * - `ghost`: quiet inline actions (Close in a card header, row links).
+ * - `danger`: the confirming button of a destructive dialog.
+ *
+ * `type` defaults to "button", not the browser's "submit": a form submits only
+ * through the button that says so, never through a chip or an "Add row" that
+ * happens to sit inside it. */
 export function Button({
   className = "",
+  variant = "primary",
+  size = "md",
+  type = "button",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement>) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: "primary" | "secondary" | "ghost" | "danger";
+  size?: "sm" | "md";
+}) {
+  const look = {
+    primary: "bg-accent font-semibold text-on-accent hover:bg-accent-600 active:bg-accent-700",
+    secondary: "border border-line bg-white font-medium text-slate-700 hover:border-line-strong hover:bg-hover",
+    ghost: "font-medium text-slate-600 hover:bg-hover",
+    danger: "bg-danger font-semibold text-on-accent hover:opacity-90",
+  }[variant];
+  const dims = size === "sm" ? "px-3 py-1.5 text-xs" : "px-4 py-2 text-sm";
   return (
     <button
+      type={type}
       className={
-        "inline-flex items-center justify-center rounded-md bg-accent px-4 py-2 " +
-        "text-sm font-semibold text-slate-50 transition hover:bg-accent-600 " +
-        "active:bg-accent-700 disabled:opacity-45 " +
+        "inline-flex items-center justify-center gap-1.5 rounded-md transition " +
+        "disabled:cursor-not-allowed disabled:opacity-45 " +
+        `${look} ${dims} ` +
         className
       }
       {...props}
@@ -82,17 +118,69 @@ export function Button({
   );
 }
 
+const fieldCls =
+  "w-full rounded-md border border-line bg-white px-3 py-2 text-sm " +
+  "caret-accent outline-none placeholder:text-ink-placeholder " +
+  "hover:border-line-strong focus:border-accent disabled:bg-slate-50 disabled:text-ink-65 " +
+  "aria-[invalid=true]:border-danger ";
+
 export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  return <input className={fieldCls + className} {...props} />;
+}
+
+export function Textarea({
+  className = "",
+  ...props
+}: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea className={fieldCls + "resize-y " + className} {...props} />;
+}
+
+/** A secret field. Typed secrets are masked; a `${ENV}` / `${local:…}`
+ * reference is not a secret, so it stays readable while it is one. */
+export function SecretInput({ value, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+  const reference = typeof value === "string" && /^\$\{[^}]*\}$/.test(value.trim());
   return (
-    <input
-      className={
-        "w-full rounded-md border border-line bg-white px-3 py-2 text-sm " +
-        "caret-accent outline-none placeholder:text-ink-65 " +
-        "hover:border-line-strong focus:border-accent " +
-        className
-      }
+    <Input
       {...props}
+      value={value}
+      type={reference ? "text" : "password"}
+      autoComplete="off"
+      spellCheck={false}
     />
+  );
+}
+
+/** Pressed/unpressed chip for multi-choice sets (models, capabilities, MCP
+ * servers). One look everywhere, and the state is announced (`aria-pressed`). */
+export function ToggleChip({
+  pressed,
+  onToggle,
+  children,
+  title,
+  disabled,
+}: {
+  pressed: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+  title?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      title={title}
+      disabled={disabled}
+      onClick={onToggle}
+      className={
+        "inline-flex items-center rounded-sm border px-2.5 py-1 text-xs font-medium transition disabled:opacity-45 " +
+        (pressed
+          ? "border-accent bg-accent text-on-accent"
+          : "border-line bg-white text-slate-700 hover:border-line-strong hover:bg-hover")
+      }
+    >
+      {children}
+    </button>
   );
 }
 
@@ -409,16 +497,7 @@ export function OtpInput({
 }
 
 export function Select({ className = "", ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
-    <select
-      className={
-        "w-full rounded-md border border-line bg-white px-3 py-2 text-sm " +
-        "outline-none focus:border-accent " +
-        className
-      }
-      {...props}
-    />
-  );
+  return <select className={fieldCls + className} {...props} />;
 }
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
@@ -476,12 +555,130 @@ export function Empty({ title, hint }: { title: string; hint?: string }) {
   );
 }
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+/** What a `Form` tells its fields: whether a submit has been attempted, so a
+ * field shows its error only after the operator asked to save — not while
+ * they are still typing the first character. Outside a `Form` errors show at
+ * once. */
+export const FormContext = createContext<{ revealed: boolean } | null>(null);
+
+// The controls `Field` may decorate directly: they spread their props onto the
+// DOM element, so `aria-*` reaches the input. Anything else (a picker made of
+// several controls) is found by `data-invalid` on the wrapper instead.
+const decoratable = new Set<unknown>([Input, Select, Textarea, SecretInput, "input", "select", "textarea"]);
+
+/** Label + control + hint + error, wired together.
+ *
+ * - `required` prints a marker next to the label and sets `aria-required`.
+ *   The marker is CSS generated content with empty alt text, so the control's
+ *   accessible name stays the label itself ("ID", not "ID*").
+ * - `hint` sits under the control, outside the `<label>`, and is the control's
+ *   `aria-describedby` — one place for help text instead of loose `<p>`s.
+ * - `error` replaces the hint once revealed, marks the control `aria-invalid`
+ *   and lets `Form` focus the first field that has one. */
+export function Field({
+  label,
+  children,
+  required = false,
+  hint,
+  error,
+  className = "",
+}: {
+  label: string;
+  children: ReactNode;
+  required?: boolean;
+  hint?: ReactNode;
+  error?: string | null;
+  className?: string;
+}) {
+  const id = useId();
+  const form = useContext(FormContext);
+  const shown = error && (form ? form.revealed : true) ? error : null;
+  const hintId = hint && !shown ? `${id}-hint` : undefined;
+  const errorId = shown ? `${id}-error` : undefined;
+  const describedBy = errorId ?? hintId;
+  let control = children;
+  if (isValidElement(children) && decoratable.has(children.type)) {
+    const props = children.props as Record<string, unknown>;
+    control = cloneElement(children as ReactElement<Record<string, unknown>>, {
+      "aria-describedby":
+        [props["aria-describedby"], describedBy].filter(Boolean).join(" ") || undefined,
+      "aria-invalid": shown ? true : props["aria-invalid"],
+      "aria-required": required || props["aria-required"] || undefined,
+    });
+  }
   return (
-    <label className="block space-y-1">
-      <span className="text-xs text-ink-70">{label}</span>
-      {children}
-    </label>
+    <div className={"min-w-0 " + className} data-invalid={error ? "" : undefined}>
+      <label className="block space-y-1">
+        <span className={"text-xs text-ink-70" + (required ? " required-mark" : "")}>{label}</span>
+        {control}
+      </label>
+      {shown ? (
+        <p id={errorId} className="mt-1 text-xs text-danger">
+          {shown}
+        </p>
+      ) : (
+        hint && (
+          <p id={hintId} className="mt-1 text-xs text-ink-60">
+            {hint}
+          </p>
+        )
+      )}
+    </div>
+  );
+}
+
+/** Section heading inside a long form, with a Required / Optional badge. */
+export function FormSection({
+  title,
+  optional = false,
+  description,
+  children,
+  collapsible = false,
+  defaultOpen = true,
+  summary,
+}: {
+  title: string;
+  optional?: boolean;
+  description?: ReactNode;
+  children: ReactNode;
+  /** Optional sections fold away so a form shows only what it needs. */
+  collapsible?: boolean;
+  defaultOpen?: boolean;
+  /** One line shown on the folded header (e.g. "2 policies set"). */
+  summary?: ReactNode;
+}) {
+  const t = useT();
+  const head = (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+      <Tag color={optional ? "neutral" : "accent"}>
+        {optional ? t("form.optional") : t("form.required")}
+      </Tag>
+      {summary && <span className="truncate text-xs text-ink-60">{summary}</span>}
+    </div>
+  );
+  if (!collapsible) {
+    return (
+      <section className="space-y-3 border-b border-line-soft p-4 last:border-b-0">
+        {head}
+        {description && <p className="text-xs text-ink-60">{description}</p>}
+        {children}
+      </section>
+    );
+  }
+  return (
+    <details open={defaultOpen || undefined} className="group border-b border-line-soft last:border-b-0">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-4 hover:bg-hover-soft [&::-webkit-details-marker]:hidden">
+        {head}
+        <span aria-hidden="true" className="text-xs text-ink-60 transition-transform group-open:rotate-180">
+          ▾
+        </span>
+      </summary>
+      <div className="space-y-3 px-4 pb-4">
+        {description && <p className="text-xs text-ink-60">{description}</p>}
+        {children}
+      </div>
+    </details>
   );
 }
 

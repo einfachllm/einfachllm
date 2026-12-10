@@ -104,6 +104,16 @@
   --color-ink-70: #201e1db3;
   --color-ink-faint: #201e1d0d;
 
+  /* Role tokens. Components name the role, not a hue, so a scheme retints a
+     role in one place. They follow the scheme's own ramps by default. */
+  /* Text on an accent or danger fill (primary buttons, pressed chips). */
+  --color-on-accent: var(--color-slate-50);
+  /* Errors, destructive actions, refused states. */
+  --color-danger: var(--color-red-600);
+  /* Placeholder text: visibly lighter than a typed value, so an empty field
+     never reads as a filled one. */
+  --color-ink-placeholder: color-mix(in srgb, var(--color-slate-900) 45%, transparent);
+
   /* Print-shop corners. */
   --radius-sm: 1px;
   --radius-md: 2px;
@@ -198,6 +208,15 @@ h1 {
 }
 .nav-scroll::-webkit-scrollbar {
   display: none;
+}
+
+/* Required-field marker (ui.tsx Field). Generated content with an empty
+   alternative text: seen, but not part of the field's accessible name. */
+.required-mark::after {
+  content: "*";
+  content: "*" / "";
+  margin-left: 0.15em;
+  color: var(--color-danger);
 }
 
 /* Page-enter: a short settle when navigating between areas. */

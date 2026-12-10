@@ -3,7 +3,8 @@ import { BudgetPicker, LimitPicker } from "./PolicyPickers";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type CatalogEntry, type ConfigItem } from "../api";
 import { isStoredReference, secretStorage } from "../lib/secretStorage";
-import { Button, Card, Field, Input, Select } from "./ui";
+import { Field, FormSection, Input, SecretInput, Select, Textarea, ToggleChip } from "./ui";
+import { Form, FormActions, FormHeader, isDirty, metadataSpecs, secretVar, useUnsavedGuard } from "./form";
 import { useT } from "../lib/i18n";
 import { normalizeRegion } from "../lib/regions";
 import { RegionNotice, RegionSelect } from "./RegionPicker";
@@ -217,7 +218,12 @@ export function ProviderForm({
   const t = useT();
   const qc = useQueryClient();
   const editing = existing !== null;
-  const [draft, setDraft] = useState<ProviderDraft>(() => draftFrom(existing));
+  const [initial] = useState<ProviderDraft>(() => draftFrom(existing));
+  const [draft, setDraft] = useState<ProviderDraft>(initial);
+  // The routing tier follows the region (on-prem → local) until the operator
+  // picks one: a self-hosted runtime in an EU datacentre is region `eu` and
+  // tier `local`, so the two are related but not the same field.
+  const [tierTouched, setTierTouched] = useState(editing);
   // Storage is offered only where the server says it has one (a private local
   // store, or encryption under the master key); the check needs reload:write,
   // so without it the form falls back to references.
@@ -236,10 +242,12 @@ export function ProviderForm({
   const catalog = useQuery({ queryKey: ["catalog"], queryFn: api.catalog, enabled: !editing });
 
   const set = (patch: Partial<ProviderDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  const leave = useUnsavedGuard(isDirty(initial, draft));
 
   // Picking a catalog provider fills in everything but the env var name, which
   // is the difference between "one click" and "read three docs pages first".
-  const prefill = (entry: CatalogEntry) =>
+  const prefill = (entry: CatalogEntry) => {
+    setTierTouched(false);
     set({
       id: entry.id,
       type: entry.region === "local" ? "local" : "cloud",
@@ -250,14 +258,18 @@ export function ProviderForm({
           ? ""
           : `\${${entry.id.replace(/-/g, "_").toUpperCase()}_API_KEY}`,
     });
+  };
+
+  const request = () =>
+    toEntry({
+      ...draft,
+      credentialMode,
+      azureSecretMode,
+    });
 
   const save = useMutation({
     mutationFn: async () => {
-      const { entry, remove, apiKey, googleServiceAccountJson, azureClientSecret } = toEntry({
-        ...draft,
-        credentialMode,
-        azureSecretMode,
-      });
+      const { entry, remove, apiKey, googleServiceAccountJson, azureClientSecret } = request();
       if (editing) {
         await api.updateConfigItem("providers", draft.id.trim(), entry, remove, revision, apiKey, googleServiceAccountJson, azureClientSecret);
       } else {
@@ -276,215 +288,280 @@ export function ProviderForm({
     onSuccess: onClose,
   });
 
+  // The same requests, for "Copy as curl": staged secrets become $VARIABLES.
+  const curl = () => {
+    const { entry, remove, apiKey, googleServiceAccountJson, azureClientSecret } = request();
+    const stem = draft.id.trim() || "provider";
+    const body: Record<string, unknown> = { entry };
+    if (editing) body.remove = remove;
+    if (apiKey) body.api_key = secretVar(`${stem}_API_KEY`);
+    if (googleServiceAccountJson) body.google_service_account_json = secretVar(`${stem}_SA_JSON`);
+    if (azureClientSecret) body.azure_client_secret = secretVar(`${stem}_CLIENT_SECRET`);
+    return metadataSpecs("providers", editing ? draft.id.trim() : null, body);
+  };
+
   const entra = draft.protocol === "azure" && draft.azureAuth === "entra";
   const vertex = draft.protocol === "vertex";
   // A secret is present either as a freshly pasted one or as the stored one an
   // edit keeps (mirrors the api_key field, which the server never requires the
   // form to resend). Without one, the server refuses the incomplete principal.
   const azureSecretValue = draft.azure_client_secret.trim() || draft.azure_stored_ref;
-  const valid =
-    draft.id.trim() !== "" &&
-    draft.base_url.trim() !== "" &&
-    (!entra ||
-      (draft.azure_tenant_id.trim() !== "" &&
-        draft.azure_client_id.trim() !== "" &&
-        azureSecretValue !== "")) &&
+  const errors = {
+    id: draft.id.trim() === "" ? t("providerForm.errId") : null,
+    base_url:
+      draft.base_url.trim() === ""
+        ? t("providerForm.errBaseUrl")
+        : !/^https?:\/\//i.test(draft.base_url.trim())
+          ? t("providerForm.errUrlScheme")
+          : null,
+    azure_tenant_id: entra && draft.azure_tenant_id.trim() === "" ? t("form.fieldRequired") : null,
+    azure_client_id: entra && draft.azure_client_id.trim() === "" ? t("form.fieldRequired") : null,
+    azure_client_secret: entra && azureSecretValue === "" ? t("form.fieldRequired") : null,
     // A vertex provider has no credential but its service-account key: a
     // pasted one, or the stored one an edit keeps.
-    (!vertex || draft.google_service_account_json.trim() !== "" || draft.google_stored_ref !== "");
+    google:
+      vertex && draft.google_service_account_json.trim() === "" && draft.google_stored_ref === ""
+        ? t("providerForm.errSaJson")
+        : null,
+  };
+  const valid = Object.values(errors).every((e) => e === null);
   const error = save.isError ? writeErrorMessage(save.error, t, "modelForms.saveFailed") : null;
+  const limitsSet = [draft.max_concurrency, draft.limit_policy, draft.budget_policy].filter(
+    (v) => v.trim() !== "",
+  ).length;
+  // `openai` is what the default already speaks; it is offered as its own
+  // entry only to an entry that already names it, so nothing silently changes.
+  const protocols = PROTOCOLS.filter((p) => p !== "openai" || draft.protocol === "openai");
 
   return (
-    <Card className="border border-slate-200">
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-sm font-semibold">
-          {editing ? t("providerForm.edit", { id: draft.id }) : t("providerForm.add")}
-        </h2>
-        <button type="button" className="text-sm text-slate-500 hover:underline" onClick={onClose}>
-          {t("modelForms.close")}
-        </button>
-      </div>
+    <Form
+      valid={valid}
+      onSubmit={() => save.mutate()}
+      className="overflow-hidden rounded-md border border-line bg-white"
+      ariaLabel={editing ? t("providerForm.edit", { id: draft.id }) : t("providerForm.add")}
+    >
+      <FormHeader
+        title={editing ? t("providerForm.edit", { id: draft.id }) : t("providerForm.add")}
+        onClose={() => leave(onClose)}
+      />
 
       {!editing && (catalog.data ?? []).length > 0 && (
-        <div className="mb-4">
+        <div className="border-b border-line-soft px-4 py-3">
           <span className="text-xs text-ink-70">{t("providerForm.fromCatalog")}</span>
-          <div className="mt-1 flex flex-wrap gap-2">
+          <div className="mt-1.5 flex flex-wrap gap-2">
             {(catalog.data ?? []).map((entry) => (
-              <button
+              <ToggleChip
                 key={entry.id}
-                type="button"
-                className="rounded border border-line px-2 py-1 text-xs hover:bg-slate-50"
+                pressed={draft.id === entry.id && draft.base_url === entry.base_url}
                 title={entry.note}
-                onClick={() => prefill(entry)}
+                onToggle={() => prefill(entry)}
               >
-                {entry.name} <span className="text-slate-500">{entry.country}</span>
-              </button>
+                {entry.name} <span className="ml-1 opacity-70">{entry.country}</span>
+              </ToggleChip>
             ))}
           </div>
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Field label={t("providerForm.id")}>
-          <Input
-            value={draft.id}
-            onChange={(e) => set({ id: e.target.value })}
-            placeholder="mistral"
-            disabled={editing}
-            title={editing ? t("providerForm.idFixed") : undefined}
-          />
-        </Field>
-        <Field label={t("providerForm.type")}>
-          <Select value={draft.type} onChange={(e) => set({ type: e.target.value })}>
-            {TYPES.map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label={t("providerForm.region")}>
-          <RegionSelect value={draft.region} onChange={(region) => set({ region })} />
-        </Field>
-      </div>
-
-      <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        <div className="sm:col-span-2">
-          <Field label={t("providerForm.baseUrl")}>
+      <FormSection title={t("providerForm.sectionConnection")}>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field
+            label={t("providerForm.id")}
+            required
+            error={errors.id}
+            hint={editing ? t("providerForm.idFixed") : t("providerForm.idHint")}
+          >
             <Input
-              value={draft.base_url}
-              onChange={(e) => set({ base_url: e.target.value })}
-              placeholder={
-                draft.protocol === "azure"
-                  ? "https://<resource>.openai.azure.com/openai/v1"
-                  : draft.protocol === "vertex"
-                    ? "https://<region>-aiplatform.googleapis.com/v1/projects/<project>/locations/<region>"
-                    : "https://api.mistral.ai"
+              value={draft.id}
+              onChange={(e) => set({ id: e.target.value })}
+              placeholder={t("providerForm.idPlaceholder")}
+              disabled={editing}
+            />
+          </Field>
+          <Field label={t("providerForm.region")} required>
+            <RegionSelect
+              value={draft.region}
+              onChange={(region) =>
+                set(
+                  tierTouched
+                    ? { region }
+                    : { region, type: region === "local" ? "local" : "cloud" },
+                )
               }
             />
           </Field>
-          {draft.protocol === "azure" && (
-            <p className="mt-1 text-xs text-ink-70">{t("providerForm.azureBaseUrlHint")}</p>
-          )}
-          {draft.protocol === "vertex" && (
-            <p className="mt-1 text-xs text-ink-70">{t("providerForm.vertexBaseUrlHint")}</p>
-          )}
-        </div>
-        <Field label={t("providerForm.protocol")}>
-          <Select value={draft.protocol} onChange={(e) => set({ protocol: e.target.value })}>
-            {PROTOCOLS.map((value) => (
-              <option key={value} value={value}>
-                {value || t("providerForm.protocolDefault")}
-              </option>
-            ))}
-          </Select>
-        </Field>
-      </div>
-
-      {draft.protocol === "azure" && (
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <Field label={t("providerForm.azureAuth")}>
+          <Field label={t("providerForm.type")} required hint={t("providerForm.typeHint")}>
             <Select
-              value={draft.azureAuth}
-              onChange={(e) => set({ azureAuth: e.target.value as ProviderDraft["azureAuth"] })}
+              value={draft.type}
+              onChange={(e) => {
+                setTierTouched(true);
+                set({ type: e.target.value });
+              }}
             >
-              <option value="key">{t("providerForm.azureAuthKey")}</option>
-              <option value="entra">{t("providerForm.azureAuthEntra")}</option>
+              {TYPES.map((value) => (
+                <option key={value} value={value}>
+                  {value === "local" ? t("providerForm.typeLocal") : t("providerForm.typeCloud")}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field
+            className="sm:col-span-2"
+            label={t("providerForm.baseUrl")}
+            required
+            error={errors.base_url}
+            hint={
+              draft.protocol === "azure"
+                ? t("providerForm.azureBaseUrlHint")
+                : draft.protocol === "vertex"
+                  ? t("providerForm.vertexBaseUrlHint")
+                  : undefined
+            }
+          >
+            <Input
+              value={draft.base_url}
+              inputMode="url"
+              spellCheck={false}
+              onChange={(e) => set({ base_url: e.target.value })}
+              placeholder={
+                draft.protocol === "azure"
+                  ? "e.g. https://<resource>.openai.azure.com/openai/v1"
+                  : draft.protocol === "vertex"
+                    ? "e.g. https://<region>-aiplatform.googleapis.com/v1/projects/<project>/locations/<region>"
+                    : "e.g. https://api.mistral.ai"
+              }
+            />
+          </Field>
+          <Field label={t("providerForm.protocol")}>
+            <Select value={draft.protocol} onChange={(e) => set({ protocol: e.target.value })}>
+              {protocols.map((value) => (
+                <option key={value} value={value}>
+                  {value ? (PROTOCOL_LABELS[value] ?? value) : t("providerForm.protocolDefault")}
+                </option>
+              ))}
             </Select>
           </Field>
         </div>
-      )}
+        <RegionNotice region={draft.region} />
+      </FormSection>
 
-      {entra && (
-        <>
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            <Field label={t("providerForm.azureTenantId")}>
-              <Input
-                value={draft.azure_tenant_id}
-                onChange={(e) => set({ azure_tenant_id: e.target.value })}
-                placeholder="00000000-0000-0000-0000-000000000000"
-              />
+      <FormSection title={t("providerForm.sectionCredentials")} optional={!entra && !vertex}>
+        {draft.protocol === "azure" && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label={t("providerForm.azureAuth")}>
+              <Select
+                value={draft.azureAuth}
+                onChange={(e) => set({ azureAuth: e.target.value as ProviderDraft["azureAuth"] })}
+              >
+                <option value="key">{t("providerForm.azureAuthKey")}</option>
+                <option value="entra">{t("providerForm.azureAuthEntra")}</option>
+              </Select>
             </Field>
-            <Field label={t("providerForm.azureClientId")}>
-              <Input
-                value={draft.azure_client_id}
-                onChange={(e) => set({ azure_client_id: e.target.value })}
-                placeholder="00000000-0000-0000-0000-000000000000"
-              />
-            </Field>
-            {localAvailable && (
-              <Field label={t("providerForm.azureSecretMode")}>
-                <Select
-                  value={azureSecretMode}
-                  onChange={(e) =>
-                    set({
-                      azureSecretMode: e.target.value as ProviderDraft["azureSecretMode"],
-                      azure_client_secret: "",
-                    })
-                  }
-                >
-                  <option value="local">
-                    {storage === "encrypted"
-                      ? t("guided.encryptedSecret")
-                      : t("guided.localSecret")}
-                  </option>
-                  <option value="reference">{t("guided.reference")}</option>
-                </Select>
-              </Field>
-            )}
           </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-2">
+        )}
+
+        {entra && (
+          <>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label={t("providerForm.azureTenantId")} required error={errors.azure_tenant_id}>
+                <Input
+                  value={draft.azure_tenant_id}
+                  onChange={(e) => set({ azure_tenant_id: e.target.value })}
+                  placeholder="00000000-0000-0000-0000-000000000000"
+                />
+              </Field>
+              <Field label={t("providerForm.azureClientId")} required error={errors.azure_client_id}>
+                <Input
+                  value={draft.azure_client_id}
+                  onChange={(e) => set({ azure_client_id: e.target.value })}
+                  placeholder="00000000-0000-0000-0000-000000000000"
+                />
+              </Field>
+              {localAvailable && (
+                <Field label={t("providerForm.azureSecretMode")}>
+                  <Select
+                    value={azureSecretMode}
+                    onChange={(e) =>
+                      set({
+                        azureSecretMode: e.target.value as ProviderDraft["azureSecretMode"],
+                        azure_client_secret: "",
+                      })
+                    }
+                  >
+                    <option value="local">
+                      {storage === "encrypted"
+                        ? t("guided.encryptedSecret")
+                        : t("guided.localSecret")}
+                    </option>
+                    <option value="reference">{t("guided.reference")}</option>
+                  </Select>
+                </Field>
+              )}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
               <Field
+                className="sm:col-span-2"
                 label={
                   azureSecretMode === "local"
                     ? t("providerForm.azureClientSecretPlain")
                     : t("providerForm.azureClientSecret")
                 }
+                required
+                error={errors.azure_client_secret}
+                hint={
+                  azureSecretMode !== "local"
+                    ? t("providerForm.azureClientSecretRefHint")
+                    : storage === "encrypted"
+                      ? t("providerForm.azureSecretEncryptedHint")
+                      : t("providerForm.azureSecretLocalHint")
+                }
               >
-                <Input
-                  type={azureSecretMode === "local" ? "password" : "text"}
-                  autoComplete="off"
-                  value={draft.azure_client_secret}
-                  onChange={(e) => set({ azure_client_secret: e.target.value })}
-                  placeholder={
-                    azureSecretMode === "local"
-                      ? editing && isStoredReference(existing?.azure_client_secret)
+                {azureSecretMode === "local" ? (
+                  <SecretInput
+                    value={draft.azure_client_secret}
+                    onChange={(e) => set({ azure_client_secret: e.target.value })}
+                    placeholder={
+                      editing && isStoredReference(existing?.azure_client_secret)
                         ? t("providerForm.keepSecret")
                         : ""
-                      : "${AZURE_CLIENT_SECRET}"
-                  }
-                />
+                    }
+                  />
+                ) : (
+                  <Input
+                    autoComplete="off"
+                    value={draft.azure_client_secret}
+                    onChange={(e) => set({ azure_client_secret: e.target.value })}
+                    placeholder="${AZURE_CLIENT_SECRET}"
+                  />
+                )}
               </Field>
-              <p className="mt-1 text-xs text-ink-70">
-                {azureSecretMode !== "local"
-                  ? t("providerForm.azureClientSecretRefHint")
-                  : storage === "encrypted"
-                    ? t("providerForm.azureSecretEncryptedHint")
-                    : t("providerForm.azureSecretLocalHint")}
-              </p>
             </div>
-          </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <Field label={t("providerForm.azureAuthorityHost")}>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field
+                className="sm:col-span-2"
+                label={t("providerForm.azureAuthorityHost")}
+                hint={t("providerForm.azureEntraHint")}
+              >
                 <Input
                   value={draft.azure_authority_host}
                   onChange={(e) => set({ azure_authority_host: e.target.value })}
-                  placeholder="https://login.microsoftonline.com"
+                  placeholder="e.g. https://login.microsoftonline.com"
                 />
               </Field>
-              <p className="mt-1 text-xs text-ink-70">{t("providerForm.azureEntraHint")}</p>
             </div>
-          </div>
-        </>
-      )}
+          </>
+        )}
 
-      {draft.protocol === "vertex" && (
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <div className="sm:col-span-2">
-            <Field label={t("providerForm.googleServiceAccountJson")}>
-              <textarea
+        {vertex && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field
+              className="sm:col-span-2"
+              label={t("providerForm.googleServiceAccountJson")}
+              required
+              error={errors.google}
+              hint={t("providerForm.googleServiceAccountJsonHint")}
+            >
+              <Textarea
                 autoComplete="off"
                 spellCheck={false}
                 rows={6}
@@ -494,106 +571,116 @@ export function ProviderForm({
                 // "type": "service_account" here makes image secret scanners
                 // (Trivy's gcp-service-account rule) flag the bundled SPA.
                 placeholder={'{\n  "type": "…",\n  "client_email": "…",\n  "private_key": "…"\n}'}
-                className="w-full resize-y rounded-md border border-line bg-white px-3 py-2 font-mono text-xs caret-accent outline-none placeholder:text-ink-65 hover:border-line-strong focus:border-accent"
+                className="font-mono text-xs"
               />
             </Field>
-            <p className="mt-1 text-xs text-ink-70">
-              {t("providerForm.googleServiceAccountJsonHint")}
-            </p>
           </div>
-        </div>
-      )}
+        )}
 
-      {localAvailable && !entra && !vertex && (
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <Field label={t("providerForm.credentialMode")}>
-            <Select
-              value={credentialMode}
-              onChange={(e) =>
-                set({
-                  credentialMode: e.target.value as ProviderDraft["credentialMode"],
-                  api_key: "",
-                })
+        {!entra && !vertex && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            {localAvailable && (
+              <Field label={t("providerForm.credentialMode")}>
+                <Select
+                  value={credentialMode}
+                  onChange={(e) =>
+                    set({
+                      credentialMode: e.target.value as ProviderDraft["credentialMode"],
+                      api_key: "",
+                    })
+                  }
+                >
+                  <option value="local">
+                    {storage === "encrypted" ? t("guided.encryptedSecret") : t("guided.localSecret")}
+                  </option>
+                  <option value="reference">{t("guided.reference")}</option>
+                </Select>
+              </Field>
+            )}
+            <Field
+              className={localAvailable ? "sm:col-span-2" : "sm:col-span-3"}
+              label={
+                credentialMode === "local" ? t("providerForm.apiKeyPlain") : t("providerForm.apiKey")
+              }
+              hint={
+                credentialMode !== "local"
+                  ? t("providerForm.apiKeyHint")
+                  : storage === "encrypted"
+                    ? t("providerForm.apiKeyEncryptedHint")
+                    : t("providerForm.apiKeyLocalHint")
               }
             >
-              <option value="local">
-                {storage === "encrypted" ? t("guided.encryptedSecret") : t("guided.localSecret")}
-              </option>
-              <option value="reference">{t("guided.reference")}</option>
-            </Select>
-          </Field>
-        </div>
-      )}
+              {credentialMode === "local" ? (
+                <SecretInput
+                  value={draft.api_key}
+                  onChange={(e) => set({ api_key: e.target.value })}
+                  placeholder={
+                    editing && isStoredReference(existing?.api_key) ? t("providerForm.keepKey") : ""
+                  }
+                />
+              ) : (
+                <Input
+                  autoComplete="off"
+                  value={draft.api_key}
+                  onChange={(e) => set({ api_key: e.target.value })}
+                  placeholder="e.g. ${MISTRAL_API_KEY}"
+                />
+              )}
+            </Field>
+          </div>
+        )}
+      </FormSection>
 
-      <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        <div className={entra || vertex ? "hidden" : "sm:col-span-2"}>
-          <Field
-            label={
-              credentialMode === "local" ? t("providerForm.apiKeyPlain") : t("providerForm.apiKey")
-            }
-          >
+      <FormSection
+        title={t("providerForm.sectionLimits")}
+        optional
+        collapsible
+        defaultOpen={limitsSet > 0}
+        summary={limitsSet > 0 ? t("providerForm.limitsSet", { n: limitsSet }) : t("providerForm.limitsNone")}
+      >
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label={t("providerForm.maxConcurrency")} hint={t("providerForm.maxConcurrencyHint")}>
             <Input
-              type={credentialMode === "local" ? "password" : "text"}
-              autoComplete="off"
-              value={draft.api_key}
-              onChange={(e) => set({ api_key: e.target.value })}
-              placeholder={
-                credentialMode === "local"
-                  ? editing && isStoredReference(existing?.api_key)
-                    ? t("providerForm.keepKey")
-                    : ""
-                  : "${MISTRAL_API_KEY}"
-              }
+              type="number"
+              min={1}
+              value={draft.max_concurrency}
+              onChange={(e) => set({ max_concurrency: e.target.value })}
+              placeholder={t("providerForm.unlimited")}
             />
           </Field>
-          <p className="mt-1 text-xs text-ink-70">
-            {credentialMode !== "local"
-              ? t("providerForm.apiKeyHint")
-              : storage === "encrypted"
-                ? t("providerForm.apiKeyEncryptedHint")
-                : t("providerForm.apiKeyLocalHint")}
-          </p>
-        </div>
-        <Field label={t("providerForm.maxConcurrency")}>
-          <Input
-            type="number"
-            min={1}
-            value={draft.max_concurrency}
-            onChange={(e) => set({ max_concurrency: e.target.value })}
-            placeholder={t("providerForm.unlimited")}
+          <LimitPicker
+            label={t("modelForms.limitPolicy")}
+            noneLabel={t("teams.policyNone")}
+            value={draft.limit_policy}
+            onChange={(v) => set({ limit_policy: v })}
           />
-        </Field>
-      </div>
+          <BudgetPicker
+            label={t("modelForms.budgetPolicy")}
+            noneLabel={t("teams.policyNone")}
+            value={draft.budget_policy}
+            onChange={(v) => set({ budget_policy: v })}
+            lifetimeAllowed={false}
+          />
+        </div>
+      </FormSection>
 
-      <div className="mt-3 grid max-w-2xl gap-3 sm:grid-cols-2">
-        <LimitPicker
-          label={t("modelForms.limitPolicy")}
-          noneLabel={t("teams.policyNone")}
-          value={draft.limit_policy}
-          onChange={(v) => set({ limit_policy: v })}
-        />
-        <BudgetPicker
-          label={t("modelForms.budgetPolicy")}
-          noneLabel={t("teams.policyNone")}
-          value={draft.budget_policy}
-          onChange={(v) => set({ budget_policy: v })}
-          lifetimeAllowed={false}
-        />
-      </div>
-
-      <RegionNotice region={draft.region} />
-
-      <div className="mt-4 flex items-center gap-3">
-        <Button
-          className="px-3 py-1 text-xs"
-          onClick={() => save.mutate()}
-          disabled={!valid || save.isPending}
-        >
-          {save.isPending ? t("providerForm.saving") : t("providerForm.save")}
-        </Button>
-        {!canReload && <span className="text-xs text-ink-70">{t("modelForms.savedNoReload")}</span>}
-        {error && <p className="text-sm text-red-600">{error}</p>}
-      </div>
-    </Card>
+      <FormActions
+        submitLabel={t("providerForm.save")}
+        pendingLabel={t("providerForm.saving")}
+        pending={save.isPending}
+        onCancel={() => leave(onClose)}
+        curl={curl}
+        error={error}
+        status={!canReload ? t("modelForms.savedNoReload") : undefined}
+      />
+    </Form>
   );
 }
+
+const PROTOCOL_LABELS: Record<string, string> = {
+  openai: "OpenAI",
+  anthropic: "Anthropic Messages",
+  bedrock: "AWS Bedrock",
+  azure: "Azure OpenAI",
+  vertex: "Google Vertex AI",
+};
