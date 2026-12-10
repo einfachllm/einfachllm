@@ -14,6 +14,7 @@ import { publish, writeErrorMessage } from "../lib/publish";
 import { USAGE_WINDOWS, useTopUsage, type UsageWindow } from "../lib/usage";
 import { RegionBadge as RegionTagBadge } from "../components/RegionPicker";
 import { useUrlParam, useUrlText } from "../lib/urlState";
+import { useConfirm } from "../components/confirm";
 
 // The end-user model catalog: every requestable model/alias with region,
 // prices, and context — OpenRouter-style discovery. Visible to every role with
@@ -332,6 +333,7 @@ type QuickFilter = keyof typeof QUICK_FILTERS;
 
 export function Models() {
   const t = useT();
+  const confirm = useConfirm();
   const tn = useTn();
   const money = useMoney();
   const navigate = useNavigate();
@@ -544,8 +546,8 @@ export function Models() {
                   <button
                     type="button"
                     className="ml-3 text-xs text-red-600 hover:underline"
-                    onClick={() => {
-                      if (window.confirm(t("models.confirmDelete", { name: e.name }))) {
+                    onClick={async () => {
+                      if ((await confirm({ title: t("models.confirmDelete", { name: e.name }), confirmLabel: t("confirm.remove"), danger: true }))) {
                         remove.mutate({ kind: e.kind, name: e.name });
                       }
                     }}

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import { useT } from "../lib/i18n";
+import { useConfirm } from "./confirm";
 
 /** Delete a policy (any kind) with all its versions. Offered only while
  * nothing names it: the server refuses a referenced policy with a 409 that
@@ -20,11 +21,12 @@ export function DeletePolicyButton({
   onDeleted: () => void;
 }) {
   const t = useT();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const remove = async () => {
-    if (!confirm(t("policies.deleteConfirm", { name }))) return;
+    if (!(await confirm({ title: t("policies.deleteConfirm", { name }), confirmLabel: t("confirm.delete"), danger: true }))) return;
     setBusy(true);
     setError(null);
     try {

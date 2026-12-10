@@ -11,6 +11,7 @@ import { useUrlText } from "../lib/urlState";
 import { SpendBar } from "./Teams";
 import { BudgetPicker, LimitPicker } from "../components/PolicyPickers";
 import { OrgRegionsField, OrgRegionsSummary } from "../components/RegionPicker";
+import { useConfirm } from "../components/confirm";
 
 // The org id rule, mirrored from the backend so the form refuses what the
 // server would 422 before a round trip: lowercase alphanumerics and hyphens,
@@ -230,6 +231,7 @@ const QUICK_FILTERS = {
 
 export function Orgs() {
   const t = useT();
+  const confirm = useConfirm();
   const tn = useTn();
   const qc = useQueryClient();
   const session = useQuery({ queryKey: ["session"], queryFn: api.session });
@@ -365,8 +367,8 @@ export function Orgs() {
                       className="ml-3 text-xs text-red-600 hover:underline"
                       disabled={deleteOrg.isPending}
                       title={t("orgs.deleteTitle")}
-                      onClick={() => {
-                        if (confirm(t("orgs.deleteConfirm", { id: org.id }))) deleteOrg.mutate(org.id);
+                      onClick={async () => {
+                        if ((await confirm({ title: t("orgs.deleteConfirm", { id: org.id }), confirmLabel: t("confirm.delete"), danger: true, typeToConfirm: org.id }))) deleteOrg.mutate(org.id);
                       }}
                     >
                       {t("orgs.deleteBtn")}

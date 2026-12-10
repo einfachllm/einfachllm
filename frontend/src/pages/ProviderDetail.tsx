@@ -11,6 +11,7 @@ import { publish, writeErrorMessage } from "../lib/publish";
 import { USAGE_WINDOWS, usePerformanceRow, useTopUsage, type UsageWindow } from "../lib/usage";
 import { useUrlParam } from "../lib/urlState";
 import { HealthBadge, keySource, KeySourceLabel } from "./Providers";
+import { useConfirm } from "../components/confirm";
 
 // One provider at a glance: its traffic and errors, what it is configured as,
 // which models route to it, and what its upstream actually lists. There is no
@@ -28,6 +29,7 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
 
 export function ProviderDetail() {
   const t = useT();
+  const confirm = useConfirm();
   const money = useMoney();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -134,8 +136,8 @@ export function ProviderDetail() {
             <button
               className="text-xs text-red-600 hover:underline"
               disabled={remove.isPending}
-              onClick={() => {
-                if (window.confirm(t("providers.confirmDelete", { id: p.id }))) remove.mutate();
+              onClick={async () => {
+                if ((await confirm({ title: t("providers.confirmDelete", { id: p.id }), confirmLabel: t("confirm.remove"), danger: true }))) remove.mutate();
               }}
             >
               {t("providers.delete")}

@@ -11,6 +11,7 @@ import { num, useMoney } from "../lib/format";
 import { useT, useTn } from "../lib/i18n";
 import { useUrlText } from "../lib/urlState";
 import { QuickFilters, useQuickFilter } from "../components/QuickFilters";
+import { useConfirm } from "../components/confirm";
 
 // Sentinel option in the org select that reveals the new-org input — the only
 // way to start a brand-new organization from the team form.
@@ -1041,6 +1042,7 @@ const QUICK_FILTERS = {
 
 export function Teams() {
   const t = useT();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const session = useQuery({ queryKey: ["session"], queryFn: api.session });
   const perms = session.data?.permissions ?? {};
@@ -1166,8 +1168,8 @@ export function Teams() {
                     className="text-xs text-red-600 hover:underline"
                     disabled={deleteTeam.isPending}
                     title={t("teams.deleteTitle")}
-                    onClick={() => {
-                      if (confirm(t("teams.deleteConfirm", { id: tm.id }))) deleteTeam.mutate(tm.id);
+                    onClick={async () => {
+                      if ((await confirm({ title: t("teams.deleteConfirm", { id: tm.id }), confirmLabel: t("confirm.delete"), danger: true, typeToConfirm: tm.id }))) deleteTeam.mutate(tm.id);
                     }}
                   >
                     {t("teams.deleteBtn")}

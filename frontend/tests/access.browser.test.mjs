@@ -487,6 +487,7 @@ test("key issuance excludes disabled owners and failed revocation stays visible"
   assert.equal(await owners.locator('option[value="disabled-user"]').count(), 0);
   f.state.failures["/admin/keys/expired-key/revoke"] = "Revocation storage unavailable";
   await f.page.getByRole("button", { name: "revoke", exact: true }).click();
+  await f.page.getByRole("dialog").getByRole("button", { name: "Revoke", exact: true }).click();
   await f.page.getByRole("alert").getByText("Revocation storage unavailable", { exact: true }).waitFor();
   assert.deepEqual(f.errors, []);
 });
@@ -598,9 +599,10 @@ test("membership writes remain available when team read reach omits the writable
   await screenshot(f.page, "membership-write-without-read");
   assert.equal(await f.page.getByTitle("Remove from team-b").isDisabled(), false);
   assert.equal(await f.page.getByTitle("Remove from team-a").isDisabled(), true);
+  await f.page.getByTitle("Remove from team-b").click();
   await Promise.all([
     f.page.waitForResponse(response => response.url().endsWith("/users/alice/teams/team-b")),
-    f.page.getByTitle("Remove from team-b").click(),
+    f.page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click(),
   ]);
   await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "disabled-user", exact: true }) }).getByRole("button", { name: "teams", exact: true }).click();
   const teamsSelect = f.page.getByRole("combobox", { name: "Add “disabled-user” to team", exact: true });
@@ -789,15 +791,18 @@ test("membership removal warns about revoked keys and cancellation does not muta
   await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "alice", exact: true }) }).getByRole("button", { name: "teams", exact: true }).click();
   const remove = f.page.getByTitle("Remove from team-a");
   await remove.click({ trial: true });
-  f.state.acceptDialogs = false;
-  await Promise.all([f.page.waitForEvent("dialog"), remove.click()]);
+  await remove.click();
+  const dialog = f.page.getByRole("dialog");
+  const message = await dialog.getByRole("heading").textContent();
+  assert.match(message, /alice.*team-a/);
+  assert.match(message, /keys.*revoked/i);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.equal(await dialog.count(), 0);
   assert.equal(f.state.writes.length, 0);
-  assert.match(f.state.dialogs[0], /alice.*team-a/);
-  assert.match(f.state.dialogs[0], /keys.*revoked/i);
-  f.state.acceptDialogs = true;
+  await remove.click();
   await Promise.all([
     f.page.waitForResponse(response => response.url().endsWith("/users/alice/teams/team-a")),
-    remove.click(),
+    dialog.getByRole("button", { name: "Remove", exact: true }).click(),
   ]);
   assert.equal(f.state.writes.length, 1);
   assert.deepEqual(f.errors, []);

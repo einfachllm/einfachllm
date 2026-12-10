@@ -10,6 +10,7 @@ import { publish, writeErrorMessage } from "../lib/publish";
 import { USAGE_WINDOWS, usePerformanceRow, useTopUsage, type UsageWindow } from "../lib/usage";
 import { useUrlParam } from "../lib/urlState";
 import { AliasDetail, curlFor, RegionBadge, ROUTING_KEYS, SubscriptionBadge, useRawCatalog } from "./Models";
+import { useConfirm } from "../components/confirm";
 
 // One model or alias: what it costs, what it can do, where it routes, and how
 // it is used. Visible with catalog:read like the catalog itself; the usage
@@ -26,6 +27,7 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
 
 export function ModelDetail() {
   const t = useT();
+  const confirm = useConfirm();
   const money = useMoney();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -151,8 +153,8 @@ export function ModelDetail() {
             <button
               className="text-xs text-red-600 hover:underline"
               disabled={!writable.ok || remove.isPending}
-              onClick={() => {
-                if (window.confirm(t("models.confirmDelete", { name: entry.name }))) {
+              onClick={async () => {
+                if ((await confirm({ title: t("models.confirmDelete", { name: entry.name }), confirmLabel: t("confirm.remove"), danger: true }))) {
                   remove.mutate(entry.kind);
                 }
               }}

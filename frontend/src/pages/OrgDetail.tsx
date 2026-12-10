@@ -11,6 +11,7 @@ import { useUrlParam } from "../lib/urlState";
 import { EditOrg } from "./Orgs";
 import { OrgRegionsSummary } from "../components/RegionPicker";
 import { RiskBadge, SpendBar } from "./Teams";
+import { useConfirm } from "../components/confirm";
 
 // One organization at a glance: what it may spend, whether it may leave the
 // EU, and the teams and people beneath it. Like TeamDetail, the row comes from
@@ -32,6 +33,7 @@ function Meta({ label, children }: { label: string; children: ReactNode }) {
 
 export function OrgDetail() {
   const t = useT();
+  const confirm = useConfirm();
   const tn = useTn();
   const money = useMoney();
   const navigate = useNavigate();
@@ -124,8 +126,8 @@ export function OrgDetail() {
                 className="text-xs text-red-600 hover:underline"
                 disabled={deleteOrg.isPending}
                 title={t("orgs.deleteTitle")}
-                onClick={() => {
-                  if (confirm(t("orgs.deleteConfirm", { id: org.id }))) deleteOrg.mutate();
+                onClick={async () => {
+                  if ((await confirm({ title: t("orgs.deleteConfirm", { id: org.id }), confirmLabel: t("confirm.delete"), danger: true, typeToConfirm: org.id }))) deleteOrg.mutate();
                 }}
               >
                 {t("orgDetail.deleteBtn")}

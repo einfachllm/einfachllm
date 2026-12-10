@@ -321,11 +321,21 @@ test("organization delete is refused while teams or users remain, then removes a
   await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).waitFor();
   const acmeRow = f.page.getByRole("row").filter({ has: f.page.getByRole("link", { name: "Acme GmbH", exact: true }) });
   await acmeRow.getByRole("button", { name: "delete", exact: true }).click();
-  assert.match(f.state.dialogs[0], /Delete organization acme\?/);
+  // A delete that takes an organization asks for its ID to be typed first.
+  const dialog = f.page.getByRole("dialog");
+  assert.match(await dialog.getByRole("heading").textContent(), /Delete organization acme\?/);
+  const confirmDelete = dialog.getByRole("button", { name: "Delete", exact: true });
+  assert.equal(await confirmDelete.isDisabled(), true);
+  await dialog.getByRole("textbox").fill("acm");
+  assert.equal(await confirmDelete.isDisabled(), true);
+  await dialog.getByRole("textbox").fill("acme");
+  await confirmDelete.click();
   await f.page.getByRole("alert").getByText(/still has 2 team\(s\) and 2 user\(s\)/).waitFor();
   await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).waitFor();
   const emptyRow = f.page.getByRole("row").filter({ has: f.page.getByRole("link", { name: "empty-org", exact: true }) });
   await emptyRow.getByRole("button", { name: "delete", exact: true }).click();
+  await dialog.getByRole("textbox").fill("empty-org");
+  await dialog.getByRole("textbox").press("Enter");
   await f.page.getByRole("link", { name: "empty-org", exact: true }).waitFor({ state: "detached" });
   assert.deepEqual(f.errors, []);
 });

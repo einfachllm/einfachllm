@@ -53,6 +53,12 @@ export const de: Record<MessageKey, string> = {
   "form.copyCurlHint":
     "Kopiert die Anfrage, die dieses Formular sendet – für Skripte und CI. EINFACHLLM_URL und ein Operator-Token in EINFACHLLM_ADMIN_TOKEN setzen; eingefügte Geheimnisse bleiben als $VARIABLEN außen vor.",
   "confirm.ok": "Bestätigen",
+  "confirm.delete": "Löschen",
+  "confirm.remove": "Entfernen",
+  "confirm.revoke": "Widerrufen",
+  "confirm.enable": "Aktivieren",
+  "confirm.disable": "Deaktivieren",
+  "confirm.continue": "Fortfahren",
   "confirm.typeToConfirm": "Zur Bestätigung {text} eintippen",
 
   // Shell / sidebar

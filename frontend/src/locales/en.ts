@@ -53,6 +53,12 @@ export const en = {
   "form.copyCurlHint":
     "Copies the request this form sends, for scripts and CI. Set EINFACHLLM_URL and an operator token in EINFACHLLM_ADMIN_TOKEN; pasted secrets are left out as $VARIABLES.",
   "confirm.ok": "Confirm",
+  "confirm.delete": "Delete",
+  "confirm.remove": "Remove",
+  "confirm.revoke": "Revoke",
+  "confirm.enable": "Enable",
+  "confirm.disable": "Disable",
+  "confirm.continue": "Continue",
   "confirm.typeToConfirm": "Type {text} to confirm",
 
   // Shell / sidebar

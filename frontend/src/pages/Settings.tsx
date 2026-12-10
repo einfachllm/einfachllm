@@ -8,6 +8,7 @@ import { RegionChecklist } from "../components/RegionPicker";
 import { useT } from "../lib/i18n";
 import { publish, writeErrorMessage } from "../lib/publish";
 import type { MessageKey } from "../locales/en";
+import { useConfirm } from "../components/confirm";
 
 // The handful of settings a single user plausibly changes, as a form instead of
 // database records. Deliberately not all ~50 fields of SettingsConfig: SSO, SCIM, custom
@@ -169,13 +170,14 @@ function Integrations() {
 
 function SecretsReload() {
   const t = useT();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const reload = useMutation({
     mutationFn: async () => {
       const [active, draft] = await Promise.all([api.exportConfig(), api.exportConfig(true)]);
       const pending =
         canonical(JSON.parse(active.content)) !== canonical(JSON.parse(draft.content));
-      if (pending && !window.confirm(t("settings.reloadSecretsPending"))) return null;
+      if (pending && !(await confirm({ title: t("settings.reloadSecretsPending"), confirmLabel: t("confirm.continue"), danger: false }))) return null;
       return api.reload();
     },
     onSettled: () => {

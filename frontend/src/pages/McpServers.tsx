@@ -23,6 +23,7 @@ import { useUrlParam, useUrlText } from "../lib/urlState";
 import { useT, useTn } from "../lib/i18n";
 import { publish, writeErrorMessage } from "../lib/publish";
 import { MCP_TEMPLATES, type McpTemplate } from "../lib/mcpTemplates";
+import { useConfirm } from "../components/confirm";
 
 // Quick filters: the two ways a server is in the list but not usable.
 const QUICK_FILTERS = {
@@ -36,6 +37,7 @@ type Layout = (typeof LAYOUTS)[number];
 
 export function McpServers() {
   const t = useT();
+  const confirm = useConfirm();
   const tn = useTn();
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
   const symbol = currencySymbol(meta.data?.currency ?? "EUR");
@@ -397,8 +399,8 @@ export function McpServers() {
                             <button
                               type="button"
                               className="text-xs text-red-600 hover:underline"
-                              onClick={() => {
-                                if (window.confirm(t("mcp.confirmDelete", { id: s.id })))
+                              onClick={async () => {
+                                if ((await confirm({ title: t("mcp.confirmDelete", { id: s.id }), confirmLabel: t("confirm.remove"), danger: true })))
                                   remove.mutate(s.id);
                               }}
                               disabled={remove.isPending}

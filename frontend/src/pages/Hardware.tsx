@@ -16,6 +16,7 @@ import { Button, Card, Empty, Field, Input, Kpi, rowCls, Select, Th, THead } fro
 import { ms, num } from "../lib/format";
 import { useT } from "../lib/i18n";
 import { tokenCount } from "../lib/tokens";
+import { useConfirm } from "../components/confirm";
 
 /** In-flight requests at or above this share of `max_concurrency` read as "at the limit". */
 const NEAR_LIMIT = 0.9;
@@ -90,6 +91,7 @@ function Bar({ share, tone }: { share: number; tone: "ok" | "warn" | "full" }) {
 
 export function Hardware() {
   const t = useT();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const session = useQuery({ queryKey: ["session"], queryFn: api.session });
   const canEdit = "config:write" in (session.data?.permissions ?? {});
@@ -245,8 +247,8 @@ export function Hardware() {
                       type="button"
                       className="text-red-600 hover:underline"
                       disabled={removeServer.isPending}
-                      onClick={() => {
-                        if (window.confirm(t("hardware.confirmDeleteServer", { id: server.id }))) {
+                      onClick={async () => {
+                        if ((await confirm({ title: t("hardware.confirmDeleteServer", { id: server.id }), confirmLabel: t("confirm.delete"), danger: true }))) {
                           removeServer.mutate(server.id);
                         }
                       }}
@@ -327,8 +329,8 @@ export function Hardware() {
                           type="button"
                           className="ml-3 text-red-600 hover:underline"
                           disabled={removeDeployment.isPending}
-                          onClick={() => {
-                            if (window.confirm(t("hardware.confirmDeleteDeployment", { id: d.provider_id }))) {
+                          onClick={async () => {
+                            if ((await confirm({ title: t("hardware.confirmDeleteDeployment", { id: d.provider_id }), confirmLabel: t("confirm.remove"), danger: true }))) {
                               removeDeployment.mutate(d.provider_id);
                             }
                           }}

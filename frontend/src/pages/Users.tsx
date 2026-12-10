@@ -8,6 +8,7 @@ import { ToolPolicySelect, useToolPolicyNames } from "../components/ToolPolicySe
 import { useT } from "../lib/i18n";
 import { useUrlText } from "../lib/urlState";
 import { QuickFilters, useQuickFilter } from "../components/QuickFilters";
+import { useConfirm } from "../components/confirm";
 
 /** Inline team-membership editor (expanding row) — replaces the old browser
  * prompt()s: add via a select of teams the user is not in, plus an optional
@@ -26,6 +27,7 @@ function TeamMembershipEditor({
   onClose: () => void;
 }) {
   const t = useT();
+  const confirm = useConfirm();
   const [team, setTeam] = useState("");
   const [role, setRole] = useState("");
   const options = useQuery({
@@ -95,8 +97,8 @@ function TeamMembershipEditor({
                 className="text-red-600 hover:underline disabled:opacity-50"
                 disabled={blocked || !allTeams.includes(tm)}
                 title={t("users.removeFromTeam", { team: tm })}
-                onClick={() => {
-                  if (confirm(t("users.removeMembershipConfirm", { id: user.id, team: tm }))) onRemove(tm);
+                onClick={async () => {
+                  if ((await confirm({ title: t("users.removeMembershipConfirm", { id: user.id, team: tm }), confirmLabel: t("confirm.remove"), danger: true }))) onRemove(tm);
                 }}
               >
                 {t("users.removeBtn")}
@@ -555,6 +557,7 @@ type QuickFilter = keyof typeof QUICK_FILTERS;
 
 export function Users() {
   const t = useT();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const session = useQuery({ queryKey: ["session"], queryFn: api.session });
   const users = useQuery({ queryKey: ["users"], queryFn: api.users });
@@ -829,11 +832,11 @@ export function Users() {
                           className="text-xs text-red-600 hover:underline disabled:opacity-50"
                           disabled={setDisabled.isPending}
                           title={u.disabled ? t("users.enableTitle") : t("users.disableTitle")}
-                          onClick={() => {
+                          onClick={async () => {
                             const msg = u.disabled
                               ? t("users.enableConfirm", { id: u.id })
                               : t("users.disableConfirm", { id: u.id });
-                            if (confirm(msg))
+                            if ((await confirm({ title: msg, confirmLabel: u.disabled ? t("confirm.enable") : t("confirm.disable"), danger: !u.disabled })))
                               setDisabled.mutate({ id: u.id, disabled: !u.disabled });
                           }}
                         >
@@ -845,8 +848,8 @@ export function Users() {
                           className="text-xs text-red-600 hover:underline"
                           disabled={deleteUser.isPending}
                           title={t("users.deleteTitle")}
-                          onClick={() => {
-                            if (confirm(t("users.deleteConfirm", { id: u.id })))
+                          onClick={async () => {
+                            if ((await confirm({ title: t("users.deleteConfirm", { id: u.id }), confirmLabel: t("confirm.delete"), danger: true })))
                               deleteUser.mutate(u.id);
                           }}
                         >

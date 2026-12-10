@@ -41,6 +41,7 @@ import { computeCost } from "../lib/computeCost";
 import { useT } from "../lib/i18n";
 import { shellQuote } from "../lib/safeExport";
 import { randomId } from "../lib/uid";
+import { useConfirm } from "../components/confirm";
 
 type Params = ModelSettings["params"];
 
@@ -599,6 +600,7 @@ const LaneView = memo(function LaneView({
 
 export function Playground() {
   const t = useT();
+  const confirm = useConfirm();
   const [searchParams] = useSearchParams();
   const [apiKey, setApiKey] = useState(loadPlaygroundKey);
   // Controlled disclosure: `open={undefined}` would make React drop the
@@ -1042,10 +1044,10 @@ export function Playground() {
     setDirty(true);
   }
 
-  function removeModel(id: string) {
+  async function removeModel(id: string) {
     const lane = lanes.find((item) => item.id === id);
     if (!lane || lanes.length <= 1) return;
-    if (lane.messages.length && !window.confirm(t("playground.confirmRemoveModel"))) return;
+    if (lane.messages.length && !(await confirm({ title: t("playground.confirmRemoveModel"), confirmLabel: t("confirm.remove"), danger: true }))) return;
     controllers.current.get(id)?.abort();
     controllers.current.delete(id);
     setLanes((previous) => previous.filter((item) => item.id !== id));
@@ -1083,8 +1085,8 @@ export function Playground() {
     }
   }
 
-  function openConversation(conversation?: Conversation) {
-    if (busy || (dirty && !window.confirm(t("playground.discardChanges")))) return;
+  async function openConversation(conversation?: Conversation) {
+    if (busy || (dirty && !(await confirm({ title: t("playground.discardChanges"), confirmLabel: t("form.discard"), danger: false })))) return;
     setConversationId(conversation?.id ?? null);
     setTitle(conversation?.title ?? "");
     setLanes(conversation?.lanes ?? lanes.map((lane) => ({ ...lane, messages: [] })));
@@ -1579,8 +1581,8 @@ export function Playground() {
                   aria-label={t("playground.deleteConversation", { title: conversation.title })}
                   disabled={busy}
                   className="text-xs text-ink-65"
-                  onClick={() => {
-                    if (!window.confirm(t("playground.confirmDelete"))) return;
+                  onClick={async () => {
+                    if (!(await confirm({ title: t("playground.confirmDelete"), confirmLabel: t("confirm.delete"), danger: true }))) return;
                     try {
                       setSaved(deleteConversation(conversation.id));
                       if (conversationId === conversation.id) {

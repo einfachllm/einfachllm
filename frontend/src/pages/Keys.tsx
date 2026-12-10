@@ -10,6 +10,7 @@ import { QuickFilters, useQuickFilter } from "../components/QuickFilters";
 import { num, useMoney } from "../lib/format";
 import { useT, useTn } from "../lib/i18n";
 import { useUrlText } from "../lib/urlState";
+import { useConfirm } from "../components/confirm";
 
 const EMPTY = {
   team_id: "",
@@ -608,6 +609,7 @@ const STATE_PILL = {
 
 export function Keys() {
   const t = useT();
+  const confirm = useConfirm();
   const tn = useTn();
   const qc = useQueryClient();
   const money = useMoney();
@@ -803,8 +805,8 @@ export function Keys() {
                       <button
                         className="text-xs text-red-600 hover:underline disabled:opacity-50"
                         disabled={remove.isPending}
-                        onClick={() => {
-                          if (confirm(t("keys.deleteConfirm", { name: k.name })))
+                        onClick={async () => {
+                          if ((await confirm({ title: t("keys.deleteConfirm", { name: k.name }), confirmLabel: t("confirm.delete"), danger: true })))
                             remove.mutate(k.id);
                         }}
                       >
@@ -814,8 +816,8 @@ export function Keys() {
                       <button
                         className="text-xs text-red-600 hover:underline disabled:opacity-50"
                         disabled={revoke.isPending}
-                        onClick={() => {
-                          if (confirm(t("keys.revokeConfirm", { name: k.name })))
+                        onClick={async () => {
+                          if ((await confirm({ title: t("keys.revokeConfirm", { name: k.name }), confirmLabel: t("confirm.revoke"), danger: true })))
                             revoke.mutate(k.id);
                         }}
                       >

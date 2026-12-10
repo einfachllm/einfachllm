@@ -20,6 +20,7 @@ import {
   teamMembers,
   useLimitOptions,
 } from "./Teams";
+import { useConfirm } from "../components/confirm";
 
 // One team at a glance: what it may spend and call, who is in it, which keys
 // it issued. There is no single-team read endpoint; the row comes from the
@@ -69,6 +70,7 @@ const dash = (v: string | number | null | undefined) =>
 
 export function TeamDetail() {
   const t = useT();
+  const confirm = useConfirm();
   const money = useMoney();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -205,8 +207,8 @@ export function TeamDetail() {
               className="text-xs text-red-600 hover:underline"
               disabled={deleteTeam.isPending}
               title={t("teams.deleteTitle")}
-              onClick={() => {
-                if (confirm(t("teams.deleteConfirm", { id: tm.id }))) deleteTeam.mutate();
+              onClick={async () => {
+                if ((await confirm({ title: t("teams.deleteConfirm", { id: tm.id }), confirmLabel: t("confirm.delete"), danger: true, typeToConfirm: tm.id }))) deleteTeam.mutate();
               }}
             >
               {t("teamDetail.deleteBtn")}
