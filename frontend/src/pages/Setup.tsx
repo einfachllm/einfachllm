@@ -53,7 +53,9 @@ export function Setup() {
   // The deployment's default open regions; keep unknown separate from loaded
   // defaults so we never persist fallback regions if /admin/api/meta fails.
   const metaQuery = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity, retry: false });
-  const priceUnit = t("modelForms.priceUnit", { symbol: currencySymbol(metaQuery.data?.currency ?? "EUR") });
+  const priceUnit = metaQuery.data?.currency
+    ? t("modelForms.priceUnit", { symbol: currencySymbol(metaQuery.data.currency) })
+    : undefined;
   const defaultRegions = metaQuery.data?.open_regions;
   const defaultsKnown = defaultRegions !== undefined;
   const providerRegion = normalizeRegion(provider?.region);

@@ -579,6 +579,7 @@ function DeploymentForm({
   const [serverId, setServerId] = useState(existing?.server_id ?? servers[0]?.id ?? "");
   const [gpus, setGpus] = useState<number[]>(existing?.gpus ?? []);
   const [memory, setMemory] = useState(existing?.memory_gb != null ? String(existing.memory_gb) : "");
+  const [memoryBadInput, setMemoryBadInput] = useState(false);
   const [engine, setEngine] = useState(existing?.engine ?? "");
   const [notes, setNotes] = useState(existing?.notes ?? "");
   const [revealed, setRevealed] = useState(false);
@@ -590,7 +591,9 @@ function DeploymentForm({
     engine: existing?.engine ?? "",
     notes: existing?.notes ?? "",
   }));
-  const leave = useUnsavedGuard(isDirty(initial, { provider, serverId, gpus, memory, engine, notes }));
+  const leave = useUnsavedGuard(
+    memoryBadInput || isDirty(initial, { provider, serverId, gpus, memory, engine, notes }),
+  );
   const server = servers.find((s) => s.id === serverId);
   const maxMemory = gpus.length * (server?.gpu_memory_gb ?? 0);
   const memoryTrimmed = memory.trim();
@@ -599,7 +602,8 @@ function DeploymentForm({
     provider: !provider ? t("form.fieldRequired") : null,
     gpus: gpus.length === 0 ? t("form.fieldRequired") : null,
     memory:
-      memoryValue !== null && (!Number.isInteger(memoryValue) || memoryValue < 0 || memoryValue > maxMemory)
+      memoryBadInput ||
+      (memoryValue !== null && (!Number.isInteger(memoryValue) || memoryValue < 0 || memoryValue > maxMemory))
         ? t("form.errPositiveRange", { min: 0, max: maxMemory })
         : null,
   };
@@ -666,7 +670,12 @@ function DeploymentForm({
         <Field label={t("hardware.f.engine")}>
           <Input value={engine} onChange={(e) => setEngine(e.target.value)} placeholder="vLLM" />
         </Field>
-        <fieldset className="space-y-1 md:col-span-3" data-invalid={errors.gpus ? "" : undefined}>
+        <fieldset
+          className="space-y-1 md:col-span-3"
+          data-invalid={errors.gpus ? "" : undefined}
+          aria-invalid={revealed && !!errors.gpus ? true : undefined}
+          aria-describedby={revealed && errors.gpus ? "hardware-gpus-error" : undefined}
+        >
           <legend className="text-xs text-ink-70 required-mark">{t("hardware.f.gpus")}</legend>
           <div className="flex flex-wrap gap-3">
             {Array.from({ length: server?.gpu_count ?? 0 }, (_, gpu) => {
@@ -677,6 +686,8 @@ function DeploymentForm({
                     type="checkbox"
                     className="accent-accent"
                     checked={gpus.includes(gpu)}
+                    aria-invalid={revealed && !!errors.gpus ? true : undefined}
+                    aria-describedby={revealed && errors.gpus ? "hardware-gpus-error" : undefined}
                     onChange={(e) =>
                       setGpus((current) =>
                         e.target.checked ? [...current, gpu].sort((a, b) => a - b) : current.filter((g) => g !== gpu),
@@ -691,7 +702,11 @@ function DeploymentForm({
               );
             })}
           </div>
-          {revealed && errors.gpus && <p className="text-xs text-danger">{errors.gpus}</p>}
+          {revealed && errors.gpus && (
+            <p id="hardware-gpus-error" className="text-xs text-danger">
+              {errors.gpus}
+            </p>
+          )}
         </fieldset>
         <Field label={t("hardware.f.memory")} error={errors.memory}>
           <Input
@@ -700,7 +715,10 @@ function DeploymentForm({
             max={maxMemory}
             unit={t("unit.gb")}
             value={memory}
-            onChange={(e) => setMemory(e.target.value)}
+            onChange={(e) => {
+              setMemory(e.target.value);
+              setMemoryBadInput(e.target.validity.badInput);
+            }}
           />
         </Field>
         <Field label={t("hardware.f.notes")}>

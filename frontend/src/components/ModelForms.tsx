@@ -99,7 +99,9 @@ export function CatalogEntryForm({
   const [description, setDescription] = useState(str(existing, "description"));
   const [discoverFilter, setDiscoverFilter] = useState("");
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
-  const priceUnit = t("modelForms.priceUnit", { symbol: currencySymbol(meta.data?.currency ?? "EUR") });
+  const priceUnit = meta.data?.currency
+    ? t("modelForms.priceUnit", { symbol: currencySymbol(meta.data.currency) })
+    : undefined;
   const [provider, setProvider] = useState(str(existing, "provider") || (providerIds[0] ?? ""));
   const [upstream, setUpstream] = useState(str(existing, "upstream_model"));
   const [inputPrice, setInputPrice] = useState(str(existing, "input_price"));
