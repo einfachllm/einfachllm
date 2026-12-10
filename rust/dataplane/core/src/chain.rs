@@ -44,6 +44,9 @@ pub struct ChainRef {
     /// The keys of every hop before this one, root first: the caller of the
     /// root send, then each agent that sent on.
     pub caller_keys: Vec<String>,
+    /// The root caller's session tag, propagated across A2A hops so sub-agent
+    /// calls roll up into the same session's cost and timeline.
+    pub session_id: Option<String>,
 }
 
 /// Why a handle was refused. One client message for every
@@ -173,7 +176,7 @@ pub async fn resolve(
                INNER JOIN ancestors a ON p.id = a.parent_id \
          ) \
          SELECT id, depth, CAST(path AS TEXT) AS path, delegator_id, delegation_team_id, \
-                CAST(caller_keys AS TEXT) AS caller_keys, {epoch} AS expires_epoch \
+                CAST(caller_keys AS TEXT) AS caller_keys, session_id, {epoch} AS expires_epoch \
            FROM a2a_chains \
           WHERE handle_hash = ? AND agent_user_id = ? \
             AND ended_at IS NULL AND expires_at > {now_mark} \
@@ -211,6 +214,7 @@ pub async fn resolve(
         delegation_team_id: row.opt_string("delegation_team_id"),
         expires_at,
         caller_keys: dbx::parse_json_list(row.opt_string("caller_keys")),
+        session_id: row.opt_string("session_id"),
     };
     if principal.chain_only {
         return narrow(db, cache, &principal, chain).await.map(Arc::new);
@@ -328,6 +332,7 @@ pub async fn mint(
     caller: &Principal,
     a2a_agent_id: &str,
     limits: &MintLimits,
+    session_id: Option<&str>,
 ) -> Result<Option<(ChainRef, String)>, MintRefusal> {
     let rows = dbx::all_rows_with(
         db,
@@ -349,15 +354,15 @@ pub async fn mint(
         }
         return Ok(None);
     }
-    let node = next_node(caller, &agent_user_id, limits, Utc::now())?;
+    let node = next_node(caller, &agent_user_id, limits, Utc::now(), session_id)?;
     let handle = new_handle();
     let mut tx = dbx::begin(db).await.map_err(|_| MintRefusal::Backend)?;
     let (ts, json) = (tx.ts_placeholder(), tx.json_placeholder());
     let sql = format!(
         "INSERT INTO a2a_chains (id, handle_hash, parent_id, depth, agent_user_id, \
          a2a_agent_id, caller_key_id, path, delegator_id, delegation_team_id, org_id, ts, \
-         expires_at, ended_at, caller_keys) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, {json}, ?, ?, ?, {ts}, {ts}, NULL, {json})"
+         expires_at, ended_at, caller_keys, session_id) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, {json}, ?, ?, ?, {ts}, {ts}, NULL, {json}, ?)"
     );
     let params = [
         Val::str(&node.id),
@@ -374,6 +379,7 @@ pub async fn mint(
         tx.ts_value(Utc::now()),
         tx.ts_value(node.expires_at),
         Val::str(dbx::json_list(&node.caller_keys)),
+        Val::opt_str(node.session_id.clone()),
     ];
     if tx.execute(&sql, &params).await.is_err() {
         tx.rollback().await;
@@ -392,26 +398,42 @@ fn next_node(
     agent_user_id: &str,
     limits: &MintLimits,
     now: DateTime<Utc>,
+    session_id: Option<&str>,
 ) -> Result<ChainRef, MintRefusal> {
-    let (mut path, depth, delegator_id, delegation_team_id, mut expires_at, mut caller_keys) =
-        match &caller.chain {
-            Some(parent) => (
-                parent.path.clone(),
-                parent.depth + 1,
-                parent.delegator_id.clone(),
-                parent.delegation_team_id.clone(),
-                parent.expires_at,
-                parent.caller_keys.clone(),
-            ),
-            None => (
-                vec![caller.user_id.clone()],
-                1,
-                caller.delegation.as_ref().map(|d| d.user_id.clone()),
-                caller.delegation.as_ref().map(|d| d.team_id.clone()),
-                DateTime::<Utc>::MAX_UTC,
-                Vec::new(),
-            ),
-        };
+    let (
+        mut path,
+        depth,
+        delegator_id,
+        delegation_team_id,
+        mut expires_at,
+        mut caller_keys,
+        parent_session_id,
+    ) = match &caller.chain {
+        Some(parent) => (
+            parent.path.clone(),
+            parent.depth + 1,
+            parent.delegator_id.clone(),
+            parent.delegation_team_id.clone(),
+            parent.expires_at,
+            parent.caller_keys.clone(),
+            parent.session_id.clone(),
+        ),
+        None => (
+            vec![caller.user_id.clone()],
+            1,
+            caller.delegation.as_ref().map(|d| d.user_id.clone()),
+            caller.delegation.as_ref().map(|d| d.team_id.clone()),
+            DateTime::<Utc>::MAX_UTC,
+            Vec::new(),
+            None,
+        ),
+    };
+    let session_id = parent_session_id.or_else(|| {
+        session_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    });
     caller_keys.push(caller.key_id.clone());
     if depth > limits.max_depth {
         return Err(MintRefusal::Depth);
@@ -437,6 +459,7 @@ fn next_node(
         delegation_team_id,
         expires_at,
         caller_keys,
+        session_id,
     })
 }
 
@@ -499,7 +522,8 @@ mod tests {
     #[test]
     fn a_root_node_starts_the_path_at_the_caller() {
         let now = Utc::now();
-        let node = next_node(&caller(), "agent-b", &limits(), now).unwrap();
+        let node = next_node(&caller(), "agent-b", &limits(), now, Some("ses-root")).unwrap();
+        assert_eq!(node.session_id.as_deref(), Some("ses-root"));
         assert_eq!(node.depth, 1);
         assert_eq!(node.path, vec!["agent-a", "agent-b"]);
         assert_eq!(node.delegator_id, None);
@@ -519,10 +543,12 @@ mod tests {
             delegation_team_id: Some("support".into()),
             expires_at: now + chrono::Duration::seconds(60),
             caller_keys: vec!["key-a".into()],
+            session_id: Some("ses-root".into()),
         });
         p.user_id = "agent-b".into();
         p.key_id = "key-b".into();
-        let node = next_node(&p, "agent-c", &limits(), now).unwrap();
+        let node = next_node(&p, "agent-c", &limits(), now, Some("ses-ignored")).unwrap();
+        assert_eq!(node.session_id.as_deref(), Some("ses-root"));
         assert_eq!(node.depth, 2);
         assert_eq!(node.path, vec!["agent-a", "agent-b", "agent-c"]);
         assert_eq!(node.delegator_id.as_deref(), Some("anna"));
@@ -533,11 +559,11 @@ mod tests {
         let mut deep = p.clone();
         deep.chain.as_mut().unwrap().depth = 2;
         assert_eq!(
-            next_node(&deep, "agent-c", &limits(), now),
+            next_node(&deep, "agent-c", &limits(), now, None),
             Err(MintRefusal::Depth)
         );
         assert_eq!(
-            next_node(&p, "agent-a", &limits(), now),
+            next_node(&p, "agent-a", &limits(), now, None),
             Err(MintRefusal::Loop)
         );
     }
@@ -555,7 +581,7 @@ mod tests {
             team_allowed_models: vec![],
             expires_at: Some(now.timestamp() + 120),
         });
-        let node = next_node(&p, "agent-b", &limits(), now).unwrap();
+        let node = next_node(&p, "agent-b", &limits(), now, None).unwrap();
         assert_eq!(node.delegator_id.as_deref(), Some("anna"));
         assert_eq!(node.expires_at.timestamp(), now.timestamp() + 120);
     }
@@ -613,9 +639,13 @@ mod tests {
             max_lifetime_seconds: 3600,
         };
         // No identity, and an identity of another org: no node.
-        assert_eq!(mint(&db, &a, "nobody", &limits).await.unwrap(), None);
-        assert_eq!(mint(&db, &a, "xa", &limits).await.unwrap(), None);
-        let (node, handle) = mint(&db, &a, "b", &limits).await.unwrap().unwrap();
+        assert_eq!(mint(&db, &a, "nobody", &limits, None).await.unwrap(), None);
+        assert_eq!(mint(&db, &a, "xa", &limits, None).await.unwrap(), None);
+        let (node, handle) = mint(&db, &a, "b", &limits, Some("ses-a2a"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(node.session_id.as_deref(), Some("ses-a2a"));
 
         let cache = KeyCache::new(std::time::Duration::from_secs(60));
         let names = ChainHeaders {
@@ -746,7 +776,7 @@ mod tests {
             max_depth: 4,
             max_lifetime_seconds: 3600,
         };
-        let (_, handle) = mint(&db, &a, "b", &limits).await.unwrap().unwrap();
+        let (_, handle) = mint(&db, &a, "b", &limits, None).await.unwrap().unwrap();
 
         let names = ChainHeaders {
             header: "einfachllm-chain",
@@ -834,7 +864,10 @@ mod tests {
             max_lifetime_seconds: 3600,
         };
         assert_eq!(
-            mint(&db, &a, "xa", &limits).await.map(|_| ()).unwrap_err(),
+            mint(&db, &a, "xa", &limits, None)
+                .await
+                .map(|_| ())
+                .unwrap_err(),
             MintRefusal::Foreign
         );
     }
@@ -861,7 +894,10 @@ mod tests {
         };
         let mut a = caller();
         a.org_id = Some("o".into());
-        let (node_b, handle_b) = mint(&db, &a, "b", &limits).await.unwrap().unwrap();
+        let (node_b, handle_b) = mint(&db, &a, "b", &limits, Some("ses-cascade"))
+            .await
+            .unwrap()
+            .unwrap();
         let names = ChainHeaders {
             header: "einfachllm-chain",
             delegation_header: "einfachllm-on-behalf-of",
@@ -875,7 +911,11 @@ mod tests {
         let b_in_chain = resolve(&db, &cache, Arc::new(b), &headers_b, &names)
             .await
             .unwrap();
-        let (_, handle_c) = mint(&db, &b_in_chain, "c", &limits).await.unwrap().unwrap();
+        let (node_c, handle_c) = mint(&db, &b_in_chain, "c", &limits, None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(node_c.session_id.as_deref(), Some("ses-cascade"));
         let mut headers_c = axum::http::HeaderMap::new();
         headers_c.insert("einfachllm-chain", handle_c.parse().unwrap());
         let mut c = caller();

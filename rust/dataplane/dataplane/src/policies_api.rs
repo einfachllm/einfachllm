@@ -1124,11 +1124,15 @@ async fn budget_overview(
             let Some(period) = cost::Period::parse(&window.period) else {
                 continue;
             };
-            let spend = match cost::member_spend_by_user(db, &id, period, now).await {
-                Ok(spend) => Some(spend),
-                Err(err) => {
-                    eprintln!("warning: budgets overview: member spend read failed: {err}");
-                    None
+            let spend = if period == cost::Period::Session {
+                None
+            } else {
+                match cost::member_spend_by_user(db, &id, period, now).await {
+                    Ok(spend) => Some(spend),
+                    Err(err) => {
+                        eprintln!("warning: budgets overview: member spend read failed: {err}");
+                        None
+                    }
                 }
             };
             by_window.push((window, period, spend));

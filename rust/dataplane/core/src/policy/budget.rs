@@ -21,7 +21,14 @@ use crate::textfmt::quote;
 pub const KIND_BUDGET: &str = "budget";
 
 /// A money window's period, in the order the API and the UI list them.
-pub const PERIODS: &[&str] = &["lifetime", "day", "week", "month", "calendar_month"];
+pub const PERIODS: &[&str] = &[
+    "session",
+    "lifetime",
+    "day",
+    "week",
+    "month",
+    "calendar_month",
+];
 
 /// One money window: an amount over a period.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -53,6 +60,11 @@ impl BudgetBody {
         self.window("lifetime")
     }
 
+    /// The per-session window, if any.
+    pub fn session(&self) -> Option<&BudgetWindow> {
+        self.window("session")
+    }
+
     /// Every declared period, in `PERIODS` order.
     pub fn periods(&self) -> Vec<&str> {
         let mut out: Vec<&str> = self
@@ -74,6 +86,13 @@ impl BudgetBody {
 /// only windowed `SUM`s over `usage_logs`, where a lifetime window would be
 /// the unbounded total.
 pub fn lifetime_allowed_on(scope: &str) -> bool {
+    matches!(scope, "member" | "team" | "org")
+}
+
+/// The scopes a per-session window may be declared on: caller-side policies
+/// (`member`, `team`, `org`) bound each `(key_id, session_id)` run. Models and
+/// providers have no caller session identity.
+pub fn session_allowed_on(scope: &str) -> bool {
     matches!(scope, "member" | "team" | "org")
 }
 
@@ -117,6 +136,12 @@ pub fn validate_for_scope(body: &BudgetBody, scope: &str) -> Result<(), String> 
             "a lifetime window is not allowed on {scope}: it has no spend counter or \
              period-less sum, so the window would be an unbounded total — use day, week, \
              month or calendar_month there"
+        ));
+    }
+    if body.session().is_some() && !session_allowed_on(scope) {
+        return Err(format!(
+            "a session window is not allowed on {scope}: per-session caps apply only to \
+             member, team or org policies"
         ));
     }
     Ok(())
@@ -262,10 +287,27 @@ mod tests {
                 window(1.0, "month"),
                 window(2.0, "lifetime"),
                 window(3.0, "day"),
+                window(0.5, "session"),
             ],
         };
-        assert_eq!(body.periods(), ["lifetime", "day", "month"]);
+        assert_eq!(body.periods(), ["session", "lifetime", "day", "month"]);
         assert!(body.lifetime().is_some());
+        assert!(body.session().is_some());
         assert!(body.window("week").is_none());
+    }
+
+    #[test]
+    fn a_session_window_is_allowed_only_on_caller_scopes() {
+        let body = BudgetBody {
+            windows: vec![window(2.5, "session")],
+        };
+        for scope in ["member", "team", "org"] {
+            assert!(validate_for_scope(&body, scope).is_ok(), "{scope}");
+        }
+        for scope in ["key", "model", "provider", "mcp_server", "a2a_agent"] {
+            let err = validate_for_scope(&body, scope).unwrap_err();
+            assert!(err.contains("session window is not allowed"), "{err}");
+            assert!(err.contains(scope), "{err}");
+        }
     }
 }

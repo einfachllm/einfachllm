@@ -2421,19 +2421,121 @@ fn share_cooldown(state: &Arc<AppState>, provider_id: &str, opened: Option<Durat
 ///
 /// The returned reading is what the in-flight hold is placed with, so the
 /// reservation re-checks exactly these windows under the holds lock.
+/// The tightest per-session budget cap across the caller's member, team, and
+/// org budget policies, if any declares a `"session"` window.
+pub(crate) fn effective_session_budget_cap(catalog: &PolicyCatalog, p: &Principal) -> Option<f64> {
+    let mut cap: Option<f64> = None;
+    let mut consider = |body: Option<&einfachllm_core::policy::budget::BudgetBody>| {
+        if let Some(win) = body.and_then(|b| b.session()) {
+            cap = Some(cap.map_or(win.amount, |c| c.min(win.amount)));
+        }
+    };
+    consider(catalog.member_budget(p.member_budget_policy.as_deref()));
+    consider(catalog.budget(p.team_budget_policy.as_deref()));
+    if p.org_id.as_deref().is_some_and(|org| !org.is_empty()) {
+        consider(catalog.budget(p.org_budget_policy.as_deref()));
+    }
+    cap
+}
+
+/// Whether `target` has authored price rules (used to label `EinfachLLM-Pricing-Status`).
+fn target_pricing_status(target: &Target) -> &'static str {
+    if target.input_price.is_some() || target.output_price.is_some() {
+        "exact"
+    } else {
+        "unpriced"
+    }
+}
+
+/// Attach live exact cost & session pricing headers to a `/v1`, `/mcp`, or `/a2a`
+/// response:
+/// - `einfachllm-request-cost` (when settled before headers are sent)
+/// - `einfachllm-session-cost` (when `session_id` is present)
+/// - `einfachllm-session-budget-remaining` (when a `"session"` budget cap applies)
+/// - `einfachllm-currency`
+/// - `einfachllm-pricing-status` (`"exact"` | `"unpriced"`)
+pub(crate) async fn with_cost_headers(
+    mut response: Response,
+    state: &AppState,
+    config: &DpConfig,
+    principal: &Principal,
+    session_id: Option<&str>,
+    request_cost: Option<f64>,
+    pricing_status: &'static str,
+) -> Response {
+    let headers = response.headers_mut();
+    if let Some(cost) = request_cost.filter(|c| c.is_finite()) {
+        if let Ok(val) = axum::http::HeaderValue::from_str(&format!("{cost:.6}")) {
+            headers.insert("einfachllm-request-cost", val);
+        }
+    }
+    if let Ok(val) = axum::http::HeaderValue::from_str(&config.currency) {
+        headers.insert("einfachllm-currency", val);
+    }
+    headers.insert(
+        "einfachllm-pricing-status",
+        axum::http::HeaderValue::from_static(pricing_status),
+    );
+    if let Some(sid) = session_id.filter(|s| !s.is_empty()) {
+        let scope = cost::BudgetScope::Session {
+            key_id: principal.key_id.clone(),
+            session_id: sid.to_owned(),
+        };
+        let now = chrono::Utc::now();
+        let scope_reading = cost::read_scope(
+            &state.db,
+            &state.spend_cache,
+            scope,
+            &[cost::Window {
+                limit: 0.0,
+                period: cost::Period::Session,
+            }],
+            now,
+        )
+        .await;
+        let session_total = scope_reading
+            .windows
+            .first()
+            .map(|w| state.meter.reconciled_scope_spend(&scope_reading, w))
+            .unwrap_or(0.0);
+        if session_total.is_finite() {
+            if let Ok(val) = axum::http::HeaderValue::from_str(&format!("{session_total:.6}")) {
+                headers.insert("einfachllm-session-cost", val);
+            }
+            let catalog = policy_catalog(config);
+            if let Some(cap) = effective_session_budget_cap(&catalog, principal) {
+                let remaining = (cap - session_total).max(0.0);
+                if let Ok(val) = axum::http::HeaderValue::from_str(&format!("{remaining:.6}")) {
+                    headers.insert("einfachllm-session-budget-remaining", val);
+                }
+            }
+        }
+    }
+    response
+}
+
 pub(crate) async fn check_budgets(
     state: &AppState,
     catalog: &PolicyCatalog,
     p: &Principal,
     model: &str,
+    session_id: Option<&str>,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<cost::BudgetReading, ScopedCostExceeded> {
     use cost::BudgetScope;
     let mut wanted: Vec<(BudgetScope, Vec<cost::Window>)> = Vec::new();
+    let mut session_cap: Option<f64> = None;
     let mut push = |scope: BudgetScope,
                     body: Option<&einfachllm_core::policy::budget::BudgetBody>| {
         if let Some(body) = body {
-            let windows = cost::windows_of(body);
+            let mut windows = Vec::new();
+            for win in cost::windows_of(body) {
+                if win.period == cost::Period::Session {
+                    session_cap = Some(session_cap.map_or(win.limit, |c| c.min(win.limit)));
+                } else {
+                    windows.push(win);
+                }
+            }
             if !windows.is_empty() {
                 wanted.push((scope, windows));
             }
@@ -2463,6 +2565,18 @@ pub(crate) async fn check_budgets(
             BudgetScope::Model(model.to_owned()),
             catalog.budget_for_model(model),
         );
+    }
+    if let (Some(limit), Some(sid)) = (session_cap, session_id.filter(|s| !s.is_empty())) {
+        wanted.push((
+            BudgetScope::Session {
+                key_id: p.key_id.clone(),
+                session_id: sid.to_owned(),
+            },
+            vec![cost::Window {
+                limit,
+                period: cost::Period::Session,
+            }],
+        ));
     }
     let scopes = if wanted.len() <= 1 {
         let mut scopes = Vec::with_capacity(wanted.len());
@@ -3102,8 +3216,9 @@ async fn precheck(
     // request, so the filter must see only what can actually lead, and the
     // alias's round-robin cursor advances before the budget check, where the
     // gateway advances it.
-    let session_id =
-        header_tag(headers, &config.session_header).or_else(|| infer_session(headers, &payload));
+    let session_id = header_tag(headers, &config.session_header)
+        .or_else(|| infer_session(headers, &payload))
+        .or_else(|| principal.chain.as_ref().and_then(|c| c.session_id.clone()));
     let pin = model_cfg.session_affinity && session_id.is_some();
     let narrowed: Vec<&Target> = {
         let health = state.health.lock().expect("health lock");
@@ -3278,7 +3393,15 @@ async fn precheck(
     // model, with this pod's unflushed and in-flight spend — after model
     // resolution, the region gate and the rate checks, like the gateway. Soft:
     // the crossing request completes and the next one is refused.
-    let budget = match check_budgets(state, &catalog, &principal, &model, chrono::Utc::now()).await
+    let budget = match check_budgets(
+        state,
+        &catalog,
+        &principal,
+        &model,
+        session_id.as_deref(),
+        chrono::Utc::now(),
+    )
+    .await
     {
         Ok(reading) => reading,
         Err(err) => {
@@ -3403,7 +3526,11 @@ async fn precheck(
     // provider joins it per candidate in the dispatch loop.
     let hold = match state.meter.reserve(
         &ctx.principal.key_id,
-        einfachllm_core::metering::caller_scopes(&ctx.principal, &model),
+        einfachllm_core::metering::caller_scopes_with_session(
+            &ctx.principal,
+            &model,
+            ctx.session_id.as_deref(),
+        ),
         &budget,
         routing::estimate_max_cost(&ordered, hold_tokens(body.len(), &ctx, &ordered)),
         config.budget_hold_secs,
@@ -3618,6 +3745,25 @@ pub(crate) struct CallMeta {
     pub timeline: Timeline,
 }
 
+/// Resolve a call's session tag from headers, inferred agent headers, protocol
+/// context, or an active A2A chain node (so sub-agent calls roll up into the
+/// root session automatically).
+pub(crate) fn resolve_call_session(
+    headers: &HeaderMap,
+    config: &DpConfig,
+    principal: &Principal,
+    context: Option<&str>,
+) -> Option<String> {
+    header_tag(headers, &config.session_header)
+        .or_else(|| infer_session(headers, &serde_json::Value::Null))
+        .or_else(|| {
+            context
+                .map(|c| c.chars().take(HEADER_TAG_MAX_CHARS).collect::<String>())
+                .filter(|c| !c.trim().is_empty())
+        })
+        .or_else(|| principal.chain.as_ref().and_then(|c| c.session_id.clone()))
+}
+
 impl CallMeta {
     /// `context` is a conversation id the protocol itself carries (A2A's
     /// `contextId`); it names the session only when no header does.
@@ -3656,6 +3802,15 @@ impl CallMeta {
             agent,
             timeline: Timeline::new(started, ids),
         }
+    }
+
+    /// Inherit the active A2A chain's root session when the hop sent none of
+    /// its own, so sub-agent tool/model calls roll up into the root session.
+    pub(crate) fn with_chain_session(mut self, principal: &Principal) -> Self {
+        if self.session_id.is_none() {
+            self.session_id = principal.chain.as_ref().and_then(|c| c.session_id.clone());
+        }
+        self
     }
 
     /// Stamp the tags and the exportable trace on the call's usage event.
@@ -4158,7 +4313,7 @@ pub async fn chat_completions(
             store_cached(&state, &plan, &model, answer, tokens_in, tokens_out, cost).await;
         }
     }
-    with_cache_header(
+    let resp = with_cache_header(
         passthrough(
             status,
             &content_type,
@@ -4168,7 +4323,17 @@ pub async fn chat_completions(
             body,
         ),
         cache_header,
+    );
+    with_cost_headers(
+        resp,
+        &state,
+        &config,
+        &ctx.principal,
+        ctx.session_id.as_deref(),
+        Some(cost),
+        target_pricing_status(target),
     )
+    .await
 }
 
 /// What the response cache does for one chat request
@@ -5120,7 +5285,7 @@ pub async fn responses(
             let parsed = serde_json::from_slice::<serde_json::Value>(&bytes)
                 .ok()
                 .filter(serde_json::Value::is_object);
-            finish_buffered(
+            let (_, _, cost) = finish_buffered(
                 &state,
                 &config,
                 &ctx,
@@ -5153,14 +5318,24 @@ pub async fn responses(
             };
             let body = serde_json::to_vec(&guarded).expect("serializable");
             let _ = content_type;
-            passthrough(
+            let resp = passthrough(
                 status,
                 "application/json",
                 &ctx.request_id,
                 target,
                 ctx.server_timing(),
                 Body::from(body),
+            );
+            with_cost_headers(
+                resp,
+                &state,
+                &config,
+                &ctx.principal,
+                ctx.session_id.as_deref(),
+                Some(cost),
+                target_pricing_status(target),
             )
+            .await
         }
         Picked::Buffered(target, status, content_type, bytes) => {
             // Buffered: the response object carries everything the tap needs.
@@ -5168,7 +5343,7 @@ pub async fn responses(
             // still a delivered answer, and leaving it unmetered would let it
             // through free.
             let parsed = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
-            finish_buffered(
+            let (_, _, cost) = finish_buffered(
                 &state,
                 &config,
                 &ctx,
@@ -5195,14 +5370,24 @@ pub async fn responses(
             } else {
                 Body::from(bytes)
             };
-            passthrough(
+            let resp = passthrough(
                 status,
                 &content_type,
                 &ctx.request_id,
                 target,
                 ctx.server_timing(),
                 body,
+            );
+            with_cost_headers(
+                resp,
+                &state,
+                &config,
+                &ctx.principal,
+                ctx.session_id.as_deref(),
+                Some(cost),
+                target_pricing_status(target),
             )
+            .await
         }
     }
 }
@@ -6283,7 +6468,7 @@ pub(crate) async fn serve_messages(
         (_, Some(message)) => (Some(buffered_message(&message)), Some(message), true),
         (_, None) => (None, None, false),
     };
-    finish_buffered(&state, &config, &ctx, target, hold, buffered);
+    let (_, _, cost) = finish_buffered(&state, &config, &ctx, target, hold, buffered);
     let Some(message_obj) = message_obj else {
         return Err(error_response(
             StatusCode::BAD_GATEWAY,
@@ -6307,7 +6492,7 @@ pub(crate) async fn serve_messages(
     } else {
         serde_json::to_vec(&guarded).expect("serializable")
     };
-    Ok(passthrough(
+    let resp = passthrough(
         status,
         if target.protocol.openai_wire() {
             "application/json"
@@ -6318,7 +6503,17 @@ pub(crate) async fn serve_messages(
         target,
         ctx.server_timing(),
         Body::from(body),
-    ))
+    );
+    Ok(with_cost_headers(
+        resp,
+        &state,
+        &config,
+        &ctx.principal,
+        ctx.session_id.as_deref(),
+        Some(cost),
+        target_pricing_status(target),
+    )
+    .await)
 }
 
 /// The admission half every `/v1` read shares with the dispatch pipeline

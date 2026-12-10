@@ -26,7 +26,7 @@ use crate::auth::RowLike;
 /// gateway can name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScopedCostExceeded {
-    /// `"key"` | `"member"` | `"team"` | `"model"` | `"provider"`.
+    /// `"key"` | `"member"` | `"team"` | `"org"` | `"model"` | `"provider"` | `"session"`.
     pub scope: &'static str,
 }
 
@@ -36,6 +36,8 @@ pub enum Period {
     /// The whole lifetime: the epoch as the window start. Accepted only on the
     /// scopes with a period-less sum (`policy::budget::lifetime_allowed_on`).
     Lifetime,
+    /// Per `(key_id, session_id)` run: bounded by the session's own rows.
+    Session,
     Day,
     Week,
     Month,
@@ -46,6 +48,7 @@ impl Period {
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "lifetime" => Some(Self::Lifetime),
+            "session" => Some(Self::Session),
             "day" => Some(Self::Day),
             "week" => Some(Self::Week),
             "month" => Some(Self::Month),
@@ -64,7 +67,9 @@ impl Period {
 /// lookbacks, and `month` is 30 days, not a calendar month.
 pub fn window_start(now: DateTime<Utc>, period: Option<Period>) -> DateTime<Utc> {
     match period {
-        None | Some(Period::Lifetime) => Utc.timestamp_opt(0, 0).single().expect("epoch"),
+        None | Some(Period::Lifetime) | Some(Period::Session) => {
+            Utc.timestamp_opt(0, 0).single().expect("epoch")
+        }
         Some(Period::CalendarMonth) => Utc
             .with_ymd_and_hms(now.year(), now.month(), 1, 0, 0, 0)
             .single()
@@ -150,6 +155,12 @@ pub enum BudgetScope {
     Org(String),
     Model(String),
     Provider(String),
+    /// One caller session: per `(key_id, session_id)` so two keys reusing a
+    /// session label never share a budget pot.
+    Session {
+        key_id: String,
+        session_id: String,
+    },
 }
 
 impl BudgetScope {
@@ -161,6 +172,7 @@ impl BudgetScope {
             BudgetScope::Org(_) => "org",
             BudgetScope::Model(_) => "model",
             BudgetScope::Provider(_) => "provider",
+            BudgetScope::Session { .. } => "session",
         }
     }
 
@@ -176,6 +188,10 @@ impl BudgetScope {
             BudgetScope::Org(id) => ("usage_logs.org_id = ?", vec![id.as_str()]),
             BudgetScope::Model(name) => ("usage_logs.model = ?", vec![name.as_str()]),
             BudgetScope::Provider(id) => ("usage_logs.provider_id = ?", vec![id.as_str()]),
+            BudgetScope::Session { key_id, session_id } => (
+                "usage_logs.api_key_id = ? AND usage_logs.session_id = ?",
+                vec![key_id.as_str(), session_id.as_str()],
+            ),
         }
     }
 
@@ -545,7 +561,7 @@ impl SpendCache {
 
     fn anchor(period: Period, since: DateTime<Utc>) -> i64 {
         match period {
-            Period::Lifetime | Period::CalendarMonth => since.timestamp(),
+            Period::Lifetime | Period::Session | Period::CalendarMonth => since.timestamp(),
             Period::Day | Period::Week | Period::Month => 0,
         }
     }
@@ -726,6 +742,7 @@ impl SpendCache {
             let month_anchor = window_start(delta.ts, Some(Period::CalendarMonth)).timestamp();
             for (period, anchor) in [
                 (Period::Lifetime, 0),
+                (Period::Session, 0),
                 (Period::Day, 0),
                 (Period::Week, 0),
                 (Period::Month, 0),
@@ -1371,7 +1388,7 @@ pub fn resets_at(now: DateTime<Utc>, period: Period) -> Option<DateTime<Utc>> {
             };
             Utc.with_ymd_and_hms(year, month, 1, 0, 0, 0).single()
         }
-        Period::Lifetime | Period::Day | Period::Week | Period::Month => None,
+        Period::Lifetime | Period::Session | Period::Day | Period::Week | Period::Month => None,
     }
 }
 
