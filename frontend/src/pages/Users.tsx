@@ -1,7 +1,8 @@
 import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, type User } from "../api";
-import { Button, Card, CopyButton, Field, Input, Kpi, rowCls, rowStaticCls, Select, Tag, Th, THead } from "../components/ui";
+import { Button, Card, CopyButton, Field, Input, Kpi, rowCls, rowStaticCls, Seg, Select, Tag, Th, THead, ToggleChip } from "../components/ui";
+import { Form, FormActions, FormHeader, useUnsavedGuard } from "../components/form";
 import { QueryStatus } from "../components/QueryStatus";
 import { ToolPolicySelect, useToolPolicyNames } from "../components/ToolPolicySelect";
 import { useT } from "../lib/i18n";
@@ -308,20 +309,27 @@ function AgentEditor({ user, users, onClose }: { user: User; users: User[]; onCl
   );
 }
 
+/** Lower-cased local part of an email, as a suggested user id. */
+function idFromEmail(email: string): string {
+  return (email.split("@")[0] ?? "").trim().toLowerCase().replace(/\s+/g, "");
+}
+
 /** Create-user form: tenancy is DB-owned, people are added here. */
-function CreateUser({ onDone }: { onDone: () => void }) {
+function CreateUser({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
   const t = useT();
   const [id, setId] = useState("");
+  // The id follows the email's local part until the operator types one.
+  const [idTouched, setIdTouched] = useState(false);
   const [email, setEmail] = useState("");
   const [org, setOrg] = useState("");
-  const [type, setType] = useState("human");
+  const [type, setType] = useState<"human" | "service">("human");
   const [role, setRole] = useState("member");
-  const [teams, setTeams] = useState("");
+  const [teams, setTeams] = useState<string[]>([]);
+  const [otherTeam, setOtherTeam] = useState("");
   const [agent, setAgent] = useState(false);
   const [owner, setOwner] = useState("");
   const [a2a, setA2a] = useState("");
   const [description, setDescription] = useState("");
-  const [error, setError] = useState<string | null>(null);
   const orgsQ = useQuery({ queryKey: ["orgs"], queryFn: api.orgs });
   const orgs = (orgsQ.data ?? []).map((org) => org.id);
   const chosenOrg = org || orgs[0] || "";
@@ -329,139 +337,205 @@ function CreateUser({ onDone }: { onDone: () => void }) {
   const owners = ownerCandidates(usersQ.data ?? [], chosenOrg);
   const isAgent = type === "service" && agent;
   const a2aChoices = useA2aChoices(null);
+  // Teams the caller can read, as suggestions. A team the caller may add
+  // members to but not read can still be named by id below: the server
+  // decides, the list is only a shortcut.
+  const teamsQ = useQuery({ queryKey: ["teams"], queryFn: api.teams, retry: false });
+  const orgTeams = (teamsQ.data ?? []).filter((tm) => tm.org_id === chosenOrg).map((tm) => tm.id);
+  const teamChoices = [...new Set([...orgTeams, ...teams])].sort();
   // Valid roles come from the access matrix — the same data the Policies page
   // renders — so a typo can no longer mint a role that unlocks nothing.
   const policiesQ = useQuery({ queryKey: ["policies"], queryFn: api.policies, retry: false });
   const roles = Object.keys(policiesQ.data?.roles ?? {}).sort();
-  const create = useMutation({
-    mutationFn: () =>
-      api.createUser({
-        id: id.trim(),
-        org: org || orgs[0] || "",
-        type,
-        role,
-        email: email.trim() || null,
-        ...(isAgent ? { agent: true, owner } : {}),
-        ...(isAgent && a2a ? { a2a_agent: a2a } : {}),
-        ...(isAgent && description.trim() ? { agent_description: description.trim() } : {}),
-        teams: Object.fromEntries(
-          teams
-            .split(",")
-            .map((t) => t.trim())
-            .filter(Boolean)
-            .map((t) => [t, null]),
-        ),
-      }),
-    onSuccess: onDone,
-    onError: (e) => setError(e instanceof ApiError ? e.message : String(e)),
+  const leave = useUnsavedGuard(!!(id || email || teams.length || owner || description));
+
+  const errors = {
+    email:
+      type === "human" && !email.trim()
+        ? t("users.errEmail")
+        : email.trim() && !email.includes("@")
+          ? t("users.errEmailFormat")
+          : null,
+    id: !id.trim() ? t("form.fieldRequired") : /\s/.test(id.trim()) ? t("users.errIdSpace") : null,
+    org: !chosenOrg ? t("form.fieldRequired") : null,
+    owner: isAgent && !owner ? t("form.fieldRequired") : null,
+  };
+  const valid = Object.values(errors).every((e) => !e);
+
+  const body = () => ({
+    id: id.trim(),
+    org: chosenOrg,
+    type,
+    role,
+    email: email.trim() || null,
+    ...(isAgent ? { agent: true, owner } : {}),
+    ...(isAgent && a2a ? { a2a_agent: a2a } : {}),
+    ...(isAgent && description.trim() ? { agent_description: description.trim() } : {}),
+    teams: Object.fromEntries(teams.map((tm) => [tm, null])),
   });
+  const create = useMutation({ mutationFn: () => api.createUser(body()), onSuccess: onDone });
+  const toggleTeam = (tm: string) =>
+    setTeams((cur) => (cur.includes(tm) ? cur.filter((x) => x !== tm) : [...cur, tm]));
+  const addOther = () => {
+    const tm = otherTeam.trim();
+    if (tm && !teams.includes(tm)) setTeams((cur) => [...cur, tm]);
+    setOtherTeam("");
+  };
+
   return (
-    <div className="mb-4 grid gap-3 rounded border border-slate-200 p-3 md:grid-cols-3">
-      <Field label={t("users.fieldId")}>
-        <Input
-          placeholder={t("users.idPlaceholder")}
-          value={id}
-          onChange={(e) => setId(e.target.value)}
-        />
-      </Field>
-      <Field label={t("users.fieldEmail")}>
-        <Input
-          type="email"
-          placeholder={type === "human" ? t("users.emailRequired") : t("users.optionalPlaceholder")}
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-      </Field>
-      <Field label={t("users.fieldOrg")}>
-        <Select value={org || orgs[0] || ""} onChange={(e) => setOrg(e.target.value)}>
-          {orgs.map((o) => (
-            <option key={o}>{o}</option>
-          ))}
-        </Select>
-      </Field>
-      <Field label={t("users.fieldType")}>
-        <Select
-          value={type}
-          onChange={(e) => {
-            setType(e.target.value);
-            if (e.target.value !== "service") setAgent(false);
-          }}
+    <Form
+      valid={valid}
+      onSubmit={() => create.mutate()}
+      className="mb-4 overflow-hidden rounded-md border border-line bg-white"
+      ariaLabel={t("users.createTitle")}
+    >
+      <FormHeader title={t("users.createTitle")} onClose={() => leave(onCancel)} />
+      <div className="grid gap-3 p-4 md:grid-cols-3">
+        <div className="text-xs font-medium text-slate-600">
+          <Seg
+            label={t("users.fieldType")}
+            value={type}
+            options={[
+              { id: "human", label: t("users.typeHuman") },
+              { id: "service", label: t("users.typeService") },
+            ]}
+            onChange={(v) => {
+              setType(v);
+              if (v !== "service") setAgent(false);
+            }}
+          />
+        </div>
+        <Field
+          label={t("users.fieldEmail")}
+          required={type === "human"}
+          hint={type === "human" ? undefined : t("users.emailServiceHint")}
+          error={errors.email}
         >
-          <option value="human">human</option>
-          <option value="service">service</option>
-        </Select>
-      </Field>
-      <Field label={t("users.fieldRole")}>
-        {roles.length > 0 ? (
-          <Select value={role} onChange={(e) => setRole(e.target.value)}>
-            {roles.map((r) => (
-              <option key={r}>{r}</option>
+          <Input
+            type="email"
+            autoComplete="off"
+            placeholder={t("users.emailPlaceholder")}
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (!idTouched) setId(idFromEmail(e.target.value));
+            }}
+          />
+        </Field>
+        <Field label={t("users.fieldId")} required hint={t("users.idHint")} error={errors.id}>
+          <Input
+            autoComplete="off"
+            placeholder={t("users.idPlaceholder")}
+            value={id}
+            onChange={(e) => {
+              setId(e.target.value);
+              setIdTouched(e.target.value !== "");
+            }}
+          />
+        </Field>
+        <Field label={t("users.fieldOrg")} required error={errors.org}>
+          <Select value={chosenOrg} onChange={(e) => setOrg(e.target.value)}>
+            {orgs.map((o) => (
+              <option key={o}>{o}</option>
             ))}
           </Select>
-        ) : (
-          // Roles unreadable (no policies:read) — keep the free-text fallback.
-          <Input
-            placeholder={t("users.rolePlaceholder")}
-            value={role}
-            onChange={(e) => setRole(e.target.value)}
-          />
-        )}
-      </Field>
-      <Field label={t("users.fieldTeams")}>
-        <Input
-          placeholder={t("users.optionalPlaceholder")}
-          value={teams}
-          onChange={(e) => setTeams(e.target.value)}
-        />
-      </Field>
-      {type === "service" && (
-        <div className="md:col-span-3 grid gap-3 md:grid-cols-3">
-          <label className="flex items-center gap-2 self-end py-1.5 text-sm">
-            <input type="checkbox" checked={agent} onChange={(e) => setAgent(e.target.checked)} />
-            {t("users.agentCheckbox")}
-          </label>
-          {agent && (
-            <Field label={t("users.fieldOwner")}>
-              <Select value={owner} onChange={(e) => setOwner(e.target.value)}>
-                <option value="">{t("users.selectOwner")}</option>
-                {owners.map((o) => (
-                  <option key={o}>{o}</option>
-                ))}
-              </Select>
-            </Field>
+        </Field>
+        <Field label={t("users.fieldRole")} required hint={t("users.roleHint")}>
+          {roles.length > 0 ? (
+            <Select value={role} onChange={(e) => setRole(e.target.value)}>
+              {roles.map((r) => (
+                <option key={r}>{r}</option>
+              ))}
+            </Select>
+          ) : (
+            // Roles unreadable (no policies:read) — keep the free-text fallback.
+            <Input placeholder={t("users.rolePlaceholder")} value={role} onChange={(e) => setRole(e.target.value)} />
           )}
-          {agent && <A2aSelect value={a2a} onChange={setA2a} choices={a2aChoices} />}
-          {agent && (
-            <div className="md:col-span-3">
-              <Field label={t("users.fieldAgentDescription")}>
-                <Input value={description} maxLength={1000} onChange={(e) => setDescription(e.target.value)} />
-              </Field>
-            </div>
-          )}
-          {agent && <p className="text-xs text-slate-500 md:col-span-3">{t("users.agentHint")}</p>}
+        </Field>
+        <div className="md:col-span-3">
+          <div className="mb-1 flex items-baseline gap-2 text-xs font-medium text-slate-600">
+            <span id="create-user-teams">{t("users.fieldTeams")}</span>
+            <Tag>{t("form.optional")}</Tag>
+            {teams.length > 0 && (
+              <span className="font-normal text-slate-500">{t("users.teamsChosen", { n: teams.length })}</span>
+            )}
+          </div>
+          <div role="group" aria-labelledby="create-user-teams" className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
+            {teamChoices.map((tm) => (
+              <ToggleChip key={tm} pressed={teams.includes(tm)} onToggle={() => toggleTeam(tm)}>
+                {tm}
+              </ToggleChip>
+            ))}
+            {teamChoices.length === 0 && (
+              <span className="text-xs text-slate-500">{t("users.noTeamsInOrg")}</span>
+            )}
+          </div>
+          <div className="mt-2 flex max-w-sm items-center gap-2">
+            <Input
+              aria-label={t("users.otherTeam")}
+              placeholder={t("users.otherTeamPlaceholder")}
+              value={otherTeam}
+              onChange={(e) => setOtherTeam(e.target.value)}
+              onKeyDown={(e) => {
+                // Enter adds the team instead of submitting the form.
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addOther();
+                }
+              }}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              className="shrink-0 whitespace-nowrap"
+              onClick={addOther}
+              disabled={!otherTeam.trim()}
+            >
+              {t("users.addTeamBtn")}
+            </Button>
+          </div>
         </div>
-      )}
-      <div className="md:col-span-3 flex items-center gap-3">
-        <Button
-          className="px-3 py-1 text-sm"
-          disabled={
-            create.isPending ||
-            !id.trim() ||
-            !(org || orgs[0]) ||
-            (type === "human" && !email.trim()) ||
-            (isAgent && !owner)
-          }
-          onClick={() => {
-            setError(null);
-            create.mutate();
-          }}
-        >
-          {t("users.createBtn")}
-        </Button>
-        {error && <span className="text-xs text-red-600">{error}</span>}
-        {orgsQ.isError && <span role="alert" className="text-xs text-red-600">{orgsQ.error.message}</span>}
+        {type === "service" && (
+          <div className="grid gap-3 md:col-span-3 md:grid-cols-3">
+            <label className="flex items-center gap-2 self-end py-1.5 text-sm md:col-span-3">
+              <input type="checkbox" checked={agent} onChange={(e) => setAgent(e.target.checked)} />
+              {t("users.agentCheckbox")}
+            </label>
+            {agent && (
+              <Field label={t("users.fieldOwner")} required error={errors.owner}>
+                <Select value={owner} onChange={(e) => setOwner(e.target.value)}>
+                  <option value="">{t("users.selectOwner")}</option>
+                  {owners.map((o) => (
+                    <option key={o}>{o}</option>
+                  ))}
+                </Select>
+              </Field>
+            )}
+            {agent && <A2aSelect value={a2a} onChange={setA2a} choices={a2aChoices} />}
+            {agent && (
+              <div className="md:col-span-3">
+                <Field label={t("users.fieldAgentDescription")} hint={t("users.agentHint")}>
+                  <Input value={description} maxLength={1000} onChange={(e) => setDescription(e.target.value)} />
+                </Field>
+              </div>
+            )}
+          </div>
+        )}
+        {orgsQ.isError && (
+          <p role="alert" className="text-xs text-danger md:col-span-3">
+            {orgsQ.error.message}
+          </p>
+        )}
       </div>
-    </div>
+      <FormActions
+        submitLabel={t("users.createBtn")}
+        pendingLabel={t("users.creating")}
+        pending={create.isPending}
+        onCancel={() => leave(onCancel)}
+        curl={() => [{ method: "POST", path: "/admin/api/users", body: body() }]}
+        error={create.isError ? (create.error instanceof ApiError ? create.error.message : String(create.error)) : null}
+      />
+    </Form>
   );
 }
 
@@ -579,9 +653,11 @@ export function Users() {
           </div>
           <div className="flex items-center gap-2">
             {canLifecycle && (
-              <Button className="px-3 py-1 text-xs" onClick={() => setShowCreate((v) => !v)}>
-                {showCreate ? t("users.closeBtn") : t("users.newUserBtn")}
-              </Button>
+              !showCreate && (
+                <Button size="sm" onClick={() => setShowCreate(true)}>
+                  {t("users.newUserBtn")}
+                </Button>
+              )
             )}
             <div className="w-56">
               <Input
@@ -602,6 +678,7 @@ export function Users() {
         />
         {showCreate && (
           <CreateUser
+            onCancel={() => setShowCreate(false)}
             onDone={() => {
               setShowCreate(false);
               qc.invalidateQueries({ queryKey: ["users"] });

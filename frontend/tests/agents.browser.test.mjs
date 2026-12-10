@@ -106,14 +106,17 @@ test("an agent is created with an enabled human owner of its org", { timeout: 30
   const f = await fixture(t);
   await f.open("/users");
   await f.page.getByText("owner: alice", { exact: true }).waitFor();
-  await f.page.getByRole("button", { name: "+ new user", exact: true }).click();
+  await f.page.getByRole("button", { name: "Add user", exact: true }).click();
   await f.page.getByPlaceholder("e.g. alice").fill("new-bot");
-  await f.page.getByLabel("Type").selectOption("service");
+  await f.page.getByRole("button", { name: "Service account", exact: true }).click();
   await f.page.getByLabel("This service user is an agent").check();
   const create = f.page.getByRole("button", { name: "Create user", exact: true });
-  // No owner yet: nothing to submit.
-  assert.ok(await create.isDisabled());
+  // No owner yet: submitting reveals the error and sends nothing.
+  await create.click();
   const owner = f.page.getByLabel("Owner (answers for the agent)");
+  await f.page.getByText("Required.", { exact: true }).waitFor();
+  assert.equal(await owner.getAttribute("aria-invalid"), "true");
+  assert.equal(f.state.bodies.filter(b => b.method === "POST").length, 0);
   // Humans of acme that are enabled: not bob (other org), gone (disabled),
   // robot or the agents (service users).
   const options = (await owner.locator("option").allTextContents()).slice(1);

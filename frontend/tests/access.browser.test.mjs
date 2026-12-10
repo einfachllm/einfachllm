@@ -243,11 +243,16 @@ test("read-only key views hide mutations and correctly mark expiry in list and d
 test("organization without teams accepts a user and is available for the first team", { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   await f.open("/users");
-  await f.page.getByRole("button", { name: "+ new user", exact: true }).click();
+  await f.page.getByRole("button", { name: "Add user", exact: true }).click();
   await f.page.getByRole("combobox", { name: "Organization", exact: true }).selectOption("empty-org");
-  await f.page.getByRole("textbox", { name: "User id", exact: true }).fill("new-person");
-  assert.equal(await f.page.getByRole("button", { name: "Create user", exact: true }).isDisabled(), true);
-  await f.page.getByRole("textbox", { name: "Email (humans)", exact: true }).fill("new@example.test");
+  await f.page.getByRole("textbox", { name: "User ID", exact: true }).fill("new-person");
+  // No email for a person: submitting reveals it and writes nothing.
+  await f.page.getByRole("button", { name: "Create user", exact: true }).click();
+  await f.page.getByText("A person needs an email to sign in.", { exact: true }).waitFor();
+  assert.equal(f.state.writes.length, 0);
+  await f.page.getByRole("textbox", { name: "Email", exact: true }).fill("new@example.test");
+  // The ID was typed, so the email no longer overwrites it.
+  assert.equal(await f.page.getByRole("textbox", { name: "User ID", exact: true }).inputValue(), "new-person");
   await screenshot(f.page, "user-empty-org");
   await f.page.getByRole("button", { name: "Create user", exact: true }).click();
   await f.page.getByRole("cell", { name: "new-person", exact: true }).waitFor();
