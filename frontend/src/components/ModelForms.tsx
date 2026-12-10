@@ -333,7 +333,7 @@ export function CatalogEntryForm({
             <>
               <Field label={t("modelForms.providerId")} required error={errors.provider}>
                 {providerIds.length > 0 ? (
-                  <Select value={provider} onChange={(e) => setProvider(e.target.value)}>
+                  <Select value={provider} onChange={(e) => { setProvider(e.target.value); setDiscoverFilter(""); }}>
                     {providerIds.map((p) => (
                       <option key={p} value={p}>
                         {p}
@@ -343,7 +343,7 @@ export function CatalogEntryForm({
                 ) : (
                   <Input
                     value={provider}
-                    onChange={(e) => setProvider(e.target.value)}
+                    onChange={(e) => { setProvider(e.target.value); setDiscoverFilter(""); }}
                     placeholder={t("modelForms.providerPlaceholder")}
                   />
                 )}
@@ -392,7 +392,7 @@ export function CatalogEntryForm({
                 discovered.data?.status === "ok" &&
                 discovered.data.models.length > 0 && (
                   <div className="space-y-2 rounded-md border border-line-soft bg-slate-50 p-3 md:col-span-3">
-                    {discovered.data.models.length > 12 && (
+                    {(discovered.data.models.length > 12 || discoverFilter.length > 0) && (
                       <div className="max-w-xs">
                         <Input
                           value={discoverFilter}

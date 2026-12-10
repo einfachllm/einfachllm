@@ -592,17 +592,24 @@ function DeploymentForm({
   }));
   const leave = useUnsavedGuard(isDirty(initial, { provider, serverId, gpus, memory, engine, notes }));
   const server = servers.find((s) => s.id === serverId);
+  const maxMemory = gpus.length * (server?.gpu_memory_gb ?? 0);
+  const memoryTrimmed = memory.trim();
+  const memoryValue = memoryTrimmed === "" ? null : Number(memoryTrimmed);
   const errors = {
     provider: !provider ? t("form.fieldRequired") : null,
     gpus: gpus.length === 0 ? t("form.fieldRequired") : null,
+    memory:
+      memoryValue !== null && (!Number.isInteger(memoryValue) || memoryValue < 0 || memoryValue > maxMemory)
+        ? t("form.errPositiveRange", { min: 0, max: maxMemory })
+        : null,
   };
-  const valid = !errors.provider && !errors.gpus;
+  const valid = !errors.provider && !errors.gpus && !errors.memory;
   const save = useMutation({
     mutationFn: () =>
       api.putHardwareDeployment(provider, {
         server_id: serverId,
         gpus,
-        memory_gb: memory === "" ? null : Number(memory),
+        memory_gb: memoryValue,
         engine: engine || null,
         notes: notes || null,
       }),
@@ -686,11 +693,11 @@ function DeploymentForm({
           </div>
           {revealed && errors.gpus && <p className="text-xs text-danger">{errors.gpus}</p>}
         </fieldset>
-        <Field label={t("hardware.f.memory")}>
+        <Field label={t("hardware.f.memory")} error={errors.memory}>
           <Input
             type="number"
             min={0}
-            max={gpus.length * (server?.gpu_memory_gb ?? 0)}
+            max={maxMemory}
             unit={t("unit.gb")}
             value={memory}
             onChange={(e) => setMemory(e.target.value)}

@@ -192,6 +192,7 @@ export function Setup() {
       await qc.invalidateQueries({ queryKey: ["config-items"] });
       setProviderChoice(id);
       setModelChoice("");
+      setDiscoverFilter("");
       setSavedProvider("");
       setStep(1);
     },
@@ -458,7 +459,7 @@ export function Setup() {
               <Select
                 value={selectedProvider}
                 disabled={locked || busy || !!savedProvider || !!savedModel || providers.isError}
-                onChange={e => { setProviderChoice(e.target.value); setModelChoice(""); realTest.reset(); }}
+                onChange={e => { setProviderChoice(e.target.value); setModelChoice(""); setDiscoverFilter(""); realTest.reset(); }}
               >
                 <option value="">{t("common.select")}</option>
                 {(providers.data?.providers ?? []).map(p => <option key={p.id} value={p.id}>{p.id}</option>)}
@@ -619,7 +620,7 @@ export function Setup() {
               </div>
               {discovery.data?.status === "ok" && discovery.data.models.length > 0 && !savedModel && (
                 <div className="space-y-2 rounded-md border border-line-soft bg-white p-3">
-                  {discovery.data.models.length > 12 && (
+                  {(discovery.data.models.length > 12 || discoverFilter.length > 0) && (
                     <div className="max-w-xs">
                       <Input
                         value={discoverFilter}
@@ -699,11 +700,19 @@ export function Setup() {
               {needsUnpricedConsent && (
                 <div data-invalid={modelErrors.unpriced ? "" : undefined}>
                   <label className="flex items-start gap-2.5 rounded-md border border-amber-500/40 bg-amber-100 p-3 text-sm text-amber-700">
-                    <input type="checkbox" className="mt-0.5 accent-accent" checked={unpricedAccepted} disabled={busy || !!savedModel} onChange={e => setUnpricedAccepted(e.target.checked)} />
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 accent-accent"
+                      checked={unpricedAccepted}
+                      disabled={busy || !!savedModel}
+                      aria-invalid={modelRevealed && !!modelErrors.unpriced ? true : undefined}
+                      aria-describedby={modelRevealed && modelErrors.unpriced ? "setup-unpriced-error" : undefined}
+                      onChange={e => setUnpricedAccepted(e.target.checked)}
+                    />
                     <span>{t("guided.unpriced")}</span>
                   </label>
                   {modelRevealed && modelErrors.unpriced && (
-                    <p className="mt-1 text-xs text-danger">{modelErrors.unpriced}</p>
+                    <p id="setup-unpriced-error" className="mt-1 text-xs text-danger">{modelErrors.unpriced}</p>
                   )}
                 </div>
               )}

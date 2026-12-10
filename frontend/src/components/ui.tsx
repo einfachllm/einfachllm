@@ -786,12 +786,10 @@ export function FormSection({
             ▾
           </span>
         </button>
-        {open && (
-          <div className="space-y-3 px-4 pb-4">
-            {description && <p className="text-xs text-ink-60">{description}</p>}
-            {children}
-          </div>
-        )}
+        <div hidden={!open} className="space-y-3 px-4 pb-4">
+          {description && <p className="text-xs text-ink-60">{description}</p>}
+          {children}
+        </div>
       </section>
     );
   }
