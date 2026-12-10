@@ -4,6 +4,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { metadataSpecs, secretVar, toCurl } from "../src/lib/curl.ts";
 
 // Records each call's method, path and parsed body; exits 22 (curl's HTTP
@@ -38,7 +41,8 @@ function parts(line) {
 }
 
 function run(command, env = {}) {
-  const log = execFileSync("mktemp", { encoding: "utf8" }).trim();
+  const dir = mkdtempSync(join(tmpdir(), "curl-test-"));
+  const log = join(dir, "calls.log");
   let status = 0;
   try {
     execFileSync("bash", ["-c", `${FAKE_CURL}\n${command}`], {
@@ -48,8 +52,13 @@ function run(command, env = {}) {
   } catch (error) {
     status = error.status;
   }
-  const calls = execFileSync("cat", [log], { encoding: "utf8" }).trim().split("\n").filter(Boolean);
-  execFileSync("rm", ["-f", log]);
+  let calls = [];
+  try {
+    calls = readFileSync(log, "utf8").trim().split("\n").filter(Boolean);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  rmSync(dir, { recursive: true, force: true });
   return { status, calls };
 }
 
