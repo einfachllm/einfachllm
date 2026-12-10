@@ -223,7 +223,7 @@ function CreateKeyForm({
     <Form
       valid={valid}
       onSubmit={() => create.mutate()}
-      className="overflow-hidden rounded-md border border-line bg-white"
+      className="max-w-4xl overflow-hidden rounded-md border border-line bg-white"
       ariaLabel={t("keys.createTitle")}
     >
       <FormHeader

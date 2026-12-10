@@ -5,7 +5,8 @@ import { api, type CreatedKey } from "../api";
 import { secretStorage } from "../lib/secretStorage";
 import { ConfigWriteNotice } from "../components/ConfigWriteNotice";
 import { QueryStatus } from "../components/QueryStatus";
-import { Button, Card, CopyButton, Field, Input, Select, Tag } from "../components/ui";
+import { Button, Card, CopyButton, Field, Input, Select, Tag, ToggleChip } from "../components/ui";
+import { Form, RevealOnSubmit } from "../components/form";
 import { useT, type MessageKey } from "../lib/i18n";
 import { dismissSetup } from "../lib/prefs";
 import { OPENABLE_REGIONS, effectiveRegions, normalizeRegion, regionLabelKey, regionOpen } from "../lib/regions";
@@ -73,6 +74,8 @@ export function Setup() {
   const model = existingModels.find(m => m.name === selectedModel);
   const [modelName, setModelName] = useState("");
   const [upstream, setUpstream] = useState("");
+  const [discoverFilter, setDiscoverFilter] = useState("");
+  const [modelRevealed, setModelRevealed] = useState(false);
   const [inputPrice, setInputPrice] = useState("");
   const [outputPrice, setOutputPrice] = useState("");
   const [priceValid, setPriceValid] = useState({ input: true, output: true });
@@ -135,6 +138,32 @@ export function Setup() {
   try { const url = new URL(baseUrl); validUrl = ["http:", "https:"].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash; } catch { /* field validation */ }
   const validReference = !keyReference.trim() || /^\$\{[^\s{}]+\}$/.test(keyReference.trim());
   const needsUnpricedConsent = provider?.region !== "local" && !subscription && (inputPrice === "" || outputPrice === "");
+  const providerErrors = {
+    region: !region ? t("form.fieldRequired") : null,
+    id: !providerId.trim() ? t("form.fieldRequired") : !identifier.test(providerId.trim()) ? t("form.errIdentifier") : null,
+    url: !baseUrl.trim() ? t("form.fieldRequired") : !validUrl ? t("form.errHttpUrl") : null,
+    ref: !useLocalSecret && !validReference ? t("form.errSecretRef") : null,
+  };
+  const providerFormValid = Object.values(providerErrors).every(e => e === null);
+  const modelErrors = {
+    upstream: !upstream.trim() ? t("form.fieldRequired") : null,
+    name: !modelName.trim() ? t("form.fieldRequired") : !identifier.test(modelName.trim()) ? t("form.errIdentifier") : null,
+    inputPrice: !priceValid.input ? t("form.errNonNegative") : null,
+    outputPrice: !priceValid.output ? t("form.errNonNegative") : null,
+    unpriced: needsUnpricedConsent && !unpricedAccepted ? t("form.errUnpricedConsent") : null,
+  };
+  const modelFormValid = Object.values(modelErrors).every(e => e === null);
+  const mintErrors = {
+    team: !options.data?.teams.some(tm => tm.id === teamId) ? t("form.fieldRequired") : null,
+    owner: !owners.data?.users.some(u => u.id === ownerId) ? t("form.fieldRequired") : null,
+    keyName: !keyName.trim() ? t("form.fieldRequired") : null,
+  };
+  const mintFormValid = Object.values(mintErrors).every(e => e === null);
+  const workspaceIdError = !workspaceId.trim()
+    ? t("form.fieldRequired")
+    : !identifier.test(workspaceId.trim())
+      ? t("form.errIdentifier")
+      : null;
 
   const saveProvider = useMutation({
     gcTime: 0,
@@ -437,7 +466,12 @@ export function Setup() {
             </Field>
           )}
           {(!!savedProvider || selectedProvider === "__new" || (!selectedProvider && writableProvider)) && (
-            <div className="space-y-4 rounded-md border border-line-soft bg-slate-50 p-4">
+            <Form
+              valid={!!savedProvider || providerFormValid}
+              onSubmit={() => saveProvider.mutate()}
+              className="space-y-4 rounded-md border border-line-soft bg-slate-50 p-4"
+              ariaLabel={t("guided.addProvider")}
+            >
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label={t("guided.preset")}>
                   <Select
@@ -458,7 +492,7 @@ export function Setup() {
                     <option value="custom">{t("guided.custom")}</option>
                   </Select>
                 </Field>
-                <Field label={t("guided.region")}>
+                <Field label={t("guided.region")} required error={providerErrors.region}>
                   <Select value={region} disabled={busy || !!savedProvider} onChange={e => setRegion(e.target.value)}>
                     <option value="">{t("common.select")}</option>
                     {OPENABLE_REGIONS.map(r => <option key={r} value={r}>{t(regionLabelKey(r))}</option>)}
@@ -466,10 +500,10 @@ export function Setup() {
                 </Field>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label={t("guided.providerId")}>
+                <Field label={t("guided.providerId")} required error={providerErrors.id}>
                   <Input value={providerId} maxLength={64} disabled={busy || !!savedProvider} onChange={e => setProviderId(e.target.value)} />
                 </Field>
-                <Field label={t("guided.providerUrl")}>
+                <Field label={t("guided.providerUrl")} required error={providerErrors.url}>
                   <Input value={baseUrl} maxLength={2048} disabled={busy || !!savedProvider} onChange={e => setBaseUrl(e.target.value)} />
                 </Field>
               </div>
@@ -483,19 +517,16 @@ export function Setup() {
                 </Field>
               )}
               {useLocalSecret ? (
-                <div className="space-y-1.5">
-                  <Field label={t("guided.providerKey")}>
-                    <Input type="password" autoComplete="new-password" value={providerKey} maxLength={8192} disabled={busy || !!savedProvider} onChange={e => setProviderKey(e.target.value)} />
-                  </Field>
-                  <p className="text-xs text-ink-60">{storage === "encrypted" ? t("guided.secretNoticeEncrypted") : t("guided.secretNotice")}</p>
-                </div>
+                <Field
+                  label={t("guided.providerKey")}
+                  hint={storage === "encrypted" ? t("guided.secretNoticeEncrypted") : t("guided.secretNotice")}
+                >
+                  <Input type="password" autoComplete="new-password" value={providerKey} maxLength={8192} disabled={busy || !!savedProvider} onChange={e => setProviderKey(e.target.value)} />
+                </Field>
               ) : (
-                <div className="space-y-1.5">
-                  <Field label={t("guided.reference")}>
-                    <Input value={keyReference} maxLength={256} placeholder="${PROVIDER_API_KEY}" disabled={busy || !!savedProvider} onChange={e => setKeyReference(e.target.value)} />
-                  </Field>
-                  <p className="text-xs text-ink-60">{t("guided.referenceHint")}</p>
-                </div>
+                <Field label={t("guided.reference")} error={providerErrors.ref} hint={t("guided.referenceHint")}>
+                  <Input value={keyReference} maxLength={256} placeholder="${PROVIDER_API_KEY}" disabled={busy || !!savedProvider} onChange={e => setKeyReference(e.target.value)} />
+                </Field>
               )}
               {!!region && defaultsKnown && !defaultRegions.includes(region) && (
                 <p className="rounded-md border border-amber-500/40 bg-amber-100 px-3 py-2 text-xs text-amber-700">
@@ -504,15 +535,12 @@ export function Setup() {
               )}
               {!!savedProvider && <p role="status" className="text-sm text-ink-70">{t("guided.savedReload")}</p>}
               <div className="pt-1">
-                <Button
-                  disabled={busy || locked || !writableProvider || (!savedProvider && (!identifier.test(providerId.trim()) || !validUrl || !region || (!useLocalSecret && !validReference)))}
-                  onClick={() => saveProvider.mutate()}
-                >
+                <Button type="submit" disabled={busy || locked || !writableProvider}>
                   {savedProvider ? t("guided.retryReload") : t("guided.saveProvider")}
                 </Button>
               </div>
               {saveProvider.isError && <p role="alert" className="text-sm text-danger">{saveProvider.error.message}</p>}
-            </div>
+            </Form>
           )}
           {!writableProvider && !provider && !providers.isFetching && <p className="text-sm text-ink-70">{t("guided.readOnly")}</p>}
         </Card>
@@ -573,23 +601,60 @@ export function Setup() {
             </Select>
           </Field>
           {(!!savedModel || selectedModel === "__new" || (!selectedModel && writableModel)) && (
-            <div className="space-y-4 rounded-md border border-line-soft bg-slate-50 p-4">
+            <Form
+              valid={!!savedModel || modelFormValid}
+              onSubmit={() => saveModel.mutate()}
+              className="space-y-4 rounded-md border border-line-soft bg-slate-50 p-4"
+              ariaLabel={t("guided.addModel")}
+            >
+              <RevealOnSubmit onReveal={() => setModelRevealed(true)} />
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label={t("guided.upstream")}>
-                  <Input list="setup-discovered-models" value={upstream} maxLength={256} disabled={busy || !!savedModel} onChange={e => setUpstream(e.target.value)} />
+                <Field label={t("guided.upstream")} required error={modelErrors.upstream}>
+                  <Input value={upstream} maxLength={256} disabled={busy || !!savedModel} onChange={e => setUpstream(e.target.value)} />
                 </Field>
-                <Field label={t("guided.modelName")}>
+                <Field label={t("guided.modelName")} required error={modelErrors.name}>
                   <Input value={modelName} maxLength={64} disabled={busy || !!savedModel} onChange={e => setModelName(e.target.value)} />
                 </Field>
               </div>
-              <datalist id="setup-discovered-models">
-                {(discovery.data?.models ?? []).map(name => <option key={name} value={name} />)}
-              </datalist>
+              {discovery.data?.status === "ok" && discovery.data.models.length > 0 && !savedModel && (
+                <div className="space-y-2 rounded-md border border-line-soft bg-white p-3">
+                  {discovery.data.models.length > 12 && (
+                    <div className="max-w-xs">
+                      <Input
+                        value={discoverFilter}
+                        onChange={e => setDiscoverFilter(e.target.value)}
+                        placeholder={t("modelForms.discoverFilter")}
+                        aria-label={t("modelForms.discoverFilter")}
+                      />
+                    </div>
+                  )}
+                  <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
+                    {discovery.data.models
+                      .filter(m => !discoverFilter.trim() || m.toLowerCase().includes(discoverFilter.trim().toLowerCase()))
+                      .map(name => (
+                        <ToggleChip
+                          key={name}
+                          pressed={upstream === name}
+                          disabled={busy}
+                          onToggle={() => {
+                            setUpstream(name);
+                            if (!modelName.trim()) {
+                              const suggested = name.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^[^a-zA-Z0-9]+/, "").slice(0, 64);
+                              if (suggested) setModelName(suggested);
+                            }
+                          }}
+                        >
+                          <span className="font-mono">{name}</span>
+                        </ToggleChip>
+                      ))}
+                  </div>
+                </div>
+              )}
 
               <label className="flex items-start gap-2.5 rounded-md border border-line-soft bg-white p-3 text-sm">
                 <input
                   type="checkbox"
-                  className="mt-0.5"
+                  className="mt-0.5 accent-accent"
                   checked={subscription}
                   disabled={busy || !!savedModel}
                   onChange={e => setSubscription(e.target.checked)}
@@ -600,14 +665,13 @@ export function Setup() {
                 </span>
               </label>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label={t("guided.inputPrice")}>
+              <div className={"grid gap-3 sm:grid-cols-2 transition-opacity " + (subscription ? "opacity-55" : "")}>
+                <Field label={t("guided.inputPrice")} error={modelErrors.inputPrice}>
                   <Input
                     type="number"
                     min={0}
                     step="any"
                     value={inputPrice}
-                    aria-invalid={!priceValid.input}
                     disabled={busy || !!savedModel}
                     onChange={e => {
                       setInputPrice(e.target.value);
@@ -615,13 +679,12 @@ export function Setup() {
                     }}
                   />
                 </Field>
-                <Field label={t("guided.outputPrice")}>
+                <Field label={t("guided.outputPrice")} error={modelErrors.outputPrice}>
                   <Input
                     type="number"
                     min={0}
                     step="any"
                     value={outputPrice}
-                    aria-invalid={!priceValid.output}
                     disabled={busy || !!savedModel}
                     onChange={e => {
                       setOutputPrice(e.target.value);
@@ -631,22 +694,24 @@ export function Setup() {
                 </Field>
               </div>
               {needsUnpricedConsent && (
-                <label className="flex items-start gap-2.5 rounded-md border border-amber-500/40 bg-amber-100 p-3 text-sm text-amber-700">
-                  <input type="checkbox" className="mt-0.5" checked={unpricedAccepted} disabled={busy || !!savedModel} onChange={e => setUnpricedAccepted(e.target.checked)} />
-                  <span>{t("guided.unpriced")}</span>
-                </label>
+                <div data-invalid={modelErrors.unpriced ? "" : undefined}>
+                  <label className="flex items-start gap-2.5 rounded-md border border-amber-500/40 bg-amber-100 p-3 text-sm text-amber-700">
+                    <input type="checkbox" className="mt-0.5 accent-accent" checked={unpricedAccepted} disabled={busy || !!savedModel} onChange={e => setUnpricedAccepted(e.target.checked)} />
+                    <span>{t("guided.unpriced")}</span>
+                  </label>
+                  {modelRevealed && modelErrors.unpriced && (
+                    <p className="mt-1 text-xs text-danger">{modelErrors.unpriced}</p>
+                  )}
+                </div>
               )}
               {!!savedModel && <p role="status" className="text-sm text-ink-70">{t("guided.savedReload")}</p>}
               <div className="pt-1">
-                <Button
-                  disabled={busy || locked || !writableModel || (!savedModel && (!identifier.test(modelName.trim()) || !upstream.trim() || !priceValid.input || !priceValid.output || (needsUnpricedConsent && !unpricedAccepted)))}
-                  onClick={() => saveModel.mutate()}
-                >
+                <Button type="submit" disabled={busy || locked || !writableModel}>
                   {savedModel ? t("guided.retryReload") : t("guided.saveModel")}
                 </Button>
               </div>
               {saveModel.isError && <p role="alert" className="text-sm text-danger">{saveModel.error.message}</p>}
-            </div>
+            </Form>
           )}
           {!writableModel && !model && <p className="text-sm text-ink-70">{t("guided.readOnly")}</p>}
         </Card>
@@ -664,6 +729,7 @@ export function Setup() {
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
+                className="accent-accent"
                 checked={useExistingKey}
                 onChange={e => { setUseExistingKey(e.target.checked); setExistingKey(""); realTest.reset(); }}
               />
@@ -681,21 +747,26 @@ export function Setup() {
               {canTenancyRead && <QueryStatus query={teamsQuery} quiet />}
               {canTenancyRead && <QueryStatus query={orgsQuery} quiet />}
               {!!options.data?.teams.length && (
-                <div className="space-y-4 rounded-md border border-line-soft bg-slate-50 p-4">
+                <Form
+                  valid={mintFormValid}
+                  onSubmit={() => mintKey.mutate()}
+                  className="space-y-4 rounded-md border border-line-soft bg-slate-50 p-4"
+                  ariaLabel={t("guided.mintKey")}
+                >
                   <div className="grid gap-3 sm:grid-cols-3">
-                    <Field label={t("common.team")}>
+                    <Field label={t("common.team")} required error={mintErrors.team}>
                       <Select value={teamId} disabled={locked || busy || options.isError} onChange={e => { setTeamChoice(e.target.value); setOwnerChoice(""); }}>
                         <option value="">{t("common.select")}</option>
                         {options.data.teams.map(tm => <option key={tm.id} value={tm.id}>{tm.name}</option>)}
                       </Select>
                     </Field>
-                    <Field label={t("guided.keyOwner")}>
+                    <Field label={t("guided.keyOwner")} required error={mintErrors.owner}>
                       <Select value={ownerId} disabled={locked || busy || owners.isError || owners.isFetching} onChange={e => setOwnerChoice(e.target.value)}>
                         <option value="">{t("common.select")}</option>
                         {(owners.data?.users ?? []).map(u => <option key={u.id} value={u.id}>{u.id}</option>)}
                       </Select>
                     </Field>
-                    <Field label={t("guided.keyName")}>
+                    <Field label={t("guided.keyName")} required error={mintErrors.keyName}>
                       <Input value={keyName} maxLength={128} disabled={locked || busy} onChange={e => setKeyName(e.target.value)} />
                     </Field>
                   </div>
@@ -716,7 +787,7 @@ export function Setup() {
                         <label className="flex items-start gap-2 pt-0.5 text-sm font-medium text-slate-900">
                           <input
                             type="checkbox"
-                            className="mt-0.5"
+                            className="mt-0.5 accent-accent"
                             checked={openRegion}
                             disabled={locked || busy}
                             onChange={e => setOpenRegion(e.target.checked)}
@@ -730,20 +801,25 @@ export function Setup() {
                   {!created && (
                     <div>
                       <Button
-                        disabled={busy || !canKeys || options.isError || owners.isError || owners.isFetching || needsKnownDefaultsForMint || waitingForOrg || !options.data.teams.some(tm => tm.id === teamId) || !owners.data?.users.some(u => u.id === ownerId) || !keyName.trim() || !model}
-                        onClick={() => mintKey.mutate()}
+                        type="submit"
+                        disabled={busy || !canKeys || options.isError || owners.isError || owners.isFetching || needsKnownDefaultsForMint || waitingForOrg || !model}
                       >
                         {t("guided.mintKey")}
                       </Button>
                     </div>
                   )}
-                </div>
+                </Form>
               )}
               {!!teamId && owners.isError && <QueryStatus query={owners} />}
               {canKeys && !options.isFetching && !options.isError && (options.data?.teams.length === 0 || (workspaceStarted && !workspaceProgress.user)) && (
                 <div className="space-y-3 rounded-md border border-line-soft bg-slate-50 p-4">
                   {canWorkspace ? (
-                    <>
+                    <Form
+                      valid={workspaceIdError === null}
+                      onSubmit={() => createWorkspace.mutate()}
+                      className="space-y-3"
+                      ariaLabel={t("guided.createWorkspace")}
+                    >
                       <p className="text-sm text-ink-70">{t("guided.workspaceHint")}</p>
                       <div className="grid gap-3 sm:grid-cols-3">
                         <Field label={t("guided.workspaceType")}>
@@ -752,7 +828,7 @@ export function Setup() {
                             <option value="team">{t("guided.team")}</option>
                           </Select>
                         </Field>
-                        <Field label={t("guided.workspaceId")}>
+                        <Field label={t("guided.workspaceId")} required error={workspaceIdError}>
                           <Input value={workspaceId} maxLength={60} disabled={busy || workspaceStarted} onChange={e => setWorkspaceId(e.target.value)} />
                         </Field>
                         <Field label={t("guided.workspaceName")}>
@@ -763,7 +839,7 @@ export function Setup() {
                         <label className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-100 p-3 text-sm text-slate-900">
                           <input
                             type="checkbox"
-                            className="mt-0.5"
+                            className="mt-0.5 accent-accent"
                             checked={workspaceOpenRegion}
                             disabled={busy || workspaceStarted}
                             onChange={e => setWorkspaceOpenRegion(e.target.checked)}
@@ -772,12 +848,12 @@ export function Setup() {
                         </label>
                       )}
                       <div>
-                        <Button disabled={busy || !defaultsKnown || !identifier.test(workspaceId.trim())} onClick={() => createWorkspace.mutate()}>
+                        <Button type="submit" disabled={busy || !defaultsKnown}>
                           {t("guided.createWorkspace")}
                         </Button>
                       </div>
                       {createWorkspace.isError && <p role="alert" className="text-sm text-danger">{createWorkspace.error.message}</p>}
-                    </>
+                    </Form>
                   ) : (
                     <p className="text-sm text-ink-70">{t("guided.noWorkspace")}</p>
                   )}

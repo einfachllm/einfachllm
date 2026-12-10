@@ -401,7 +401,7 @@ function CreateUser({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
     <Form
       valid={valid}
       onSubmit={() => create.mutate()}
-      className="mb-4 overflow-hidden rounded-md border border-line bg-white"
+      className="mb-4 max-w-4xl overflow-hidden rounded-md border border-line bg-white"
       ariaLabel={t("users.createTitle")}
     >
       <FormHeader title={t("users.createTitle")} onClose={() => leave(onCancel)} pending={create.isPending} />
@@ -522,7 +522,7 @@ function CreateUser({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
         {type === "service" && (
           <div className="grid gap-3 md:col-span-3 md:grid-cols-3">
             <label className="flex items-center gap-2 self-end py-1.5 text-sm md:col-span-3">
-              <input type="checkbox" checked={agent} onChange={(e) => setAgent(e.target.checked)} />
+              <input type="checkbox" className="accent-accent" checked={agent} onChange={(e) => setAgent(e.target.checked)} />
               {t("users.agentCheckbox")}
             </label>
             {agent && (

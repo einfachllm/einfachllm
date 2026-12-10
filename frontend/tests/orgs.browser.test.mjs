@@ -231,7 +231,9 @@ test("organization create validates the id and budget then posts", { timeout: 30
   const idField = f.page.getByRole("textbox", { name: "Organization id", exact: true });
   const create = f.page.getByRole("button", { name: "Create organization", exact: true });
   await idField.fill("Bad ID");
-  assert.equal(await create.isDisabled(), true, "an id with a space and uppercase must not submit");
+  await create.click();
+  assert.equal(await idField.getAttribute("aria-invalid"), "true", "an id with a space and uppercase reveals an inline error");
+  assert.equal(f.state.writes.length, 0, "an id with a space and uppercase must not submit");
   await idField.fill("new-org");
   await f.page.getByRole("textbox", { name: "Display name", exact: true }).fill("New Org");
   // An own region list starts from the default and replaces it.

@@ -124,8 +124,26 @@ const fieldCls =
   "hover:border-line-strong focus:border-accent disabled:bg-slate-50 disabled:text-ink-65 " +
   "aria-[invalid=true]:border-danger ";
 
-export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input className={fieldCls + className} {...props} />;
+export function Input({
+  className = "",
+  unit,
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & {
+  /** Short unit suffix displayed inside the right edge (e.g. "€/1M"). */
+  unit?: string;
+}) {
+  if (!unit) return <input className={fieldCls + className} {...props} />;
+  return (
+    <div className="relative flex items-center">
+      <input className={fieldCls + "pr-14 " + className} {...props} />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute right-2.5 select-none font-mono text-[11px] text-ink-60"
+      >
+        {unit}
+      </span>
+    </div>
+  );
 }
 
 export function Textarea({
@@ -627,6 +645,47 @@ export function Field({
   );
 }
 
+/** Theme-consistent checkbox with an optional description underneath.
+ * The hint sits outside `<label>` and is linked via `aria-describedby`, so the
+ * control's accessible name stays the label alone. */
+export function Checkbox({
+  label,
+  checked,
+  onChange,
+  hint,
+  disabled,
+  className = "",
+}: {
+  label: ReactNode;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  hint?: ReactNode;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const id = useId();
+  return (
+    <div className={"text-sm " + className}>
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          className="accent-accent"
+          checked={checked}
+          disabled={disabled}
+          aria-describedby={hint ? `${id}-hint` : undefined}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        <span>{label}</span>
+      </label>
+      {hint && (
+        <p id={`${id}-hint`} className="ml-5 text-xs text-ink-60">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Section heading inside a long form, with a Required / Optional badge. */
 export function FormSection({
   title,
@@ -635,6 +694,8 @@ export function FormSection({
   children,
   collapsible = false,
   defaultOpen = true,
+  open,
+  onOpenChange,
   summary,
 }: {
   title: string;
@@ -644,6 +705,9 @@ export function FormSection({
   /** Optional sections fold away so a form shows only what it needs. */
   collapsible?: boolean;
   defaultOpen?: boolean;
+  /** Controlled open state — use when `onInvalid` must open a folded section. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   /** One line shown on the folded header (e.g. "2 policies set"). */
   summary?: ReactNode;
 }) {
@@ -663,6 +727,32 @@ export function FormSection({
         {head}
         {description && <p className="text-xs text-ink-60">{description}</p>}
         {children}
+      </section>
+    );
+  }
+  if (open !== undefined) {
+    return (
+      <section className="border-b border-line-soft last:border-b-0">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => onOpenChange?.(!open)}
+          className="flex w-full cursor-pointer items-center justify-between gap-3 p-4 text-left hover:bg-hover-soft"
+        >
+          {head}
+          <span
+            aria-hidden="true"
+            className={"text-xs text-ink-60 transition-transform " + (open ? "rotate-180" : "")}
+          >
+            ▾
+          </span>
+        </button>
+        {open && (
+          <div className="space-y-3 px-4 pb-4">
+            {description && <p className="text-xs text-ink-60">{description}</p>}
+            {children}
+          </div>
+        )}
       </section>
     );
   }

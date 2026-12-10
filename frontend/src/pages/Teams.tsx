@@ -487,6 +487,7 @@ function CreateTeam({
   const [useCase, setUseCase] = useState<UseCaseFields>(EMPTY_USE_CASE);
   const [ssoGroups, setSsoGroups] = useState<SsoGroupFields[]>([]);
   const [revealed, setRevealed] = useState(false);
+  const [limitsOpen, setLimitsOpen] = useState(false);
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
   const symbol = currencySymbol(meta.data?.currency ?? "EUR");
   const effectiveOrg = org === NEW_ORG ? newOrg.trim() : org || orgs[0] || "";
@@ -545,8 +546,11 @@ function CreateTeam({
   return (
     <Form
       valid={valid}
+      onInvalid={() => {
+        if (errors.models) setLimitsOpen(true);
+      }}
       onSubmit={() => create.mutate()}
-      className="mb-4 overflow-hidden rounded-md border border-line bg-white"
+      className="mb-4 max-w-4xl overflow-hidden rounded-md border border-line bg-white"
       ariaLabel={t("teams.createTitle")}
     >
       <FormHeader title={t("teams.createTitle")} onClose={() => leave(onCancel)} pending={create.isPending} />
@@ -603,8 +607,8 @@ function CreateTeam({
         title={t("teams.section.limitsAndModels")}
         optional
         collapsible
-        // Opens itself when a submit finds the model scope incomplete.
-        defaultOpen={revealed && errors.models}
+        open={limitsOpen}
+        onOpenChange={setLimitsOpen}
         description={t("teams.limitsIntro")}
         summary={[
           policiesSet > 0 ? tn("teams.summaryPolicies", policiesSet) : t("teams.summaryNoPolicies"),
@@ -660,36 +664,38 @@ function CreateTeam({
  *  in this table but settable only through the API until now. */
 export function EditUseCase({ team, onDone }: { team: Team; onDone: () => void }) {
   const t = useT();
-  const [fields, setFields] = useState<UseCaseFields>(() => toFields(team));
+  const [initial] = useState<UseCaseFields>(() => toFields(team));
+  const [fields, setFields] = useState<UseCaseFields>(initial);
   const [error, setError] = useState<string | null>(null);
+  const leave = useUnsavedGuard(JSON.stringify(fields) !== JSON.stringify(initial));
   const save = useMutation({
     mutationFn: () => api.patchTeam(team.id, useCasePatchBody(fields)),
     onSuccess: onDone,
     onError: (e) => setError(e instanceof ApiError ? e.message : String(e)),
   });
   return (
-    <div className="grid gap-3 rounded border border-slate-200 bg-slate-50 p-3 md:grid-cols-4">
-      <p className="md:col-span-4 text-xs text-slate-500">
-        {t("teams.editUseCaseIntro", { team: team.name })}
-      </p>
-      <UseCaseInputs value={fields} onChange={(patch) => setFields((v) => ({ ...v, ...patch }))} />
-      <div className="md:col-span-4 flex items-center gap-3">
-        <Button
-          size="sm"
-          disabled={save.isPending}
-          onClick={() => {
-            setError(null);
-            save.mutate();
-          }}
-        >
-          {save.isPending ? t("common.loading") : t("teams.saveUseCaseBtn")}
-        </Button>
-        <button className="text-xs text-slate-500 hover:underline" onClick={onDone}>
-          {t("teams.closeBtn")}
-        </button>
-        {error && <span className="text-xs text-danger">{error}</span>}
+    <Form
+      onSubmit={() => {
+        setError(null);
+        save.mutate();
+      }}
+      className="mb-4 max-w-4xl overflow-hidden rounded-md border border-line bg-white"
+      ariaLabel={t("teams.editUseCaseIntro", { team: team.name })}
+    >
+      <FormHeader title={team.name} onClose={() => leave(onDone)} pending={save.isPending} />
+      <div className="space-y-3 p-4">
+        <p className="text-xs text-ink-60">{t("teams.editUseCaseIntro", { team: team.name })}</p>
+        <div className="grid gap-3 md:grid-cols-4">
+          <UseCaseInputs value={fields} onChange={(patch) => setFields((v) => ({ ...v, ...patch }))} />
+        </div>
       </div>
-    </div>
+      <FormActions
+        submitLabel={t("teams.saveUseCaseBtn")}
+        pending={save.isPending}
+        onCancel={() => leave(onDone)}
+        error={error}
+      />
+    </Form>
   );
 }
 
@@ -714,10 +720,12 @@ export function EditLimits({
   const [toolPolicy, setToolPolicy] = useState(team.tool_policy ?? "");
   const toolNoneLabel = useToolPolicyNoneLabel("teams");
   const [error, setError] = useState<string | null>(null);
+  const [revealed, setRevealed] = useState(false);
   // Save is offered only once something differs from the stored team.
   const [initial] = useState(() => JSON.stringify(limitPatchBody(toLimitFields(team))));
   const toolChanged = toolPolicy !== (team.tool_policy ?? "");
   const dirty = toolChanged || JSON.stringify(limitPatchBody(fields)) !== initial;
+  const leave = useUnsavedGuard(dirty);
   const save = useMutation({
     // Two routes, two permissions: the team PATCH carries the limits, the
     // ceiling goes through PUT …/tool-policy, and only when it changed —
@@ -733,45 +741,46 @@ export function EditLimits({
     onError: (e) => setError(e instanceof ApiError ? e.message : String(e)),
   });
   return (
-    <div className="grid gap-3 rounded border border-slate-200 bg-slate-50 p-3 md:grid-cols-4">
-      <p className="md:col-span-4 text-xs text-slate-500">
-        {t("teams.editLimitsIntro", { team: team.name })}
-      </p>
-      <LimitsInputs
-        value={fields}
-        onChange={(patch) => setFields((v) => ({ ...v, ...patch }))}
-        modelNames={modelNames}
-        symbol={symbol}
-        toolPolicy={
-          <ToolPolicyPicker
-            value={toolPolicy}
-            onChange={setToolPolicy}
-            noneLabel={toolNoneLabel}
-            disabled={!canAttachTool}
-            title={canAttachTool ? undefined : t("toolPolicy.ceilingNeedsPermission")}
-          />
-        }
-      />
-      <div className="md:col-span-4 flex items-center gap-3">
-        <Button
-          size="sm"
-          disabled={save.isPending || !dirty || !limitsValid(fields)}
-          onClick={() => {
-            setError(null);
-            save.mutate();
-          }}
-        >
-          {save.isPending ? t("common.loading") : t("teams.saveLimitsBtn")}
-        </Button>
-        <Button variant="secondary" size="sm" onClick={onDone}>
-          {t("teams.cancelBtn")}
-        </Button>
-        {dirty && !save.isPending && (
-          <span className="text-xs text-amber-700">{t("teams.unsaved")}</span>
-        )}
-        {error && <span className="text-xs text-danger">{error}</span>}
+    <Form
+      valid={limitsValid(fields)}
+      onSubmit={() => {
+        if (!dirty) return;
+        setError(null);
+        save.mutate();
+      }}
+      className="mb-4 max-w-4xl overflow-hidden rounded-md border border-line bg-white"
+      ariaLabel={t("teams.editLimitsIntro", { team: team.name })}
+    >
+      <FormHeader title={team.name} onClose={() => leave(onDone)} pending={save.isPending} />
+      <RevealOnSubmit onReveal={() => setRevealed(true)} />
+      <div className="space-y-3 p-4">
+        <p className="text-xs text-ink-60">{t("teams.editLimitsIntro", { team: team.name })}</p>
+        <LimitsInputs
+          value={fields}
+          onChange={(patch) => setFields((v) => ({ ...v, ...patch }))}
+          modelNames={modelNames}
+          symbol={symbol}
+          revealError={revealed}
+          toolPolicy={
+            <ToolPolicyPicker
+              value={toolPolicy}
+              onChange={setToolPolicy}
+              noneLabel={toolNoneLabel}
+              disabled={!canAttachTool}
+              title={canAttachTool ? undefined : t("toolPolicy.ceilingNeedsPermission")}
+            />
+          }
+        />
       </div>
-    </div>
+      <FormActions
+        submitLabel={t("teams.saveLimitsBtn")}
+        pending={save.isPending}
+        pendingLabel={t("common.loading")}
+        onCancel={() => leave(onDone)}
+        status={dirty && !save.isPending ? <span className="text-amber-700">{t("teams.unsaved")}</span> : undefined}
+        error={error}
+      />
+    </Form>
   );
 }
 
@@ -779,38 +788,38 @@ export function EditLimits({
  *  takes effect at the next login / SCIM sync — no reload. */
 export function EditSsoGroups({ team, onDone }: { team: Team; onDone: () => void }) {
   const t = useT();
-  const [groups, setGroups] = useState<SsoGroupFields[]>(() =>
+  const [initial] = useState<SsoGroupFields[]>(() =>
     (team.sso_groups ?? []).map((entry) => ({ group: entry.group, role: entry.role ?? "" })),
   );
+  const [groups, setGroups] = useState<SsoGroupFields[]>(initial);
   const [error, setError] = useState<string | null>(null);
+  const leave = useUnsavedGuard(JSON.stringify(groups) !== JSON.stringify(initial));
   const save = useMutation({
     mutationFn: () => api.patchTeam(team.id, { sso_groups: ssoGroupsBody(groups) }),
     onSuccess: onDone,
     onError: (e) => setError(e instanceof ApiError ? e.message : String(e)),
   });
   return (
-    <div className="grid gap-3 rounded border border-slate-200 bg-slate-50 p-3 md:grid-cols-4">
-      <p className="md:col-span-4 text-xs text-slate-500">
-        {t("teams.editSsoIntro", { team: team.name })}
-      </p>
-      <SsoGroupsInputs value={groups} onChange={setGroups} />
-      <div className="md:col-span-4 flex items-center gap-3">
-        <Button
-          size="sm"
-          disabled={save.isPending}
-          onClick={() => {
-            setError(null);
-            save.mutate();
-          }}
-        >
-          {save.isPending ? t("common.loading") : t("teams.saveSsoBtn")}
-        </Button>
-        <button className="text-xs text-slate-500 hover:underline" onClick={onDone}>
-          {t("teams.closeBtn")}
-        </button>
-        {error && <span className="text-xs text-danger">{error}</span>}
+    <Form
+      onSubmit={() => {
+        setError(null);
+        save.mutate();
+      }}
+      className="mb-4 max-w-4xl overflow-hidden rounded-md border border-line bg-white"
+      ariaLabel={t("teams.editSsoIntro", { team: team.name })}
+    >
+      <FormHeader title={team.name} onClose={() => leave(onDone)} pending={save.isPending} />
+      <div className="space-y-3 p-4">
+        <p className="text-xs text-ink-60">{t("teams.editSsoIntro", { team: team.name })}</p>
+        <SsoGroupsInputs value={groups} onChange={setGroups} />
       </div>
-    </div>
+      <FormActions
+        submitLabel={t("teams.saveSsoBtn")}
+        pending={save.isPending}
+        onCancel={() => leave(onDone)}
+        error={error}
+      />
+    </Form>
   );
 }
 

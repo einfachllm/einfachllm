@@ -343,7 +343,7 @@ export function ProviderForm({
     <Form
       valid={valid}
       onSubmit={() => save.mutate()}
-      className="overflow-hidden rounded-md border border-line bg-white"
+      className="max-w-4xl overflow-hidden rounded-md border border-line bg-white"
       ariaLabel={editing ? t("providerForm.edit", { id: draft.id }) : t("providerForm.add")}
     >
       <FormHeader

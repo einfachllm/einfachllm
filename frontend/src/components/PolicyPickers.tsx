@@ -340,19 +340,20 @@ export function BudgetPicker({
               </option>
             ))}
           </Select>
-          <Button type="button" disabled={busy} onClick={() => void useCustom()}>
+          <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => void useCustom()}>
             {t("pickers.customUse")}
           </Button>
-          <button
+          <Button
             type="button"
-            className="text-xs text-slate-500 underline"
+            variant="ghost"
+            size="sm"
             onClick={() => {
               setPicking(false);
               setError(null);
             }}
           >
             {t("common.cancel")}
-          </button>
+          </Button>
         </div>
       )}
       {error && <p className="mt-1 text-xs text-danger">{error}</p>}
