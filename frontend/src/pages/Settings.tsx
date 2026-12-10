@@ -194,7 +194,7 @@ function SecretsReload() {
       <p className="mb-3 text-xs text-slate-500">{t("settings.reloadSecretsHelp")}</p>
       <div className="flex flex-wrap items-center gap-3">
         <Button
-          className="px-3 py-1 text-xs"
+          size="sm"
           onClick={() => reload.mutate()}
           disabled={reload.isPending}
         >
@@ -343,7 +343,7 @@ export function Settings() {
 
         <div className="mt-5 flex items-center gap-3">
           <Button
-            className="px-3 py-1 text-xs"
+            size="sm"
             onClick={() => save.mutate()}
             disabled={readOnly || !dirty || save.isPending}
           >

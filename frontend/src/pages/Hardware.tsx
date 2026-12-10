@@ -142,11 +142,11 @@ export function Hardware() {
           <RefreshAll />
           {canEdit && (
             <>
-              <Button className="px-3 py-1 text-xs" onClick={() => setServerForm("")}>
+              <Button size="sm" onClick={() => setServerForm("")}>
                 {t("hardware.addServer")}
               </Button>
               {servers.length > 0 && (
-                <Button className="px-3 py-1 text-xs" onClick={() => setDeploymentForm("")}>
+                <Button size="sm" onClick={() => setDeploymentForm("")}>
                   {t("hardware.addDeployment")}
                 </Button>
               )}
@@ -525,7 +525,7 @@ function ServerForm({
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
         <div className="flex items-center gap-3 md:col-span-3">
-          <Button type="submit" className="px-3 py-1 text-xs" disabled={save.isPending}>
+          <Button type="submit" size="sm" disabled={save.isPending}>
             {t("hardware.save")}
           </Button>
           <button type="button" className="text-xs text-slate-600 hover:underline" onClick={onClose}>
@@ -657,7 +657,7 @@ function DeploymentForm({
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
         <div className="flex items-center gap-3 md:col-span-3">
-          <Button type="submit" className="px-3 py-1 text-xs" disabled={save.isPending || gpus.length === 0 || !provider}>
+          <Button type="submit" size="sm" disabled={save.isPending || gpus.length === 0 || !provider}>
             {t("hardware.save")}
           </Button>
           <button type="button" className="text-xs text-slate-600 hover:underline" onClick={onClose}>

@@ -212,7 +212,7 @@ async function screenshot(page, name) {
   await page.screenshot({ path: resolve(process.env.ACCESS_SCREENSHOTS, `${name}.png`), fullPage: true, animations: "disabled" });
 }
 
-/** The mint form opens on demand once a key exists ("+ new key"). */
+/** The mint form opens on demand once a key exists ("Add key"). */
 async function openKeyForm(f) {
   await f.page.getByRole("button", { name: "Add key", exact: true }).click();
 }
@@ -232,11 +232,11 @@ test("read-only key views hide mutations and correctly mark expiry in list and d
   await f.open("/keys");
   await f.page.getByText("Expired", { exact: true }).waitFor();
   assert.equal(await f.page.getByRole("heading", { name: "Create an API key" }).count(), 0);
-  for (const name of ["revoke", "rotate", "limits"]) assert.equal(await f.page.getByRole("button", { name, exact: true }).count(), 0);
+  for (const name of ["Revoke", "Rotate", "Limits"]) assert.equal(await f.page.getByRole("button", { name, exact: true }).count(), 0);
   await screenshot(f.page, "keys-readonly");
   await f.page.getByRole("link", { name: "Expired example", exact: true }).click();
   await f.page.getByText("Expired", { exact: true }).waitFor();
-  assert.equal(await f.page.getByRole("button", { name: "edit", exact: true }).count(), 0);
+  assert.equal(await f.page.getByRole("button", { name: "Edit", exact: true }).count(), 0);
   assert.deepEqual(f.errors, []);
 });
 
@@ -291,7 +291,7 @@ test("the limit policy list says which policies enforce nothing and flags a refe
   assert.equal(await activate.getAttribute("title"), "Save a draft first: there is no draft to activate.");
   assert.equal(await f.page.locator("input[type=number]").first().getAttribute("placeholder"), "empty = no limit");
   // The long explanation is one line plus "more".
-  await f.page.getByText("more", { exact: true }).waitFor();
+  await f.page.getByText("More", { exact: true }).waitFor();
   // A new name that differs only in letter case is flagged before creating.
   await f.page.getByRole("button", { name: "New policy", exact: true }).click();
   await f.page.locator("label", { hasText: "name" }).first().locator("input").fill("POL-ACTIVE");
@@ -380,7 +380,7 @@ test("navigating between policies clears the previous impact preview", { timeout
 test("team limits panel saves budgets and policies via PATCH", { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   await f.open("/teams/team-a");
-  await f.page.getByRole("button", { name: "edit", exact: true }).first().click();
+  await f.page.getByRole("button", { name: "Edit", exact: true }).first().click();
   // Per-minute ceilings are policies: the panel offers no number for them.
   assert.equal(await f.page.getByLabel("Requests / min (optional)", { exact: true }).count(), 0);
   await f.page.getByRole("combobox", { name: "Limit policy", exact: true }).selectOption("unlimited");
@@ -465,7 +465,7 @@ test("team administrators manage same-organization membership without global lif
   await f.open("/users");
   await f.page.getByRole("cell", { name: "alice", exact: true }).waitFor();
   assert.equal(await f.page.getByRole("button", { name: /^(enable|disable)$/ }).count(), 0);
-  await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "alice", exact: true }) }).getByRole("button", { name: "teams", exact: true }).click();
+  await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "alice", exact: true }) }).getByRole("button", { name: "Teams", exact: true }).click();
   const choices = f.page.getByRole("combobox", { name: "Add “alice” to team", exact: true });
   await choices.selectOption("team-b");
   assert.deepEqual(await choices.locator("option").evaluateAll(options => options.map(option => option.value)), ["", "team-b"]);
@@ -486,7 +486,7 @@ test("key issuance excludes disabled owners and failed revocation stays visible"
   await owners.selectOption("alice");
   assert.equal(await owners.locator('option[value="disabled-user"]').count(), 0);
   f.state.failures["/admin/keys/expired-key/revoke"] = "Revocation storage unavailable";
-  await f.page.getByRole("button", { name: "revoke", exact: true }).click();
+  await f.page.getByRole("button", { name: "Revoke", exact: true }).click();
   await f.page.getByRole("dialog").getByRole("button", { name: "Revoke", exact: true }).click();
   await f.page.getByRole("alert").getByText("Revocation storage unavailable", { exact: true }).waitFor();
   assert.deepEqual(f.errors, []);
@@ -528,7 +528,7 @@ test("own key writers can read other keys without receiving their write controls
   await f.open("/keys");
   await openKeyForm(f);
   await f.page.getByRole("link", { name: "Other person's key", exact: true }).waitFor();
-  assert.equal(await f.page.getByRole("button", { name: "revoke", exact: true }).count(), 1);
+  assert.equal(await f.page.getByRole("button", { name: "Revoke", exact: true }).count(), 1);
   assert.equal(await f.page.getByRole("textbox", { name: "User", exact: true }).inputValue(), "alice");
   assert.deepEqual(f.errors, []);
 });
@@ -553,20 +553,20 @@ test("mixed team grants limit key controls and issuance to the backend reach", {
   await screenshot(f.page, "mixed-team-key-reach");
   const row = f.page.getByRole("row").filter({ has: f.page.getByRole("link", { name: "Own key in readonly B", exact: true }) });
   assert.equal(await row.getByRole("button").count(), 0);
-  assert.equal(await f.page.getByRole("button", { name: "revoke", exact: true }).count(), 1);
+  assert.equal(await f.page.getByRole("button", { name: "Revoke", exact: true }).count(), 1);
   const teamSelect = f.page.getByRole("combobox", { name: "Team", exact: true });
   await teamSelect.selectOption("team-a");
   assert.equal(await teamSelect.locator('option[value="team-b"]').count(), 0);
   await f.page.getByRole("link", { name: "Own key in readonly B", exact: true }).click();
   await f.page.getByRole("heading", { name: "Own key in readonly B", exact: true }).waitFor();
-  assert.equal(await f.page.getByRole("button", { name: "edit", exact: true }).count(), 0);
+  assert.equal(await f.page.getByRole("button", { name: "Edit", exact: true }).count(), 0);
   f.state.permissionReach["keys:write"].own = true;
   f.state.teams = [teams[0]];
   await f.open("/keys");
   await openKeyForm(f);
   await f.page.getByRole("combobox", { name: "Team", exact: true }).selectOption("team-b");
   assert.equal(await f.page.getByRole("textbox", { name: "User", exact: true }).inputValue(), "alice");
-  assert.equal(await f.page.getByRole("button", { name: "revoke", exact: true }).count(), 2);
+  assert.equal(await f.page.getByRole("button", { name: "Revoke", exact: true }).count(), 2);
   assert.deepEqual(f.errors, []);
 });
 
@@ -576,11 +576,11 @@ test("membership controls do not infer writable teams from team membership", { t
   f.state.users = [{ ...users[0], teams: ["team-a", "team-b"] }, { ...users[1], teams: [] }];
   await f.open("/users");
   const aliceRow = f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "alice", exact: true }) });
-  await aliceRow.getByRole("button", { name: "teams", exact: true }).click();
+  await aliceRow.getByRole("button", { name: "Teams", exact: true }).click();
   await f.page.getByRole("button", { name: "Refresh", exact: true }).click({ trial: true });
   assert.equal(await f.page.getByTitle("Remove from team-b").isDisabled(), true);
   assert.equal(await f.page.getByTitle("Remove from team-a").isDisabled(), false);
-  await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "disabled-user", exact: true }) }).getByRole("button", { name: "teams", exact: true }).click();
+  await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "disabled-user", exact: true }) }).getByRole("button", { name: "Teams", exact: true }).click();
   const teamsSelect = f.page.getByRole("combobox", { name: "Add “disabled-user” to team", exact: true });
   await teamsSelect.selectOption("team-a");
   assert.equal(await teamsSelect.locator('option[value="team-b"]').count(), 0);
@@ -594,7 +594,7 @@ test("membership writes remain available when team read reach omits the writable
   f.state.teams = [teams[0]];
   f.state.users = [{ ...users[0], teams: ["team-a", "team-b"] }, { ...users[1], teams: ["team-a"] }];
   await f.open("/users");
-  await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "alice", exact: true }) }).getByRole("button", { name: "teams", exact: true }).click();
+  await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "alice", exact: true }) }).getByRole("button", { name: "Teams", exact: true }).click();
   await f.page.getByRole("button", { name: "Refresh", exact: true }).click({ trial: true });
   await screenshot(f.page, "membership-write-without-read");
   assert.equal(await f.page.getByTitle("Remove from team-b").isDisabled(), false);
@@ -604,7 +604,7 @@ test("membership writes remain available when team read reach omits the writable
     f.page.waitForResponse(response => response.url().endsWith("/users/alice/teams/team-b")),
     f.page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click(),
   ]);
-  await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "disabled-user", exact: true }) }).getByRole("button", { name: "teams", exact: true }).click();
+  await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "disabled-user", exact: true }) }).getByRole("button", { name: "Teams", exact: true }).click();
   const teamsSelect = f.page.getByRole("combobox", { name: "Add “disabled-user” to team", exact: true });
   await teamsSelect.selectOption("team-b");
   assert.deepEqual(await teamsSelect.locator("option").evaluateAll(options => options.map(option => option.value)), ["", "team-b"]);
@@ -684,11 +684,11 @@ test("global membership writes use full write options despite team-scoped reads"
   f.state.teams = [teams[0]];
   f.state.users = [{ ...users[0], teams: ["team-a", "team-b"] }, { ...users[1], teams: ["team-a"] }];
   await f.open("/users");
-  await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "alice", exact: true }) }).getByRole("button", { name: "teams", exact: true }).click();
+  await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "alice", exact: true }) }).getByRole("button", { name: "Teams", exact: true }).click();
   await f.page.getByRole("button", { name: "Refresh", exact: true }).click({ trial: true });
   await screenshot(f.page, "membership-global-write-narrow-read");
   assert.equal(await f.page.getByTitle("Remove from team-b").isDisabled(), false);
-  await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "disabled-user", exact: true }) }).getByRole("button", { name: "teams", exact: true }).click();
+  await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "disabled-user", exact: true }) }).getByRole("button", { name: "Teams", exact: true }).click();
   const select = f.page.getByRole("combobox", { name: "Add “disabled-user” to team", exact: true });
   await select.selectOption("team-b");
   assert.equal(await select.locator('option[value="other-team"]').count(), 0);
@@ -709,7 +709,7 @@ test("a workload key is bound to an issuer's subject, shows no secret and offers
   await openKeyForm(f);
   await f.page.getByText("workload: system:serviceaccount:agents:bot", { exact: true }).waitFor();
   const row = f.page.locator("tbody tr", { hasText: "Bot workload" });
-  assert.equal(await row.getByRole("button", { name: "rotate", exact: true }).count(), 0);
+  assert.equal(await row.getByRole("button", { name: "Rotate", exact: true }).count(), 0);
   await f.page.getByRole("combobox", { name: "Team", exact: true }).selectOption("team-a");
   await f.page.getByRole("combobox", { name: "User", exact: true }).selectOption("alice");
   await f.page.getByRole("textbox", { name: "Key name", exact: true }).fill("Agent workload");
@@ -774,7 +774,7 @@ test("failed write-option refreshes disable mutations until options recover", { 
   await f.page.getByRole("combobox", { name: "User", exact: true }).selectOption("alice");
   await f.page.getByRole("button", { name: "Create key", exact: true }).click({ trial: true });
   await f.open("/users");
-  await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "alice", exact: true }) }).getByRole("button", { name: "teams", exact: true }).click();
+  await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "alice", exact: true }) }).getByRole("button", { name: "Teams", exact: true }).click();
   await f.page.getByTitle("Remove from team-a").click({ trial: true });
   f.state.failures["/admin/api/users/alice/membership-options"] = "Membership options unavailable";
   await f.page.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -788,7 +788,7 @@ test("failed write-option refreshes disable mutations until options recover", { 
 test("membership removal warns about revoked keys and cancellation does not mutate", { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   await f.open("/users");
-  await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "alice", exact: true }) }).getByRole("button", { name: "teams", exact: true }).click();
+  await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "alice", exact: true }) }).getByRole("button", { name: "Teams", exact: true }).click();
   const remove = f.page.getByTitle("Remove from team-a");
   await remove.click({ trial: true });
   await remove.click();

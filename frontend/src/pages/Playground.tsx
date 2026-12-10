@@ -343,10 +343,10 @@ const MessageView = memo(function MessageView({
             {confirm.call.arguments || "{}"}
           </pre>
           <div className="mt-2 flex gap-2">
-            <Button className="px-3 py-1 text-xs" onClick={() => onConfirm(true)}>
+            <Button size="sm" onClick={() => onConfirm(true)}>
               {t("playground.mcpConfirmRun")}
             </Button>
-            <Button className="px-3 py-1 text-xs" onClick={() => onConfirm(false)}>
+            <Button size="sm" onClick={() => onConfirm(false)}>
               {t("playground.mcpConfirmDecline")}
             </Button>
           </div>
@@ -1162,7 +1162,7 @@ export function Playground() {
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
-                      className="px-3 py-1 text-xs"
+                      size="sm"
                       disabled={busy || !apiKey || mcpLoading}
                       onClick={() => void loadMcpTools(apiKey)}
                     >

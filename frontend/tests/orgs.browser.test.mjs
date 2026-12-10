@@ -227,7 +227,7 @@ test("organization create validates the id and budget then posts", { timeout: 30
   const f = await fixture(t);
   await f.open("/orgs");
   await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).waitFor();
-  await f.page.getByRole("button", { name: "+ new organization", exact: true }).click();
+  await f.page.getByRole("button", { name: "Add organization", exact: true }).click();
   const idField = f.page.getByRole("textbox", { name: "Organization id", exact: true });
   const create = f.page.getByRole("button", { name: "Create organization", exact: true });
   await idField.fill("Bad ID");
@@ -268,7 +268,7 @@ test("organization edit patches name, budget and regions", { timeout: 30_000 }, 
   await f.open("/orgs");
   await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).waitFor();
   const acmeRow = f.page.getByRole("row").filter({ has: f.page.getByRole("link", { name: "Acme GmbH", exact: true }) });
-  await acmeRow.getByRole("button", { name: "edit", exact: true }).click();
+  await acmeRow.getByRole("button", { name: "Edit", exact: true }).click();
   const nameField = f.page.getByRole("textbox", { name: "Display name", exact: true });
   await nameField.waitFor();
   assert.equal(await nameField.inputValue(), "Acme GmbH");
@@ -296,7 +296,7 @@ test("organization edit patches name, budget and regions", { timeout: 30_000 }, 
   // its own regions.
   await f.page.getByRole("link", { name: "Acme International", exact: true }).waitFor();
   const renamedRow = f.page.getByRole("row").filter({ has: f.page.getByRole("link", { name: "Acme International", exact: true }) });
-  await renamedRow.getByRole("button", { name: "edit", exact: true }).click();
+  await renamedRow.getByRole("button", { name: "Edit", exact: true }).click();
   await f.page.getByRole("radio", { name: "Own list", exact: true }).check();
   await f.page.getByRole("checkbox", { name: "On-prem", exact: true }).uncheck();
   await f.page.getByRole("checkbox", { name: "Asia", exact: true }).check();
@@ -320,7 +320,7 @@ test("organization delete is refused while teams or users remain, then removes a
   await f.open("/orgs");
   await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).waitFor();
   const acmeRow = f.page.getByRole("row").filter({ has: f.page.getByRole("link", { name: "Acme GmbH", exact: true }) });
-  await acmeRow.getByRole("button", { name: "delete", exact: true }).click();
+  await acmeRow.getByRole("button", { name: "Delete", exact: true }).click();
   // A delete that takes an organization asks for its ID to be typed first.
   const dialog = f.page.getByRole("dialog");
   assert.match(await dialog.getByRole("heading").textContent(), /Delete organization acme\?/);
@@ -333,7 +333,7 @@ test("organization delete is refused while teams or users remain, then removes a
   await f.page.getByRole("alert").getByText(/still has 2 team\(s\) and 2 user\(s\)/).waitFor();
   await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).waitFor();
   const emptyRow = f.page.getByRole("row").filter({ has: f.page.getByRole("link", { name: "empty-org", exact: true }) });
-  await emptyRow.getByRole("button", { name: "delete", exact: true }).click();
+  await emptyRow.getByRole("button", { name: "Delete", exact: true }).click();
   await dialog.getByRole("textbox").fill("empty-org");
   await dialog.getByRole("textbox").press("Enter");
   await f.page.getByRole("link", { name: "empty-org", exact: true }).waitFor({ state: "detached" });
@@ -344,16 +344,16 @@ test("read-only tenancy hides organization mutations but lists them", { timeout:
   const f = await fixture(t, { "tenancy:read": "all" });
   await f.open("/orgs");
   await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).waitFor();
-  assert.equal(await f.page.getByRole("button", { name: "+ new organization", exact: true }).count(), 0);
-  assert.equal(await f.page.getByRole("button", { name: "edit", exact: true }).count(), 0);
-  assert.equal(await f.page.getByRole("button", { name: "delete", exact: true }).count(), 0);
+  assert.equal(await f.page.getByRole("button", { name: "Add organization", exact: true }).count(), 0);
+  assert.equal(await f.page.getByRole("button", { name: "Edit", exact: true }).count(), 0);
+  assert.equal(await f.page.getByRole("button", { name: "Delete", exact: true }).count(), 0);
   assert.deepEqual(f.errors, []);
 });
 test("a budget picker's custom amount finds or creates the policy and attaches it", { timeout: 30_000 }, async t => {
   const f = await fixture(t, { ...adminPermissions, "policies:read": "all", "policies:write": "all" });
   await f.open("/orgs");
   await f.page.getByRole("link", { name: "Acme GmbH", exact: true }).waitFor();
-  await f.page.getByRole("button", { name: "+ new organization", exact: true }).click();
+  await f.page.getByRole("button", { name: "Add organization", exact: true }).click();
   await f.page.getByRole("textbox", { name: "Organization id", exact: true }).fill("custom-org");
   const budgetPicker = f.page.locator("select").filter({ hasText: "house-budget" });
   await budgetPicker.waitFor();

@@ -343,7 +343,7 @@ test("argument rules: ordered editor, schema suggestions and the server-side tes
   state.published = structuredClone(state.draft);
   await goto("mcp");
   await page.getByRole("link", { name: /docs\.example\.eu/ }).click();
-  await page.getByRole("button", { name: "edit" }).click();
+  await page.getByRole("button", { name: "Edit" }).click();
   await page.getByText("Edit MCP server docs").waitFor();
 
   // The rows render in config order — order is semantics.

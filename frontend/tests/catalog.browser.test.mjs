@@ -217,7 +217,7 @@ test("an end user sees the catalog and details without usage, links or edit cont
   await page.getByRole("link", { name: "mistral-small", exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "requests", exact: true }).count(), 0);
   assert.ok((await page.getByRole("group", { name: "Model type" }).getByRole("button").count()) > 0);
-  assert.equal(await page.getByRole("button", { name: "edit", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Edit", exact: true }).count(), 0);
   await page.getByRole("link", { name: "mistral-small", exact: true }).click();
   await page.getByText("Pricing (per 1M tokens)", { exact: true }).waitFor();
   assert.ok((await page.getByText("needs analytics:read", { exact: true }).count()) > 0);
@@ -301,7 +301,7 @@ test("the alias form round-trips session affinity", async (t) => {
   await goto("models/smart");
   await page.getByText("Routing", { exact: true }).waitFor();
 
-  await page.getByRole("button", { name: "edit", exact: true }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   const pin = page.getByRole("checkbox", { name: "Session affinity", exact: true });
   await pin.waitFor();
   // Prefilled from the stored entry, not defaulted to off: an edit that
@@ -322,7 +322,7 @@ test("the alias form round-trips session affinity", async (t) => {
   });
 
   // Reopening shows the saved value, so the checkbox never lies about the pin.
-  await page.getByRole("button", { name: "edit", exact: true }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   assert.equal(await page.getByRole("checkbox", { name: "Session affinity", exact: true }).isChecked(), false);
   await page.getByRole("checkbox", { name: "Session affinity", exact: true }).check();
   await page.getByRole("button", { name: "Save and apply", exact: true }).click();

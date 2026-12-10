@@ -511,7 +511,7 @@ function RotateKeyForm({
             />
           </Field>
         </div>
-        <Button type="submit" className="px-3 py-1.5 text-xs" disabled={!valid || pending}>
+        <Button type="submit" size="sm" disabled={!valid || pending}>
           {pending ? t("keys.rotating") : t("keys.rotateKey")}
         </Button>
         <button
@@ -555,7 +555,7 @@ function CreatedKeyBanner({ created, onDismiss }: { created: CreatedKey; onDismi
         <code className="flex-1 break-all rounded bg-white px-3 py-2 text-sm">
           {created.key}
         </code>
-        <Button className="px-3 py-1 text-xs" onClick={copy}>
+        <Button size="sm" onClick={copy}>
           {copied ? t("common.copied") : t("common.copy")}
         </Button>
       </div>

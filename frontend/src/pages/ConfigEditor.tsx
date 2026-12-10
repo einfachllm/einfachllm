@@ -86,7 +86,7 @@ export function ConfigEditor() {
       <Card>
         <div className="mb-2 flex items-center justify-end gap-2">
           <CopyButton text={content} label={t("common.copy")} />
-          <Button className="px-3 py-1 text-xs" onClick={download}>
+          <Button size="sm" onClick={download}>
             {t("config.download")}
           </Button>
         </div>

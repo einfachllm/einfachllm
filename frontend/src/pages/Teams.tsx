@@ -675,7 +675,7 @@ export function EditUseCase({ team, onDone }: { team: Team; onDone: () => void }
       <UseCaseInputs value={fields} onChange={(patch) => setFields((v) => ({ ...v, ...patch }))} />
       <div className="md:col-span-4 flex items-center gap-3">
         <Button
-          className="px-3 py-1 text-sm"
+          size="sm"
           disabled={save.isPending}
           onClick={() => {
             setError(null);
@@ -754,7 +754,7 @@ export function EditLimits({
       />
       <div className="md:col-span-4 flex items-center gap-3">
         <Button
-          className="px-3 py-1 text-sm"
+          size="sm"
           disabled={save.isPending || !dirty || !limitsValid(fields)}
           onClick={() => {
             setError(null);
@@ -763,13 +763,9 @@ export function EditLimits({
         >
           {save.isPending ? t("common.loading") : t("teams.saveLimitsBtn")}
         </Button>
-        <button
-          type="button"
-          className="rounded-md border border-line px-3 py-1 text-sm text-slate-700 hover:border-line-strong"
-          onClick={onDone}
-        >
+        <Button variant="secondary" size="sm" onClick={onDone}>
           {t("teams.cancelBtn")}
-        </button>
+        </Button>
         {dirty && !save.isPending && (
           <span className="text-xs text-amber-700">{t("teams.unsaved")}</span>
         )}
@@ -800,7 +796,7 @@ export function EditSsoGroups({ team, onDone }: { team: Team; onDone: () => void
       <SsoGroupsInputs value={groups} onChange={setGroups} />
       <div className="md:col-span-4 flex items-center gap-3">
         <Button
-          className="px-3 py-1 text-sm"
+          size="sm"
           disabled={save.isPending}
           onClick={() => {
             setError(null);

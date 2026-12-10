@@ -97,7 +97,7 @@ test("a refused publish says the edit is saved but not live, and the next save i
   const { state, page, goto } = await fixture(t);
   state.reloadError = "team 'platform': unknown allowed_models entries 'gone-model'";
   await goto("providers");
-  await page.getByRole("button", { name: "edit", exact: true }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   const baseUrl = page.getByLabel("Base URL", { exact: true });
   const save = page.getByRole("button", { name: "Save and apply", exact: true });
 
@@ -154,7 +154,7 @@ test("on shared PostgreSQL a pasted key is stored encrypted, and editing keeps i
 
   // Editing: the ciphertext is never shown, an empty box keeps the key.
   const row = page.getByRole("row").filter({ hasText: "tokenharbor" });
-  await row.getByRole("button", { name: "edit", exact: true }).click();
+  await row.getByRole("button", { name: "Edit", exact: true }).click();
   const key = page.getByLabel("API key", { exact: true });
   assert.equal(await key.inputValue(), "");
   assert.equal(await key.getAttribute("placeholder"), "Leave empty to keep the stored key");
@@ -172,7 +172,7 @@ test("without storage on this server a stored key survives an edit in reference 
   const stored = { ...mistral, id: "stored", api_key: "${enc:v1.0badc0de.c2VjcmV0}" };
   const { state, page, goto } = await fixture(t, { storage: null, providers: [stored] });
   await goto("providers");
-  await page.getByRole("button", { name: "edit", exact: true }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   assert.equal(await page.getByLabel("API key source").count(), 0);
   // The reference box is empty rather than showing ciphertext…
   assert.equal(await page.getByPlaceholder("e.g. ${MISTRAL_API_KEY}").inputValue(), "");
@@ -232,7 +232,7 @@ test("an Azure provider signs in with Entra ID: the principal goes in the entry,
   const row = page.getByRole("row").filter({ hasText: "azure-eu" });
   // The principal is the credential the list reports, not "none".
   await row.getByText("Entra ID", { exact: true }).waitFor();
-  await row.getByRole("button", { name: "edit", exact: true }).click();
+  await row.getByRole("button", { name: "Edit", exact: true }).click();
   assert.equal(await page.getByLabel("Azure sign-in").inputValue(), "entra");
   assert.equal(await page.getByLabel("Client ID").inputValue(), "app-id");
   await save.click();
@@ -244,7 +244,7 @@ test("an Azure provider signs in with Entra ID: the principal goes in the entry,
   // The other half: pasting the secret itself. It goes to the credential store
   // as a body param and the entry keeps only the reference the server wrote —
   // the typed reference is dropped, never left beside a stored secret.
-  await row.getByRole("button", { name: "edit", exact: true }).click();
+  await row.getByRole("button", { name: "Edit", exact: true }).click();
   assert.equal(await page.getByLabel("Client secret source").inputValue(), "reference");
   await page.getByLabel("Client secret source").selectOption("local");
   await page.getByLabel("Client secret", { exact: true }).fill("plain-client-secret");
@@ -254,7 +254,7 @@ test("an Azure provider signs in with Entra ID: the principal goes in the entry,
   assert.equal(state.writes[2].entry.azure_client_secret, undefined);
   // An edit that pastes nothing keeps the stored secret instead of removing it:
   // no body secret, no entry field, and no removal of the field.
-  await row.getByRole("button", { name: "edit", exact: true }).click();
+  await row.getByRole("button", { name: "Edit", exact: true }).click();
   await save.click();
   await until(() => state.writes.length === 4);
   assert.equal(state.writes[3].azure_client_secret, undefined);
@@ -262,7 +262,7 @@ test("an Azure provider signs in with Entra ID: the principal goes in the entry,
   assert.ok(!state.writes[3].remove.includes("azure_client_secret"));
 
   // Back to the resource key: the principal goes, the key is stored.
-  await row.getByRole("button", { name: "edit", exact: true }).click();
+  await row.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByLabel("Azure sign-in").selectOption("key");
   await page.getByLabel("API key", { exact: true }).fill("azure-plain");
   await save.click();

@@ -88,7 +88,7 @@ function CreateOrg({ onDone }: { onDone: () => void }) {
       </div>
       <div className="md:col-span-4 flex items-center gap-3">
         <Button
-          className="px-3 py-1 text-sm"
+          size="sm"
           disabled={create.isPending || !valid}
           onClick={() => {
             setError(null);
@@ -160,7 +160,7 @@ export function EditOrg({ org, onDone }: { org: Org; onDone: () => void }) {
       </div>
       <div className="md:col-span-4 flex items-center gap-3">
         <Button
-          className="px-3 py-1 text-sm"
+          size="sm"
           disabled={save.isPending}
           onClick={() => {
             setError(null);
@@ -336,7 +336,7 @@ export function Orgs() {
             <>
               {canWrite && (
                 <Button
-                  className="px-3 py-1 text-xs"
+                  size="sm"
                   disabled={orgs.isPending || orgs.isError}
                   onClick={() => setShowCreate((v) => !v)}
                 >

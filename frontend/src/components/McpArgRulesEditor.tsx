@@ -319,7 +319,7 @@ export function McpArgRulesEditor({
             <div className="flex flex-wrap items-center gap-3">
               <Button
                 type="button"
-                className="px-3 py-1 text-xs"
+                size="sm"
                 disabled={test.isPending || testTool.trim() === ""}
                 onClick={runTest}
               >

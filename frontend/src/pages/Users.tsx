@@ -74,7 +74,7 @@ function TeamMembershipEditor({
         </Field>
       </div>
       <Button
-        className="px-3 py-1.5 text-xs"
+        size="sm"
         disabled={!addable.includes(team) || blocked || (!role && !defaultAllowed)}
         onClick={() => {
           onAdd(team, role || null);
@@ -133,7 +133,7 @@ function InvitePanel({ user, onClose }: { user: User; onClose: () => void }) {
           />
           {user.email ? t("users.invite.sendTo", { email: user.email }) : t("users.invite.noEmail")}
         </label>
-        <Button className="px-3 py-1.5 text-xs" disabled={invite.isPending} onClick={() => invite.mutate()}>
+        <Button size="sm" disabled={invite.isPending} onClick={() => invite.mutate()}>
           {invite.data ? t("users.invite.again") : t("users.invite.create")}
         </Button>
         <button className="py-1.5 text-xs text-slate-500 hover:underline" onClick={onClose}>
@@ -293,7 +293,7 @@ function AgentEditor({ user, users, onClose }: { user: User; users: User[]; onCl
         {t("users.fieldChainOnly")}
       </label>
       <Button
-        className="px-3 py-1.5 text-xs"
+        size="sm"
         disabled={!owner || Object.keys(body).length === 0 || save.isPending}
         onClick={() => save.mutate()}
       >
