@@ -1,7 +1,7 @@
 # einfachllm gateway image: one static-ish Rust binary plus the admin SPA, the
 # documentation site and the example config, on a slim Debian base. Runs as a
 # non-root user. Config and DATABASE_URL come from the environment (see
-# docker-compose.yml.example).
+# docker-compose.yml).
 
 # Build the admin SPA (Vite) — it ships in the image so /admin/app works.
 FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS frontend
