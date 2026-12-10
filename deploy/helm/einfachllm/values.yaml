@@ -186,7 +186,7 @@ config:
       # `provider` references under `models` below).
       #
       # Secrets are `${ENV_VAR}` references so this file boots with nothing but a
-      # shell environment behind it — docker-compose.yml.example passes each variable
+      # shell environment behind it — docker-compose.yml passes each variable
       # through with a placeholder default, so a smoke test needs none of them set.
       # `${vault:path#key}` (and awssm/gcpsm) resolve the same references out of a
       # secret store instead; docker-compose.vault.yml.example runs that variant, and

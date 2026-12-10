@@ -90,9 +90,9 @@ Docker) and either a provider API key or a local Ollama with one model pulled.
 The [Quickstart guide](docs/quickstart.md) walks through every step, including
 where to find the master key and what to click in the setup wizard.
 
-### Local app (single machine, SQLite)
+### 1. Local app (native binary, SQLite — no Docker)
 
-Installs the latest release archive (checksum verified, no root, into `~/.local`)
+Installs the latest release binary (checksum verified, no root, into `~/.local`)
 and launches the gateway with a local admin UI:
 
 ```bash
@@ -100,11 +100,42 @@ curl -fsSL https://raw.githubusercontent.com/einfachllm/einfachllm/main/install.
 einfachllm serve
 ```
 
-### Docker Compose (gateway + Postgres + load balancer)
+### 2. Docker (prebuilt image, SQLite — no repo checkout)
+
+Runs the published image directly with a named volume for SQLite, config and
+secrets:
 
 ```bash
-cp config/einfachllm.yaml.example config/einfachllm.yaml
-cp docker-compose.yml.example docker-compose.yml
+docker run -d --name einfachllm -p 127.0.0.1:8000:8000 \
+  -v einfachllm-data:/home/app \
+  -e EINFACHLLM_CONFIG_DIR= \
+  ghcr.io/einfachllm/einfachllm:latest \
+  einfachllm serve --host 0.0.0.0 --port 8000 --no-browser
+```
+
+Read the generated master key from the container:
+
+```bash
+docker exec einfachllm cat /home/app/.local/share/einfachllm/master-key
+```
+
+To build the standalone image from local source instead of pulling from GHCR:
+
+```bash
+docker build -f docker/Dockerfile -t einfachllm .
+docker run -d --name einfachllm -p 127.0.0.1:8000:8000 \
+  -v einfachllm-data:/home/app \
+  -e EINFACHLLM_CONFIG_DIR= \
+  einfachllm einfachllm serve --host 0.0.0.0 --port 8000 --no-browser
+```
+
+### 3. Docker Compose (local build + Postgres + load balancer)
+
+Clone the repository and build/start the stack locally — no files to copy:
+
+```bash
+git clone https://github.com/einfachllm/einfachllm.git
+cd einfachllm
 # 32+ random characters; shorter keys are refused at startup
 export EINFACHLLM_MASTER_KEY="$(head -c 32 /dev/urandom | base64)"
 docker compose up --build
@@ -114,7 +145,7 @@ Open `http://localhost:8000/admin/app`, sign in with the master key, and follow
 the setup wizard to connect a provider, pick a model, mint an `ein_…` API key,
 and send a test request.
 
-See the **[Quickstart guide](docs/quickstart.md)** for standalone Docker,
+See the **[Quickstart guide](docs/quickstart.md)** for Windows installation,
 troubleshooting, your first API call, and production prerequisites.
 
 ## Stack overview

@@ -358,18 +358,16 @@ environment, so any of those work without changes to the gateway.
 Pass secrets via `environment` / an `.env` file (never commit `.env`):
 
 ```bash
-cp docker-compose.yml.example docker-compose.yml
 EINFACHLLM_MASTER_KEY="$(head -c 32 /dev/urandom | base64)" MISTRAL_API_KEY=... docker compose up --build
 ```
 
 ### Vault overlay (secrets in Vault, not `.env`)
 
 To keep credentials in Vault instead of the gateway's environment, run the
-`docker-compose.vault.yml.example` overlay (copy it and the base template to
-their gitignored live names first):
+`docker-compose.vault.yml.example` overlay (copy it to its gitignored live
+name first):
 
 ```bash
-cp docker-compose.yml.example docker-compose.yml
 cp docker-compose.vault.yml.example docker-compose.vault.yml
 docker compose -f docker-compose.yml -f docker-compose.vault.yml up --build
 ```

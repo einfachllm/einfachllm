@@ -176,10 +176,9 @@ no container.
 ### 2. Click through the real browser flow with Keycloak
 
 Keycloak stands in for ADFS (same protocol, same group-claim shape). Copy the
-templates to their gitignored live names first:
+overlay template to its gitignored live name first:
 
 ```bash
-cp docker-compose.yml.example docker-compose.yml
 cp docker-compose.sso.yml.example docker-compose.sso.yml
 docker compose -f docker-compose.yml -f docker-compose.sso.yml up --build
 ```

@@ -7,9 +7,9 @@ secrets.yaml
 *.key
 
 # Personal deployment config — live-edited local files, never committed.
-# The repository ships the *.example templates as the start point.
+# Put local Compose overrides in docker-compose.override.yml (matched below)
+# or .env; optional overlays and seed config ship as *.example templates.
 config/einfachllm.yaml
-docker-compose.yml
 docker-compose.*.yml
 start-compose-stack.sh
 
