@@ -155,7 +155,7 @@ main() {
     say ""
     say "Start it with:"
     say "  $run serve"
-    say "It creates its data directory, prints the master key once and opens the admin UI."
+    say "It creates its data directory, writes the master key to a private file (path shown on startup) and opens the admin UI."
 }
 
 say() { printf '%s\n' "$*"; }

@@ -1,8 +1,6 @@
-# Template — the repository ships only *.yml.example files. Copy this one to
-# `docker-compose.yml` (gitignored) and run the commands below against that copy.
-#
-# Local deployment: the gateway (behind an nginx load balancer) + a Postgres
-# database.
+# Local deployment: the gateway (built from source, behind an nginx load
+# balancer) + a Postgres database. Works out of the box without copying files;
+# put personal overrides in `docker-compose.override.yml` or `.env` (both gitignored).
 #
 #   EINFACHLLM_MASTER_KEY="$(head -c 32 /dev/urandom | base64)" OPENAI_API_KEY=... docker compose up --build
 #   docker compose up --build --scale gateway=3
@@ -35,7 +33,7 @@ services:
       context: .
       dockerfile: docker/Dockerfile
     # Run as the HOST user, not the image's uid-10001 `app` user, so the
-    # bind-mounted ./config below (which belongs to you) is readable. NOTE:
+    # bind-mounted seed config below (which belongs to you) is readable. NOTE:
     # bash's $UID is a shell variable but NOT exported, so compose won't pick
     # it up on its own — if your uid isn't 1000, pass it explicitly:
     #   UID=$(id -u) GID=$(id -g) docker compose up
@@ -71,9 +69,10 @@ services:
     # The repo config seeds an empty database once (providers, models,
     # settings, tenancy). After that everything is edited in the admin UI and
     # published with "Apply (reload)"; editing these files has no effect
-    # (docs/database-metadata.md).
+    # (docs/database-metadata.md). Set EINFACHLLM_CONFIG_FILE=./config/einfachllm.yaml
+    # in .env to seed from a custom local copy instead of the shipped example.
     volumes:
-      - ./config:/app/config
+      - ${EINFACHLLM_CONFIG_FILE:-./config/einfachllm.yaml.example}:/app/config/einfachllm.yaml:ro
 
   # Reverse proxy in front of the gateway. It owns the published port and
   # spreads requests over all `gateway` replica IPs, so

@@ -325,10 +325,9 @@ readiness probe points at it.
 
 For docker-compose deployments, an overlay starts Prometheus (scraping the
 gateway) and Grafana with the datasource and dashboard pre-provisioned. Copy
-the templates to their gitignored live names first:
+the overlay template to its gitignored live name first:
 
 ```bash
-cp docker-compose.yml.example docker-compose.yml
 cp docker-compose.observability.yml.example docker-compose.observability.yml
 docker compose -f docker-compose.yml -f docker-compose.observability.yml up --build
 ```
