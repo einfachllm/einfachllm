@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, currencySymbol, type Org } from "../api";
 import { DataTable, type Column } from "../components/DataTable";
 import { Button, Card, Empty, Field, Input, Kpi } from "../components/ui";
+import { Form, FormActions, FormHeader, isDirty, useUnsavedGuard } from "../components/form";
 import { QuickFilters, useQuickFilter } from "../components/QuickFilters";
 import { num, useMoney } from "../lib/format";
 import { useT, useTn } from "../lib/i18n";
@@ -25,7 +26,7 @@ function orgIdValid(raw: string): boolean {
 }
 
 /** Create-organization form: tenancy is DB-owned, orgs are created here. */
-function CreateOrg({ onDone }: { onDone: () => void }) {
+function CreateOrg({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
   const t = useT();
   const [id, setId] = useState("");
   const [name, setName] = useState("");
@@ -36,70 +37,77 @@ function CreateOrg({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
   const symbol = currencySymbol(meta.data?.currency ?? "EUR");
-  const valid = orgIdValid(id);
+  const idError = !id.trim()
+    ? t("form.fieldRequired")
+    : !orgIdValid(id)
+      ? t("form.errOrgId")
+      : null;
+  const valid = idError === null;
+  const leave = useUnsavedGuard(!!(id || name || budgetPolicy || limitPolicy) || regions !== null);
+  const body = () => ({
+    id: id.trim(),
+    name: name.trim() || id.trim(),
+    allowed_regions: regions,
+    budget_policy: budgetPolicy || null,
+    limit_policy: limitPolicy || null,
+  });
   const create = useMutation({
-    mutationFn: () =>
-      api.createOrg({
-        id: id.trim(),
-        name: name.trim() || id.trim(),
-        allowed_regions: regions,
-        budget_policy: budgetPolicy || null,
-        limit_policy: limitPolicy || null,
-      }),
+    mutationFn: () => api.createOrg(body()),
     onSuccess: onDone,
     onError: (e) => setError(e instanceof ApiError ? e.message : String(e)),
   });
   return (
-    <div className="mb-4 grid gap-3 rounded border border-slate-200 p-3 md:grid-cols-4">
-      <p className="md:col-span-4 text-xs text-slate-500">{t("orgs.createIntro")}</p>
-      <div>
-        <Field label={t("orgs.fieldId")}>
-          <Input
-            placeholder={t("orgs.idPlaceholder")}
-            value={id}
-            onChange={(e) => setId(e.target.value)}
+    <Form
+      valid={valid}
+      onSubmit={() => {
+        setError(null);
+        create.mutate();
+      }}
+      className="mb-4 max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
+      ariaLabel={t("orgs.newBtn")}
+    >
+      <FormHeader title={t("orgs.newBtn")} onClose={() => leave(onCancel)} pending={create.isPending} />
+      <div className="space-y-3 p-4">
+        <p className="text-xs text-ink-60">{t("orgs.createIntro")}</p>
+        <div className="grid gap-3 md:grid-cols-2">
+          <Field label={t("orgs.fieldId")} required hint={t("orgs.idHint")} error={idError}>
+            <Input
+              autoComplete="off"
+              placeholder={t("orgs.idPlaceholder")}
+              value={id}
+              onChange={(e) => setId(e.target.value)}
+            />
+          </Field>
+          <Field label={t("orgs.fieldName")}>
+            <Input
+              placeholder={t("orgs.namePlaceholder")}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
+          <BudgetPicker
+            value={budgetPolicy}
+            onChange={setBudgetPolicy}
+            label={t("orgs.fieldBudgetPolicy", { symbol })}
+            noneLabel={t("orgs.noLimitPolicy")}
           />
-        </Field>
-        {/* The hint sits outside the label so it does not become part of the
-            input's accessible name. */}
-        <p className="mt-1 text-xs text-slate-400">{t("orgs.idHint")}</p>
-      </div>
-      <Field label={t("orgs.fieldName")}>
-        <Input
-          placeholder={t("orgs.namePlaceholder")}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-      </Field>
-      <BudgetPicker
-        value={budgetPolicy}
-        onChange={setBudgetPolicy}
-        label={t("orgs.fieldBudgetPolicy", { symbol })}
-        noneLabel={t("orgs.noLimitPolicy")}
-      />
-      <LimitPicker
-        value={limitPolicy}
-        onChange={setLimitPolicy}
-        label={t("orgs.fieldLimitPolicy")}
-        noneLabel={t("orgs.noLimitPolicy")}
-      />
-      <div className="md:col-span-4">
+          <LimitPicker
+            value={limitPolicy}
+            onChange={setLimitPolicy}
+            label={t("orgs.fieldLimitPolicy")}
+            noneLabel={t("orgs.noLimitPolicy")}
+          />
+        </div>
         <OrgRegionsField value={regions} onChange={setRegions} />
       </div>
-      <div className="md:col-span-4 flex items-center gap-3">
-        <Button
-          size="sm"
-          disabled={create.isPending || !valid}
-          onClick={() => {
-            setError(null);
-            create.mutate();
-          }}
-        >
-          {t("orgs.createBtn")}
-        </Button>
-        {error && <span className="text-xs text-danger">{error}</span>}
-      </div>
-    </div>
+      <FormActions
+        submitLabel={t("orgs.createBtn")}
+        pending={create.isPending}
+        onCancel={() => leave(onCancel)}
+        curl={() => [{ method: "POST", path: "/admin/api/orgs", body: body() }]}
+        error={error}
+      />
+    </Form>
   );
 }
 
@@ -119,62 +127,67 @@ export function EditOrg({ org, onDone }: { org: Org; onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
   const symbol = currencySymbol(meta.data?.currency ?? "EUR");
+  const [initial] = useState(() => ({
+    name: org.name,
+    budgetPolicy: org.budget_policy ?? "",
+    regions: org.allowed_regions,
+    limitPolicy: org.limit_policy ?? "",
+  }));
+  const leave = useUnsavedGuard(isDirty(initial, { name, budgetPolicy, regions, limitPolicy }));
+  const patchBody = () => ({
+    name: name.trim() || org.name,
+    ...(regions === null ? { clear_allowed_regions: true } : { allowed_regions: regions }),
+    ...(budgetPolicy ? { budget_policy: budgetPolicy } : { clear_budget_policy: true }),
+    ...(limitPolicy ? { limit_policy: limitPolicy } : { clear_limit_policy: true }),
+  });
   const save = useMutation({
-    mutationFn: () => {
-      return api.patchOrg(org.id, {
-        name: name.trim() || org.name,
-        ...(regions === null ? { clear_allowed_regions: true } : { allowed_regions: regions }),
-        ...(budgetPolicy ? { budget_policy: budgetPolicy } : { clear_budget_policy: true }),
-        ...(limitPolicy ? { limit_policy: limitPolicy } : { clear_limit_policy: true }),
-      });
-    },
+    mutationFn: () => api.patchOrg(org.id, patchBody()),
     onSuccess: onDone,
     onError: (e) => setError(e instanceof ApiError ? e.message : String(e)),
   });
   return (
-    <div className="grid gap-3 rounded border border-slate-200 bg-slate-50 p-3 md:grid-cols-4">
-      <p className="md:col-span-4 text-xs text-slate-500">
-        {t("orgs.editIntro", { name: org.name })}
-      </p>
-      <Field label={t("orgs.fieldName")}>
-        <Input
-          placeholder={t("orgs.namePlaceholder")}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-      </Field>
-      <BudgetPicker
-        value={budgetPolicy}
-        onChange={setBudgetPolicy}
-        label={t("orgs.fieldBudgetPolicy", { symbol })}
-        noneLabel={t("orgs.noLimitPolicy")}
-      />
-      <LimitPicker
-        value={limitPolicy}
-        onChange={setLimitPolicy}
-        label={t("orgs.fieldLimitPolicy")}
-        noneLabel={t("orgs.noLimitPolicy")}
-      />
-      <div className="md:col-span-4">
+    <Form
+      onSubmit={() => {
+        setError(null);
+        save.mutate();
+      }}
+      className="mb-4 max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
+      ariaLabel={t("orgs.editIntro", { name: org.name })}
+    >
+      <FormHeader title={org.name} onClose={() => leave(onDone)} pending={save.isPending} />
+      <div className="space-y-3 p-4">
+        <p className="text-xs text-ink-60">{t("orgs.editIntro", { name: org.name })}</p>
+        <div className="grid gap-3 md:grid-cols-3">
+          <Field label={t("orgs.fieldName")}>
+            <Input
+              placeholder={t("orgs.namePlaceholder")}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
+          <BudgetPicker
+            value={budgetPolicy}
+            onChange={setBudgetPolicy}
+            label={t("orgs.fieldBudgetPolicy", { symbol })}
+            noneLabel={t("orgs.noLimitPolicy")}
+          />
+          <LimitPicker
+            value={limitPolicy}
+            onChange={setLimitPolicy}
+            label={t("orgs.fieldLimitPolicy")}
+            noneLabel={t("orgs.noLimitPolicy")}
+          />
+        </div>
         <OrgRegionsField value={regions} onChange={setRegions} />
       </div>
-      <div className="md:col-span-4 flex items-center gap-3">
-        <Button
-          size="sm"
-          disabled={save.isPending}
-          onClick={() => {
-            setError(null);
-            save.mutate();
-          }}
-        >
-          {save.isPending ? t("common.loading") : t("orgs.saveBtn")}
-        </Button>
-        <button className="text-xs text-slate-500 hover:underline" onClick={onDone}>
-          {t("teams.closeBtn")}
-        </button>
-        {error && <span className="text-xs text-danger">{error}</span>}
-      </div>
-    </div>
+      <FormActions
+        submitLabel={t("orgs.saveBtn")}
+        pending={save.isPending}
+        onCancel={() => leave(onDone)}
+        curl={() => [{ method: "PATCH", path: `/admin/api/orgs/${encodeURIComponent(org.id)}`, body: patchBody() }]}
+        error={error}
+      />
+    </Form>
   );
 }
 
@@ -308,6 +321,7 @@ export function Orgs() {
               setShowCreate(false);
               qc.invalidateQueries({ queryKey: ["orgs"] });
             }}
+            onCancel={() => setShowCreate(false)}
           />
         )}
         {/* Keyed by id so switching rows remounts the panel with that org's

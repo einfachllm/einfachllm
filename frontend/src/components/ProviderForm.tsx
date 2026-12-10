@@ -6,7 +6,7 @@ import { isSecretReference, isStoredReference, secretStorage } from "../lib/secr
 import { Field, FormSection, Input, SecretInput, Select, Textarea, ToggleChip } from "./ui";
 import { Form, FormActions, FormHeader, isDirty, metadataSpecs, secretVar, useUnsavedGuard } from "./form";
 import { useT } from "../lib/i18n";
-import { normalizeRegion } from "../lib/regions";
+import { normalizeRegion, regionLabelKey } from "../lib/regions";
 import { RegionNotice, RegionSelect } from "./RegionPicker";
 import { publish, writeErrorMessage } from "../lib/publish";
 
@@ -343,7 +343,7 @@ export function ProviderForm({
     <Form
       valid={valid}
       onSubmit={() => save.mutate()}
-      className="overflow-hidden rounded-md border border-line bg-white"
+      className="max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
       ariaLabel={editing ? t("providerForm.edit", { id: draft.id }) : t("providerForm.add")}
     >
       <FormHeader
@@ -678,7 +678,20 @@ export function ProviderForm({
         onCancel={() => leave(onClose)}
         curl={curl}
         error={error}
-        status={!canReload ? t("modelForms.savedNoReload") : undefined}
+        status={
+          <>
+            <span className="flex flex-wrap items-center gap-1.5">
+              <strong className="font-mono font-semibold text-slate-900">
+                {draft.id.trim() || t("modelForms.unnamed")}
+              </strong>
+              <span>·</span>
+              <span>{t(regionLabelKey(normalizeRegion(draft.region)))}</span>
+              <span>·</span>
+              <span>{draft.type === "local" ? t("providerForm.typeLocal") : t("providerForm.typeCloud")}</span>
+            </span>
+            {!canReload && <span className="block">{t("modelForms.savedNoReload")}</span>}
+          </>
+        }
       />
     </Form>
   );

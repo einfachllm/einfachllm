@@ -79,7 +79,8 @@ function PatternColumn({
           />
           <Button
             type="button"
-            className="px-2 py-1 text-xs"
+            variant="secondary"
+            size="sm"
             disabled={!draft.trim()}
             onClick={() => add(draft)}
           >
@@ -130,6 +131,7 @@ function SectionEditor({
       <label className="flex items-center gap-2 text-xs font-medium">
         <input
           type="checkbox"
+          className="accent-accent"
           checked={present}
           disabled={disabled}
           onChange={(e) => onChange(e.target.checked ? { ...EMPTY_SECTION } : null)}

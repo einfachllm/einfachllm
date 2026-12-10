@@ -13,7 +13,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { DeletePolicyButton } from "./DeletePolicyButton";
-import { Button, Card, Input, rowCls, Select, Th, THead } from "./ui";
+import { Button, Card, Field, Input, rowCls, Select, Th, THead } from "./ui";
+import { Form, FormActions, FormHeader } from "./form";
 import type { PolicyAttachment, PolicyImpact } from "../api";
 import { caseTwin } from "../lib/policyNames";
 import { useT, type MessageKey } from "../lib/i18n";
@@ -355,48 +356,58 @@ export function VersionedPolicyPanel({
         )}
       </div>
       {creating && newSpec && (
-        <div className="mb-4 space-y-3 rounded border border-line bg-slate-50 p-3">
-          <div className="flex flex-wrap gap-3">
-            <label className="text-xs text-slate-500">
-              {t("policies.kindLabel")}
-              <Select
-                value={newSpec.kind}
-                onChange={(e) => chooseNewKind(e.target.value)}
-                className="mt-1 w-48"
+        <Form
+          valid={!!newName.trim()}
+          onSubmit={() => void submitCreate()}
+          className="mb-4 max-w-4xl overflow-x-clip rounded-md border border-line bg-white"
+          ariaLabel={t("policies.newPolicy")}
+        >
+          <FormHeader
+            title={t("policies.newPolicy")}
+            onClose={() => setCreating(false)}
+            pending={busy}
+          />
+          <div className="space-y-3 p-4">
+            <div className="grid gap-3 md:grid-cols-3">
+              <Field label={t("policies.kindLabel")} required>
+                <Select
+                  value={newSpec.kind}
+                  onChange={(e) => chooseNewKind(e.target.value)}
+                >
+                  {kinds.map((k) => (
+                    <option key={k.kind} value={k.kind}>
+                      {k.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field
+                label={t("policies.name")}
+                required
+                error={!newName.trim() ? t("policies.nameRequired") : null}
               >
-                {kinds.map((k) => (
-                  <option key={k.kind} value={k.kind}>
-                    {k.label}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <label className="text-xs text-slate-500">
-              {t("policies.name")}
-              <Input
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                className="mt-1 w-64"
-              />
-            </label>
-            <label className="text-xs text-slate-500">
-              {t("policies.description")}
-              <Input
-                value={newDescription}
-                onChange={(e) => setNewDescription(e.target.value)}
-                className="mt-1 w-80"
-              />
-            </label>
-            <div className="w-full">
-              <CaseTwinWarning name={newName} names={names} />
+                <Input
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                />
+              </Field>
+              <Field label={t("policies.description")}>
+                <Input
+                  value={newDescription}
+                  onChange={(e) => setNewDescription(e.target.value)}
+                />
+              </Field>
             </div>
+            <CaseTwinWarning name={newName} names={names} />
+            {newSpec.renderEditor(newBody, setNewBody, busy)}
           </div>
-          {newSpec.renderEditor(newBody, setNewBody, busy)}
-          <Button type="button" disabled={busy || !canWrite} onClick={() => void submitCreate()}>
-            {t("policies.create")}
-          </Button>
-          {error && !selected && <p className="text-sm text-danger">{error}</p>}
-        </div>
+          <FormActions
+            submitLabel={t("policies.create")}
+            pending={busy || !canWrite}
+            onCancel={() => setCreating(false)}
+            error={error && !selected ? error : null}
+          />
+        </Form>
       )}
 
       <div className="mb-3 flex items-center gap-2">

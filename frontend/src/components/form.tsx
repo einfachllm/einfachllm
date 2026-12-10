@@ -17,9 +17,54 @@ import { toCurl, type RequestSpec } from "../lib/curl";
 export { metadataSpecs, secretVar, toCurl, type RequestSpec } from "../lib/curl";
 
 // Every mounted guard that currently holds unsaved input, so code that
-// navigates without a link (the page search, keyboard shortcuts) can ask the
-// same question first through `confirmLeave()`.
+// navigates without a link (the page search, keyboard shortcuts) and the
+// shared document click listener coordinate one confirmation across all
+// simultaneously dirty forms.
 const dirtyGuards = new Set<() => Promise<boolean>>();
+let replayingNavigation = false;
+let listenersAttached = false;
+
+const onBeforeUnload = (e: BeforeUnloadEvent) => {
+  if (dirtyGuards.size === 0) return;
+  e.preventDefault();
+  e.returnValue = "";
+};
+
+// In-app links. Capture on the document runs before React Router's own
+// click handler (delegated at the root), so the navigation can be held,
+// asked about once across all dirty forms, and replayed once confirmed.
+const onDocumentClick = (e: MouseEvent) => {
+  if (replayingNavigation || dirtyGuards.size === 0) return;
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const anchor = (e.target as Element | null)?.closest?.("a[href]");
+  if (!(anchor instanceof HTMLAnchorElement)) return;
+  if (anchor.target && anchor.target !== "_self") return;
+  if (anchor.origin !== window.location.origin) return;
+  if (anchor.href === window.location.href) return;
+  e.preventDefault();
+  e.stopPropagation();
+  void confirmLeave().then((ok) => {
+    if (!ok) return;
+    replayingNavigation = true;
+    try {
+      anchor.click();
+    } finally {
+      replayingNavigation = false;
+    }
+  });
+};
+
+function syncNavigationListeners() {
+  if (dirtyGuards.size > 0 && !listenersAttached) {
+    window.addEventListener("beforeunload", onBeforeUnload);
+    document.addEventListener("click", onDocumentClick, true);
+    listenersAttached = true;
+  } else if (dirtyGuards.size === 0 && listenersAttached) {
+    window.removeEventListener("beforeunload", onBeforeUnload);
+    document.removeEventListener("click", onDocumentClick, true);
+    listenersAttached = false;
+  }
+}
 
 /** For programmatic navigation: resolves true when no form holds unsaved
  * input, or once the operator agreed to discard it. */
@@ -36,7 +81,6 @@ export function useUnsavedGuard(dirty: boolean): (leave: () => void) => void {
   const confirm = useConfirm();
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
-  const bypass = useRef(false);
   const ask = useCallback(
     () =>
       confirm({
@@ -52,37 +96,10 @@ export function useUnsavedGuard(dirty: boolean): (leave: () => void) => void {
   useEffect(() => {
     if (!dirty) return;
     dirtyGuards.add(ask);
-    // The tab or window itself: only the browser's own prompt may run here.
-    const beforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    // In-app links. Capture on the document runs before React Router's own
-    // click handler (delegated at the root), so the navigation can be held,
-    // asked about, and replayed with the same anchor once confirmed.
-    const click = (e: MouseEvent) => {
-      if (bypass.current || !dirtyRef.current) return;
-      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      const anchor = (e.target as Element | null)?.closest?.("a[href]");
-      if (!(anchor instanceof HTMLAnchorElement)) return;
-      if (anchor.target && anchor.target !== "_self") return;
-      if (anchor.origin !== window.location.origin) return;
-      if (anchor.href === window.location.href) return;
-      e.preventDefault();
-      e.stopPropagation();
-      void ask().then((ok) => {
-        if (!ok) return;
-        bypass.current = true;
-        anchor.click();
-        bypass.current = false;
-      });
-    };
-    window.addEventListener("beforeunload", beforeUnload);
-    document.addEventListener("click", click, true);
+    syncNavigationListeners();
     return () => {
       dirtyGuards.delete(ask);
-      window.removeEventListener("beforeunload", beforeUnload);
-      document.removeEventListener("click", click, true);
+      syncNavigationListeners();
     };
   }, [dirty, ask]);
 
@@ -221,7 +238,7 @@ export function FormActions({
 }) {
   const t = useT();
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft bg-slate-50 px-4 py-3">
+    <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-md border-t border-line-soft bg-slate-50 px-4 py-3">
       <div className="min-w-0 space-y-1 text-xs text-ink-70">
         {status}
         {error && (
@@ -261,7 +278,7 @@ export function FormHeader({
 }) {
   const t = useT();
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-line-soft px-4 py-3">
+    <div className="flex items-center justify-between gap-3 rounded-t-md border-b border-line-soft px-4 py-3">
       <h2 className="text-sm font-semibold">{title}</h2>
       {onClose && (
         <Button variant="ghost" size="sm" onClick={onClose} disabled={pending} aria-label={t("form.close")}>
