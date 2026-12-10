@@ -363,6 +363,19 @@ supported — the body is JSON, like the rest of the `/v1` surface. →
 answered — fields other than `usage` are the upstream's and relayed as they
 arrive).
 
+### `POST /v1/audio/speech`
+Auth: API key. Text-to-speech passthrough: the gateway does not synthesise
+audio. Body requires `input` (a non-empty string — the text to speak) and
+`model`; the remaining body (`voice`, `response_format`, `speed`,
+`instructions`, etc.) is forwarded as sent, `model` substituted. Same auth /
+allowlist / sovereignty / rate-limit / budget / guardrails / metering path as
+chat; failure statuses match `/v1/chat/completions`. Only OpenAI-protocol
+targets whose `capabilities` include `speech` (or that declare none) are
+eligible targets. Metering estimates input tokens from `input` (and
+`instructions`, if present) when the upstream returns raw audio without a
+JSON `usage` object. → the upstream's audio bytes relayed verbatim with its
+`Content-Type` header (e.g. `audio/mpeg`, `audio/wav`, `audio/opus`).
+
 ### `POST /v1/images/generations`
 Auth: API key. Image-generation passthrough: the gateway does not generate
 images. Body requires `prompt` (a non-empty string) and `model`; the remaining

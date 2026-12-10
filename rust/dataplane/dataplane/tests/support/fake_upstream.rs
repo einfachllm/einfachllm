@@ -956,6 +956,41 @@ async fn transcriptions(Json(body): Json<Value>) -> Response {
     Json(answer).into_response()
 }
 
+/// `POST /v1/audio/speech`: synthetic audio bytes with the `Content-Type`
+/// matching `response_format` (default `audio/mpeg`), echoing the forwarded
+/// `model`, `voice`, `response_format` and `input` so the relay and
+/// content-type preservation are pinned.
+async fn speech(Json(body): Json<Value>) -> Response {
+    let model = model_of(&body, "speech-model");
+    if model == THROTTLED_MODEL {
+        return throttled();
+    }
+    let format = body
+        .get("response_format")
+        .and_then(Value::as_str)
+        .unwrap_or("mp3");
+    let content_type = match format {
+        "opus" => "audio/opus",
+        "aac" => "audio/aac",
+        "flac" => "audio/flac",
+        "wav" => "audio/wav",
+        "pcm" => "audio/pcm",
+        _ => "audio/mpeg",
+    };
+    let voice = body
+        .get("voice")
+        .and_then(Value::as_str)
+        .unwrap_or("default");
+    let input = body.get("input").and_then(Value::as_str).unwrap_or("");
+    let payload = format!("fake-audio:{model}:{voice}:{format}:{input}");
+    (
+        StatusCode::OK,
+        [(axum::http::header::CONTENT_TYPE, content_type)],
+        payload,
+    )
+        .into_response()
+}
+
 /// `POST /v1/images/generations`: a fixed OpenAI `image_generation` object
 /// (one base64 image), plus the `prompt` the fake was asked with (so the
 /// relay of the prompt and the target's route params are pinned) and its own
@@ -2345,6 +2380,7 @@ pub async fn start() -> String {
         .route("/v1/rerank", post(rerank))
         .route("/v1/responses", post(responses))
         .route("/v1/audio/transcriptions", post(transcriptions))
+        .route("/v1/audio/speech", post(speech))
         .route("/v1/images/generations", post(images))
         .route("/model/{model}/invoke", post(bedrock_invoke))
         .route(

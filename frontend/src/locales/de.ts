@@ -996,6 +996,7 @@ export const de: Record<MessageKey, string> = {
   "modelForms.cap.embeddings": "Bedient /v1/embeddings.",
   "modelForms.cap.rerank": "Bedient /v1/rerank.",
   "modelForms.cap.transcriptions": "Bedient /v1/audio/transcriptions.",
+  "modelForms.cap.speech": "Bedient /v1/audio/speech.",
   "modelForms.cap.images": "Bedient /v1/images/generations.",
   "modelForms.cap.responses": "Nur OpenAI-Protokoll: /v1/responses direkt bedienen statt über die Chat-Übersetzung.",
   "chooseModels.button": "Modelle auswählen",
