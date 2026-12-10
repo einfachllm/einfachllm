@@ -221,6 +221,20 @@ models:
     provider: fake
     upstream_model: bench-model
     capabilities: [tools]
+  # The text-to-speech passthrough: a model that declares `speech`, priced so
+  # the estimated input-token billing on audio responses is pinned.
+  - name: speech-model
+    provider: fake
+    upstream_model: speech-model
+    input_price: 1.0
+    output_price: 1.0
+    capabilities: [speech]
+  # Declares capabilities without `speech`: a chat model, which the speech
+  # endpoint must refuse rather than send a TTS body to.
+  - name: no-speech-cap-model
+    provider: fake
+    upstream_model: bench-model
+    capabilities: [tools]
   # The image-generation passthrough: a model that declares `images`.
   - name: image-model
     provider: fake

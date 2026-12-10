@@ -9360,6 +9360,45 @@ async fn golden(postgres: bool) {
             key.clone(),
             Some(json!({"model": "no-transcribe-cap-model", "file": "aW1nLWJhbmNo"})),
         ),
+        // The text-to-speech passthrough: `input` and `voice` are forwarded as
+        // sent, and the upstream's audio body + Content-Type are relayed.
+        case(
+            "speech",
+            "POST",
+            "/v1/audio/speech",
+            key.clone(),
+            Some(json!({"model": "speech-model", "voice": "alloy", "input": "hello from einfachllm"})),
+        ),
+        // Upstream `Content-Type` follows the requested `response_format`
+        // (`audio/wav`), preserved untouched by the passthrough.
+        case(
+            "speech-wav",
+            "POST",
+            "/v1/audio/speech",
+            key.clone(),
+            Some(json!({
+                "model": "speech-model",
+                "voice": "nova",
+                "input": "hello wav",
+                "response_format": "wav"
+            })),
+        ),
+        // Missing `input` is answered 400 before dispatch.
+        case(
+            "speech-missing-input",
+            "POST",
+            "/v1/audio/speech",
+            key.clone(),
+            Some(json!({"model": "speech-model", "voice": "alloy"})),
+        ),
+        // A model that declares capabilities without `speech` is refused 404.
+        case(
+            "speech-unsupported-capability",
+            "POST",
+            "/v1/audio/speech",
+            key.clone(),
+            Some(json!({"model": "no-speech-cap-model", "voice": "alloy", "input": "hello"})),
+        ),
         // The image-generation passthrough: `prompt` is forwarded as sent and
         // the upstream's `image_generation` object is relayed with its own
         // `usage`, which the gateway meters. The `_golden_prompt` echo pins
@@ -9404,6 +9443,15 @@ async fn golden(postgres: bool) {
             "transcriptions-usage",
             "GET",
             "/admin/api/usage/logs?request_id=golden-transcriptions",
+            Auth::Bearer(MASTER_KEY.to_owned()),
+            None,
+        )),
+        // Speech returns raw audio without a JSON usage block; metering falls
+        // back to the input-only token estimate (`estimated: true`).
+        settled(case(
+            "speech-usage",
+            "GET",
+            "/admin/api/usage/logs?request_id=golden-speech",
             Auth::Bearer(MASTER_KEY.to_owned()),
             None,
         )),

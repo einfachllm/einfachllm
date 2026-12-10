@@ -300,7 +300,7 @@ const TYPE_CAPABILITIES: Record<ModelType, string[]> = {
   text: [], // the fallback type, matched when no other type capability applies
   embeddings: ["embeddings"],
   image: ["images"], // `vision` is an input modality, not image generation
-  audio: ["audio", "transcriptions"],
+  audio: ["audio", "transcriptions", "speech"],
   video: [], // no dedicated capability; matched by name hint only
   utility: ["rerank", "tools", "json_schema", "reasoning", "responses", "cost", "latency"],
 };

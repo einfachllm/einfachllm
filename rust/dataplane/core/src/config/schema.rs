@@ -1990,11 +1990,11 @@ const MODEL_FIELDS: &[&str] = &[
 /// endpoints refuse a target that declares some but not theirs.
 ///
 /// Not all of these are chat features: `embeddings`, `rerank`,
-/// `transcriptions` and `images` name a wire endpoint the target serves,
-/// and `responses` says an OpenAI-protocol target answers `/v1/responses`
-/// natively. Declaring `responses` is how a model keeps its other declared
-/// capabilities (which demote it for chat parameters it does not support)
-/// while still getting the Responses passthrough rather than the
+/// `transcriptions`, `speech` and `images` name a wire endpoint the target
+/// serves, and `responses` says an OpenAI-protocol target answers
+/// `/v1/responses` natively. Declaring `responses` is how a model keeps its
+/// other declared capabilities (which demote it for chat parameters it does not
+/// support) while still getting the Responses passthrough rather than the
 /// Responses ↔ Chat translation (`responses_native` in `proxy.rs`). Leaving
 /// `capabilities` empty reaches the endpoint natively too, at the cost of
 /// declaring nothing about the model.
@@ -2007,6 +2007,7 @@ pub const CAPABILITIES: &[&str] = &[
     "embeddings",
     "rerank",
     "transcriptions",
+    "speech",
     "images",
     "responses",
 ];
