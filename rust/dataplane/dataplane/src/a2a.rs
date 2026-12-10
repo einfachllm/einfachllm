@@ -1284,10 +1284,20 @@ pub async fn endpoint(
         {
             return response;
         }
+        let call_session = proxy::resolve_call_session(
+            &headers,
+            &config,
+            &principal,
+            params
+                .get("message")
+                .and_then(|m| m.get("contextId"))
+                .and_then(Value::as_str),
+        );
         let spends = match over_budget(
             &state,
             &config,
             &principal,
+            call_session.as_deref(),
             rpc_id.clone(),
             &target,
             &request_id,
@@ -1304,7 +1314,11 @@ pub async fn endpoint(
         // and the check above atomic together.
         hold = match state.meter.reserve(
             &principal.key_id,
-            einfachllm_core::metering::caller_scopes(&principal, ""),
+            einfachllm_core::metering::caller_scopes_with_session(
+                &principal,
+                "",
+                call_session.as_deref(),
+            ),
             &spends,
             agent.message_price.unwrap_or(0.0),
             config.budget_hold_secs,
@@ -1338,7 +1352,24 @@ pub async fn endpoint(
             max_depth: config.chain_max_depth,
             max_lifetime_seconds: config.chain_max_lifetime_seconds,
         };
-        match einfachllm_core::chain::mint(&state.db, &principal, &agent.id, &limits).await {
+        let chain_session = proxy::resolve_call_session(
+            &headers,
+            &config,
+            &principal,
+            params
+                .get("message")
+                .and_then(|m| m.get("contextId"))
+                .and_then(Value::as_str),
+        );
+        match einfachllm_core::chain::mint(
+            &state.db,
+            &principal,
+            &agent.id,
+            &limits,
+            chain_session.as_deref(),
+        )
+        .await
+        {
             Ok(node) => chain_node = node,
             Err(refusal) => {
                 audit(
@@ -1517,6 +1548,7 @@ async fn over_budget(
     state: &Arc<AppState>,
     cfg: &einfachllm_core::config::DpConfig,
     p: &Principal,
+    session_id: Option<&str>,
     rpc_id: Value,
     target: &str,
     request_id: &str,
@@ -1524,7 +1556,7 @@ async fn over_budget(
     let catalog = proxy::policy_catalog(cfg);
     // The `budget` policies' windows: a agent send is not a model, so the
     // model scope is empty and only the caller's own windows apply.
-    match proxy::check_budgets(state, &catalog, p, "", chrono::Utc::now()).await {
+    match proxy::check_budgets(state, &catalog, p, "", session_id, chrono::Utc::now()).await {
         Ok(reading) => Ok(reading),
         Err(err) => {
             audit(
@@ -1579,7 +1611,8 @@ async fn relay(
     let context = ["contextId", "context_id"]
         .iter()
         .find_map(|field| params.get("message")?.get(*field)?.as_str());
-    let mut meta = proxy::CallMeta::new(state, headers, cfg, Instant::now(), context);
+    let mut meta =
+        proxy::CallMeta::new(state, headers, cfg, Instant::now(), context).with_chain_session(p);
     let sent = Instant::now();
     let (upstream_span, traceparent) = meta.upstream_sending(state, sent);
     let mut request = state
@@ -2404,6 +2437,7 @@ mod tests {
             delegation_team_id: Some("chain-root".into()),
             expires_at: chrono::Utc::now(),
             caller_keys: vec!["key-a".into()],
+            session_id: None,
         });
         assert_eq!(owning_team(&p), "chain-root");
         // A chain-only broker without a root delegation: the root caller's

@@ -163,15 +163,19 @@ pub(crate) async fn scope_windows(
         let Some(period) = Period::parse(&window.period) else {
             continue;
         };
-        let spent = match cost::window_spend(db, scope, period, now).await {
-            Ok(spent) => Some(spent),
-            Err(err) => {
-                eprintln!(
-                    "warning: budget view: spend read failed for {} ({:?}): {err}",
-                    scope.label(),
-                    period
-                );
-                None
+        let spent = if period == Period::Session {
+            None
+        } else {
+            match cost::window_spend(db, scope, period, now).await {
+                Ok(spent) => Some(spent),
+                Err(err) => {
+                    eprintln!(
+                        "warning: budget view: spend read failed for {} ({:?}): {err}",
+                        scope.label(),
+                        period
+                    );
+                    None
+                }
             }
         };
         out.push(window_json(

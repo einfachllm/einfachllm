@@ -930,6 +930,17 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                    )::text \
                    WHERE name = 'upstreams' AND jsonb_typeof(attributes::jsonb -> 'a2a' -> 'agents') = 'array'",
     },
+    Migration {
+        // Exact session pricing & A2A chain session roll-up: carry the root
+        // caller's session id on each `a2a_chains` node so sub-agent calls
+        // inherit it automatically, and index `usage_logs(key_id, session_id)`
+        // for fast per-session spend lookups and session budget enforcement.
+        id: "4f8a2c9d1e07",
+        sqlite: "ALTER TABLE a2a_chains ADD COLUMN session_id VARCHAR; \
+                 CREATE INDEX ix_usage_logs_key_session ON usage_logs (api_key_id, session_id)",
+        postgres: "ALTER TABLE a2a_chains ADD COLUMN session_id character varying; \
+                   CREATE INDEX ix_usage_logs_key_session ON usage_logs (api_key_id, session_id)",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]
