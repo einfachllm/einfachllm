@@ -946,3 +946,17 @@ test("the key list counts lifecycle states and filters to the keys that need act
   await screenshot(f.page, "keys-quick-filter");
   assert.deepEqual(f.errors, []);
 });
+
+test("Copy as curl refuses an empty \"Only these\" scope, as Save does", { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  await f.open("/keys");
+  await openKeyForm(f);
+  await f.page.getByRole("textbox", { name: "Key name", exact: true }).fill("Scoped key");
+  // "Only these" with nothing picked would serialize exactly like "All".
+  await f.page.getByRole("button", { name: "Only these", exact: true }).first().click();
+  await f.page.getByRole("button", { name: "Copy as curl", exact: true }).click();
+  await f.page.getByText("Pick at least one, or choose “All models”.", { exact: true }).waitFor();
+  assert.equal(await f.page.getByRole("button", { name: "Copied", exact: true }).count(), 0);
+  assert.equal(f.state.writes.length, 0);
+  assert.deepEqual(f.errors, []);
+});

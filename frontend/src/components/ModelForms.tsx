@@ -298,7 +298,7 @@ export function CatalogEntryForm({
     : t(kind === "model" ? "modelForms.addModel" : "modelForms.addAlias");
   const curl = () => {
     const { entry: body, remove } = entry();
-    return metadataSpecs(section, editing ? name.trim() : null, editing ? { entry: body, remove } : { entry: body });
+    return metadataSpecs(section, editing ? name.trim() : null, editing ? { entry: body, remove } : { entry: body }, revision);
   };
   const prices = [
     inputPrice, outputPrice, cachedInputPrice, cacheWritePrice, reasoningOutputPrice,

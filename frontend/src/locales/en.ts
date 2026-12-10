@@ -50,8 +50,7 @@ export const en = {
   "form.discard": "Discard changes",
   "form.keepEditing": "Keep editing",
   "form.copyCurl": "Copy as curl",
-  "form.copyCurlHint":
-    "Copies the request this form sends, for scripts and CI. Set EINFACHLLM_URL and an operator token in EINFACHLLM_ADMIN_TOKEN; pasted secrets are left out as $VARIABLES.",
+  "form.copyCurlHint": "Copies the request this form sends, for scripts and CI. Set EINFACHLLM_URL and an operator token in EINFACHLLM_ADMIN_TOKEN. Secrets are left out as $VARIABLES, filled in at run time with jq. Each step runs only if the one before it succeeded.",
   "confirm.ok": "Confirm",
   "confirm.delete": "Delete",
   "confirm.remove": "Remove",
@@ -360,6 +359,7 @@ export const en = {
   "keys.errUser": "Pick the user the key belongs to.",
   "keys.errName": "Name the key.",
   "keys.errExpiry": "Pick an expiry date.",
+  "keys.errExpiryMax": "Keys may live until {date} at the latest.",
   "keys.sectionWho": "Who uses this key",
   "keys.sectionWhoHint": "The key spends the team's budget and acts as this user.",
   "keys.sectionRestrictions": "Restrictions",

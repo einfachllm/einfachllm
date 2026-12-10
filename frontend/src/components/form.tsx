@@ -7,11 +7,27 @@
 //   button that never says what it is waiting for.
 // - Leaving with unsaved input asks first — a sidebar link, Cancel, Close, or
 //   the tab itself — so a pasted API key is not thrown away by one click.
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Button, copyText, FormContext } from "./ui";
 import { useConfirm } from "./confirm";
 import { useT } from "../lib/i18n";
+import { toCurl, type RequestSpec } from "../lib/curl";
+
+export { metadataSpecs, secretVar, toCurl, type RequestSpec } from "../lib/curl";
+
+// Every mounted guard that currently holds unsaved input, so code that
+// navigates without a link (the page search, keyboard shortcuts) can ask the
+// same question first through `confirmLeave()`.
+const dirtyGuards = new Set<() => Promise<boolean>>();
+
+/** For programmatic navigation: resolves true when no form holds unsaved
+ * input, or once the operator agreed to discard it. */
+export async function confirmLeave(): Promise<boolean> {
+  const first = dirtyGuards.values().next();
+  if (first.done) return true;
+  return first.value();
+}
 
 /** Ask before navigating away while `dirty`. Returns `leave(fn)`: run `fn`
  * (Close, Cancel) directly when clean, after a confirmation when dirty. */
@@ -35,6 +51,7 @@ export function useUnsavedGuard(dirty: boolean): (leave: () => void) => void {
 
   useEffect(() => {
     if (!dirty) return;
+    dirtyGuards.add(ask);
     // The tab or window itself: only the browser's own prompt may run here.
     const beforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
@@ -63,6 +80,7 @@ export function useUnsavedGuard(dirty: boolean): (leave: () => void) => void {
     window.addEventListener("beforeunload", beforeUnload);
     document.addEventListener("click", click, true);
     return () => {
+      dirtyGuards.delete(ask);
       window.removeEventListener("beforeunload", beforeUnload);
       document.removeEventListener("click", click, true);
     };
@@ -82,8 +100,13 @@ export function isDirty(initial: unknown, current: unknown): boolean {
   return JSON.stringify(initial) !== JSON.stringify(current);
 }
 
+// The form's own validity, for controls that must refuse the same way Save
+// does (Copy as curl must not export a request Save would refuse).
+const FormValidContext = createContext(true);
+
 export function Form({
   onSubmit,
+  onInvalid,
   valid = true,
   children,
   className = "",
@@ -93,6 +116,9 @@ export function Form({
   /** False while a required field is empty or malformed: submitting then
    * reveals the field errors instead of saving. */
   valid?: boolean;
+  /** Runs when a submit is refused, before focus moves to the first error:
+   * open a folded section that holds it. */
+  onInvalid?: () => void;
   children: ReactNode;
   className?: string;
   ariaLabel?: string;
@@ -106,6 +132,7 @@ export function Form({
     if (e.target !== ref.current) return;
     if (!valid) {
       setRevealed(true);
+      onInvalid?.();
       requestAnimationFrame(() => {
         const first = ref.current?.querySelector<HTMLElement>(
           "[data-invalid] input:not([disabled]), [data-invalid] select:not([disabled]), " +
@@ -119,9 +146,11 @@ export function Form({
   };
   return (
     <FormContext.Provider value={{ revealed }}>
-      <form ref={ref} noValidate onSubmit={submit} className={className} aria-label={ariaLabel}>
-        {children}
-      </form>
+      <FormValidContext.Provider value={valid}>
+        <form ref={ref} noValidate onSubmit={submit} className={className} aria-label={ariaLabel}>
+          {children}
+        </form>
+      </FormValidContext.Provider>
     </FormContext.Provider>
   );
 }
@@ -139,52 +168,26 @@ export function RevealOnSubmit({ onReveal }: { onReveal: () => void }) {
   return null;
 }
 
-/** One admin API request, as the form is about to send it. */
-export interface RequestSpec {
-  method: "POST" | "PATCH" | "PUT" | "DELETE";
-  path: string;
-  body?: unknown;
-}
-
-/** Shell-quote for a single-quoted argument. */
-function sq(text: string): string {
-  return `'${text.replace(/'/g, `'\\''`)}'`;
-}
-
-export function toCurl(specs: RequestSpec[]): string {
-  return specs
-    .map((spec) => {
-      const lines = [
-        `curl -X ${spec.method} "$EINFACHLLM_URL${spec.path}"`,
-        `  -H "Authorization: Bearer $EINFACHLLM_ADMIN_TOKEN"`,
-      ];
-      if (spec.body !== undefined) {
-        lines.push(`  -H 'Content-Type: application/json'`);
-        // A secret stand-in leaves the single quotes for a moment, so the
-        // shell expands `$NAME` into the JSON string at run time.
-        const data = sq(JSON.stringify(spec.body, null, 2)).replace(
-          /"__ENV:([A-Z0-9_]+)__"/g,
-          (_, name: string) => `"'"$${name}"'"`,
-        );
-        lines.push(`  -d ${data}`);
-      }
-      return lines.join(" \\\n");
-    })
-    .join("\n\n");
-}
-
 /** "Copy as curl": the exact request(s) this form will send, for the
  * operator who clicks once to learn and then scripts it. Secrets the form
  * would stage are never copied — the caller puts a `$VARIABLE` in their place. */
 export function CopyAsCurl({ specs }: { specs: () => RequestSpec[] }) {
   const t = useT();
+  const valid = useContext(FormValidContext);
   const [copied, setCopied] = useState(false);
   return (
     <Button
       variant="ghost"
       size="sm"
       title={t("form.copyCurlHint")}
-      onClick={async () => {
+      onClick={async (e) => {
+        // A request Save would refuse is not exported either (an empty
+        // "Only these" scope would serialize exactly like "All"): show the
+        // form's errors instead, the same way a refused Save does.
+        if (!valid) {
+          e.currentTarget.form?.requestSubmit();
+          return;
+        }
         if (await copyText(toCurl(specs()))) {
           setCopied(true);
           setTimeout(() => setCopied(false), 1400);
@@ -260,22 +263,3 @@ export function FormHeader({ title, onClose }: { title: string; onClose?: () => 
   );
 }
 
-/** The stand-in the copied curl gets for a secret the form stages: it prints
- * as a shell-expanded `$NAME`, never as the secret that was typed. */
-export function secretVar(name: string): string {
-  return `__ENV:${name.replace(/[^A-Za-z0-9]/g, "_").toUpperCase()}__`;
-}
-
-/** Create/update of one structured metadata entry, then the publish that
- * applies it — the same two requests every metadata form sends. */
-export function metadataSpecs(
-  section: string,
-  key: string | null,
-  body: Record<string, unknown>,
-): RequestSpec[] {
-  const write: RequestSpec =
-    key === null
-      ? { method: "POST", path: `/admin/api/config/items/${section}`, body }
-      : { method: "PATCH", path: `/admin/api/config/items/${section}/${encodeURIComponent(key)}`, body };
-  return [write, { method: "POST", path: "/admin/reload" }];
-}

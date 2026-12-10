@@ -277,22 +277,28 @@ export function McpServerForm({
   const leave = useUnsavedGuard(isDirty(initial, draft));
   const curl = () => {
     const { entry, remove, apiKey } = toEntry({ ...draft, credentialMode });
+    // The OAuth client secret is meant to be a `${…}` reference; a literal
+    // pasted into it never reaches the clipboard.
+    const auth = entry.auth as Record<string, unknown> | undefined;
+    if (auth && typeof auth.client_secret === "string" && !/^\$\{[^}]*\}$/.test(auth.client_secret)) {
+      auth.client_secret = secretVar(`${draft.id.trim() || "mcp"}_CLIENT_SECRET`);
+    }
     const body: Record<string, unknown> = { entry };
     if (editing) body.remove = remove;
     if (apiKey) body.api_key = secretVar(`${draft.id.trim() || "mcp"}_TOKEN`);
-    return metadataSpecs("mcp_servers", editing ? draft.id.trim() : null, body);
+    return metadataSpecs("mcp_servers", editing ? draft.id.trim() : null, body, revision);
   };
   const title = editing ? t("mcpForm.edit", { id: draft.id }) : t("mcpForm.add");
 
   return (
     <Form
       valid={valid}
-      onSubmit={() => {
-        // A rule left half-written sits in the folded section: open it so the
-        // operator sees what blocks the save.
+      // A rule left half-written sits in the folded section: open it so the
+      // operator sees what blocks the save, and focus lands on it.
+      onInvalid={() => {
         if (!rulesValid) setShowAdvanced(true);
-        save.mutate();
       }}
+      onSubmit={() => save.mutate()}
       className="overflow-hidden rounded-md border border-line bg-white"
       ariaLabel={title}
     >

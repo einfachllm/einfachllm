@@ -297,7 +297,7 @@ export function ProviderForm({
     if (apiKey) body.api_key = secretVar(`${stem}_API_KEY`);
     if (googleServiceAccountJson) body.google_service_account_json = secretVar(`${stem}_SA_JSON`);
     if (azureClientSecret) body.azure_client_secret = secretVar(`${stem}_CLIENT_SECRET`);
-    return metadataSpecs("providers", editing ? draft.id.trim() : null, body);
+    return metadataSpecs("providers", editing ? draft.id.trim() : null, body, revision);
   };
 
   const entra = draft.protocol === "azure" && draft.azureAuth === "entra";

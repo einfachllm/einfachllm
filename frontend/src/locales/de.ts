@@ -50,8 +50,7 @@ export const de: Record<MessageKey, string> = {
   "form.discard": "Änderungen verwerfen",
   "form.keepEditing": "Weiter bearbeiten",
   "form.copyCurl": "Als curl kopieren",
-  "form.copyCurlHint":
-    "Kopiert die Anfrage, die dieses Formular sendet – für Skripte und CI. EINFACHLLM_URL und ein Operator-Token in EINFACHLLM_ADMIN_TOKEN setzen; eingefügte Geheimnisse bleiben als $VARIABLEN außen vor.",
+  "form.copyCurlHint": "Kopiert die Anfrage, die dieses Formular sendet – für Skripte und CI. EINFACHLLM_URL und ein Operator-Token in EINFACHLLM_ADMIN_TOKEN setzen. Geheimnisse bleiben als $VARIABLEN außen vor und werden zur Laufzeit mit jq eingesetzt. Jeder Schritt läuft nur, wenn der vorige gelang.",
   "confirm.ok": "Bestätigen",
   "confirm.delete": "Löschen",
   "confirm.remove": "Entfernen",
@@ -365,6 +364,7 @@ export const de: Record<MessageKey, string> = {
   "keys.errUser": "Den Benutzer wählen, dem der Key gehört.",
   "keys.errName": "Dem Key einen Namen geben.",
   "keys.errExpiry": "Ein Ablaufdatum wählen.",
+  "keys.errExpiryMax": "Keys dürfen höchstens bis {date} gelten.",
   "keys.sectionWho": "Wer diesen Key nutzt",
   "keys.sectionWhoHint": "Der Key nutzt das Budget des Teams und handelt als dieser Benutzer.",
   "keys.sectionRestrictions": "Einschränkungen",
