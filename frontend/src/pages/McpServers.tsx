@@ -146,17 +146,17 @@ export function McpServers() {
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className="rounded-sm border border-line px-2 py-0.5 text-xs text-slate-600 hover:bg-hover"
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => servers.refetch()}
               disabled={servers.isFetching}
             >
               {servers.isFetching ? t("mcp.probing") : t("mcp.reprobe")}
-            </button>
-            {writable && (
+            </Button>
+            {writable && editing === undefined && (
               <Button
-                className="px-3 py-1 text-xs"
+                size="sm"
                 onClick={() => {
                   setTemplate(null);
                   setEditing(null);
@@ -203,7 +203,7 @@ export function McpServers() {
         {rows.length === 0 && !servers.isLoading ? (
           <div className="space-y-4">
             <p className="text-sm text-slate-500">{all.length ? t("mcp.noMatch") : t("mcp.none")}</p>
-            {all.length === 0 && writable && (
+            {all.length === 0 && writable && editing === undefined && (
               <div className="space-y-2 border-t border-line-soft pt-4">
                 <div>
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">

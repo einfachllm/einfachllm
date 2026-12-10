@@ -249,12 +249,12 @@ test("an MCP server added on the page is stored with a local bearer and publishe
   });
   await goto("mcp");
   await page.getByRole("button", { name: "Add MCP server" }).click();
-  await page.getByLabel("id", { exact: true }).fill("docs");
+  await page.getByLabel("ID", { exact: true }).fill("docs");
   await page.getByLabel("MCP endpoint URL (Streamable HTTP)").fill("https://docs.example.eu/mcp");
-  await page.getByLabel("upstream auth").selectOption("api_key");
-  await page.getByLabel("bearer token", { exact: true }).fill("plain-token");
+  await page.getByLabel("Upstream auth").selectOption("api_key");
+  await page.getByLabel("Bearer token", { exact: true }).fill("plain-token");
   await page.getByRole("button", { name: /Governance, pricing & rules/ }).click();
-  await page.getByLabel("allowed tools").fill("search, fetch");
+  await page.getByLabel("Allowed tools (deprecated)").fill("search, fetch");
   await page.getByRole("button", { name: "Save and apply" }).click();
   await page.getByRole("link", { name: /docs\.example\.eu/ }).waitFor();
   assert.deepEqual(state.writes, [
@@ -283,10 +283,10 @@ test("without a local secret store the bearer is a reference in the entry", asyn
   });
   await goto("mcp");
   await page.getByRole("button", { name: "Add MCP server" }).click();
-  await page.getByLabel("id", { exact: true }).fill("docs");
+  await page.getByLabel("ID", { exact: true }).fill("docs");
   await page.getByLabel("MCP endpoint URL (Streamable HTTP)").fill("https://docs.example.eu/mcp");
-  await page.getByLabel("upstream auth").selectOption("api_key");
-  await page.getByLabel("bearer token reference").fill("${DOCS_TOKEN}");
+  await page.getByLabel("Upstream auth").selectOption("api_key");
+  await page.getByLabel("Bearer token reference").fill("${DOCS_TOKEN}");
   await page.getByRole("button", { name: "Save and apply" }).click();
   await page.getByRole("link", { name: /docs\.example\.eu/ }).waitFor();
   assert.equal(state.writes[0].entry.api_key, "${DOCS_TOKEN}");
@@ -448,21 +448,26 @@ test("popular MCP templates prefill the form without writing until saved", async
   await goto("mcp");
   await page.getByRole("button", { name: /GitHub/ }).click();
   await page.getByText("Add MCP server").first().waitFor();
-  assert.equal(await page.getByLabel("id", { exact: true }).inputValue(), "github");
+  assert.equal(await page.getByLabel("ID", { exact: true }).inputValue(), "github");
   assert.equal(
     await page.getByLabel("MCP endpoint URL (Streamable HTTP)").inputValue(),
     "https://api.githubcopilot.com/mcp/",
   );
-  assert.equal(await page.getByLabel("upstream auth").inputValue(), "api_key");
+  assert.equal(await page.getByLabel("Upstream auth").inputValue(), "api_key");
   // Entering a bearer for GitHub and switching to Stripe must clear the bearer.
-  await page.getByLabel("bearer token", { exact: true }).fill("ghp-secret-token");
+  await page.getByLabel("Bearer token", { exact: true }).fill("ghp-secret-token");
   await page.getByRole("button", { name: "Stripe", exact: true }).click();
-  assert.equal(await page.getByLabel("id", { exact: true }).inputValue(), "stripe");
-  assert.equal(await page.getByLabel("bearer token", { exact: true }).inputValue(), "");
-  assert.equal(await page.getByRole("button", { name: "Save and apply" }).isDisabled(), true);
+  assert.equal(await page.getByLabel("ID", { exact: true }).inputValue(), "stripe");
+  assert.equal(await page.getByLabel("Bearer token", { exact: true }).inputValue(), "");
+  // Without a bearer, Save names the missing field and focuses it — no write.
+  await page.getByRole("button", { name: "Save and apply" }).click();
+  await page.getByText("Required.", { exact: true }).waitFor();
+  const bearer = page.getByLabel("Bearer token", { exact: true });
+  assert.equal(await bearer.getAttribute("aria-invalid"), "true");
+  assert.ok(await bearer.evaluate((el) => el === document.activeElement));
   // Switching to another template from the form's chip bar updates the draft.
   await page.getByRole("button", { name: "Self-hosted MCP", exact: true }).click();
-  assert.equal(await page.getByLabel("id", { exact: true }).inputValue(), "internal-mcp");
-  assert.equal(await page.getByLabel("upstream auth").inputValue(), "none");
+  assert.equal(await page.getByLabel("ID", { exact: true }).inputValue(), "internal-mcp");
+  assert.equal(await page.getByLabel("Upstream auth").inputValue(), "none");
   assert.equal(state.writes.length, 0);
 });
