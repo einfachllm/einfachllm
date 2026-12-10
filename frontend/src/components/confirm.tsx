@@ -92,7 +92,8 @@ function ConfirmDialog({
       onClick={(e) => {
         if (e.target === ref.current) onSettle(false);
       }}
-      className="w-[min(28rem,calc(100vw-2rem))] rounded-md border border-line bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-900/40"
+      // m-auto: Tailwind's preflight zeroes the margin the UA centres a modal with.
+      className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-md border border-line bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-900/40"
     >
       <form
         method="dialog"

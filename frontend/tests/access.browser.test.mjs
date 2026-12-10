@@ -214,7 +214,7 @@ async function screenshot(page, name) {
 
 /** The mint form opens on demand once a key exists ("+ new key"). */
 async function openKeyForm(f) {
-  await f.page.getByRole("button", { name: "+ new key", exact: true }).click();
+  await f.page.getByRole("button", { name: "Add key", exact: true }).click();
 }
 
 test("capture access baseline", { skip: !process.env.ACCESS_CAPTURE_BASELINE, timeout: 30_000 }, async t => {
@@ -493,7 +493,7 @@ test("a key being minted cannot be cancelled away", { timeout: 30_000 }, async t
   await f.page.getByRole("combobox", { name: "Team", exact: true }).selectOption("team-a");
   await f.page.getByRole("combobox", { name: "User", exact: true }).selectOption("alice");
   await f.page.getByRole("textbox", { name: "Key name", exact: true }).fill("Held key");
-  const cancel = f.page.getByRole("button", { name: "cancel", exact: true });
+  const cancel = f.page.getByRole("button", { name: "Cancel", exact: true });
   assert.ok(!(await cancel.isDisabled()), "cancel works before submitting");
   // Hold the mint so the form is observed while it is in flight.
   let release;
@@ -706,7 +706,11 @@ test("a workload key is bound to an issuer's subject, shows no secret and offers
   await f.page.getByRole("textbox", { name: "Key name", exact: true }).fill("Agent workload");
   await f.page.getByRole("combobox", { name: "Credential", exact: true }).selectOption("workload");
   const create = f.page.getByRole("button", { name: "Create key", exact: true });
-  assert.ok(await create.isDisabled(), "no issuer and subject yet");
+  // No issuer and subject yet: Create key names both and sends nothing.
+  const writesBefore = f.state.writes.length;
+  await create.click();
+  assert.equal(await f.page.getByText("Required.", { exact: true }).count(), 2);
+  assert.equal(f.state.writes.length, writesBefore);
   await f.page.getByRole("combobox", { name: "Workload issuer", exact: true }).selectOption("prod-cluster");
   await f.page.getByRole("textbox", { name: "Subject (the token's sub)", exact: true })
     .fill("system:serviceaccount:agents:agent");
@@ -748,11 +752,17 @@ test("failed write-option refreshes disable mutations until options recover", { 
   await f.page.getByRole("textbox", { name: "Key name", exact: true }).fill("Ready key");
   await f.page.getByRole("button", { name: "Create key", exact: true }).click({ trial: true });
   f.state.failures["/admin/api/key-options"] = "Key options unavailable";
-  await f.page.getByRole("button", { name: "Refresh", exact: true }).click();
+  // Picking the team again re-reads its options, which now fail.
+  const team = f.page.getByRole("combobox", { name: "Team", exact: true });
+  await team.selectOption("");
+  await team.selectOption("team-a");
   await f.page.getByRole("alert").getByText(/Key options unavailable/).waitFor();
-  assert.equal(await f.page.getByRole("button", { name: "Create key", exact: true }).isDisabled(), true);
+  // Create key refuses to send while the options are unreadable.
+  await f.page.getByRole("button", { name: "Create key", exact: true }).click();
+  assert.equal(f.state.writes.length, 0);
   delete f.state.failures["/admin/api/key-options"];
   await f.page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await f.page.getByRole("combobox", { name: "User", exact: true }).selectOption("alice");
   await f.page.getByRole("button", { name: "Create key", exact: true }).click({ trial: true });
   await f.open("/users");
   await f.page.getByRole("row").filter({ has: f.page.getByRole("cell", { name: "alice", exact: true }) }).getByRole("button", { name: "teams", exact: true }).click();

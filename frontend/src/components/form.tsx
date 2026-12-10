@@ -230,7 +230,9 @@ export function FormActions({
       <div className="flex flex-wrap items-center gap-2">
         {curl && <CopyAsCurl specs={curl} />}
         {onCancel && (
-          <Button variant="secondary" size="sm" onClick={onCancel}>
+          // Off while the request is in flight: cancelling then would
+          // close the form on a write that still lands.
+          <Button variant="secondary" size="sm" onClick={onCancel} disabled={pending}>
             {t("form.cancel")}
           </Button>
         )}

@@ -1,9 +1,11 @@
 import { Fragment, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { api, ApiError, canWriteKey, type ApiKeyRow, type CreatedKey } from "../api";
+import { api, ApiError, canWriteKey, type ApiKeyRow, type CreatedKey, type CreateKeyInput } from "../api";
 import { QueryStatus } from "../components/QueryStatus";
-import { Button, Card, copyText, Empty, Field, Input, Kpi, rowCls, rowStaticCls, Select, Th, THead } from "../components/ui";
+import { Button, Card, copyText, Empty, Field, FormSection, Input, Kpi, rowCls, rowStaticCls, Seg, Select, Th, THead } from "../components/ui";
+import { Form, FormActions, FormHeader, RevealOnSubmit, useUnsavedGuard } from "../components/form";
+import { ScopePicker, scopeInvalid, scopeValue, type ScopeMode } from "../components/ScopePicker";
 import { QuickFilters, useQuickFilter } from "../components/QuickFilters";
 import { num, useMoney } from "../lib/format";
 import { useT, useTn } from "../lib/i18n";
@@ -88,45 +90,40 @@ function CreateKeyForm({
   }, [options.isFetching, onlyTeam, onlyUser, form.team_id, form.user_id, selfService]);
   // Model + alias names from the catalog (catalog:read — every minting role has it).
   const allModels = (catalog.data ?? []).map((m) => m.name);
-  const toggleModel = (name: string) =>
-    setForm((f) => ({
-      ...f,
-      models: f.models.includes(name)
-        ? f.models.filter((m) => m !== name)
-        : [...f.models, name],
-    }));
   // MCP servers the key may reach via /mcp; empty = all. Hidden entirely
   // when no servers are configured (the gateway is off).
   const allMcpServers = (mcpCatalog.data ?? []).map((s) => s.id);
-  const toggleMcpServer = (id: string) =>
-    setForm((f) => ({
-      ...f,
-      mcpServers: f.mcpServers.includes(id)
-        ? f.mcpServers.filter((s) => s !== id)
-        : [...f.mcpServers, id],
-    }));
   // A2A agents the key may reach via /a2a; empty = all. Hidden entirely when no
   // agents are configured (the gateway is off). There is no skill-level picker:
   // A2A carries no skill selector, so it could not be enforced.
   const allA2aAgents = (a2aCatalog.data ?? []).map((a) => a.id);
-  const toggleA2aAgent = (id: string) =>
-    setForm((f) => ({
-      ...f,
-      a2aAgents: f.a2aAgents.includes(id)
-        ? f.a2aAgents.filter((a) => a !== id)
-        : [...f.a2aAgents, id],
-    }));
 
   const isWorkload = !selfService && form.credential === "workload" && workloadIssuers.length > 0;
-  const create = useMutation({
-    mutationFn: () =>
-      api.createKey({
+  // "All" is a choice of its own, not an empty chip row (ScopePicker).
+  const [modelsMode, setModelsMode] = useState<ScopeMode>("all");
+  const [mcpMode, setMcpMode] = useState<ScopeMode>("all");
+  const [a2aMode, setA2aMode] = useState<ScopeMode>("all");
+  const [expiryPreset, setExpiryPreset] = useState("none");
+  // Team and user are pre-filled when there is only one choice, so they do
+  // not count as the operator's input.
+  const dirty =
+    form.name.trim() !== "" ||
+    form.ips.trim() !== "" ||
+    form.use_case.trim() !== "" ||
+    form.expires !== "" ||
+    form.audit_content ||
+    form.risk_class !== "" ||
+    modelsMode !== "all" ||
+    mcpMode !== "all" ||
+    a2aMode !== "all";
+  const leave = useUnsavedGuard(dirty);
+  const request = (): CreateKeyInput => ({
         team_id: form.team_id,
         user_id: selfService ? selfUser : form.user_id,
         name: form.name.trim(),
-        allowed_models: form.models,
-        allowed_mcp_servers: form.mcpServers,
-        allowed_a2a_agents: form.a2aAgents,
+        allowed_models: scopeValue(modelsMode, form.models),
+        allowed_mcp_servers: scopeValue(mcpMode, form.mcpServers),
+        allowed_a2a_agents: scopeValue(a2aMode, form.a2aAgents),
         audit_content: form.audit_content,
         risk_class: selfService ? null : (form.risk_class || null),
         use_case: selfService ? null : (form.use_case.trim() || null),
@@ -144,46 +141,95 @@ function CreateKeyForm({
               },
             }
           : {}),
-      }),
+  });
+  const create = useMutation({
+    mutationFn: () => api.createKey(request()),
     onSuccess: (k) => {
       onCreated(k);
       setForm({ ...EMPTY });
+      setModelsMode("all");
+      setMcpMode("all");
+      setA2aMode("all");
+      setExpiryPreset("none");
       qc.invalidateQueries({ queryKey: ["keys"] });
     },
   });
 
-  const ready = !options.isFetching && !options.isError &&
-    availableTeams.some(team => team.id === form.team_id) &&
-    eligibleUsers.some(user => user.id === (selfService ? selfUser : form.user_id)) && form.name.trim() &&
-    (!isWorkload || (form.workloadIssuer && form.workloadSubject.trim())) &&
+  const ready =
+    !options.isFetching &&
+    !options.isError &&
+    availableTeams.some((team) => team.id === form.team_id) &&
+    eligibleUsers.some((user) => user.id === (selfService ? selfUser : form.user_id)) &&
+    !!form.name.trim() &&
+    (!isWorkload || (!!form.workloadIssuer && !!form.workloadSubject.trim())) &&
     // A delegation binding is both fields or neither.
-    (selfService || !form.delegationIssuer === !form.delegationClient.trim());
+    (selfService || !form.delegationIssuer === !form.delegationClient.trim()) &&
+    !scopeInvalid(modelsMode, form.models) &&
+    !scopeInvalid(mcpMode, form.mcpServers) &&
+    !scopeInvalid(a2aMode, form.a2aAgents) &&
+    !(expiryPreset === "custom" && !form.expires);
+  const errors = {
+    team: form.team_id ? null : t("keys.errTeam"),
+    user: selfService || form.user_id ? null : t("keys.errUser"),
+    name: form.name.trim() ? null : t("keys.errName"),
+    workloadIssuer: isWorkload && !form.workloadIssuer ? t("form.fieldRequired") : null,
+    workloadSubject: isWorkload && !form.workloadSubject.trim() ? t("form.fieldRequired") : null,
+    delegationClient:
+      !selfService && form.delegationIssuer && !form.delegationClient.trim()
+        ? t("form.fieldRequired")
+        : null,
+    expires: expiryPreset === "custom" && !form.expires ? t("keys.errExpiry") : null,
+  };
+  const [revealed, setRevealed] = useState(false);
+  const restrictions =
+    (modelsMode === "only" ? 1 : 0) +
+    (mcpMode === "only" ? 1 : 0) +
+    (a2aMode === "only" ? 1 : 0) +
+    (form.ips.trim() ? 1 : 0) +
+    (form.expires ? 1 : 0);
+  const today = new Date();
+  const presetDate = (days: number) => {
+    const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + days));
+    return d.toISOString().slice(0, 10);
+  };
+  const PRESETS = [30, 90, 365].filter((days) => maxLifetimeDays === null || days <= maxLifetimeDays);
+  const pickPreset = (preset: string) => {
+    setExpiryPreset(preset);
+    if (preset === "none") setForm((f) => ({ ...f, expires: "" }));
+    else if (preset !== "custom") setForm((f) => ({ ...f, expires: presetDate(Number(preset)) }));
+  };
+
   return (
-    <Card>
-      <h2 className="mb-4 text-sm font-semibold">{t("keys.createTitle")}</h2>
-      <QueryStatus query={options} />
-      <form
-        className="space-y-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (ready) create.mutate();
-        }}
-      >
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={t("common.team")}>
+    <Form
+      valid={!!ready}
+      onSubmit={() => create.mutate()}
+      className="overflow-hidden rounded-md border border-line bg-white"
+      ariaLabel={t("keys.createTitle")}
+    >
+      <FormHeader title={t("keys.createTitle")} onClose={onCancel ? () => leave(onCancel) : undefined} />
+      <RevealOnSubmit onReveal={() => setRevealed(true)} />
+      {options.isError && (
+        <div className="px-4 pt-3">
+          <QueryStatus query={options} quiet />
+        </div>
+      )}
+
+      <FormSection title={t("keys.sectionWho")} description={t("keys.sectionWhoHint")}>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label={t("common.team")} required error={errors.team}>
             <Select
               value={form.team_id}
               onChange={(e) => setForm({ ...form, team_id: e.target.value, user_id: "" })}
             >
               <option value="">{t("keys.selectTeam")}</option>
-              {availableTeams.map(team => (
+              {availableTeams.map((team) => (
                 <option key={team.id} value={team.id}>
                   {team.name === team.id ? team.id : `${team.name} (${team.id})`}
                 </option>
               ))}
             </Select>
           </Field>
-          <Field label={t("common.user")}>
+          <Field label={t("common.user")} required error={errors.user}>
             {selfService ? (
               <Input value={selfUser} disabled />
             ) : (
@@ -201,7 +247,7 @@ function CreateKeyForm({
               </Select>
             )}
           </Field>
-          <Field label={t("keys.keyName")}>
+          <Field label={t("keys.keyName")} required error={errors.name} hint={t("keys.keyNameHint")}>
             <Input
               placeholder={t("keys.keyNamePlaceholder")}
               value={form.name}
@@ -223,7 +269,7 @@ function CreateKeyForm({
           )}
           {isWorkload && (
             <>
-              <Field label={t("keys.workloadIssuer")}>
+              <Field label={t("keys.workloadIssuer")} required error={errors.workloadIssuer}>
                 <Select
                   value={form.workloadIssuer}
                   onChange={(e) => setForm({ ...form, workloadIssuer: e.target.value })}
@@ -234,14 +280,18 @@ function CreateKeyForm({
                   ))}
                 </Select>
               </Field>
-              <Field label={t("keys.workloadSubject")}>
+              <Field
+                label={t("keys.workloadSubject")}
+                required
+                error={errors.workloadSubject}
+                hint={t("keys.workloadHint")}
+              >
                 <Input
-                  placeholder="system:serviceaccount:agents:support-bot"
+                  placeholder="e.g. system:serviceaccount:agents:support-bot"
                   value={form.workloadSubject}
                   onChange={(e) => setForm({ ...form, workloadSubject: e.target.value })}
                 />
               </Field>
-              <p className="text-xs text-slate-500 sm:col-span-2">{t("keys.workloadHint")}</p>
             </>
           )}
           {!selfService && delegationIssuers.length > 0 && (
@@ -257,7 +307,11 @@ function CreateKeyForm({
                   ))}
                 </Select>
               </Field>
-              <Field label={t("keys.delegationClient")}>
+              <Field
+                label={t("keys.delegationClient")}
+                required={!!form.delegationIssuer}
+                error={errors.delegationClient}
+              >
                 <Input
                   value={form.delegationClient}
                   onChange={(e) => setForm({ ...form, delegationClient: e.target.value })}
@@ -266,34 +320,113 @@ function CreateKeyForm({
               </Field>
             </>
           )}
-          <Field
-            label={
-              maxLifetimeDays !== null
-                ? t("keys.expiryMax", { days: maxLifetimeDays })
-                : t("keys.expiryOptional")
-            }
-          >
-            <Input
-              type="date"
-              value={form.expires}
-              onChange={(e) => setForm({ ...form, expires: e.target.value })}
+        </div>
+      </FormSection>
+
+      <FormSection
+        title={t("keys.sectionRestrictions")}
+        optional
+        summary={restrictions > 0 ? t("keys.restrictionsSet", { n: restrictions }) : t("keys.restrictionsNone")}
+      >
+        <div className="space-y-1.5" data-invalid={errors.expires ? "" : undefined}>
+          <div className="flex flex-wrap items-end gap-3">
+            <Seg
+              label={maxLifetimeDays !== null ? t("keys.expiryMax", { days: maxLifetimeDays }) : t("keys.expiry")}
+              options={[
+                {
+                  id: "none",
+                  label: maxLifetimeDays !== null ? t("keys.expiryDefault", { days: maxLifetimeDays }) : t("keys.expiryNever"),
+                },
+                ...PRESETS.map((days) => ({ id: String(days), label: t("keys.expiryDays", { n: days }) })),
+                { id: "custom", label: t("keys.expiryCustom") },
+              ]}
+              value={expiryPreset}
+              onChange={pickPreset}
             />
-          </Field>
-          <label className="flex items-end gap-2 pb-2 text-sm">
-            <input
-              type="checkbox"
-              checked={form.audit_content}
-              onChange={(e) => setForm({ ...form, audit_content: e.target.checked })}
-            />
-            {t("keys.auditContent")}
-          </label>
+            {expiryPreset === "custom" && (
+              <div className="w-44">
+                <Input
+                  type="date"
+                  aria-label={t("keys.expiryDate")}
+                  aria-invalid={revealed && !!errors.expires ? true : undefined}
+                  min={presetDate(1)}
+                  max={maxLifetimeDays !== null ? presetDate(maxLifetimeDays) : undefined}
+                  value={form.expires}
+                  onChange={(e) => setForm({ ...form, expires: e.target.value })}
+                />
+              </div>
+            )}
+          </div>
+          {form.expires && expiryPreset !== "custom" && (
+            <p className="text-xs text-ink-60">{t("keys.expiresOn", { date: form.expires })}</p>
+          )}
+          {revealed && errors.expires && <p className="text-xs text-danger">{errors.expires}</p>}
         </div>
 
+        <ScopePicker
+          label={t("keys.allowedModels")}
+          allLabel={t("keys.allModels")}
+          options={allModels}
+          mode={modelsMode}
+          selected={form.models}
+          onMode={setModelsMode}
+          onChange={(models) => setForm((f) => ({ ...f, models }))}
+          revealError={revealed}
+        />
+        {allMcpServers.length > 0 && (
+          <ScopePicker
+            label={t("keys.allowedMcp")}
+            allLabel={t("keys.allServers")}
+            options={allMcpServers}
+            mode={mcpMode}
+            selected={form.mcpServers}
+            onMode={setMcpMode}
+            onChange={(mcpServers) => setForm((f) => ({ ...f, mcpServers }))}
+            revealError={revealed}
+          />
+        )}
+        {allA2aAgents.length > 0 && (
+          <ScopePicker
+            label={t("keys.allowedA2a")}
+            allLabel={t("keys.allAgents")}
+            options={allA2aAgents}
+            mode={a2aMode}
+            selected={form.a2aAgents}
+            onMode={setA2aMode}
+            onChange={(a2aAgents) => setForm((f) => ({ ...f, a2aAgents }))}
+            revealError={revealed}
+          />
+        )}
+
+        <Field label={t("keys.ipAllowlist")} hint={t("keys.ipHint")}>
+          <Input
+            placeholder={t("keys.ipPlaceholder")}
+            value={form.ips}
+            onChange={(e) => setForm({ ...form, ips: e.target.value })}
+          />
+        </Field>
+      </FormSection>
+
+      <FormSection
+        title={t("keys.sectionCompliance")}
+        optional
+        collapsible
+        defaultOpen={false}
+        summary={form.audit_content ? t("teams.fieldAuditContent") : undefined}
+      >
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="accent-accent"
+            checked={form.audit_content}
+            onChange={(e) => setForm({ ...form, audit_content: e.target.checked })}
+          />
+          {t("teams.fieldAuditContent")}
+        </label>
         {!selfService && (
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t("keys.riskClass")}>
-              <select
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+              <Select
                 value={form.risk_class}
                 onChange={(e) => setForm({ ...form, risk_class: e.target.value })}
               >
@@ -301,7 +434,7 @@ function CreateKeyForm({
                 <option value="high">{t("keys.riskHigh")}</option>
                 <option value="limited">{t("keys.riskLimited")}</option>
                 <option value="minimal">{t("keys.riskMinimal")}</option>
-              </select>
+              </Select>
             </Field>
             <Field label={t("keys.useCase")}>
               <Input
@@ -312,127 +445,28 @@ function CreateKeyForm({
             </Field>
           </div>
         )}
+      </FormSection>
 
-        <Field label={t("keys.ipAllowlist")}>
-          <Input
-            placeholder={t("keys.ipPlaceholder")}
-            value={form.ips}
-            onChange={(e) => setForm({ ...form, ips: e.target.value })}
-          />
-          <p className="mt-1 text-xs text-slate-500">{t("keys.ipHint")}</p>
-        </Field>
-
-        <div>
-          <div className="mb-1 text-xs font-medium text-slate-600">
-            {t("keys.allowedModels")}{" "}
-            <span className="font-normal">{t("keys.noneAllModels")}</span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {allModels.length === 0 && <span className="text-sm text-slate-400">…</span>}
-            {allModels.map((m) => {
-              const on = form.models.includes(m);
-              return (
-                <button
-                  type="button"
-                  key={m}
-                  onClick={() => toggleModel(m)}
-                  className={
-                    "rounded-full border px-3 py-1 text-xs transition " +
-                    (on
-                      ? "border-slate-900 bg-slate-900 text-white"
-                      : "border-slate-300 text-slate-600 hover:border-slate-400")
-                  }
-                >
-                  {m}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {allMcpServers.length > 0 && (
-          <div>
-            <div className="mb-1 text-xs font-medium text-slate-600">
-              {t("keys.allowedMcp")}{" "}
-              <span className="font-normal">{t("keys.noneAllServers")}</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {allMcpServers.map((s) => {
-                const on = form.mcpServers.includes(s);
-                return (
-                  <button
-                    type="button"
-                    key={s}
-                    onClick={() => toggleMcpServer(s)}
-                    className={
-                      "rounded-full border px-3 py-1 text-xs transition " +
-                      (on
-                        ? "border-slate-900 bg-slate-900 text-white"
-                        : "border-slate-300 text-slate-600 hover:border-slate-400")
-                    }
-                  >
-                    {s}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {allA2aAgents.length > 0 && (
-          <div>
-            <div className="mb-1 text-xs font-medium text-slate-600">
-              {t("keys.allowedA2a")}{" "}
-              <span className="font-normal">{t("keys.noneAllAgents")}</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {allA2aAgents.map((a) => {
-                const on = form.a2aAgents.includes(a);
-                return (
-                  <button
-                    type="button"
-                    key={a}
-                    onClick={() => toggleA2aAgent(a)}
-                    className={
-                      "rounded-full border px-3 py-1 text-xs transition " +
-                      (on
-                        ? "border-slate-900 bg-slate-900 text-white"
-                        : "border-slate-300 text-slate-600 hover:border-slate-400")
-                    }
-                  >
-                    {a}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        <div className="flex items-center gap-3">
-          <Button type="submit" disabled={!ready || create.isPending}>
-            {create.isPending ? t("keys.creating") : t("keys.create")}
-          </Button>
-          {onCancel && (
-            <button
-              type="button"
-              className="text-sm text-slate-500 hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
-              onClick={onCancel}
-              disabled={create.isPending}
-            >
-              {t("common.cancel")}
-            </button>
-          )}
-          {create.isError && (
-            <span className="text-sm text-red-600">
-              {create.error instanceof ApiError ? create.error.message : t("common.failed")}
-            </span>
-          )}
-        </div>
-        {[catalog.error, mcpCatalog.error, a2aCatalog.error].filter(Boolean).map((error, index) => (
-          <p key={index} role="alert" className="text-sm text-red-600">{error?.message}</p>
-        ))}
-      </form>
-    </Card>
+      {[catalog.error, mcpCatalog.error, a2aCatalog.error].filter(Boolean).map((error, index) => (
+        <p key={index} role="alert" className="px-4 pt-2 text-sm text-danger">
+          {error?.message}
+        </p>
+      ))}
+      <FormActions
+        submitLabel={t("keys.create")}
+        pendingLabel={t("keys.creating")}
+        pending={create.isPending}
+        onCancel={onCancel ? () => leave(onCancel) : undefined}
+        curl={() => [{ method: "POST", path: "/admin/keys", body: request() }]}
+        error={
+          create.isError
+            ? create.error instanceof ApiError
+              ? create.error.message
+              : t("common.failed")
+            : null
+        }
+      />
+    </Form>
   );
 }
 
@@ -663,7 +697,7 @@ export function Keys() {
           </div>
           <div className="flex items-center gap-2">
             {hasWriteReach && !showCreate && (
-              <Button className="px-3 py-1 text-xs" onClick={() => setCreating(true)}>
+              <Button size="sm" onClick={() => setCreating(true)}>
                 {t("keys.newKeyBtn")}
               </Button>
             )}
