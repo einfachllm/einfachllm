@@ -2514,6 +2514,10 @@ export const en = {
   "guided.intro":
     "Connect a provider, choose a model, create an application key, and verify a real request.",
   "guided.steps": "Setup steps",
+  "guided.nextBlocked.env": "Resolve the environment check above to continue.",
+  "guided.nextBlocked.provider": "Choose a provider, or save the new one, to continue.",
+  "guided.nextBlocked.model": "Choose a model, or save the new one, to continue.",
+  "guided.nextBlocked.access": "Create or paste an application key to continue.",
   "guided.provider": "Provider",
   "guided.model": "Model",
   "guided.access": "Application access",

@@ -2537,6 +2537,10 @@ export const de: Record<MessageKey, string> = {
   "guided.intro":
     "Provider verbinden, Modell wählen, Anwendungsschlüssel erstellen und eine echte Anfrage prüfen.",
   "guided.steps": "Einrichtungsschritte",
+  "guided.nextBlocked.env": "Beheben Sie zuerst die Umgebungsprüfung oben.",
+  "guided.nextBlocked.provider": "Wählen Sie einen Provider oder speichern Sie den neuen, um fortzufahren.",
+  "guided.nextBlocked.model": "Wählen Sie ein Modell oder speichern Sie das neue, um fortzufahren.",
+  "guided.nextBlocked.access": "Erstellen oder fügen Sie einen Anwendungs-Key ein, um fortzufahren.",
   "guided.provider": "Provider",
   "guided.model": "Modell",
   "guided.access": "Anwendungszugang",
