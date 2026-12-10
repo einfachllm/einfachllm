@@ -479,7 +479,9 @@ fn window_key(period: crate::limits::cost::Period, now: chrono::DateTime<chrono:
         Period::CalendarMonth => {
             crate::textfmt::utc_timestamp(window_start(now, Some(Period::CalendarMonth)))
         }
-        Period::Lifetime | Period::Day | Period::Week | Period::Month => String::new(),
+        Period::Lifetime | Period::Session | Period::Day | Period::Week | Period::Month => {
+            String::new()
+        }
     }
 }
 
@@ -601,6 +603,10 @@ async fn load_windows(
         let Some(period) = Period::parse(&window.period) else {
             continue;
         };
+        if period == Period::Session {
+            // Per-session caps apply to individual sessions, not aggregate team/org/member alerts.
+            continue;
+        }
         let spend = match cost::scope_spend(db, &resolved.scope, period, now).await {
             Ok(spend) => spend,
             Err(err) => {
@@ -663,6 +669,7 @@ fn period_name(period: crate::limits::cost::Period) -> &'static str {
     use crate::limits::cost::Period;
     match period {
         Period::Lifetime => "lifetime",
+        Period::Session => "session",
         Period::Day => "day",
         Period::Week => "week",
         Period::Month => "month",

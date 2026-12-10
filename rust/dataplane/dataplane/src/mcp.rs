@@ -2142,7 +2142,8 @@ pub async fn endpoint(
         Err(response) => return response,
     };
 
-    let meta = proxy::CallMeta::new(&state, &headers, &config, arrived, None);
+    let meta = proxy::CallMeta::new(&state, &headers, &config, arrived, None)
+        .with_chain_session(&principal);
     let Ok(parsed) = serde_json::from_slice::<Value>(&raw) else {
         return rpc_error(
             Value::Null,
@@ -2390,6 +2391,7 @@ pub async fn endpoint(
                 &state,
                 &config,
                 &principal,
+                meta.session_id.as_deref(),
                 rpc_id.clone(),
                 target,
                 &request_id,
@@ -2568,6 +2570,7 @@ async fn over_budget(
     state: &Arc<AppState>,
     cfg: &DpConfig,
     p: &Principal,
+    session_id: Option<&str>,
     rpc_id: Value,
     target: &str,
     request_id: &str,
@@ -2575,7 +2578,7 @@ async fn over_budget(
     let catalog = proxy::policy_catalog(cfg);
     // The `budget` policies' windows: a tool call is not a model, so the
     // model scope is empty and only the caller's own windows apply.
-    match proxy::check_budgets(state, &catalog, p, "", chrono::Utc::now()).await {
+    match proxy::check_budgets(state, &catalog, p, "", session_id, chrono::Utc::now()).await {
         Ok(reading) => Ok(reading),
         Err(err) => {
             audit(
@@ -2682,7 +2685,11 @@ async fn proxy_call(
         ("tools/call", Some(spends)) => {
             match state.meter.reserve(
                 &p.key_id,
-                einfachllm_core::metering::caller_scopes(p, ""),
+                einfachllm_core::metering::caller_scopes_with_session(
+                    p,
+                    "",
+                    meta.session_id.as_deref(),
+                ),
                 spends,
                 server.tool_price(rest),
                 cfg.budget_hold_secs,
@@ -2799,8 +2806,8 @@ async fn proxy_call(
     // over it before it leaves. The call is billed above whatever happens
     // here — the upstream ran it.
     let high_risk = method == "tools/call" && tool_is_high_risk(state, server, rest);
-    if let Some((extractor, label)) = result_guard(method) {
-        return match guard(
+    let resp = if let Some((extractor, label)) = result_guard(method) {
+        match guard(
             state,
             &state.guardrail_pipeline(cfg),
             p,
@@ -2819,13 +2826,28 @@ async fn proxy_call(
                 rpc_result(rpc_id, guarded)
             }
             Err(refusal) => refusal.response(rpc_id),
-        };
+        }
+    } else {
+        let mut result = result;
+        if high_risk {
+            mark_high_risk(&mut result);
+        }
+        rpc_result(rpc_id, result)
+    };
+    if method == "tools/call" {
+        proxy::with_cost_headers(
+            resp,
+            state,
+            cfg,
+            p,
+            meta.session_id.as_deref(),
+            Some(server.tool_price(rest)),
+            "exact",
+        )
+        .await
+    } else {
+        resp
     }
-    let mut result = result;
-    if high_risk {
-        mark_high_risk(&mut result);
-    }
-    rpc_result(rpc_id, result)
 }
 
 /// Whether the serving catalog marks this tool high risk.

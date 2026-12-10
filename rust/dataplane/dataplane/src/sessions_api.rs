@@ -124,6 +124,16 @@ fn ratio(part: i64, whole: i64) -> f64 {
     }
 }
 
+fn pricing_status_label(turns: i64, unpriced_turns: i64) -> &'static str {
+    if unpriced_turns <= 0 {
+        "exact"
+    } else if turns > 0 && unpriced_turns >= turns {
+        "unpriced"
+    } else {
+        "partial"
+    }
+}
+
 fn parse_ts(raw: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(&api_datetime(raw))
         .ok()
@@ -150,8 +160,14 @@ fn session_aggregate(db: &Db) -> String {
          CAST(coalesce(sum(usage_logs.tokens_in), 0) AS BIGINT) AS tokens_in, \
          CAST(coalesce(sum(usage_logs.tokens_out), 0) AS BIGINT) AS tokens_out, \
          CAST(coalesce(sum(usage_logs.cached_tokens), 0) AS BIGINT) AS cached_tokens, \
+         CAST(coalesce(sum(usage_logs.cache_write_tokens), 0) AS BIGINT) AS cache_write_tokens, \
          CAST(coalesce(sum(usage_logs.reasoning_tokens), 0) AS BIGINT) AS reasoning_tokens, \
          CAST(coalesce(sum(usage_logs.cost), 0.0) AS DOUBLE PRECISION) AS cost, \
+         CAST(sum(CASE WHEN usage_logs.protocol IS NOT NULL \
+                        AND usage_logs.price_input IS NULL \
+                        AND usage_logs.price_output IS NULL \
+                        AND NOT ({hit} = 1) THEN 1 ELSE 0 END) AS BIGINT) AS unpriced_turns, \
+         min(usage_logs.currency) AS currency, \
          CAST(coalesce(sum(usage_logs.tool_call_count), 0) AS BIGINT) AS tool_calls, \
          CAST(coalesce(max(usage_logs.tokens_in), 0) AS BIGINT) AS peak_context, \
          count(DISTINCT usage_logs.model) AS models, \
@@ -188,6 +204,9 @@ fn session_json(row: &dyn RowLike) -> Value {
     let requests = row.opt_i64("requests").unwrap_or(0);
     let errors = row.opt_i64("errors").unwrap_or(0);
     let cost = row.opt_f64("cost").unwrap_or(0.0);
+    let turns = row.opt_i64("turns").unwrap_or(requests + errors);
+    let unpriced_turns = row.opt_i64("unpriced_turns").unwrap_or(0);
+    let pricing_status = pricing_status_label(turns, unpriced_turns);
     json!({
         "session_id": row.opt_string("session_id"),
         "agent": row.opt_string("agent"),
@@ -204,9 +223,13 @@ fn session_json(row: &dyn RowLike) -> Value {
         "tokens_in": tokens_in,
         "tokens_out": row.opt_i64("tokens_out").unwrap_or(0),
         "cached_tokens": cached,
+        "cache_write_tokens": row.opt_i64("cache_write_tokens").unwrap_or(0),
         "reasoning_tokens": row.opt_i64("reasoning_tokens").unwrap_or(0),
         "cache_hit_ratio": ratio(cached, tokens_in),
         "cost": cost,
+        "currency": row.opt_string("currency"),
+        "pricing_status": pricing_status,
+        "unpriced_turns": unpriced_turns,
         "tool_calls": row.opt_i64("tool_calls").unwrap_or(0),
         "peak_context": row.opt_i64("peak_context").unwrap_or(0),
         "models": row.opt_i64("models").unwrap_or(0),
@@ -520,10 +543,15 @@ pub async fn session_detail(
     filters.extend(team_narrowing("usage_logs", q.team()));
     let sql = format!(
         "SELECT usage_logs.id, {}, usage_logs.request_id, usage_logs.model, \
-         usage_logs.provider_id, usage_logs.agent, usage_logs.status, \
+         usage_logs.provider_id, usage_logs.protocol, usage_logs.agent, usage_logs.status, \
          CAST(usage_logs.status_code AS BIGINT) AS status_code, usage_logs.tokens_in, \
-         usage_logs.tokens_out, usage_logs.cached_tokens, usage_logs.reasoning_tokens, \
-         usage_logs.cost, usage_logs.latency_ms, usage_logs.ttft_ms, usage_logs.finish_reason, \
+         usage_logs.tokens_out, usage_logs.cached_tokens, usage_logs.cache_write_tokens, \
+         usage_logs.reasoning_tokens, usage_logs.cost, usage_logs.currency, \
+         usage_logs.price_input, usage_logs.price_output, usage_logs.price_cache_ratio, \
+         usage_logs.price_cached_input, usage_logs.price_cache_write, \
+         usage_logs.price_reasoning_output, usage_logs.chain_id, \
+         CAST(usage_logs.chain_depth AS BIGINT) AS chain_depth, \
+         usage_logs.latency_ms, usage_logs.ttft_ms, usage_logs.finish_reason, \
          usage_logs.tool_call_count, usage_logs.tried_targets, usage_logs.response_cache_hit, \
          usage_logs.response_cache_saved_tokens, usage_logs.response_cache_saved_cost \
          FROM usage_logs{} \
@@ -623,6 +651,13 @@ pub async fn session_detail(
     let mut totals = (0i64, 0i64, 0i64, 0i64, 0i64, 0.0f64, 0i64, 0i64, 0i64);
     // Response-cache hits among the turns: count, saved tokens, saved cost.
     let mut saved = (0i64, 0i64, 0.0f64);
+    let mut cache_write_tokens_total = 0i64;
+    let mut reasoning_tokens_total = 0i64;
+    let mut unpriced_turns = 0i64;
+    let mut currency: Option<String> = None;
+    let (mut llm_cost, mut tool_cost) = (0.0f64, 0.0f64);
+    let mut breakdown = einfachllm_core::metering::CostBreakdown::default();
+    let mut by_hop: BTreeMap<(i64, Option<String>), (i64, f64)> = BTreeMap::new();
     for row in &rows {
         let mut turn = turn_json(row.as_ref());
         let start = row.opt_string("ts").as_deref().and_then(parse_ts);
@@ -645,15 +680,62 @@ pub async fn session_detail(
             last_end = Some(last_end.map_or(end, |l| l.max(end)));
             prev_end = Some(prev_end.map_or(end, |p| p.max(end)));
         }
-        if let Some(agent) = row.opt_string("agent") {
-            if !agents.contains(&agent) {
-                agents.push(agent);
+        let row_agent = row.opt_string("agent");
+        if let Some(agent) = &row_agent {
+            if !agents.contains(agent) {
+                agents.push(agent.clone());
             }
         }
         let success = row.string_("status") == "success";
         let tokens_in = row.opt_i64("tokens_in").unwrap_or(0);
         let tokens_out = row.opt_i64("tokens_out").unwrap_or(0);
+        let cached_tokens = row.opt_i64("cached_tokens").unwrap_or(0);
+        let cache_write_tokens = row.opt_i64("cache_write_tokens").unwrap_or(0);
+        let reasoning_tokens = row.opt_i64("reasoning_tokens").unwrap_or(0);
         let cost = row.opt_f64("cost").unwrap_or(0.0);
+        let is_cache_hit = turn["response_cache_hit"].as_bool().unwrap_or(false);
+        let protocol = row.opt_string("protocol");
+        if currency.is_none() {
+            currency = row.opt_string("currency");
+        }
+        if protocol.is_some() {
+            llm_cost += cost;
+            let price_in = row.opt_f64("price_input");
+            let price_out = row.opt_f64("price_output");
+            if price_in.is_none() && price_out.is_none() && !is_cache_hit {
+                unpriced_turns += 1;
+            } else {
+                let b = einfachllm_core::metering::compute_cost_breakdown(
+                    einfachllm_core::metering::Prices {
+                        input: price_in,
+                        output: price_out,
+                        cache_ratio: row.opt_f64("price_cache_ratio").unwrap_or(1.0),
+                        cached_input: row.opt_f64("price_cached_input"),
+                        cache_write: row.opt_f64("price_cache_write"),
+                        reasoning_output: row.opt_f64("price_reasoning_output"),
+                    },
+                    einfachllm_core::metering::ParsedUsage {
+                        tokens_in,
+                        tokens_out,
+                        cached_tokens,
+                        cache_write_tokens,
+                        reasoning_tokens,
+                    },
+                );
+                breakdown.input += b.input;
+                breakdown.cache_read += b.cache_read;
+                breakdown.cache_write += b.cache_write;
+                breakdown.output += b.output;
+                breakdown.reasoning += b.reasoning;
+            }
+        } else if !is_cache_hit {
+            tool_cost += cost;
+        }
+        let hop_depth = row.opt_i64("chain_depth").unwrap_or(0);
+        let hop = by_hop.entry((hop_depth, row_agent)).or_default();
+        hop.0 += 1;
+        hop.1 += cost;
+
         let model = models.entry(row.string_("model")).or_default();
         model.0 += 1;
         model.1 += tokens_in + tokens_out;
@@ -662,12 +744,14 @@ pub async fn session_detail(
         totals.1 += i64::from(!success);
         totals.2 += tokens_in;
         totals.3 += tokens_out;
-        totals.4 += row.opt_i64("cached_tokens").unwrap_or(0);
+        totals.4 += cached_tokens;
+        cache_write_tokens_total += cache_write_tokens;
+        reasoning_tokens_total += reasoning_tokens;
         totals.5 += cost;
         totals.6 += row.opt_i64("tool_call_count").unwrap_or(0);
         totals.7 = totals.7.max(tokens_in);
         totals.8 += turn["fallbacks"].as_i64().unwrap_or(0);
-        if turn["response_cache_hit"].as_bool().unwrap_or(false) {
+        if is_cache_hit {
             saved.0 += 1;
             saved.1 += turn["response_cache_saved_tokens"].as_i64().unwrap_or(0);
             saved.2 += turn["response_cache_saved_cost"].as_f64().unwrap_or(0.0);
@@ -688,6 +772,7 @@ pub async fn session_detail(
         };
         calls(b).cmp(&calls(a))
     });
+    let pricing_status = pricing_status_label(rows.len() as i64, unpriced_turns);
     let summary = json!({
         "first_ts": first.map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
         "last_ts": last_end.map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
@@ -704,8 +789,22 @@ pub async fn session_detail(
         "tokens_out": totals.3,
         "tokens": totals.2 + totals.3,
         "cached_tokens": totals.4,
+        "cache_write_tokens": cache_write_tokens_total,
+        "reasoning_tokens": reasoning_tokens_total,
         "cache_hit_ratio": ratio(totals.4, totals.2),
         "cost": totals.5,
+        "currency": currency.unwrap_or_else(|| state.current_config().currency.clone()),
+        "pricing_status": pricing_status,
+        "unpriced_turns": unpriced_turns,
+        "cost_breakdown": {
+            "llm_cost": llm_cost,
+            "tool_cost": tool_cost,
+            "input_cost": breakdown.input,
+            "cache_read_cost": breakdown.cache_read,
+            "cache_write_cost": breakdown.cache_write,
+            "output_cost": breakdown.output,
+            "reasoning_cost": breakdown.reasoning,
+        },
         "tool_calls": totals.6,
         "tool_results": tool_results,
         "tool_errors": tool_errors,
@@ -716,12 +815,24 @@ pub async fn session_detail(
         "response_cache_saved_tokens": saved.1,
         "response_cache_saved_cost": saved.2,
     });
+    let hops: Vec<Value> = by_hop
+        .into_iter()
+        .map(|((chain_depth, agent), (requests, cost))| {
+            json!({
+                "chain_depth": chain_depth,
+                "agent": agent,
+                "requests": requests,
+                "cost": cost,
+            })
+        })
+        .collect();
     json_response(
         json!({
             "session_id": session_id,
             "scope": sf.scope,
             "agents": agents,
             "summary": summary,
+            "by_hop": hops,
             "models": models.iter().map(|(model, (requests, tokens, cost))| json!({
                 "model": model, "requests": requests, "tokens": tokens, "cost": cost,
             })).collect::<Vec<Value>>(),
