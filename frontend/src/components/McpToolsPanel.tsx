@@ -25,7 +25,15 @@ function StatusChip({ status }: { status: McpToolRow["status"] }) {
   );
 }
 
-export function McpToolsPanel({ serverId, canEdit }: { serverId: string; canEdit: boolean }) {
+export function McpToolsPanel({
+  serverId,
+  canEdit,
+  embedded = true,
+}: {
+  serverId: string;
+  canEdit: boolean;
+  embedded?: boolean;
+}) {
   const t = useT();
   const qc = useQueryClient();
   const [filter, setFilter] = useState<"all" | McpToolRow["status"]>("all");
@@ -90,7 +98,13 @@ export function McpToolsPanel({ serverId, canEdit }: { serverId: string; canEdit
   const writeError = patch.isError || bulk.isError || risk.isError;
 
   return (
-    <div className="space-y-2 border-t border-line bg-slate-50/60 px-3 py-3">
+    <div
+      className={
+        embedded
+          ? "space-y-2 border-t border-line bg-slate-50/60 px-3 py-3"
+          : "space-y-3"
+      }
+    >
       <div className="flex flex-wrap items-center gap-2">
         <Select
           value={filter}
