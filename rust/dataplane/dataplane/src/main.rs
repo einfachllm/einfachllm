@@ -96,6 +96,7 @@ mod routes;
 mod routing;
 mod scim_api;
 mod security_headers;
+mod serve;
 mod session_api;
 mod sessions_api;
 mod setup_api;
@@ -1101,6 +1102,17 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
     let max_response_bytes: usize = env_or("DP_MAX_RESPONSE_BYTES", "67108864")
         .parse()
         .map_err(|e| format!("bad DP_MAX_RESPONSE_BYTES: {e}"))?;
+    let header_read_timeout = match std::env::var("DP_HEADER_READ_TIMEOUT_SECS") {
+        Err(_) => serve::HEADER_READ_TIMEOUT,
+        Ok(raw) => raw
+            .parse::<f64>()
+            .ok()
+            .filter(|secs| secs.is_finite() && *secs > 0.0)
+            .and_then(|secs| Duration::try_from_secs_f64(secs).ok())
+            .ok_or_else(|| {
+                format!("bad DP_HEADER_READ_TIMEOUT_SECS: {raw:?} (want seconds > 0)")
+            })?,
+    };
     let metrics_gate = proxy::MetricsGate::from_config(&dp_config);
     let server_timing = dp_config.server_timing;
     // One scrypt at boot, so a login miss never pays for two.
@@ -1336,20 +1348,9 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
             mcp::close_stdio_sessions(&state);
         }
     };
-    axum::serve(
-        {
-            use axum::serve::ListenerExt as _;
-            // `tap_io` gives axum's own accept loop; `Connected<TapIo>` keeps
-            // `into_make_service_with_connect_info::<SocketAddr>` working.
-            listener.tap_io(|io| {
-                let _ = io.set_nodelay(true);
-            })
-        },
-        app.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(shutdown)
-    .await
-    .map_err(|e| format!("server error: {e}"))?;
+    // Not `axum::serve`: it leaves hyper's header-read timeout unarmed, so a
+    // peer that never finishes a request head held its socket forever.
+    serve::serve(listener, app, header_read_timeout, shutdown).await;
     // Persist queued write-behind usage and audit rows before exiting, then
     // the sinks those flushes feed: an audit flush mirrors rows into the
     // SIEM forwarder and a usage flush notifies the alert evaluator, so

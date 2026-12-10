@@ -50,6 +50,7 @@ GOLDEN_RECORD=1 cargo test --test golden
 | `FORWARDED_ALLOW_IPS` | loopback | Trusted proxy IPs/CIDRs for `X-Forwarded-*` (never `*`) |
 | `DP_DB_MAX_CONNECTIONS` | `8` | Max DB pool connections |
 | `DP_MAX_RESPONSE_BYTES` | `67108864` | Max buffered non-streaming upstream response bytes |
+| `DP_HEADER_READ_TIMEOUT_SECS` | `75` | Seconds an inbound connection may take to send a complete request head; also how long an idle keep-alive connection is held. Keep it above your reverse proxy's upstream keep-alive idle timeout |
 | `DP_LISTEN` | `127.0.0.1:18100` | Listen address for bare `einfachllm` invocation |
 
 Both `EINFACHLLM_MASTER_KEY` and `DATABASE_URL` accept `${…}` secret references.
