@@ -14,6 +14,8 @@ import { publish, writeErrorMessage } from "../lib/publish";
 import { USAGE_WINDOWS, useTopUsage, type UsageWindow } from "../lib/usage";
 import { RegionBadge as RegionTagBadge } from "../components/RegionPicker";
 import { useUrlParam, useUrlText } from "../lib/urlState";
+import { useConfirm } from "../components/confirm";
+import { confirmLeave } from "../components/form";
 
 // The end-user model catalog: every requestable model/alias with region,
 // prices, and context — OpenRouter-style discovery. Visible to every role with
@@ -51,7 +53,7 @@ export function SubscriptionBadge({ entry }: { entry: ModelCatalogEntry }) {
   if (!entry.subscription) return null;
   return (
     <span
-      className="whitespace-nowrap rounded bg-accent2-100 px-2 py-0.5 text-xs font-medium text-accent2-800"
+      className="whitespace-nowrap rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700"
       title={t("models.badge.subscriptionHint")}
     >
       {t("models.badge.subscription")}
@@ -200,7 +202,7 @@ function modelColumns(
           )}
           {e.kind === "alias" && e.routing && e.routing !== "round_robin" && (
             <span className="ml-2">
-              <Tag color={e.routing === "weighted" ? "accent" : "accent2"}>
+              <Tag color="neutral">
                 {ROUTING_KEYS[e.routing] ? t(ROUTING_KEYS[e.routing]) : e.routing}
               </Tag>
             </span>
@@ -332,6 +334,7 @@ type QuickFilter = keyof typeof QUICK_FILTERS;
 
 export function Models() {
   const t = useT();
+  const confirm = useConfirm();
   const tn = useTn();
   const money = useMoney();
   const navigate = useNavigate();
@@ -436,7 +439,7 @@ export function Models() {
       )}
       {canEdit && <ConfigWriteNotice reason={writable.reason} />}
       {remove.isError && (
-        <p className="text-sm text-red-600">
+        <p className="text-sm text-danger">
           {writeErrorMessage(remove.error, t, "models.deleteFailed")}
         </p>
       )}
@@ -490,28 +493,17 @@ export function Models() {
           title={<h2 className="text-sm font-semibold">{t("models.title")}</h2>}
           toolbar={
             <>
-              {canEdit && (
+              {canEdit && !form && (
                 <>
-                  <Button
-                    className="px-3 py-1 text-xs"
-                    onClick={() => setForm({ kind: "model", entry: null })}
-                  >
+                  <Button size="sm" onClick={() => setForm({ kind: "model", entry: null })}>
                     {t("models.addModel")}
                   </Button>
-                  <button
-                    type="button"
-                    className="rounded-md border border-line px-3 py-1 text-xs text-slate-700 hover:border-line-strong"
-                    onClick={() => setForm({ kind: "alias", entry: null })}
-                  >
+                  <Button variant="secondary" size="sm" onClick={() => setForm({ kind: "alias", entry: null })}>
                     {t("models.addAlias")}
-                  </button>
-                  <button
-                    type="button"
-                    className="rounded-md border border-line px-3 py-1 text-xs text-slate-700 hover:border-line-strong"
-                    onClick={() => setChoose(true)}
-                  >
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={() => setChoose(true)}>
                     {t("chooseModels.button")}
-                  </button>
+                  </Button>
                 </>
               )}
               {canAnalytics && (
@@ -537,7 +529,7 @@ export function Models() {
                 <button
                   type="button"
                   className="ml-2 rounded-sm border border-line px-2 py-0.5 text-xs text-slate-600 hover:bg-hover"
-                  onClick={() => navigate(`/playground?model=${encodeURIComponent(e.name)}`)}
+                  onClick={() => void confirmLeave().then((ok) => ok && navigate(`/playground?model=${encodeURIComponent(e.name)}`))}
                 >
                   {t("models.try")}
                 </button>
@@ -547,16 +539,21 @@ export function Models() {
                   <button
                     type="button"
                     className="ml-3 text-xs text-accent hover:underline"
-                    onClick={() => setForm({ kind: e.kind, entry: rawByName(e.kind, e.name) })}
+                    // Replacing an open form asks first, as leaving the page does;
+                    // the entry already open stays as it is, edits included.
+                    onClick={() => {
+                      if (form?.kind === e.kind && form.entry?.name === e.name) return;
+                      void confirmLeave().then((ok) => ok && setForm({ kind: e.kind, entry: rawByName(e.kind, e.name) }));
+                    }}
                     disabled={!writable.ok || rawByName(e.kind, e.name) === null}
                   >
                     {t("models.edit")}
                   </button>
                   <button
                     type="button"
-                    className="ml-3 text-xs text-red-600 hover:underline"
-                    onClick={() => {
-                      if (window.confirm(t("models.confirmDelete", { name: e.name }))) {
+                    className="ml-3 text-xs text-danger hover:underline"
+                    onClick={async () => {
+                      if ((await confirm({ title: t("models.confirmDelete", { name: e.name }), confirmLabel: t("confirm.remove"), danger: true }))) {
                         remove.mutate({ kind: e.kind, name: e.name });
                       }
                     }}
@@ -584,7 +581,7 @@ export function Models() {
           </p>
         )}
         {catalog.isError && (
-          <p role="alert" className="text-sm text-red-600">{catalog.error.message}</p>
+          <p role="alert" className="text-sm text-danger">{catalog.error.message}</p>
         )}
       </Card>
     </div>

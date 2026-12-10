@@ -329,7 +329,7 @@ export function Security() {
                       </td>
                       <td className="py-1.5 text-right">
                         <button
-                          className="text-red-600 hover:underline"
+                          className="text-danger hover:underline"
                           onClick={() => {
                             setRemoveTarget(p.credential_id);
                             setPasskeyNote(null);

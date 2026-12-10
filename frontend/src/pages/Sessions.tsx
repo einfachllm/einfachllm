@@ -147,7 +147,7 @@ function TurnRow({ turn, index }: { turn: SessionTurn; index: number }) {
           <span className="ml-1 text-xs text-slate-500">{t("sessions.fallbacks", { n: turn.fallbacks })}</span>
         )}
         {turn.response_cache_hit && (
-          <span className="ml-1 rounded-sm bg-violet-100 px-1.5 py-px text-[10px] uppercase tracking-wide text-violet-700">
+          <span className="ml-1 rounded-sm bg-accent-100 px-1.5 py-px text-[10px] uppercase tracking-wide text-accent-700">
             {t("requests.localCacheBadge")}
           </span>
         )}
@@ -215,7 +215,7 @@ function SessionDetail({ sessionId, team, onClose }: { sessionId: string; team: 
             })}
           </p>
           {(d.summary.response_cache_hits ?? 0) > 0 && (
-            <p className="text-xs text-violet-700">
+            <p className="text-xs text-accent-700">
               {t("sessions.responseCache", {
                 n: num.format(d.summary.response_cache_hits ?? 0),
                 tokens: num.format(d.summary.response_cache_saved_tokens ?? 0),
@@ -395,7 +395,7 @@ function SessionsTab({ range, team }: { range: { window: string; since?: string;
                       <td className="py-1.5 text-right tabular-nums">
                         {money(s.cost)}
                         {(s.response_cache_hits ?? 0) > 0 && (
-                          <span className="block text-[11px] text-violet-700"
+                          <span className="block text-[11px] text-accent-700"
                             title={t("sessions.responseCacheHits", { n: num.format(s.response_cache_hits ?? 0) })}>
                             {t("requests.costSaved", { cost: money(s.response_cache_saved_cost ?? 0) })}
                           </span>
@@ -432,7 +432,7 @@ function SessionsTab({ range, team }: { range: { window: string; since?: string;
                       <td className="py-1.5 text-right tabular-nums">
                         {money(s.cost)}
                         {(s.response_cache_hits ?? 0) > 0 && (
-                          <span className="block text-[11px] text-violet-700"
+                          <span className="block text-[11px] text-accent-700"
                             title={t("sessions.responseCacheHits", { n: num.format(s.response_cache_hits ?? 0) })}>
                             {t("requests.costSaved", { cost: money(s.response_cache_saved_cost ?? 0) })}
                           </span>

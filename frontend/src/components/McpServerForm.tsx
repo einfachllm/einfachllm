@@ -2,7 +2,7 @@ import { useState } from "react";
 import { LimitPicker } from "./PolicyPickers";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ConfigItem } from "../api";
-import { isStoredReference, secretStorage } from "../lib/secretStorage";
+import { isSecretReference, isStoredReference, secretStorage } from "../lib/secretStorage";
 import {
   argRulesToEntry,
   parseArgRules,
@@ -10,7 +10,8 @@ import {
   type ArgRuleDraft,
 } from "../lib/argRules";
 import { McpArgRulesEditor } from "./McpArgRulesEditor";
-import { Button, Card, Field, Input, Select } from "./ui";
+import { Field, FormSection, Input, SecretInput, Select, Tag } from "./ui";
+import { Form, FormActions, FormHeader, isDirty, metadataSpecs, secretVar, useUnsavedGuard } from "./form";
 import { useT } from "../lib/i18n";
 import { normalizeRegion } from "../lib/regions";
 import { RegionNotice, RegionSelect } from "./RegionPicker";
@@ -25,7 +26,8 @@ import { McpMonogram } from "./mcpUi";
 // Credentials never come back from the server as plaintext. The static bearer
 // is either a plaintext value the server moves into the local secret store
 // (offered only where that store exists) or a ${ENV_VAR} / secret-manager
-// reference; the OAuth client secret is always a reference.
+// reference; the OAuth client secret is always a reference (masked on screen
+// until it reads as one).
 
 type AuthMode = "none" | "api_key" | "client_credentials" | "authorization_code";
 
@@ -192,6 +194,7 @@ export function McpServerForm({
       authMode: initialTemplate.authMode,
     };
   });
+  const [initial] = useState(draft);
   const [activeTemplateId, setActiveTemplateId] = useState<string | null>(
     existing ? null : (initialTemplate?.id ?? null),
   );
@@ -248,42 +251,67 @@ export function McpServerForm({
     !draft.api_key.trim() &&
     // Editing a server whose bearer is already stored locally may keep it.
     !(editing && credentialMode === "local" && existing?.api_key);
-  const valid =
-    draft.id.trim() !== "" &&
-    draft.base_url.trim() !== "" &&
-    !needsBearer &&
-    (!oauth ||
-      (draft.token_url.trim() !== "" &&
-        draft.client_id.trim() !== "" &&
-        draft.client_secret.trim() !== "")) &&
-    (draft.authMode !== "authorization_code" || draft.authorization_url.trim() !== "") &&
-    draft.arg_rules.every(ruleComplete);
+  const required = (missing: boolean) => (missing ? t("form.fieldRequired") : null);
+  const errors = {
+    id: required(draft.id.trim() === ""),
+    base_url:
+      draft.base_url.trim() === ""
+        ? t("form.fieldRequired")
+        : !/^https?:\/\//i.test(draft.base_url.trim())
+          ? t("providerForm.errUrlScheme")
+          : null,
+    bearer: required(needsBearer),
+    token_url: required(oauth && draft.token_url.trim() === ""),
+    client_id: required(oauth && draft.client_id.trim() === ""),
+    client_secret: required(oauth && draft.client_secret.trim() === ""),
+    authorization_url: required(
+      draft.authMode === "authorization_code" && draft.authorization_url.trim() === "",
+    ),
+  };
+  const rulesValid = draft.arg_rules.every(ruleComplete);
+  const valid = Object.values(errors).every((e) => e === null) && rulesValid;
   const error = save.isError ? writeErrorMessage(save.error, t, "modelForms.saveFailed") : null;
   const pricingSummary = draft.tool_call_price.trim()
     ? `${draft.tool_call_price.trim()}/call`
     : t("mcp.free");
+  const leave = useUnsavedGuard(isDirty(initial, draft));
+  const curl = () => {
+    const { entry, remove, apiKey } = toEntry({ ...draft, credentialMode });
+    // The OAuth client secret and a reference-mode bearer are meant to be
+    // `${…}` references; a literal pasted into either never reaches the
+    // clipboard: it is exported as a $VARIABLE.
+    const stem = draft.id.trim() || "mcp";
+    const auth = entry.auth as Record<string, unknown> | undefined;
+    if (auth && typeof auth.client_secret === "string" && !isSecretReference(auth.client_secret)) {
+      auth.client_secret = secretVar(`${stem}_CLIENT_SECRET`);
+    }
+    if (typeof entry.api_key === "string" && !isSecretReference(entry.api_key)) {
+      entry.api_key = secretVar(`${stem}_TOKEN`);
+    }
+    const body: Record<string, unknown> = { entry };
+    if (editing) body.remove = remove;
+    if (apiKey) body.api_key = secretVar(`${draft.id.trim() || "mcp"}_TOKEN`);
+    return metadataSpecs("mcp_servers", editing ? draft.id.trim() : null, body, revision, canReload);
+  };
+  const title = editing ? t("mcpForm.edit", { id: draft.id }) : t("mcpForm.add");
 
   return (
-    <Card className="border border-line">
-      <div className="mb-4 flex items-center justify-between gap-3 border-b border-line-soft pb-3">
-        <div className="flex items-center gap-2.5">
-          {draft.id.trim() && <McpMonogram id={draft.id.trim()} size="sm" />}
-          <h2 className="text-base font-semibold">
-            {editing ? t("mcpForm.edit", { id: draft.id }) : t("mcpForm.add")}
-          </h2>
-        </div>
-        <button
-          type="button"
-          className="rounded-sm px-2 py-1 text-xs text-slate-500 hover:bg-hover hover:text-slate-900"
-          onClick={onClose}
-        >
-          {t("modelForms.close")}
-        </button>
-      </div>
+    <Form
+      valid={valid}
+      // A rule left half-written sits in the folded section: open it so the
+      // operator sees what blocks the save, and focus lands on it.
+      onInvalid={() => {
+        if (!rulesValid) setShowAdvanced(true);
+      }}
+      onSubmit={() => save.mutate()}
+      className="overflow-hidden rounded-md border border-line bg-white"
+      ariaLabel={title}
+    >
+      <FormHeader title={title} onClose={() => leave(onClose)} pending={save.isPending} />
 
       {!editing && (
-        <div className="mb-5 space-y-2">
-          <div className="text-xs font-medium text-slate-600">{t("mcpForm.fromTemplate")}</div>
+        <div className="space-y-2 border-b border-line-soft px-4 py-3">
+          <div className="text-xs text-ink-70">{t("mcpForm.fromTemplate")}</div>
           <div className="flex flex-wrap gap-2">
             {MCP_TEMPLATES.map((tpl) => {
               const active = activeTemplateId === tpl.id;
@@ -295,10 +323,10 @@ export function McpServerForm({
                   aria-pressed={active}
                   onClick={() => prefill(tpl)}
                   className={
-                    "inline-flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs font-medium transition " +
+                    "inline-flex items-center gap-2 rounded-sm border px-2.5 py-1 text-xs font-medium transition " +
                     (active
-                      ? "border-accent bg-accent-100/70 text-slate-900"
-                      : "border-line bg-slate-50/70 text-slate-700 hover:border-line-strong hover:bg-hover")
+                      ? "border-accent bg-accent text-on-accent"
+                      : "border-line bg-white text-slate-700 hover:border-line-strong hover:bg-hover")
                   }
                 >
                   <McpMonogram id={tpl.id} size="sm" />
@@ -310,25 +338,25 @@ export function McpServerForm({
         </div>
       )}
 
-      <div className="space-y-4">
-        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-          {t("mcpForm.section.connection")}
-        </div>
-
+      <FormSection title={t("mcpForm.section.connection")}>
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label={t("mcpForm.id")}>
+          <Field
+            label={t("mcpForm.id")}
+            required
+            error={errors.id}
+            hint={editing ? t("mcpForm.idFixed") : t("mcpForm.idHint")}
+          >
             <Input
               value={draft.id}
               onChange={(e) => {
                 setActiveTemplateId(null);
                 set({ id: e.target.value });
               }}
-              placeholder="github"
+              placeholder="e.g. github"
               disabled={editing}
-              title={editing ? t("mcpForm.idFixed") : undefined}
             />
           </Field>
-          <Field label={t("mcpForm.region")}>
+          <Field label={t("mcpForm.region")} required>
             <RegionSelect value={draft.region} onChange={(region) => set({ region })} />
           </Field>
           <Field label={t("mcpForm.auth")}>
@@ -342,107 +370,113 @@ export function McpServerForm({
               <option value="authorization_code">{t("mcp.auth.delegated")}</option>
             </Select>
           </Field>
+          <Field className="sm:col-span-3" label={t("mcpForm.baseUrl")} required error={errors.base_url}>
+            <Input
+              value={draft.base_url}
+              inputMode="url"
+              spellCheck={false}
+              onChange={(e) => set({ base_url: e.target.value })}
+              placeholder="e.g. https://mcp.example.com/mcp"
+            />
+          </Field>
         </div>
-        <p className="-mt-2 text-xs text-ink-70">{t("mcpForm.idHint")}</p>
-
-        <Field label={t("mcpForm.baseUrl")}>
-          <Input
-            value={draft.base_url}
-            onChange={(e) => set({ base_url: e.target.value })}
-            placeholder="https://mcp.example.com/mcp"
-          />
-        </Field>
 
         {draft.authMode === "api_key" && (
-          <div className="rounded-md border border-line-soft bg-slate-50/60 p-3">
-            <div className="grid gap-3 sm:grid-cols-3">
-              {localAvailable && (
-                <Field label={t("mcpForm.credentialMode")}>
-                  <Select
-                    value={credentialMode}
-                    onChange={(e) =>
-                      set({
-                        credentialMode: e.target.value as McpDraft["credentialMode"],
-                        api_key: "",
-                      })
-                    }
-                  >
-                    <option value="local">
-                      {storage === "encrypted" ? t("guided.encryptedSecret") : t("guided.localSecret")}
-                    </option>
-                    <option value="reference">{t("guided.reference")}</option>
-                  </Select>
-                </Field>
-              )}
-              <div className={localAvailable ? "sm:col-span-2" : "sm:col-span-3"}>
-                <Field
-                  label={credentialMode === "local" ? t("mcpForm.bearer") : t("mcpForm.bearerRef")}
+          <div className="grid gap-3 rounded-md border border-line-soft bg-slate-50 p-3 sm:grid-cols-3">
+            {localAvailable && (
+              <Field label={t("mcpForm.credentialMode")}>
+                <Select
+                  value={credentialMode}
+                  onChange={(e) =>
+                    set({
+                      credentialMode: e.target.value as McpDraft["credentialMode"],
+                      api_key: "",
+                    })
+                  }
                 >
-                  <Input
-                    type={credentialMode === "local" ? "password" : "text"}
-                    autoComplete="off"
-                    value={draft.api_key}
-                    onChange={(e) => set({ api_key: e.target.value })}
-                    placeholder={
-                      credentialMode === "local"
-                        ? editing && isStoredReference(existing?.api_key)
-                          ? t("mcpForm.keepBearer")
-                          : ""
-                        : "${MCP_TOKEN}"
-                    }
-                  />
-                </Field>
-                <p className="mt-1 text-xs text-ink-70">
-                  {credentialMode !== "local"
-                    ? t("mcpForm.refHint")
-                    : storage === "encrypted"
-                      ? t("mcpForm.bearerEncryptedHint")
-                      : t("mcpForm.bearerLocalHint")}
-                </p>
-              </div>
-            </div>
+                  <option value="local">
+                    {storage === "encrypted" ? t("guided.encryptedSecret") : t("guided.localSecret")}
+                  </option>
+                  <option value="reference">{t("guided.reference")}</option>
+                </Select>
+              </Field>
+            )}
+            <Field
+              className={localAvailable ? "sm:col-span-2" : "sm:col-span-3"}
+              label={credentialMode === "local" ? t("mcpForm.bearer") : t("mcpForm.bearerRef")}
+              required={!(editing && credentialMode === "local" && existing?.api_key)}
+              error={errors.bearer}
+              hint={
+                credentialMode !== "local"
+                  ? t("mcpForm.refHint")
+                  : storage === "encrypted"
+                    ? t("mcpForm.bearerEncryptedHint")
+                    : t("mcpForm.bearerLocalHint")
+              }
+            >
+              {credentialMode === "local" ? (
+                <SecretInput
+                  value={draft.api_key}
+                  onChange={(e) => set({ api_key: e.target.value })}
+                  placeholder={
+                    editing && isStoredReference(existing?.api_key) ? t("mcpForm.keepBearer") : ""
+                  }
+                />
+              ) : (
+                <Input
+                  autoComplete="off"
+                  value={draft.api_key}
+                  onChange={(e) => set({ api_key: e.target.value })}
+                  placeholder="e.g. ${MCP_TOKEN}"
+                />
+              )}
+            </Field>
           </div>
         )}
 
         {oauth && (
-          <div className="space-y-3 rounded-md border border-line-soft bg-slate-50/60 p-3">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="sm:col-span-2">
-                <Field label={t("mcpForm.tokenUrl")}>
-                  <Input
-                    value={draft.token_url}
-                    onChange={(e) => set({ token_url: e.target.value })}
-                    placeholder="https://idp.example.com/oauth/token"
-                  />
-                </Field>
-              </div>
-              <Field label={t("mcpForm.scope")}>
-                <Input value={draft.scope} onChange={(e) => set({ scope: e.target.value })} />
-              </Field>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label={t("mcpForm.clientId")}>
-                <Input
-                  value={draft.client_id}
-                  onChange={(e) => set({ client_id: e.target.value })}
-                />
-              </Field>
-              <Field label={t("mcpForm.clientSecret")}>
-                <Input
-                  value={draft.client_secret}
-                  onChange={(e) => set({ client_secret: e.target.value })}
-                  placeholder="${MCP_CLIENT_SECRET}"
-                />
-              </Field>
-            </div>
-            <p className="text-xs text-ink-70">{t("mcpForm.refHint")}</p>
+          <div className="grid gap-3 rounded-md border border-line-soft bg-slate-50 p-3 sm:grid-cols-3">
+            <Field className="sm:col-span-2" label={t("mcpForm.tokenUrl")} required error={errors.token_url}>
+              <Input
+                value={draft.token_url}
+                onChange={(e) => set({ token_url: e.target.value })}
+                placeholder="e.g. https://idp.example.com/oauth/token"
+              />
+            </Field>
+            <Field label={t("mcpForm.scope")}>
+              <Input value={draft.scope} onChange={(e) => set({ scope: e.target.value })} />
+            </Field>
+            <Field label={t("mcpForm.clientId")} required error={errors.client_id}>
+              <Input value={draft.client_id} onChange={(e) => set({ client_id: e.target.value })} />
+            </Field>
+            {/* Always a reference (the server stores no OAuth client secret),
+                but masked until it reads as one: a pasted literal must not
+                sit on screen in clear text. */}
+            <Field
+              className="sm:col-span-2"
+              label={t("mcpForm.clientSecret")}
+              required
+              error={errors.client_secret}
+              hint={t("mcpForm.refHint")}
+            >
+              <SecretInput
+                value={draft.client_secret}
+                onChange={(e) => set({ client_secret: e.target.value })}
+                placeholder="${MCP_CLIENT_SECRET}"
+              />
+            </Field>
             {draft.authMode === "authorization_code" && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label={t("mcpForm.authorizationUrl")}>
+              <>
+                <Field
+                  className="sm:col-span-2"
+                  label={t("mcpForm.authorizationUrl")}
+                  required
+                  error={errors.authorization_url}
+                >
                   <Input
                     value={draft.authorization_url}
                     onChange={(e) => set({ authorization_url: e.target.value })}
-                    placeholder="https://github.com/login/oauth/authorize"
+                    placeholder="e.g. https://github.com/login/oauth/authorize"
                   />
                 </Field>
                 <Field label={t("mcpForm.redirectUrl")}>
@@ -452,35 +486,39 @@ export function McpServerForm({
                     placeholder={`${window.location.origin}/admin/mcp/${draft.id || "{id}"}/oauth/callback`}
                   />
                 </Field>
-              </div>
+              </>
             )}
           </div>
         )}
 
         <RegionNotice region={draft.region} />
-      </div>
+      </FormSection>
 
-      <div className="mt-5 rounded-md border border-line-soft bg-slate-50/40">
+      <section className="border-b border-line-soft">
         <button
           type="button"
           aria-expanded={showAdvanced}
           onClick={() => setShowAdvanced((v) => !v)}
-          className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-hover-soft"
+          className="flex w-full items-center justify-between gap-3 p-4 text-left hover:bg-hover-soft"
         >
-          <span className="text-xs font-semibold text-slate-700">
-            {showAdvanced ? "▾" : "▸"} {t("mcpForm.advanced")}
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-slate-900">{t("mcpForm.advanced")}</span>
+            <Tag>{t("form.optional")}</Tag>
+            <span className="truncate text-xs text-ink-60">
+              {t("mcpForm.advancedSummary", {
+                newTools: t(`mcpForm.newTools.${draft.new_tools}`),
+                pricing: pricingSummary,
+                rules: draft.arg_rules.length,
+              })}
+            </span>
           </span>
-          <span className="truncate text-xs text-slate-500">
-            {t("mcpForm.advancedSummary", {
-              newTools: t(`mcpForm.newTools.${draft.new_tools}`),
-              pricing: pricingSummary,
-              rules: draft.arg_rules.length,
-            })}
+          <span aria-hidden="true" className={"text-xs text-ink-60 transition-transform " + (showAdvanced ? "rotate-180" : "")}>
+            ▾
           </span>
         </button>
 
         {showAdvanced && (
-          <div className="space-y-4 border-t border-line-soft p-3.5">
+          <div className="space-y-4 px-4 pb-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={t("mcpForm.newTools")}>
                 <Select
@@ -519,10 +557,10 @@ export function McpServerForm({
                   value={draft.limit_policy}
                   onChange={(v) => set({ limit_policy: v })}
                 />
-                <p className="mt-1 text-xs text-ink-70">{t("mcpForm.limitPolicyHint")}</p>
+                <p className="mt-1 text-xs text-ink-60">{t("mcpForm.limitPolicyHint")}</p>
               </div>
             </div>
-            {!editing && <p className="text-xs text-ink-70">{t("mcpForm.catalogHint")}</p>}
+            {!editing && <p className="text-xs text-ink-60">{t("mcpForm.catalogHint")}</p>}
 
             <McpArgRulesEditor
               serverId={editing ? draft.id.trim() : null}
@@ -532,33 +570,27 @@ export function McpServerForm({
             />
 
             <div className="border-t border-line-soft pt-3">
-              <Field label={t("mcpForm.allowedTools")}>
+              <Field label={t("mcpForm.allowedTools")} hint={t("mcpForm.allowedToolsHint")}>
                 <Input
                   value={draft.allowed_tools}
                   onChange={(e) => set({ allowed_tools: e.target.value })}
                   placeholder={t("mcpForm.allowedToolsPlaceholder")}
                 />
               </Field>
-              <p className="mt-1 text-xs text-ink-70">{t("mcpForm.allowedToolsHint")}</p>
             </div>
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line-soft pt-4">
-        <Button onClick={() => save.mutate()} disabled={!valid || save.isPending}>
-          {save.isPending ? t("providerForm.saving") : t("providerForm.save")}
-        </Button>
-        <button
-          type="button"
-          className="rounded-md border border-line px-3 py-2 text-sm text-slate-600 hover:bg-hover"
-          onClick={onClose}
-        >
-          {t("mcpForm.cancel")}
-        </button>
-        {!canReload && <span className="text-xs text-ink-70">{t("mcpForm.savedNoReload")}</span>}
-        {error && <p className="text-sm text-red-600">{error}</p>}
-      </div>
-    </Card>
+      <FormActions
+        submitLabel={t("providerForm.save")}
+        pendingLabel={t("providerForm.saving")}
+        pending={save.isPending}
+        onCancel={() => leave(onClose)}
+        curl={curl}
+        error={error}
+        status={!canReload ? t("mcpForm.savedNoReload") : undefined}
+      />
+    </Form>
   );
 }

@@ -41,6 +41,7 @@ import { computeCost } from "../lib/computeCost";
 import { useT } from "../lib/i18n";
 import { shellQuote } from "../lib/safeExport";
 import { randomId } from "../lib/uid";
+import { useConfirm } from "../components/confirm";
 
 type Params = ModelSettings["params"];
 
@@ -241,7 +242,7 @@ function ToolStepView({
       <summary className="cursor-pointer font-medium text-ink-65">
         {t("playground.mcpToolCall", { name: step.name })}
         {step.highRisk && (
-          <span className="ml-1 rounded-full border border-red-300 px-1.5 text-[10px] font-medium text-red-600">
+          <span className="ml-1 rounded-full border border-danger px-1.5 text-[10px] font-medium text-danger">
             {t("playground.mcpHighRisk")}
           </span>
         )}
@@ -263,7 +264,7 @@ function ToolStepView({
         <>
           <p className="mt-2 font-medium text-ink-65">{t("playground.mcpResult")}</p>
           <pre
-            className={`mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-hover-soft p-2 ${step.isError ? "text-red-600" : ""}`}
+            className={`mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-hover-soft p-2 ${step.isError ? "text-danger" : ""}`}
           >
             {step.result}
           </pre>
@@ -332,9 +333,9 @@ const MessageView = memo(function MessageView({
         <div
           role="alertdialog"
           aria-label={t("playground.mcpConfirmTitle")}
-          className="mb-3 rounded-md border border-red-300 bg-hover-soft p-3 text-sm"
+          className="mb-3 rounded-md border border-danger bg-hover-soft p-3 text-sm"
         >
-          <p className="font-medium text-red-600">{t("playground.mcpConfirmTitle")}</p>
+          <p className="font-medium text-danger">{t("playground.mcpConfirmTitle")}</p>
           <p className="mt-1 text-xs text-ink-65">
             {t("playground.mcpConfirmText", { name: confirm.call.name })}
           </p>
@@ -342,10 +343,10 @@ const MessageView = memo(function MessageView({
             {confirm.call.arguments || "{}"}
           </pre>
           <div className="mt-2 flex gap-2">
-            <Button className="px-3 py-1 text-xs" onClick={() => onConfirm(true)}>
+            <Button size="sm" onClick={() => onConfirm(true)}>
               {t("playground.mcpConfirmRun")}
             </Button>
-            <Button className="px-3 py-1 text-xs" onClick={() => onConfirm(false)}>
+            <Button size="sm" onClick={() => onConfirm(false)}>
               {t("playground.mcpConfirmDecline")}
             </Button>
           </div>
@@ -361,7 +362,7 @@ const MessageView = memo(function MessageView({
         <p className="mt-2 text-xs text-ink-65">{t("playground.stopped")}</p>
       )}
       {m.error && (
-        <p role="alert" className="mt-2 break-words text-sm text-red-600">
+        <p role="alert" className="mt-2 break-words text-sm text-danger">
           {m.error}
         </p>
       )}
@@ -599,6 +600,7 @@ const LaneView = memo(function LaneView({
 
 export function Playground() {
   const t = useT();
+  const confirm = useConfirm();
   const [searchParams] = useSearchParams();
   const [apiKey, setApiKey] = useState(loadPlaygroundKey);
   // Controlled disclosure: `open={undefined}` would make React drop the
@@ -1042,10 +1044,10 @@ export function Playground() {
     setDirty(true);
   }
 
-  function removeModel(id: string) {
+  async function removeModel(id: string) {
     const lane = lanes.find((item) => item.id === id);
     if (!lane || lanes.length <= 1) return;
-    if (lane.messages.length && !window.confirm(t("playground.confirmRemoveModel"))) return;
+    if (lane.messages.length && !(await confirm({ title: t("playground.confirmRemoveModel"), confirmLabel: t("confirm.remove"), danger: true }))) return;
     controllers.current.get(id)?.abort();
     controllers.current.delete(id);
     setLanes((previous) => previous.filter((item) => item.id !== id));
@@ -1083,11 +1085,13 @@ export function Playground() {
     }
   }
 
-  function openConversation(conversation?: Conversation) {
-    if (busy || (dirty && !window.confirm(t("playground.discardChanges")))) return;
+  async function openConversation(conversation?: Conversation) {
+    if (busy || (dirty && !(await confirm({ title: t("playground.discardChanges"), confirmLabel: t("form.discard"), danger: false })))) return;
     setConversationId(conversation?.id ?? null);
     setTitle(conversation?.title ?? "");
-    setLanes(conversation?.lanes ?? lanes.map((lane) => ({ ...lane, messages: [] })));
+    // Functional: models filled in while the dialog was open must survive.
+    if (conversation) setLanes(conversation.lanes);
+    else setLanes((current) => current.map((lane) => ({ ...lane, messages: [] })));
     setPrompt("");
     setDirty(false);
     setError(null);
@@ -1160,7 +1164,7 @@ export function Playground() {
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
-                      className="px-3 py-1 text-xs"
+                      size="sm"
                       disabled={busy || !apiKey || mcpLoading}
                       onClick={() => void loadMcpTools(apiKey)}
                     >
@@ -1196,7 +1200,7 @@ export function Playground() {
                     )}
                   </div>
                   {mcpError && (
-                    <p role="alert" className="break-words text-xs text-red-600">
+                    <p role="alert" className="break-words text-xs text-danger">
                       {mcpError}
                     </p>
                   )}
@@ -1224,7 +1228,7 @@ export function Playground() {
                               <span className="font-mono">{tool.name}</span>
                               {isDestructiveTool(tool) && (
                                 <span
-                                  className="ml-1 rounded-full border border-red-300 px-1.5 text-[10px] font-medium text-red-600"
+                                  className="ml-1 rounded-full border border-danger px-1.5 text-[10px] font-medium text-danger"
                                   title={t("playground.mcpHighRiskHint")}
                                 >
                                   {t("playground.mcpHighRisk")}
@@ -1579,8 +1583,8 @@ export function Playground() {
                   aria-label={t("playground.deleteConversation", { title: conversation.title })}
                   disabled={busy}
                   className="text-xs text-ink-65"
-                  onClick={() => {
-                    if (!window.confirm(t("playground.confirmDelete"))) return;
+                  onClick={async () => {
+                    if (!(await confirm({ title: t("playground.confirmDelete"), confirmLabel: t("confirm.delete"), danger: true }))) return;
                     try {
                       setSaved(deleteConversation(conversation.id));
                       if (conversationId === conversation.id) {
@@ -1600,7 +1604,7 @@ export function Playground() {
         )}
       </Card>
       {error && (
-        <p role="alert" className="break-words text-sm text-red-600">
+        <p role="alert" className="break-words text-sm text-danger">
           {error}
         </p>
       )}

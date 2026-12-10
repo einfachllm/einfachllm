@@ -8,6 +8,7 @@ import { RegionChecklist } from "../components/RegionPicker";
 import { useT } from "../lib/i18n";
 import { publish, writeErrorMessage } from "../lib/publish";
 import type { MessageKey } from "../locales/en";
+import { useConfirm } from "../components/confirm";
 
 // The handful of settings a single user plausibly changes, as a form instead of
 // database records. Deliberately not all ~50 fields of SettingsConfig: SSO, SCIM, custom
@@ -169,13 +170,14 @@ function Integrations() {
 
 function SecretsReload() {
   const t = useT();
+  const confirm = useConfirm();
   const qc = useQueryClient();
   const reload = useMutation({
     mutationFn: async () => {
       const [active, draft] = await Promise.all([api.exportConfig(), api.exportConfig(true)]);
       const pending =
         canonical(JSON.parse(active.content)) !== canonical(JSON.parse(draft.content));
-      if (pending && !window.confirm(t("settings.reloadSecretsPending"))) return null;
+      if (pending && !(await confirm({ title: t("settings.reloadSecretsPending"), confirmLabel: t("confirm.continue"), danger: false }))) return null;
       return api.reload();
     },
     onSettled: () => {
@@ -192,14 +194,14 @@ function SecretsReload() {
       <p className="mb-3 text-xs text-slate-500">{t("settings.reloadSecretsHelp")}</p>
       <div className="flex flex-wrap items-center gap-3">
         <Button
-          className="px-3 py-1 text-xs"
+          size="sm"
           onClick={() => reload.mutate()}
           disabled={reload.isPending}
         >
           {reload.isPending ? t("config.applying") : t("settings.reloadSecrets")}
         </Button>
         {reload.isError && (
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className="text-sm text-danger">
             {reload.error instanceof Error ? reload.error.message : t("config.reloadFailed")}
           </p>
         )}
@@ -341,14 +343,14 @@ export function Settings() {
 
         <div className="mt-5 flex items-center gap-3">
           <Button
-            className="px-3 py-1 text-xs"
+            size="sm"
             onClick={() => save.mutate()}
             disabled={readOnly || !dirty || save.isPending}
           >
             {save.isPending ? t("settings.saving") : t("settings.save")}
           </Button>
           {save.isError && (
-            <p className="text-sm text-red-600">
+            <p className="text-sm text-danger">
               {writeErrorMessage(save.error, t, "settings.saveFailed")}
             </p>
           )}

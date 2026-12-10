@@ -316,17 +316,17 @@ function AuditEvents() {
             </Button>
           </div>
           <p className="mt-2 text-xs text-slate-500">{t("audit.integrityHint")}</p>
-          {verification.isError && <p role="alert" className="mt-2 text-sm text-accent2">{verification.error.message}</p>}
+          {verification.isError && <p role="alert" className="mt-2 text-sm text-danger">{verification.error.message}</p>}
           {verification.data && (
             <div className="mt-2 space-y-1 text-sm" role="status">
-              <p className={verification.data.ok ? "" : "text-accent2"}>
+              <p className={verification.data.ok ? "" : "text-danger"}>
                 {verification.data.ok
                   ? t("audit.verified", { n: verification.data.checked })
                   : verification.data.first_break
                     ? t("audit.broken", { id: verification.data.first_break.id })
                     : t("audit.unverifiable")}
               </p>
-              {verification.data.first_break && <p className="text-accent2">{verification.data.first_break.reason}</p>}
+              {verification.data.first_break && <p className="text-danger">{verification.data.first_break.reason}</p>}
               {verification.data.pre_chain > 0 && <p>{t("audit.preChain", { n: verification.data.pre_chain })}</p>}
               {verification.data.head && <div className="flex items-center gap-2 text-xs">
                 <span className="min-w-0 break-all font-mono">{verification.data.head}</span>

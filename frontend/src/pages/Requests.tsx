@@ -322,7 +322,7 @@ function Detail({
       </div>
 
       {detail.isLoading && <p className="text-sm text-slate-500">{t("common.loading")}</p>}
-      {detail.isError && <div role="alert" className="space-y-2 text-sm text-accent2">
+      {detail.isError && <div role="alert" className="space-y-2 text-sm text-danger">
         <p>{detail.error instanceof ApiError && detail.error.status === 404
           ? t("requests.detailMissing") : detail.error.message}</p>
         <button type="button" onClick={() => detail.refetch()} disabled={detail.isFetching}
@@ -655,7 +655,7 @@ export function Requests() {
                     (r.request_id ? "cursor-pointer hover:bg-hover" : "")
                   }
                 >
-                  <td className={"whitespace-nowrap py-1.5 tabular-nums " + (ok ? "text-slate-500" : "font-semibold text-accent2")}>
+                  <td className={"whitespace-nowrap py-1.5 tabular-nums " + (ok ? "text-slate-500" : "font-semibold text-danger")}>
                     <span
                       className={"mr-1.5 inline-block h-[7px] w-[7px] rounded-full align-middle " + (ok ? "bg-accent" : "bg-accent2")}
                       aria-hidden="true"
@@ -696,7 +696,7 @@ export function Requests() {
                       {r.stream ? t("requests.streamBadge") : t("requests.nonStreamBadge")}
                     </span>
                     {r.response_cache_hit && (
-                      <span className="ml-1.5 inline-flex items-center whitespace-nowrap rounded-sm bg-violet-100 px-1.5 py-px text-[10px] uppercase tracking-wide text-violet-700">
+                      <span className="ml-1.5 inline-flex items-center whitespace-nowrap rounded-sm bg-accent-100 px-1.5 py-px text-[10px] uppercase tracking-wide text-accent-700">
                         {t("requests.localCacheBadge")}
                       </span>
                     )}
@@ -726,7 +726,7 @@ export function Requests() {
                       </span>
                     )}
                     {r.response_cache_hit && (r.response_cache_saved_tokens ?? 0) > 0 && (
-                      <span className="ml-1.5 text-[11px] text-violet-700">
+                      <span className="ml-1.5 text-[11px] text-accent-700">
                         {t("requests.tokens.saved", { n: num.format(r.response_cache_saved_tokens ?? 0) })}
                       </span>
                     )}
@@ -737,7 +737,7 @@ export function Requests() {
                   <td className="whitespace-nowrap py-1.5 text-right tabular-nums">
                     <span className={r.cost === 0 ? "text-slate-400" : ""}>{money(r.cost)}</span>
                     {r.response_cache_hit && (r.response_cache_saved_cost ?? 0) > 0 && (
-                      <span className="ml-1 text-[11px] text-violet-700">
+                      <span className="ml-1 text-[11px] text-accent-700">
                         {t("requests.costSaved", { cost: money(r.response_cache_saved_cost ?? 0) })}
                       </span>
                     )}

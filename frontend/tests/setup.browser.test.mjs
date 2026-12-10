@@ -131,6 +131,8 @@ test("setup read failures remain visible and recover without writes", async t =>
   await goto();
   await page.getByRole("alert").getByText(/Provider inventory unavailable/).waitFor();
   assert.equal(await page.getByRole("button", { name: "Next →", exact: true }).isDisabled(), true);
+  // A disabled Next says why.
+  await page.getByText("Choose a provider, or save the new one, to continue.", { exact: true }).waitFor();
   await screenshot(page, "setup-read-error");
   delete state.fail["/admin/api/providers"];
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
