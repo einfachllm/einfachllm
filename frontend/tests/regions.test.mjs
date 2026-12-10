@@ -6,7 +6,9 @@ import {
   normalizeRegion,
   regionLabelKey,
   regionOpen,
+  OPENABLE_REGIONS,
 } from "../src/lib/regions.ts";
+import { MCP_TEMPLATES } from "../src/lib/mcpTemplates.ts";
 
 const DEFAULT = ["local", "eu"];
 
@@ -37,4 +39,13 @@ test("lists are canonical and labels fall back to unassigned", () => {
   assert.equal(regionLabelKey("other"), "region.unassigned");
   assert.equal(regionLabelKey("mars"), "region.unassigned");
   assert.equal(regionLabelKey("mixed"), "region.mixed");
+});
+
+test("every MCP template names a region the gateway accepts and can open", () => {
+  for (const tpl of MCP_TEMPLATES) {
+    assert.ok(
+      OPENABLE_REGIONS.includes(tpl.region),
+      `template ${tpl.id} has region ${tpl.region}`,
+    );
+  }
 });
