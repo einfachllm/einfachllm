@@ -125,7 +125,7 @@ function PolicyDetailView({ id }: { id: string }) {
 
   if (list.isLoading) return <p className="text-sm text-slate-500">{t("common.loading")}</p>;
   if (list.isError)
-    return <p className="text-sm text-red-600">{(list.error as Error).message}</p>;
+    return <p className="text-sm text-danger">{(list.error as Error).message}</p>;
 
   const data = list.data;
   const limit = data?.limit_policies.find((p) => p.id === id);
@@ -276,7 +276,7 @@ function PolicyDetailView({ id }: { id: string }) {
             </tbody>
           </table>
         )}
-        {impactError && <p className="mt-2 text-sm text-red-600">{impactError}</p>}
+        {impactError && <p className="mt-2 text-sm text-danger">{impactError}</p>}
         {impact && <ImpactPanel impact={impact} />}
       </Card>
 
@@ -287,7 +287,7 @@ function PolicyDetailView({ id }: { id: string }) {
         {!canSeeVersions ? (
           <p className="text-sm text-slate-500">{t("policyDetail.versionsRestricted")}</p>
         ) : detail.isError ? (
-          <p className="text-sm text-red-600">{(detail.error as Error).message}</p>
+          <p className="text-sm text-danger">{(detail.error as Error).message}</p>
         ) : versions.length === 0 ? (
           <p className="text-sm text-slate-500">{t("policyDetail.noVersions")}</p>
         ) : (

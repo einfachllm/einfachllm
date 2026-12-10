@@ -97,7 +97,7 @@ function CreateOrg({ onDone }: { onDone: () => void }) {
         >
           {t("orgs.createBtn")}
         </Button>
-        {error && <span className="text-xs text-red-600">{error}</span>}
+        {error && <span className="text-xs text-danger">{error}</span>}
       </div>
     </div>
   );
@@ -172,7 +172,7 @@ export function EditOrg({ org, onDone }: { org: Org; onDone: () => void }) {
         <button className="text-xs text-slate-500 hover:underline" onClick={onDone}>
           {t("teams.closeBtn")}
         </button>
-        {error && <span className="text-xs text-red-600">{error}</span>}
+        {error && <span className="text-xs text-danger">{error}</span>}
       </div>
     </div>
   );
@@ -313,7 +313,7 @@ export function Orgs() {
         {/* Keyed by id so switching rows remounts the panel with that org's
             values rather than keeping the previous row's in-progress edits. */}
         {canWrite && editingOrg && <EditOrg key={editingOrg.id} org={editingOrg} onDone={doneEditing} />}
-        {actionError && <p role="alert" className="mb-2 text-sm text-red-600">{actionError}</p>}
+        {actionError && <p role="alert" className="mb-2 text-sm text-danger">{actionError}</p>}
         <QuickFilters
           label={t("orgs.quickFilter")}
           filters={QUICK_FILTERS}
@@ -364,7 +364,7 @@ export function Orgs() {
                       {t("orgs.editBtn")}
                     </button>
                     <button
-                      className="ml-3 text-xs text-red-600 hover:underline"
+                      className="ml-3 text-xs text-danger hover:underline"
                       disabled={deleteOrg.isPending}
                       title={t("orgs.deleteTitle")}
                       onClick={async () => {
@@ -379,7 +379,7 @@ export function Orgs() {
           }
         />
         {[orgs.error, teams.error, users.error].filter(Boolean).map((error, index) => (
-          <p key={index} role="alert" className="text-sm text-red-600">{error?.message}</p>
+          <p key={index} role="alert" className="text-sm text-danger">{error?.message}</p>
         ))}
         {!orgs.isError && rows.length === 0 &&
           (orgs.isLoading ? (

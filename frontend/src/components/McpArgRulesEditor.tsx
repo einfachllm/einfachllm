@@ -249,7 +249,7 @@ export function McpArgRulesEditor({
                         </button>
                         <button
                           type="button"
-                          className="px-0.5 text-slate-400 hover:text-red-600"
+                          className="px-0.5 text-slate-400 hover:text-danger"
                           aria-label={t("mcp.argRules.remove", { index: index + 1 })}
                           onClick={() =>
                             update(
@@ -325,9 +325,9 @@ export function McpArgRulesEditor({
               >
                 {test.isPending ? t("mcp.argRules.testing") : t("mcp.argRules.testRun")}
               </Button>
-              {jsonError && <p className="text-xs text-red-600">{jsonError}</p>}
+              {jsonError && <p className="text-xs text-danger">{jsonError}</p>}
               {testError != null && (
-                <p className="text-xs text-red-600">
+                <p className="text-xs text-danger">
                   {writeErrorMessage(testError, t, "mcp.argRules.testFailed")}
                 </p>
               )}

@@ -125,7 +125,7 @@ export function TeamDetail() {
   if (teams.isError || !tm) {
     return (
       <Card>
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {teams.error?.message ?? t("teamDetail.notFound", { id })}
         </p>
         <Link to="/teams" className="mt-2 inline-block text-sm text-slate-500 hover:underline">
@@ -204,7 +204,7 @@ export function TeamDetail() {
           )}
           {canWrite && (
             <button
-              className="text-xs text-red-600 hover:underline"
+              className="text-xs text-danger hover:underline"
               disabled={deleteTeam.isPending}
               title={t("teams.deleteTitle")}
               onClick={async () => {
@@ -216,7 +216,7 @@ export function TeamDetail() {
           )}
         </div>
       </div>
-      {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
+      {actionError && <p role="alert" className="text-sm text-danger">{actionError}</p>}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi label={t("teamDetail.kpiSpend")} value={money(tm.spend)} delta={budgetUsed} />
@@ -460,7 +460,7 @@ export function TeamDetail() {
             </p>
           )}
           {users.isError && (
-            <p role="alert" className="text-sm text-red-600">{users.error.message}</p>
+            <p role="alert" className="text-sm text-danger">{users.error.message}</p>
           )}
           {users.isSuccess && members.length === 0 ? (
             <Empty title={t("teamDetail.noMembers")} />
@@ -507,7 +507,7 @@ export function TeamDetail() {
                       <td className="py-2">{u.source}</td>
                       <td className="py-2">
                         {u.disabled ? (
-                          <span className="text-red-600">{t("teamDetail.disabled")}</span>
+                          <span className="text-danger">{t("teamDetail.disabled")}</span>
                         ) : (
                           <span className="text-green-700">{t("common.active")}</span>
                         )}
@@ -541,7 +541,7 @@ export function TeamDetail() {
       {tab === "keys" && canReadKeys && (
         <Card>
           {keys.isError && (
-            <p role="alert" className="text-sm text-red-600">{keys.error.message}</p>
+            <p role="alert" className="text-sm text-danger">{keys.error.message}</p>
           )}
           {keys.isSuccess && teamKeys.length === 0 ? (
             <Empty title={t("teamDetail.noKeys")} />
@@ -578,7 +578,7 @@ export function TeamDetail() {
                         </td>
                         <td className="py-2">
                           {k.revoked ? (
-                            <span className="text-red-600">{t("common.revoked")}</span>
+                            <span className="text-danger">{t("common.revoked")}</span>
                           ) : expired ? (
                             <span className="text-amber-700">{t("keys.expired")}</span>
                           ) : (

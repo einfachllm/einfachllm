@@ -198,7 +198,7 @@ export function McpServers() {
         )}
         {canEdit && <ConfigWriteNotice reason={entries.data?.reason} />}
         {remove.isError && (
-          <p className="mb-2 text-sm text-red-600">
+          <p className="mb-2 text-sm text-danger">
             {writeErrorMessage(remove.error, t, "mcp.deleteFailed")}
           </p>
         )}
@@ -398,7 +398,7 @@ export function McpServers() {
                             </button>
                             <button
                               type="button"
-                              className="text-xs text-red-600 hover:underline"
+                              className="text-xs text-danger hover:underline"
                               onClick={async () => {
                                 if ((await confirm({ title: t("mcp.confirmDelete", { id: s.id }), confirmLabel: t("confirm.remove"), danger: true })))
                                   remove.mutate(s.id);

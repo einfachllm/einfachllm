@@ -83,7 +83,7 @@ export function ProviderDetail() {
   if (providers.isError || !p) {
     return (
       <Card>
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {providers.error?.message ?? t("providerDetail.notFound", { id })}
         </p>
         <Link to="/providers" className="mt-2 inline-block text-sm text-slate-500 hover:underline">
@@ -134,7 +134,7 @@ export function ProviderDetail() {
           )}
           {canEdit && (
             <button
-              className="text-xs text-red-600 hover:underline"
+              className="text-xs text-danger hover:underline"
               disabled={remove.isPending}
               onClick={async () => {
                 if ((await confirm({ title: t("providers.confirmDelete", { id: p.id }), confirmLabel: t("confirm.remove"), danger: true }))) remove.mutate();
@@ -146,7 +146,7 @@ export function ProviderDetail() {
         </div>
       </div>
       {remove.isError && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {writeErrorMessage(remove.error, t, "providers.deleteFailed")}
         </p>
       )}
@@ -215,7 +215,7 @@ export function ProviderDetail() {
           </div>
           {!probe && <p className="text-sm text-slate-500">{t("providerDetail.probeHint")}</p>}
           {upstream.isError && (
-            <p role="alert" className="text-sm text-red-600">{upstream.error.message}</p>
+            <p role="alert" className="text-sm text-danger">{upstream.error.message}</p>
           )}
           {upstream.data && (
             <>

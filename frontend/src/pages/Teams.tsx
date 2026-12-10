@@ -687,7 +687,7 @@ export function EditUseCase({ team, onDone }: { team: Team; onDone: () => void }
         <button className="text-xs text-slate-500 hover:underline" onClick={onDone}>
           {t("teams.closeBtn")}
         </button>
-        {error && <span className="text-xs text-red-600">{error}</span>}
+        {error && <span className="text-xs text-danger">{error}</span>}
       </div>
     </div>
   );
@@ -769,7 +769,7 @@ export function EditLimits({
         {dirty && !save.isPending && (
           <span className="text-xs text-amber-700">{t("teams.unsaved")}</span>
         )}
-        {error && <span className="text-xs text-red-600">{error}</span>}
+        {error && <span className="text-xs text-danger">{error}</span>}
       </div>
     </div>
   );
@@ -808,7 +808,7 @@ export function EditSsoGroups({ team, onDone }: { team: Team; onDone: () => void
         <button className="text-xs text-slate-500 hover:underline" onClick={onDone}>
           {t("teams.closeBtn")}
         </button>
-        {error && <span className="text-xs text-red-600">{error}</span>}
+        {error && <span className="text-xs text-danger">{error}</span>}
       </div>
     </div>
   );
@@ -1138,7 +1138,7 @@ export function Teams() {
           title={
             <>
               <h2 className="text-sm font-semibold">{t("teams.title")}</h2>
-              {actionError && <span className="text-xs text-red-600">{actionError}</span>}
+              {actionError && <span className="text-xs text-danger">{actionError}</span>}
             </>
           }
           toolbar={
@@ -1161,7 +1161,7 @@ export function Teams() {
             canWrite
               ? ({ tm }) => (
                   <button
-                    className="text-xs text-red-600 hover:underline"
+                    className="text-xs text-danger hover:underline"
                     disabled={deleteTeam.isPending}
                     title={t("teams.deleteTitle")}
                     onClick={async () => {
@@ -1175,7 +1175,7 @@ export function Teams() {
           }
         />
         {[teams.error, users.error, orgsQ.error].filter(Boolean).map((error, index) => (
-          <p key={index} role="alert" className="text-sm text-red-600">{error?.message}</p>
+          <p key={index} role="alert" className="text-sm text-danger">{error?.message}</p>
         ))}
         {!teams.isError && rows.length === 0 &&
           (teams.isLoading ? (

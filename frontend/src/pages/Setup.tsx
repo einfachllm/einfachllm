@@ -511,7 +511,7 @@ export function Setup() {
                   {savedProvider ? t("guided.retryReload") : t("guided.saveProvider")}
                 </Button>
               </div>
-              {saveProvider.isError && <p role="alert" className="text-sm text-accent2">{saveProvider.error.message}</p>}
+              {saveProvider.isError && <p role="alert" className="text-sm text-danger">{saveProvider.error.message}</p>}
             </div>
           )}
           {!writableProvider && !provider && !providers.isFetching && <p className="text-sm text-ink-70">{t("guided.readOnly")}</p>}
@@ -538,7 +538,7 @@ export function Setup() {
               {t("guided.discover")}
             </button>
           </div>
-          {discovery.isError && <p role="alert" className="text-sm text-accent2">{discovery.error.message}</p>}
+          {discovery.isError && <p role="alert" className="text-sm text-danger">{discovery.error.message}</p>}
           {discovery.data && (
             <p
               role="status"
@@ -645,7 +645,7 @@ export function Setup() {
                   {savedModel ? t("guided.retryReload") : t("guided.saveModel")}
                 </Button>
               </div>
-              {saveModel.isError && <p role="alert" className="text-sm text-accent2">{saveModel.error.message}</p>}
+              {saveModel.isError && <p role="alert" className="text-sm text-danger">{saveModel.error.message}</p>}
             </div>
           )}
           {!writableModel && !model && <p className="text-sm text-ink-70">{t("guided.readOnly")}</p>}
@@ -776,14 +776,14 @@ export function Setup() {
                           {t("guided.createWorkspace")}
                         </Button>
                       </div>
-                      {createWorkspace.isError && <p role="alert" className="text-sm text-accent2">{createWorkspace.error.message}</p>}
+                      {createWorkspace.isError && <p role="alert" className="text-sm text-danger">{createWorkspace.error.message}</p>}
                     </>
                   ) : (
                     <p className="text-sm text-ink-70">{t("guided.noWorkspace")}</p>
                   )}
                 </div>
               )}
-              {mintKey.isError && <p role="alert" className="text-sm text-accent2">{mintKey.error.message}</p>}
+              {mintKey.isError && <p role="alert" className="text-sm text-danger">{mintKey.error.message}</p>}
               {created && (
                 <p role="status" className="rounded-md border border-accent-200 bg-accent-100/60 px-3 py-2 text-sm text-accent-800">
                   {t("guided.keyCreated")}

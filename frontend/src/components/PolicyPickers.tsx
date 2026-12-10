@@ -343,7 +343,7 @@ export function BudgetPicker({
           </button>
         </div>
       )}
-      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+      {error && <p className="mt-1 text-xs text-danger">{error}</p>}
       {!picking && shown && shown !== "unlimited" && (
         <Resolved
           name={shown}

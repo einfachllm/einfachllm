@@ -157,7 +157,7 @@ export function CachePolicySelect({
         </button>
       )}
       {notice && <p className="mt-1 text-xs text-slate-500">{notice}</p>}
-      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+      {error && <p className="mt-1 text-xs text-danger">{error}</p>}
     </div>
   );
 }

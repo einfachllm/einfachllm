@@ -94,7 +94,7 @@ function TeamMembershipEditor({
             >
               {tm}
               <button
-                className="text-red-600 hover:underline disabled:opacity-50"
+                className="text-danger hover:underline disabled:opacity-50"
                 disabled={blocked || !allTeams.includes(tm)}
                 title={t("users.removeFromTeam", { team: tm })}
                 onClick={async () => {
@@ -141,7 +141,7 @@ function InvitePanel({ user, onClose }: { user: User; onClose: () => void }) {
         </button>
       </div>
       {invite.isError && (
-        <p role="alert" className="text-xs text-red-600">
+        <p role="alert" className="text-xs text-danger">
           {invite.error instanceof ApiError ? invite.error.message : String(invite.error)}
         </p>
       )}
@@ -303,7 +303,7 @@ function AgentEditor({ user, users, onClose }: { user: User; users: User[]; onCl
         {t("users.closeBtn")}
       </button>
       {save.isError && (
-        <span role="alert" className="text-xs text-red-600">
+        <span role="alert" className="text-xs text-danger">
           {save.error instanceof ApiError ? save.error.message : String(save.error)}
         </span>
       )}
@@ -652,7 +652,7 @@ export function Users() {
                 {t("table.count", { shown: shown.length, total: allUsers.length })}
               </span>
             )}
-            {actionError && <span className="text-xs text-red-600">{actionError}</span>}
+            {actionError && <span className="text-xs text-danger">{actionError}</span>}
           </div>
           <div className="flex items-center gap-2">
             {canLifecycle && (
@@ -743,7 +743,7 @@ export function Users() {
                 <td className="py-1.5">
                   {/* sso/scim = managed by the IdP (marked); local is
                       DB-authored (UI/API or the one-time tenancy seed). */}
-                  <Tag color={IDP_SOURCES.includes(u.source) ? "accent2" : "neutral"}>{u.source || "local"}</Tag>
+                  <Tag color={IDP_SOURCES.includes(u.source) ? "accent" : "neutral"}>{u.source || "local"}</Tag>
                 </td>
                 <td className="py-1.5">{u.org_id}</td>
                 <td className="py-1.5 text-slate-500">
@@ -829,7 +829,7 @@ export function Users() {
                       {/* No self-disable (the backend rejects it with 400 anyway). */}
                       {canDisable && u.id !== selfId && (
                         <button
-                          className="text-xs text-red-600 hover:underline disabled:opacity-50"
+                          className="text-xs text-danger hover:underline disabled:opacity-50"
                           disabled={setDisabled.isPending}
                           title={u.disabled ? t("users.enableTitle") : t("users.disableTitle")}
                           onClick={async () => {
@@ -845,7 +845,7 @@ export function Users() {
                       )}
                       {canLifecycle && u.id !== selfId && u.disabled && (
                         <button
-                          className="text-xs text-red-600 hover:underline"
+                          className="text-xs text-danger hover:underline"
                           disabled={deleteUser.isPending}
                           title={t("users.deleteTitle")}
                           onClick={async () => {
@@ -913,7 +913,7 @@ export function Users() {
           </tbody>
         </table>
         </div>
-        {users.isError && <p role="alert" className="text-sm text-red-600">{users.error.message}</p>}
+        {users.isError && <p role="alert" className="text-sm text-danger">{users.error.message}</p>}
         {!users.isError && shown.length === 0 && (
           <p className="text-sm text-slate-500">
             {users.isLoading

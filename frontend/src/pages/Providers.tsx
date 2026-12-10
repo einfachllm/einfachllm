@@ -290,7 +290,7 @@ export function Providers() {
       <Card>
         {canEdit && <ConfigWriteNotice reason={entries.data?.reason} />}
         {remove.isError && (
-          <p className="mb-2 text-sm text-red-600">
+          <p className="mb-2 text-sm text-danger">
             {writeErrorMessage(remove.error, t, "providers.deleteFailed")}
           </p>
         )}
@@ -384,7 +384,7 @@ export function Providers() {
           </p>
         )}
         {providers.isError && (
-          <p role="alert" className="text-sm text-red-600">{providers.error.message}</p>
+          <p role="alert" className="text-sm text-danger">{providers.error.message}</p>
         )}
       </Card>
     </div>

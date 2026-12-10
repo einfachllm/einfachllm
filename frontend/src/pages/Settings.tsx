@@ -201,7 +201,7 @@ function SecretsReload() {
           {reload.isPending ? t("config.applying") : t("settings.reloadSecrets")}
         </Button>
         {reload.isError && (
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className="text-sm text-danger">
             {reload.error instanceof Error ? reload.error.message : t("config.reloadFailed")}
           </p>
         )}
@@ -350,7 +350,7 @@ export function Settings() {
             {save.isPending ? t("settings.saving") : t("settings.save")}
           </Button>
           {save.isError && (
-            <p className="text-sm text-red-600">
+            <p className="text-sm text-danger">
               {writeErrorMessage(save.error, t, "settings.saveFailed")}
             </p>
           )}

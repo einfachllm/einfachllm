@@ -423,7 +423,7 @@ export function OtpInput({
     // track five themes instead of inheriting them.
     "flex h-10 w-8 items-center justify-center rounded-md border bg-white font-mono text-base " +
     (invalid
-      ? "border-red-500 text-red-600 "
+      ? "border-red-500 text-danger "
       : filled
         ? "border-line-strong "
         : "border-line text-ink-65 ") +

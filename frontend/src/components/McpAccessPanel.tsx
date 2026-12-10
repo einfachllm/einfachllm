@@ -43,7 +43,7 @@ function LayerLine({ label, layer }: { label: string; layer: ToolAccessLayer }) 
 function StatusChip({ status }: { status: McpAccessTool["status"] }) {
   const cls =
     status === "approved"
-      ? "bg-emerald-100 text-emerald-700"
+      ? "bg-accent-100 text-accent-700"
       : status === "pending"
         ? "bg-amber-100 text-amber-700"
         : "bg-red-100 text-red-700";
@@ -69,7 +69,7 @@ export function McpAccessPanel({ keyId }: { keyId: string }) {
   if (access.isError || !access.data) {
     return (
       <Card>
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {access.error?.message ?? t("common.failed")}
         </p>
       </Card>
@@ -105,7 +105,7 @@ export function McpAccessPanel({ keyId }: { keyId: string }) {
                   </td>
                   <td className="py-1.5">
                     {tool.allowed ? (
-                      <span className="text-xs font-medium text-emerald-700">
+                      <span className="text-xs font-medium text-accent-700">
                         {t("mcpAccess.allowed")}
                       </span>
                     ) : (

@@ -44,7 +44,7 @@ export function DeletePolicyButton({
     <span className="inline-flex flex-col">
       <button
         type="button"
-        className="rounded-md border border-red-300 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-45"
+        className="rounded-md border border-danger px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-45"
         disabled={disabled || busy || inUse}
         title={inUse ? t("policies.deleteInUse") : undefined}
         onClick={() => void remove()}
@@ -52,7 +52,7 @@ export function DeletePolicyButton({
         {t("policies.delete")}
       </button>
       {error && (
-        <span role="alert" className="mt-1 max-w-md text-xs text-red-600">
+        <span role="alert" className="mt-1 max-w-md text-xs text-danger">
           {error}
         </span>
       )}

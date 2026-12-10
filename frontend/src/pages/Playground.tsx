@@ -242,7 +242,7 @@ function ToolStepView({
       <summary className="cursor-pointer font-medium text-ink-65">
         {t("playground.mcpToolCall", { name: step.name })}
         {step.highRisk && (
-          <span className="ml-1 rounded-full border border-red-300 px-1.5 text-[10px] font-medium text-red-600">
+          <span className="ml-1 rounded-full border border-danger px-1.5 text-[10px] font-medium text-danger">
             {t("playground.mcpHighRisk")}
           </span>
         )}
@@ -264,7 +264,7 @@ function ToolStepView({
         <>
           <p className="mt-2 font-medium text-ink-65">{t("playground.mcpResult")}</p>
           <pre
-            className={`mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-hover-soft p-2 ${step.isError ? "text-red-600" : ""}`}
+            className={`mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-hover-soft p-2 ${step.isError ? "text-danger" : ""}`}
           >
             {step.result}
           </pre>
@@ -333,9 +333,9 @@ const MessageView = memo(function MessageView({
         <div
           role="alertdialog"
           aria-label={t("playground.mcpConfirmTitle")}
-          className="mb-3 rounded-md border border-red-300 bg-hover-soft p-3 text-sm"
+          className="mb-3 rounded-md border border-danger bg-hover-soft p-3 text-sm"
         >
-          <p className="font-medium text-red-600">{t("playground.mcpConfirmTitle")}</p>
+          <p className="font-medium text-danger">{t("playground.mcpConfirmTitle")}</p>
           <p className="mt-1 text-xs text-ink-65">
             {t("playground.mcpConfirmText", { name: confirm.call.name })}
           </p>
@@ -362,7 +362,7 @@ const MessageView = memo(function MessageView({
         <p className="mt-2 text-xs text-ink-65">{t("playground.stopped")}</p>
       )}
       {m.error && (
-        <p role="alert" className="mt-2 break-words text-sm text-red-600">
+        <p role="alert" className="mt-2 break-words text-sm text-danger">
           {m.error}
         </p>
       )}
@@ -1198,7 +1198,7 @@ export function Playground() {
                     )}
                   </div>
                   {mcpError && (
-                    <p role="alert" className="break-words text-xs text-red-600">
+                    <p role="alert" className="break-words text-xs text-danger">
                       {mcpError}
                     </p>
                   )}
@@ -1226,7 +1226,7 @@ export function Playground() {
                               <span className="font-mono">{tool.name}</span>
                               {isDestructiveTool(tool) && (
                                 <span
-                                  className="ml-1 rounded-full border border-red-300 px-1.5 text-[10px] font-medium text-red-600"
+                                  className="ml-1 rounded-full border border-danger px-1.5 text-[10px] font-medium text-danger"
                                   title={t("playground.mcpHighRiskHint")}
                                 >
                                   {t("playground.mcpHighRisk")}
@@ -1602,7 +1602,7 @@ export function Playground() {
         )}
       </Card>
       {error && (
-        <p role="alert" className="break-words text-sm text-red-600">
+        <p role="alert" className="break-words text-sm text-danger">
           {error}
         </p>
       )}

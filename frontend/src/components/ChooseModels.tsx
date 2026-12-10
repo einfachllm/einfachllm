@@ -119,7 +119,7 @@ export function ChooseModels({
           {discovered.isPending ? (
             <p className="text-sm text-slate-500">{t("modelForms.discovering")}</p>
           ) : discovered.isError || (discovered.data && status !== "ok") ? (
-            <p role="alert" className="text-sm text-accent2">
+            <p role="alert" className="text-sm text-danger">
               {discovered.error instanceof Error
                 ? discovered.error.message
                 : t("modelForms.discoverFailed", { status: status ?? "error" })}
@@ -178,7 +178,7 @@ export function ChooseModels({
           )}
 
           {save.isError && (
-            <p role="alert" className="mt-2 text-sm text-red-600">
+            <p role="alert" className="mt-2 text-sm text-danger">
               {writeErrorMessage(save.error, t, "chooseModels.failed")}
             </p>
           )}

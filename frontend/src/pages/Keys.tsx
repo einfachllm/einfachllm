@@ -521,7 +521,7 @@ function RotateKeyForm({
         >
           {t("common.cancel")}
         </button>
-        {error && <span className="py-1.5 text-xs text-red-600">{error}</span>}
+        {error && <span className="py-1.5 text-xs text-danger">{error}</span>}
       </div>
       <p className="text-xs text-slate-500">{t("keys.rotateHint")}</p>
     </form>
@@ -803,7 +803,7 @@ export function Keys() {
                     )}
                     {canWrite(k) && (k.revoked ? (
                       <button
-                        className="text-xs text-red-600 hover:underline disabled:opacity-50"
+                        className="text-xs text-danger hover:underline disabled:opacity-50"
                         disabled={remove.isPending}
                         onClick={async () => {
                           if ((await confirm({ title: t("keys.deleteConfirm", { name: k.name }), confirmLabel: t("confirm.delete"), danger: true })))
@@ -814,7 +814,7 @@ export function Keys() {
                       </button>
                     ) : (
                       <button
-                        className="text-xs text-red-600 hover:underline disabled:opacity-50"
+                        className="text-xs text-danger hover:underline disabled:opacity-50"
                         disabled={revoke.isPending}
                         onClick={async () => {
                           if ((await confirm({ title: t("keys.revokeConfirm", { name: k.name }), confirmLabel: t("confirm.revoke"), danger: true })))
@@ -851,7 +851,7 @@ export function Keys() {
           </table>
         </div>
         {[keys.error, revoke.error, remove.error].filter(Boolean).map((error, index) => (
-          <p key={index} role="alert" className="text-sm text-red-600">{error?.message}</p>
+          <p key={index} role="alert" className="text-sm text-danger">{error?.message}</p>
         ))}
         {!keys.isError && shown.length === 0 &&
           (keys.isLoading ? (
