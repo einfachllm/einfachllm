@@ -527,7 +527,7 @@
       "total": 2,
       "items": [
         {
-          "id": 589,
+          "id": 594,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -538,7 +538,7 @@
           "request_id": "golden-a2a-guard-tasks-get-egress-denied"
         },
         {
-          "id": 588,
+          "id": 593,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -564,7 +564,7 @@
       "total": 1,
       "items": [
         {
-          "id": 576,
+          "id": 581,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -628,7 +628,7 @@
       "total": 1,
       "items": [
         {
-          "id": 274,
+          "id": 276,
           "ts": "<instant>",
           "request_id": "golden-a2a-guard-result-block",
           "api_key_id": "<hex32>",
@@ -34676,6 +34676,57 @@
     },
     "upstream_calls": 0
   },
+  "mcp-policy-arg-rule-block": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32602,
+        "message": "unknown tool: golden-mcp__search"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "mcp-policy-arg-rule-clean": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32602,
+        "message": "unknown tool: golden-mcp__search"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "mcp-policy-arg-rule-log": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32602,
+        "message": "unknown tool: golden-mcp__search"
+      }
+    },
+    "upstream_calls": 0
+  },
   "mcp-prompts-get": {
     "status": 200,
     "headers": {
@@ -61592,6 +61643,27 @@
               "argument": "sql",
               "pattern": "DROP",
               "action": "block"
+            },
+            {
+              "scope": "llm_tool",
+              "tool": "send_email",
+              "argument": "to",
+              "pattern": "a@example\\.com",
+              "action": "block"
+            },
+            {
+              "scope": "mcp_tool",
+              "tool": "golden-mcp__search",
+              "argument": "query",
+              "pattern": "forbidden-secret",
+              "action": "block"
+            },
+            {
+              "scope": "mcp_tool",
+              "tool": "golden-mcp__search",
+              "argument": "query",
+              "pattern": "audit-me",
+              "action": "log"
             }
           ]
         },
@@ -72718,6 +72790,35 @@
       }
     },
     "upstream_calls": 0
+  },
+  "v1-resp-arg-rule-buffered-block": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-v1-resp-arg-rule-buffered-block",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "tool call 'send_email' blocked by argument policy",
+        "type": "tool_arg_denied",
+        "request_id": "golden-v1-resp-arg-rule-buffered-block"
+      }
+    },
+    "upstream_calls": 1
+  },
+  "v1-resp-arg-rule-stream-block": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/event-stream",
+      "x-request-id": "golden-v1-resp-arg-rule-stream-block",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": "data: {\"id\":\"chatcmpl-bench\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"bench-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-bench\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"bench-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"running tool\"},\"finish_reason\":null}]}\n\ndata: {\"error\":{\"message\":\"tool call 'send_email' blocked by argument policy\",\"type\":\"tool_arg_denied\",\"code\":\"tool_arg_denied\",\"request_id\":\"golden-v1-resp-arg-rule-stream-block\"}}\n\n",
+    "upstream_calls": 1
   },
   "v1-unknown-path": {
     "status": 404,

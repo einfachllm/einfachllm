@@ -342,8 +342,20 @@ function ToolDiffTable({
           {((active?.arg_rules?.length ?? 0) > 0 || (draft?.arg_rules?.length ?? 0) > 0) && (
             <tr className="border-t border-line-soft">
               <td className="py-1 pr-3 text-slate-500">{t("toolEditor.argRulesTitle")}</td>
-              <td className="py-1 pr-3 font-mono">{active?.arg_rules?.length ?? 0}</td>
-              <td className="py-1 font-mono">{draft?.arg_rules?.length ?? 0}</td>
+              <td className="py-1 pr-3 font-mono">
+                {active?.arg_rules?.length
+                  ? active.arg_rules
+                      .map((r) => `[${r.scope ?? "any"}] ${r.tool}.${r.argument} ~ ${r.pattern} → ${r.action}`)
+                      .join("; ")
+                  : "—"}
+              </td>
+              <td className="py-1 font-mono">
+                {draft?.arg_rules?.length
+                  ? draft.arg_rules
+                      .map((r) => `[${r.scope ?? "any"}] ${r.tool}.${r.argument} ~ ${r.pattern} → ${r.action}`)
+                      .join("; ")
+                  : "—"}
+              </td>
             </tr>
           )}
         </tbody>

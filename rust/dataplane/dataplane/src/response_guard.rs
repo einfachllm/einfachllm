@@ -54,19 +54,26 @@ enum GuardDecision {
 /// Short-circuits with no upstream classifier calls when `value` contains no
 /// extracted tool-call text segments. Fails closed on dangling policies,
 /// SaaS egress to a region not open to the org, or step runtime errors.
+#[allow(clippy::too_many_arguments)]
 async fn inspect_value(
     state: &AppState,
     guardrails: &Pipeline,
     principal: &Principal,
+    active_skill: Option<&einfachllm_core::skills::SkillRow>,
     value: Value,
     extractor: Extractor,
     model: &str,
     request_id: &str,
 ) -> GuardDecision {
     let config = state.current_config();
-    if let Some((error_type, message)) =
-        crate::tool_gate::check_response_tool_calls(state, &config, principal, &value, request_id)
-    {
+    if let Some((error_type, message)) = crate::tool_gate::check_response_tool_calls(
+        state,
+        &config,
+        principal,
+        active_skill,
+        &value,
+        request_id,
+    ) {
         return GuardDecision::FailClosed {
             status: StatusCode::FORBIDDEN,
             error_type,
@@ -146,10 +153,12 @@ async fn inspect_value(
 /// Returns `Ok(None)` when no guardrail policy is active or the body had no
 /// tool calls to rewrite; `Ok(Some(value))` when the body was inspected
 /// (possibly redacted); `Err(response)` when blocked or failed closed.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn guard_buffered(
     state: &AppState,
     config: &DpConfig,
     principal: &Principal,
+    active_skill: Option<&einfachllm_core::skills::SkillRow>,
     body: Value,
     extractor: Extractor,
     model: &str,
@@ -160,6 +169,7 @@ pub(crate) async fn guard_buffered(
         state,
         &guardrails,
         principal,
+        active_skill,
         body,
         extractor,
         model,
@@ -188,8 +198,13 @@ pub(crate) async fn guard_buffered(
 /// Whether `principal` has any active guardrail policy in `guardrails` OR any
 /// `/v1` `llm_tools` / `arg_rules` policy in `config`.
 /// Dangling guardrail policies return `true` so they still fail closed.
-fn needs_inspection(guardrails: &Pipeline, config: &DpConfig, principal: &Principal) -> bool {
-    if crate::tool_gate::has_llm_tool_controls(config, principal) {
+fn needs_inspection(
+    guardrails: &Pipeline,
+    config: &DpConfig,
+    principal: &Principal,
+    active_skill: Option<&einfachllm_core::skills::SkillRow>,
+) -> bool {
+    if active_skill.is_some() || crate::tool_gate::has_llm_tool_controls(config, principal) {
         return true;
     }
     !matches!(
@@ -210,11 +225,12 @@ pub(crate) fn guard_stream(
     state: Arc<AppState>,
     config: &DpConfig,
     principal: Arc<Principal>,
+    active_skill: Option<Arc<einfachllm_core::skills::SkillRow>>,
     model: String,
     request_id: String,
 ) -> Response {
     let guardrails = state.guardrail_pipeline(config);
-    if !needs_inspection(&guardrails, config, &principal) {
+    if !needs_inspection(&guardrails, config, &principal, active_skill.as_deref()) {
         return response;
     }
     let max_tool_bytes = if config.max_request_body_bytes > 0 {
@@ -229,6 +245,7 @@ pub(crate) fn guard_stream(
             state,
             guardrails,
             principal,
+            active_skill,
             model,
             request_id,
             max_tool_bytes,
@@ -238,6 +255,7 @@ pub(crate) fn guard_stream(
             state,
             guardrails,
             principal,
+            active_skill,
             model,
             request_id,
             max_tool_bytes,
@@ -247,6 +265,7 @@ pub(crate) fn guard_stream(
             state,
             guardrails,
             principal,
+            active_skill,
             model,
             request_id,
             max_tool_bytes,
@@ -435,11 +454,13 @@ impl ChatToolBuffer {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn flush(
         &mut self,
         state: &AppState,
         guardrails: &Pipeline,
         principal: &Principal,
+        active_skill: Option<&einfachllm_core::skills::SkillRow>,
         model: &str,
         request_id: &str,
         buffered_bytes: &mut usize,
@@ -448,8 +469,21 @@ impl ChatToolBuffer {
             return Ok(None);
         }
         let slots = std::mem::take(&mut self.slots);
+        let config = state.current_config();
         for slot in slots.values() {
             *buffered_bytes = buffered_bytes.saturating_sub(slot.name.len() + slot.arguments.len());
+            let parsed = serde_json::from_str::<Value>(&slot.arguments).ok();
+            if let Some((error_type, message)) = crate::tool_gate::check_single_tool_call(
+                state,
+                &config,
+                principal,
+                active_skill,
+                &slot.name,
+                parsed.as_ref(),
+                request_id,
+            ) {
+                return Err(chat_error_event(error_type, &message, request_id));
+            }
         }
         let payload = Value::Array(
             slots
@@ -461,6 +495,7 @@ impl ChatToolBuffer {
             state,
             guardrails,
             principal,
+            active_skill,
             payload,
             Extractor::ToolCallArguments,
             model,
@@ -549,11 +584,13 @@ fn is_done_event(event: &[u8]) -> bool {
         .any(|data| data.trim() == "[DONE]")
 }
 
+#[allow(clippy::too_many_arguments)]
 fn wrap_chat_stream(
     body: Body,
     state: Arc<AppState>,
     guardrails: Arc<Pipeline>,
     principal: Arc<Principal>,
+    active_skill: Option<Arc<einfachllm_core::skills::SkillRow>>,
     model: String,
     request_id: String,
     max_tool_bytes: usize,
@@ -594,7 +631,7 @@ fn wrap_chat_stream(
                 if is_done_event(&event) {
                     let buffers = std::mem::take(&mut pending);
                     for (_, mut buffer) in buffers {
-                        match buffer.flush(&state, &guardrails, &principal, &model, &request_id, &mut buffered_bytes).await {
+                        match buffer.flush(&state, &guardrails, &principal, active_skill.as_deref(), &model, &request_id, &mut buffered_bytes).await {
                             Ok(Some(bytes)) => yield Ok(bytes),
                             Ok(None) => {}
                             Err(err_bytes) => {
@@ -732,7 +769,7 @@ fn wrap_chat_stream(
                 // finish chunk reaches the client.
                 for idx in &finished_choices {
                     if let Some(mut buffer) = pending.remove(idx) {
-                        match buffer.flush(&state, &guardrails, &principal, &model, &request_id, &mut buffered_bytes).await {
+                        match buffer.flush(&state, &guardrails, &principal, active_skill.as_deref(), &model, &request_id, &mut buffered_bytes).await {
                             Ok(Some(bytes)) => yield Ok(bytes),
                             Ok(None) => {}
                             Err(err_bytes) => {
@@ -796,7 +833,7 @@ fn wrap_chat_stream(
                 if !pending.is_empty() && (any_finish || choices_empty || json.get("error").is_some()) {
                     let buffers = std::mem::take(&mut pending);
                     for (_, mut buffer) in buffers {
-                        match buffer.flush(&state, &guardrails, &principal, &model, &request_id, &mut buffered_bytes).await {
+                        match buffer.flush(&state, &guardrails, &principal, active_skill.as_deref(), &model, &request_id, &mut buffered_bytes).await {
                             Ok(Some(bytes)) => yield Ok(bytes),
                             Ok(None) => {}
                             Err(err_bytes) => {
@@ -814,7 +851,7 @@ fn wrap_chat_stream(
         if !aborted && !pending.is_empty() {
             let buffers = std::mem::take(&mut pending);
             for (_, mut buffer) in buffers {
-                match buffer.flush(&state, &guardrails, &principal, &model, &request_id, &mut buffered_bytes).await {
+                match buffer.flush(&state, &guardrails, &principal, active_skill.as_deref(), &model, &request_id, &mut buffered_bytes).await {
                     Ok(Some(bytes)) => yield Ok(bytes),
                     Ok(None) => {}
                     Err(err_bytes) => {
@@ -840,21 +877,42 @@ struct AnthropicToolSlot {
 }
 
 impl AnthropicToolSlot {
+    #[allow(clippy::too_many_arguments)]
     async fn flush(
         mut self,
         stop_event: Option<Vec<u8>>,
         state: &AppState,
         guardrails: &Pipeline,
         principal: &Principal,
+        active_skill: Option<&einfachllm_core::skills::SkillRow>,
         model: &str,
         request_id: &str,
     ) -> Result<Vec<Bytes>, Bytes> {
         let mut out = Vec::new();
+        let config = state.current_config();
+        let tool_name = self
+            .start_event
+            .pointer("/content_block/name")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         if self.has_deltas || !self.partial_json.is_empty() {
+            let parsed = serde_json::from_str::<Value>(&self.partial_json).ok();
+            if let Some((error_type, message)) = crate::tool_gate::check_single_tool_call(
+                state,
+                &config,
+                principal,
+                active_skill,
+                tool_name,
+                parsed.as_ref(),
+                request_id,
+            ) {
+                return Err(messages_error_event(error_type, &message));
+            }
             let guarded = match inspect_value(
                 state,
                 guardrails,
                 principal,
+                active_skill,
                 Value::String(self.partial_json.clone()),
                 Extractor::ToolCallArguments,
                 model,
@@ -905,10 +963,22 @@ impl AnthropicToolSlot {
                 .pointer("/content_block/input")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
+            if let Some((error_type, message)) = crate::tool_gate::check_single_tool_call(
+                state,
+                &config,
+                principal,
+                active_skill,
+                tool_name,
+                Some(&input),
+                request_id,
+            ) {
+                return Err(messages_error_event(error_type, &message));
+            }
             let guarded = match inspect_value(
                 state,
                 guardrails,
                 principal,
+                active_skill,
                 input,
                 Extractor::ToolCallArguments,
                 model,
@@ -948,11 +1018,13 @@ impl AnthropicToolSlot {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn wrap_messages_stream(
     body: Body,
     state: Arc<AppState>,
     guardrails: Arc<Pipeline>,
     principal: Arc<Principal>,
+    active_skill: Option<Arc<einfachllm_core::skills::SkillRow>>,
     model: String,
     request_id: String,
     max_tool_bytes: usize,
@@ -1011,7 +1083,7 @@ fn wrap_messages_stream(
                             // A duplicate start for the same index: flush the
                             // previous block before its payload is replaced.
                             buffered_bytes = buffered_bytes.saturating_sub(prev.partial_json.len());
-                            match prev.flush(None, &state, &guardrails, &principal, &model, &request_id).await {
+                            match prev.flush(None, &state, &guardrails, &principal, active_skill.as_deref(), &model, &request_id).await {
                                 Ok(frames) => {
                                     for frame in frames {
                                         yield Ok(frame);
@@ -1086,7 +1158,7 @@ fn wrap_messages_stream(
                         let idx = json.get("index").and_then(Value::as_i64).expect("checked");
                         let slot = active.remove(&idx).expect("checked");
                         buffered_bytes = buffered_bytes.saturating_sub(slot.partial_json.len());
-                        match slot.flush(Some(event), &state, &guardrails, &principal, &model, &request_id).await {
+                        match slot.flush(Some(event), &state, &guardrails, &principal, active_skill.as_deref(), &model, &request_id).await {
                             Ok(frames) => {
                                 for frame in frames {
                                     yield Ok(frame);
@@ -1103,7 +1175,7 @@ fn wrap_messages_stream(
                         let remaining = std::mem::take(&mut active);
                         buffered_bytes = 0;
                         for (_, slot) in remaining {
-                            match slot.flush(None, &state, &guardrails, &principal, &model, &request_id).await {
+                            match slot.flush(None, &state, &guardrails, &principal, active_skill.as_deref(), &model, &request_id).await {
                                 Ok(frames) => {
                                     for frame in frames {
                                         yield Ok(frame);
@@ -1126,7 +1198,7 @@ fn wrap_messages_stream(
         if !aborted && !active.is_empty() {
             let remaining = std::mem::take(&mut active);
             for (_, slot) in remaining {
-                match slot.flush(None, &state, &guardrails, &principal, &model, &request_id).await {
+                match slot.flush(None, &state, &guardrails, &principal, active_skill.as_deref(), &model, &request_id).await {
                     Ok(frames) => {
                         for frame in frames {
                             yield Ok(frame);
@@ -1167,12 +1239,14 @@ fn is_responses_tool_type(item_type: Option<&str>) -> bool {
 }
 
 impl ResponsesToolSlot {
+    #[allow(clippy::too_many_arguments)]
     async fn flush(
         mut self,
         item_done_event: Option<Value>,
         state: &AppState,
         guardrails: &Pipeline,
         principal: &Principal,
+        active_skill: Option<&einfachllm_core::skills::SkillRow>,
         model: &str,
         request_id: &str,
     ) -> Result<(Vec<Bytes>, Option<(String, Value)>), Bytes> {
@@ -1191,10 +1265,35 @@ impl ResponsesToolSlot {
             .or_else(|| self.added_event.pointer(&format!("/item/{field}")).cloned())
             .unwrap_or_else(|| Value::String(String::new()));
 
+        let tool_name = item_done_event
+            .as_ref()
+            .and_then(|ev| ev.pointer("/item/name"))
+            .or_else(|| self.added_event.pointer("/item/name"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let parsed_args = match &raw_payload {
+            Value::String(raw) => serde_json::from_str::<Value>(raw).ok(),
+            obj if obj.is_object() => Some(obj.clone()),
+            _ => None,
+        };
+        let config = state.current_config();
+        if let Some((error_type, message)) = crate::tool_gate::check_single_tool_call(
+            state,
+            &config,
+            principal,
+            active_skill,
+            tool_name,
+            parsed_args.as_ref(),
+            request_id,
+        ) {
+            return Err(responses_error_event(error_type, &message));
+        }
+
         let guarded = match inspect_value(
             state,
             guardrails,
             principal,
+            active_skill,
             raw_payload,
             Extractor::ToolCallArguments,
             model,
@@ -1263,11 +1362,13 @@ impl ResponsesToolSlot {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn wrap_responses_stream(
     body: Body,
     state: Arc<AppState>,
     guardrails: Arc<Pipeline>,
     principal: Arc<Principal>,
+    active_skill: Option<Arc<einfachllm_core::skills::SkillRow>>,
     model: String,
     request_id: String,
     max_tool_bytes: usize,
@@ -1418,7 +1519,7 @@ fn wrap_responses_stream(
                             },
                         };
                         match slot
-                            .flush(Some(json), &state, &guardrails, &principal, &model, &request_id)
+                            .flush(Some(json), &state, &guardrails, &principal, active_skill.as_deref(), &model, &request_id)
                             .await
                         {
                             Ok((frames, recorded)) => {
@@ -1443,7 +1544,7 @@ fn wrap_responses_stream(
                         buffered_bytes = 0;
                         for (_, slot) in remaining {
                             match slot
-                                .flush(None, &state, &guardrails, &principal, &model, &request_id)
+                                .flush(None, &state, &guardrails, &principal, active_skill.as_deref(), &model, &request_id)
                                 .await
                             {
                                 Ok((frames, recorded)) => {
@@ -1494,6 +1595,7 @@ fn wrap_responses_stream(
                                 &state,
                                 &guardrails,
                                 &principal,
+                                active_skill.as_deref(),
                                 response_obj,
                                 Extractor::ResponsesOutputToolCalls,
                                 &model,
@@ -1539,7 +1641,7 @@ fn wrap_responses_stream(
             let remaining = std::mem::take(&mut open_tools);
             for (_, slot) in remaining {
                 match slot
-                    .flush(None, &state, &guardrails, &principal, &model, &request_id)
+                    .flush(None, &state, &guardrails, &principal, active_skill.as_deref(), &model, &request_id)
                     .await
                 {
                     Ok((frames, _)) => {
@@ -1696,6 +1798,7 @@ mod tests {
             state,
             &cfg,
             principal,
+            None,
             "m".to_owned(),
             "r".to_owned(),
         );
@@ -2026,5 +2129,106 @@ mod tests {
                 == Some(&json!("{\"q\":\"ok@example.com\"}"))),
             "guarded call missing: {out:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn streamed_tool_calls_enforce_llm_tools_arg_rules_and_skill_bounds_on_all_wires() {
+        use einfachllm_core::policy::tool_access::{
+            ArgRuleScope, PatternSection, ToolAccessBody, ToolArgRule,
+        };
+        use einfachllm_core::skills::{SkillRow, SkillStatus};
+
+        let (state, mut cfg, mut p) = setup(&[], 1 << 20).await;
+        let mut policies = std::collections::HashMap::new();
+        policies.insert(
+            "stream-gate".to_owned(),
+            ToolAccessBody {
+                llm_tools: Some(PatternSection {
+                    allow: vec!["*".to_owned()],
+                    deny: vec!["@shell".to_owned()],
+                }),
+                arg_rules: vec![ToolArgRule {
+                    scope: ArgRuleScope::LlmTool,
+                    tool: "run_query".to_owned(),
+                    argument: "sql".to_owned(),
+                    pattern: "DROP".to_owned(),
+                    action: "block".to_owned(),
+                }],
+                ..Default::default()
+            },
+        );
+        cfg.tool_access_policies = policies;
+        *state.config.write().unwrap() = Arc::new(cfg.clone());
+        Arc::make_mut(&mut p).key_tool_policy = Some("stream-gate".to_owned());
+
+        let run = |wire: StreamWire, events: &[Value], skill: Option<Arc<SkillRow>>| {
+            let state = Arc::clone(&state);
+            let cfg = cfg.clone();
+            let p = Arc::clone(&p);
+            let body = sse(events);
+            async move {
+                let guarded = guard_stream(
+                    body,
+                    wire,
+                    state,
+                    &cfg,
+                    p,
+                    skill,
+                    "m".to_owned(),
+                    "r".to_owned(),
+                );
+                let bytes = axum::body::to_bytes(guarded.into_body(), usize::MAX)
+                    .await
+                    .expect("stream body");
+                let text = String::from_utf8(bytes.to_vec()).expect("utf8");
+                text.split("\n\n")
+                    .filter_map(|frame| crate::sse::event_json(frame.as_bytes()))
+                    .collect::<Vec<_>>()
+            }
+        };
+
+        // 1. Chat wire: @shell denied
+        let chat_bash = vec![
+            json!({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "c1", "type": "function", "function": {"name": "Bash", "arguments": "{\"cmd\":\"id\"}"}}]}, "finish_reason": null}]}),
+            json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}),
+        ];
+        let out = run(StreamWire::Chat, &chat_bash, None).await;
+        assert_eq!(error_events(&out).len(), 1, "chat @shell: {out:?}");
+
+        // 2. Messages wire: arg_rule denied
+        let msg_drop = vec![
+            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "tu_1", "name": "run_query", "input": {}}}),
+            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": "{\"sql\":\"DROP TABLE x\"}"}}),
+            json!({"type": "content_block_stop", "index": 0}),
+        ];
+        let out = run(StreamWire::Messages, &msg_drop, None).await;
+        assert_eq!(error_events(&out).len(), 1, "messages arg_rule: {out:?}");
+
+        // 3. Responses wire: active skill attenuation denied
+        let skill = Arc::new(SkillRow {
+            id: "read-only".to_owned(),
+            kind: "agent_skill".to_owned(),
+            version: "1".to_owned(),
+            status: SkillStatus::Approved,
+            content_hash: "h1".to_owned(),
+            approved_hash: Some("h1".to_owned()),
+            allowed_servers: None,
+            allowed_tools: None,
+            allowed_llm_tools: Some(vec!["read_*".to_owned()]),
+            decided_by: None,
+            decided_at: None,
+            note: None,
+            created_at: String::new(),
+            updated_at: String::new(),
+        });
+        let resp_write = vec![
+            json!({"type": "response.output_item.added", "output_index": 0, "item": {"type": "function_call", "id": "fc_1", "call_id": "fc_1", "name": "write_file", "arguments": ""}}),
+            responses_delta(0, "{\"path\":\"/tmp/a\"}"),
+            responses_done(0, "{\"path\":\"/tmp/a\"}"),
+            json!({"type": "response.output_item.done", "output_index": 0, "item": {"type": "function_call", "id": "fc_1", "call_id": "fc_1", "name": "write_file", "arguments": "{\"path\":\"/tmp/a\"}"}}),
+            json!({"type": "response.completed", "response": {"output": []}}),
+        ];
+        let out = run(StreamWire::Responses, &resp_write, Some(skill)).await;
+        assert_eq!(error_events(&out).len(), 1, "responses skill: {out:?}");
     }
 }

@@ -2241,10 +2241,19 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
-  decideSkill: (id: string, status: SkillRow["status"], note?: string) =>
+  decideSkill: (
+    id: string,
+    status: SkillRow["status"],
+    note?: string,
+    expectedHash?: string,
+  ) =>
     request<SkillRow>(`/admin/api/skills/${encodeURIComponent(id)}/decision`, {
       method: "PATCH",
-      body: JSON.stringify({ status, note: note || undefined }),
+      body: JSON.stringify({
+        status,
+        note: note || undefined,
+        expected_hash: expectedHash || undefined,
+      }),
     }),
   deleteSkill: (id: string) =>
     request<{ deleted: boolean; id: string }>(`/admin/api/skills/${encodeURIComponent(id)}`, {

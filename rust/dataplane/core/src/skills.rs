@@ -87,7 +87,7 @@ impl SkillRow {
         let server_ok = self
             .allowed_servers
             .as_ref()
-            .is_none_or(|list| list.iter().any(|p| tool_access::matches_pattern(p, server)));
+            .is_none_or(|list| list.iter().any(|p| crate::fnmatch::fnmatch(p, server)));
         let tool_ok = self.allowed_tools.as_ref().is_none_or(|list| {
             list.iter()
                 .any(|p| tool_access::matches_pattern(p, namespaced_tool))
@@ -160,112 +160,169 @@ pub async fn get(db: &Db, id: &str) -> Result<Option<SkillRow>, sqlx::Error> {
     Ok(rows.first().map(|r| from_row(r.as_ref())))
 }
 
-/// Register or update a skill. When an existing approved skill receives a new
-/// `content_hash`, its status automatically reverts to `pending` so a modified
-/// skill requires re-approval.
+/// Outcome of an admin decision against a skill row.
+#[derive(Debug, PartialEq)]
+pub enum DecideOutcome {
+    Updated(Box<SkillRow>),
+    NotFound,
+    HashConflict,
+}
+
+/// Register or update a skill atomically. When an existing approved skill
+/// receives a new `content_hash`, its status reverts to `pending` inside the
+/// SQL update so a concurrent `blocked` decision is never overwritten with a
+/// stale `approved` status.
 pub async fn upsert(
     db: &Db,
     input: UpsertSkill<'_>,
     now: DateTime<Utc>,
 ) -> Result<SkillRow, sqlx::Error> {
-    let existing = get(db, input.id).await?;
     let mut tx = dbx::begin(db).await?;
     let ts = tx.ts_placeholder();
     let now_val = tx.ts_value(now);
     let servers = encode_opt_list(input.allowed_servers);
     let tools = encode_opt_list(input.allowed_tools);
     let llm_tools = encode_opt_list(input.allowed_llm_tools);
-    if let Some(prev) = existing {
-        let next_status =
-            if prev.status == SkillStatus::Approved && prev.content_hash != input.content_hash {
-                SkillStatus::Pending
-            } else {
-                prev.status
-            };
-        tx.execute(
-            &format!(
-                "UPDATE skills SET kind = ?, version = ?, status = ?, content_hash = ?, \
-                 allowed_servers = ?, allowed_tools = ?, allowed_llm_tools = ?, note = ?, \
-                 updated_at = {ts} WHERE id = ?"
-            ),
-            &[
-                Val::str(input.kind),
-                Val::str(input.version),
-                Val::str(next_status.as_str()),
-                Val::str(input.content_hash),
-                Val::opt_str(servers),
-                Val::opt_str(tools),
-                Val::opt_str(llm_tools),
-                Val::opt_str(input.note.map(str::to_owned)),
-                now_val,
-                Val::str(input.id),
-            ],
+    tx.execute(
+        &format!(
+            "INSERT INTO skills (id, kind, version, status, content_hash, approved_hash, \
+             allowed_servers, allowed_tools, allowed_llm_tools, note, created_at, updated_at) \
+             VALUES (?, ?, ?, 'pending', ?, NULL, ?, ?, ?, ?, {ts}, {ts}) \
+             ON CONFLICT(id) DO UPDATE SET \
+               kind = excluded.kind, \
+               version = excluded.version, \
+               status = CASE \
+                 WHEN skills.status = 'approved' AND skills.content_hash != excluded.content_hash \
+                   THEN 'pending' \
+                 ELSE skills.status \
+               END, \
+               content_hash = excluded.content_hash, \
+               allowed_servers = excluded.allowed_servers, \
+               allowed_tools = excluded.allowed_tools, \
+               allowed_llm_tools = excluded.allowed_llm_tools, \
+               note = excluded.note, \
+               updated_at = excluded.updated_at"
+        ),
+        &[
+            Val::str(input.id),
+            Val::str(input.kind),
+            Val::str(input.version),
+            Val::str(input.content_hash),
+            Val::opt_str(servers),
+            Val::opt_str(tools),
+            Val::opt_str(llm_tools),
+            Val::opt_str(input.note.map(str::to_owned)),
+            now_val.clone(),
+            now_val,
+        ],
+    )
+    .await?;
+    let row = tx
+        .fetch_optional(
+            &format!("SELECT {SELECT_COLS} FROM skills WHERE id = ?"),
+            &[Val::str(input.id)],
         )
-        .await?;
-    } else {
-        tx.execute(
-            &format!(
-                "INSERT INTO skills (id, kind, version, status, content_hash, approved_hash, \
-                 allowed_servers, allowed_tools, allowed_llm_tools, note, created_at, updated_at) \
-                 VALUES (?, ?, ?, 'pending', ?, NULL, ?, ?, ?, ?, {ts}, {ts})"
-            ),
-            &[
-                Val::str(input.id),
-                Val::str(input.kind),
-                Val::str(input.version),
-                Val::str(input.content_hash),
-                Val::opt_str(servers),
-                Val::opt_str(tools),
-                Val::opt_str(llm_tools),
-                Val::opt_str(input.note.map(str::to_owned)),
-                now_val.clone(),
-                now_val,
-            ],
-        )
-        .await?;
-    }
+        .await?
+        .map(|r| from_row(r.as_ref()))
+        .ok_or(sqlx::Error::RowNotFound)?;
     tx.commit().await?;
-    Ok(get(db, input.id).await?.expect("just upserted"))
+    Ok(row)
 }
 
 /// Record an admin approval/block/pending decision for an existing skill.
-/// Returns `Ok(None)` when no skill with `id` exists.
+/// When `status == SkillStatus::Approved`, compares `content_hash` atomically
+/// against `expected_hash` (or the observed hash inside the transaction) so a
+/// concurrent manifest update cannot silently inherit approval.
 pub async fn decide(
     db: &Db,
     id: &str,
     status: SkillStatus,
     actor: &str,
     note: Option<&str>,
+    expected_hash: Option<&str>,
     now: DateTime<Utc>,
-) -> Result<Option<SkillRow>, sqlx::Error> {
-    let Some(prev) = get(db, id).await? else {
-        return Ok(None);
+) -> Result<DecideOutcome, sqlx::Error> {
+    let mut tx = dbx::begin(db).await?;
+    let Some(prev) = tx
+        .fetch_optional(
+            &format!("SELECT {SELECT_COLS} FROM skills WHERE id = ?"),
+            &[Val::str(id)],
+        )
+        .await?
+        .map(|r| from_row(r.as_ref()))
+    else {
+        return Ok(DecideOutcome::NotFound);
+    };
+    let hash_guard: Option<String> = match status {
+        SkillStatus::Approved => {
+            if let Some(expected) = expected_hash {
+                if prev.content_hash != expected {
+                    return Ok(DecideOutcome::HashConflict);
+                }
+                Some(expected.to_owned())
+            } else {
+                Some(prev.content_hash.clone())
+            }
+        }
+        SkillStatus::Blocked | SkillStatus::Pending => None,
     };
     let approved_hash = match status {
-        SkillStatus::Approved => Some(prev.content_hash.clone()),
+        SkillStatus::Approved => hash_guard.clone(),
         SkillStatus::Blocked | SkillStatus::Pending => prev.approved_hash.clone(),
     };
-    let mut tx = dbx::begin(db).await?;
     let ts = tx.ts_placeholder();
     let now_val = tx.ts_value(now);
-    tx.execute(
-        &format!(
-            "UPDATE skills SET status = ?, approved_hash = ?, decided_by = ?, \
-             decided_at = {ts}, note = COALESCE(?, note), updated_at = {ts} WHERE id = ?"
-        ),
-        &[
-            Val::str(status.as_str()),
-            Val::opt_str(approved_hash),
-            Val::str(actor),
-            now_val.clone(),
-            Val::opt_str(note.map(str::to_owned)),
-            now_val,
-            Val::str(id),
-        ],
-    )
-    .await?;
+    let affected = if let Some(expected) = hash_guard {
+        tx.execute(
+            &format!(
+                "UPDATE skills SET status = ?, approved_hash = ?, decided_by = ?, \
+                 decided_at = {ts}, note = COALESCE(?, note), updated_at = {ts} \
+                 WHERE id = ? AND content_hash = ?"
+            ),
+            &[
+                Val::str(status.as_str()),
+                Val::opt_str(approved_hash),
+                Val::str(actor),
+                now_val.clone(),
+                Val::opt_str(note.map(str::to_owned)),
+                now_val,
+                Val::str(id),
+                Val::str(expected),
+            ],
+        )
+        .await?
+    } else {
+        tx.execute(
+            &format!(
+                "UPDATE skills SET status = ?, approved_hash = ?, decided_by = ?, \
+                 decided_at = {ts}, note = COALESCE(?, note), updated_at = {ts} \
+                 WHERE id = ?"
+            ),
+            &[
+                Val::str(status.as_str()),
+                Val::opt_str(approved_hash),
+                Val::str(actor),
+                now_val.clone(),
+                Val::opt_str(note.map(str::to_owned)),
+                now_val,
+                Val::str(id),
+            ],
+        )
+        .await?
+    };
+    if affected == 0 {
+        return Ok(DecideOutcome::HashConflict);
+    }
+    let row = tx
+        .fetch_optional(
+            &format!("SELECT {SELECT_COLS} FROM skills WHERE id = ?"),
+            &[Val::str(id)],
+        )
+        .await?
+        .map(|r| from_row(r.as_ref()))
+        .ok_or(sqlx::Error::RowNotFound)?;
     tx.commit().await?;
-    get(db, id).await
+    Ok(DecideOutcome::Updated(Box::new(row)))
 }
 
 pub async fn delete(db: &Db, id: &str) -> Result<bool, sqlx::Error> {
@@ -313,22 +370,40 @@ mod tests {
         assert_eq!(row.status, SkillStatus::Pending);
         assert!(!row.is_active_approved());
 
-        let approved = decide(
+        let DecideOutcome::Updated(approved) = decide(
             &db,
             "code-review",
             SkillStatus::Approved,
             "admin",
             None,
+            Some("sha256:aaa"),
             now,
         )
         .await
-        .unwrap()
-        .unwrap();
+        .unwrap() else {
+            panic!("expected Updated");
+        };
         assert!(approved.is_active_approved());
         assert!(approved.permits_llm_tool("read_file"));
         assert!(!approved.permits_llm_tool("bash"));
         assert!(approved.permits_mcp_tool("github", "github__get_pr"));
         assert!(!approved.permits_mcp_tool("github", "github__delete_repo"));
+
+        // Approving with a stale expected_hash returns HashConflict.
+        assert_eq!(
+            decide(
+                &db,
+                "code-review",
+                SkillStatus::Approved,
+                "admin",
+                None,
+                Some("sha256:stale"),
+                now,
+            )
+            .await
+            .unwrap(),
+            DecideOutcome::HashConflict
+        );
 
         // Changing content_hash reverts approved -> pending (rug-pull defense).
         let drifted = upsert(
@@ -349,6 +424,40 @@ mod tests {
         .unwrap();
         assert_eq!(drifted.status, SkillStatus::Pending);
         assert!(!drifted.is_active_approved());
+
+        // Blocking a skill is preserved across a same-hash upsert.
+        let DecideOutcome::Updated(blocked) = decide(
+            &db,
+            "code-review",
+            SkillStatus::Blocked,
+            "admin",
+            None,
+            None,
+            now,
+        )
+        .await
+        .unwrap() else {
+            panic!("expected Updated");
+        };
+        assert_eq!(blocked.status, SkillStatus::Blocked);
+        let still_blocked = upsert(
+            &db,
+            UpsertSkill {
+                id: "code-review",
+                kind: "agent_skill",
+                version: "2",
+                content_hash: "sha256:bbb",
+                allowed_servers: Some(&["github".to_owned()]),
+                allowed_tools: Some(&["github__get_*".to_owned()]),
+                allowed_llm_tools: Some(&llm),
+                note: None,
+            },
+            now,
+        )
+        .await
+        .unwrap();
+        assert_eq!(still_blocked.status, SkillStatus::Blocked);
+
         assert!(delete(&db, "code-review").await.unwrap());
         assert!(get(&db, "code-review").await.unwrap().is_none());
     }

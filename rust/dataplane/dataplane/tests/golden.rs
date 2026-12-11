@@ -5462,13 +5462,36 @@ async fn observe_unified_tool_skill_policy(
                 "llm_tools": { "allow": ["*"], "deny": ["@shell"] },
                 "skills": { "allow": ["golden-*"], "deny": [] },
                 "llm_tool_mode": "reject",
-                "arg_rules": [{
-                    "scope": "llm_tool",
-                    "tool": "run_query",
-                    "argument": "sql",
-                    "pattern": "DROP",
-                    "action": "block"
-                }]
+                "arg_rules": [
+                    {
+                        "scope": "llm_tool",
+                        "tool": "run_query",
+                        "argument": "sql",
+                        "pattern": "DROP",
+                        "action": "block"
+                    },
+                    {
+                        "scope": "llm_tool",
+                        "tool": "send_email",
+                        "argument": "to",
+                        "pattern": "a@example\\.com",
+                        "action": "block"
+                    },
+                    {
+                        "scope": "mcp_tool",
+                        "tool": "golden-mcp__search",
+                        "argument": "query",
+                        "pattern": "forbidden-secret",
+                        "action": "block"
+                    },
+                    {
+                        "scope": "mcp_tool",
+                        "tool": "golden-mcp__search",
+                        "argument": "query",
+                        "pattern": "audit-me",
+                        "action": "log"
+                    }
+                ]
             })),
         ),
     )
@@ -5554,26 +5577,78 @@ async fn observe_unified_tool_skill_policy(
         observed.insert(n.to_owned(), got);
     }
 
-    // 4. /v1/chat/completions rejects disallowed tool declaration under llm_tool_mode: "reject".
-    let (n, got) = step(
-        "v1-llm-tools-reject-shell",
-        case(
+    // 4. /v1/chat/completions rejects disallowed tool declaration under llm_tool_mode: "reject",
+    //    and blocks prohibited tool-call arguments on both buffered and streaming responses.
+    for (name, body) in [
+        (
             "v1-llm-tools-reject-shell",
-            "POST",
-            "/v1/chat/completions",
-            key_secret.clone(),
-            Some(json!({
+            json!({
                 "model": "bench-model",
                 "messages": [{"role": "user", "content": "hi"}],
                 "tools": [{
                     "type": "function",
                     "function": { "name": "Bash", "parameters": {"type": "object"} }
                 }]
-            })),
+            }),
         ),
-    )
-    .await;
-    observed.insert(n.to_owned(), got);
+        (
+            "v1-resp-arg-rule-buffered-block",
+            json!({
+                "model": "bench-model",
+                "stream": false,
+                "messages": [{"role": "user", "content": fake_upstream::TOOL_CALL_LEAK_PROMPT}]
+            }),
+        ),
+        (
+            "v1-resp-arg-rule-stream-block",
+            json!({
+                "model": "bench-model",
+                "stream": true,
+                "messages": [{"role": "user", "content": fake_upstream::TOOL_CALL_LEAK_PROMPT}]
+            }),
+        ),
+    ] {
+        let (n, got) = step(
+            name,
+            case(
+                name,
+                "POST",
+                "/v1/chat/completions",
+                key_secret.clone(),
+                Some(body),
+            ),
+        )
+        .await;
+        observed.insert(n.to_owned(), got);
+    }
+
+    // 4b. Live /mcp tools/call policy-level arg_rules: block, log, and clean control.
+    for (name, query) in [
+        ("mcp-policy-arg-rule-block", "forbidden-secret"),
+        ("mcp-policy-arg-rule-log", "audit-me"),
+        ("mcp-policy-arg-rule-clean", "hello"),
+    ] {
+        let (n, got) = step(
+            name,
+            case(
+                name,
+                "POST",
+                "/mcp",
+                key_secret.clone(),
+                Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "golden-mcp__search",
+                        "arguments": {"query": query}
+                    }
+                })),
+            ),
+        )
+        .await;
+        observed.insert(n.to_owned(), got);
+    }
 
     // 5. Updating content_hash on an approved skill reverts it to pending; then delete it.
     for (name, method, path, body) in [

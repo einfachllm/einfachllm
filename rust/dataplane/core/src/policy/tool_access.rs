@@ -192,7 +192,8 @@ pub fn matches_pattern(pattern: &str, name: &str) -> bool {
 }
 
 impl PatternSection {
-    /// Deny wins; an empty allow permits nothing.
+    /// Deny wins; an empty allow permits nothing. Expands built-in `@group`
+    /// tool aliases.
     pub fn permits(&self, name: &str) -> bool {
         if self
             .deny
@@ -204,6 +205,15 @@ impl PatternSection {
         self.allow
             .iter()
             .any(|pattern| matches_pattern(pattern, name))
+    }
+
+    /// Deny wins; an empty allow permits nothing. Plain fnmatch only (no
+    /// `@group` tool alias expansion — used for server and skill IDs).
+    pub fn permits_fnmatch(&self, name: &str) -> bool {
+        if self.deny.iter().any(|pattern| fnmatch(pattern, name)) {
+            return false;
+        }
+        self.allow.iter().any(|pattern| fnmatch(pattern, name))
     }
 
     fn validate(&self, dimension: &str) -> Result<(), String> {
@@ -240,7 +250,7 @@ impl ToolAccessBody {
     /// separate conjuncts the gateway checks around this.
     pub fn permits(&self, server: &str, namespaced_tool: &str) -> bool {
         if let Some(section) = &self.servers {
-            if !section.permits(server) {
+            if !section.permits_fnmatch(server) {
                 return false;
             }
         }
@@ -259,7 +269,7 @@ impl ToolAccessBody {
     pub fn permits_server(&self, server: &str) -> bool {
         self.servers
             .as_ref()
-            .is_none_or(|section| section.permits(server))
+            .is_none_or(|section| section.permits_fnmatch(server))
     }
 
     /// Whether the policy permits one `/v1` or local LLM tool name.
@@ -273,7 +283,7 @@ impl ToolAccessBody {
     pub fn permits_skill(&self, skill: &str) -> bool {
         self.skills
             .as_ref()
-            .is_none_or(|section| section.permits(skill))
+            .is_none_or(|section| section.permits_fnmatch(skill))
     }
 
     /// Reject a version before it can be stored. fnmatch patterns always
@@ -564,20 +574,10 @@ pub fn evaluate_arg_rules(
             }
             continue;
         };
-        let owned: Vec<mcp_arg::ArgRule> = matching
-            .iter()
-            .filter_map(|r| {
-                Some(mcp_arg::ArgRule {
-                    tool: tool.to_owned(),
-                    argument: r.argument.clone(),
-                    pattern: r.pattern.clone(),
-                    action: ArgAction::parse(&r.action)?,
-                })
-            })
-            .collect();
-        match mcp_arg::evaluate(&owned, tool, Some(args)) {
-            Some(ArgAction::Block) => return Some((layer, ArgAction::Block)),
-            Some(ArgAction::Log) if first_log.is_none() => {
+        let owned: Vec<ToolArgRule> = matching.into_iter().cloned().collect();
+        match mcp_arg::evaluate_preselected(&owned, Some(args)) {
+            Some((_, ArgAction::Block)) => return Some((layer, ArgAction::Block)),
+            Some((_, ArgAction::Log)) if first_log.is_none() => {
                 first_log = Some((layer, ArgAction::Log))
             }
             _ => {}
@@ -632,7 +632,7 @@ pub fn unmatched_patterns(
         for pattern in section.allow.iter().chain(&section.deny) {
             let matched = catalog
                 .iter()
-                .any(|(server, name)| fnmatch(pattern, &format!("{server}__{name}")));
+                .any(|(server, name)| matches_pattern(pattern, &format!("{server}__{name}")));
             if !matched {
                 warnings.push(format!(
                     "tools pattern {} matches no known catalog tool",
@@ -1048,6 +1048,47 @@ mod tests {
         assert_eq!(
             evaluate_arg_rules(Some(&org), None, None, ArgRuleScope::LlmTool, "Edit", None),
             Some((DenialLayer::Org, ArgAction::Block))
+        );
+        // Tool names with glob metacharacters (like `[`) must not bypass arg_rules.
+        let wild = ToolAccessBody {
+            arg_rules: vec![ToolArgRule {
+                scope: ArgRuleScope::LlmTool,
+                tool: "*".to_owned(),
+                argument: "cmd".to_owned(),
+                pattern: "rm".to_owned(),
+                action: "block".to_owned(),
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            evaluate_arg_rules(
+                Some(&wild),
+                None,
+                None,
+                ArgRuleScope::LlmTool,
+                "tool[0]",
+                Some(&serde_json::json!({"cmd": "rm -rf /"}))
+            ),
+            Some((DenialLayer::Org, ArgAction::Block))
+        );
+    }
+
+    #[test]
+    fn server_patterns_do_not_expand_tool_group_aliases_and_tool_warnings_do() {
+        let body = ToolAccessBody {
+            servers: Some(section(&["*"], &["@shell"])),
+            tools: Some(section(&["@git"], &[])),
+            ..Default::default()
+        };
+        assert!(body.permits_server("bash"));
+        let warnings = unmatched_patterns(
+            &body,
+            &["github".to_owned()],
+            &[("github".to_owned(), "read".to_owned())],
+        );
+        assert!(
+            !warnings.iter().any(|w| w.contains("@git")),
+            "expected @git to match github__read without warning, got {warnings:?}"
         );
     }
 }

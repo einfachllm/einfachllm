@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use einfachllm_core::rbac::Permission;
-use einfachllm_core::skills::{self, SkillRow, SkillStatus, UpsertSkill};
+use einfachllm_core::skills::{self, DecideOutcome, SkillRow, SkillStatus, UpsertSkill};
 
 use crate::admin_api::{api_datetime, db_unavailable, json_response, require, unknown};
 use crate::admin_write::{invalid_body, open};
@@ -157,6 +157,8 @@ struct DecideSkillRequest {
     status: String,
     #[serde(default)]
     note: Option<String>,
+    #[serde(default)]
+    expected_hash: Option<String>,
 }
 
 /// `PATCH /admin/api/skills/{id}/decision` — approve, block, or reset a skill.
@@ -179,18 +181,30 @@ pub async fn decide_skill(
         );
     };
     let actor = ctx.principal.actor();
+    let expected_hash = body
+        .expected_hash
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let row = match skills::decide(
         &state.db,
         &id,
         status,
         &actor,
         body.note.as_deref(),
+        expected_hash,
         Utc::now(),
     )
     .await
     {
-        Ok(Some(row)) => row,
-        Ok(None) => return unknown("skill", &id, &ctx.request_id),
+        Ok(DecideOutcome::Updated(row)) => *row,
+        Ok(DecideOutcome::NotFound) => return unknown("skill", &id, &ctx.request_id),
+        Ok(DecideOutcome::HashConflict) => {
+            return ctx.detail(
+                StatusCode::CONFLICT,
+                "skill content_hash changed since last read; refresh and review before approving",
+            );
+        }
         Err(_) => return ctx.db_error(),
     };
     ctx.audit(&state, status.audit_action(), &id, None);

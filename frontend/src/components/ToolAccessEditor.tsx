@@ -49,7 +49,7 @@ function ArgRulesEditor({
         scope,
         tool: tool.trim(),
         argument: argument.trim(),
-        pattern: pattern.trim(),
+        pattern,
         action,
       },
     ]);
@@ -338,8 +338,8 @@ export function ToolAccessEditor({
     retry: false,
   });
   const serverPicker = serverIds.slice().sort();
-  const toolPicker = tools.data ?? [];
-  const skillPicker = (skillsQuery.data?.skills ?? []).map((s) => s.id).sort();
+  const toolPicker = canConfig ? (tools.data ?? []) : [];
+  const skillPicker = canConfig ? (skillsQuery.data?.skills ?? []).map((s) => s.id).sort() : [];
   return (
     <div className="space-y-3">
       <SectionEditor
@@ -369,20 +369,18 @@ export function ToolAccessEditor({
         picker={LLM_TOOL_GROUPS}
         placeholder="@shell"
       />
-      {body.llm_tools != null && (
-        <label className="block text-xs text-slate-600">
-          {t("toolEditor.llmToolModeLabel")}
-          <Select
-            value={body.llm_tool_mode ?? "filter"}
-            disabled={disabled}
-            onChange={(e) => onChange({ ...body, llm_tool_mode: e.target.value as LlmToolMode })}
-            className="mt-1 max-w-md text-xs"
-          >
-            <option value="filter">{t("toolEditor.llmToolModeFilter")}</option>
-            <option value="reject">{t("toolEditor.llmToolModeReject")}</option>
-          </Select>
-        </label>
-      )}
+      <label className="block text-xs text-slate-600">
+        {t("toolEditor.llmToolModeLabel")}
+        <Select
+          value={body.llm_tool_mode ?? "filter"}
+          disabled={disabled}
+          onChange={(e) => onChange({ ...body, llm_tool_mode: e.target.value as LlmToolMode })}
+          className="mt-1 max-w-md text-xs"
+        >
+          <option value="filter">{t("toolEditor.llmToolModeFilter")}</option>
+          <option value="reject">{t("toolEditor.llmToolModeReject")}</option>
+        </Select>
+      </label>
       <SectionEditor
         title={t("toolEditor.skillsTitle")}
         hint={t("toolEditor.skillsHint")}

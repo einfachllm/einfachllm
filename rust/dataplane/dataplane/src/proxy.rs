@@ -885,6 +885,25 @@ pub(crate) fn audit_denial(
     ));
 }
 
+/// Record a successful policy/PDP audit event without bumping error metrics.
+pub(crate) fn audit_success(
+    state: &AppState,
+    principal: &Principal,
+    action: &str,
+    target: &str,
+    request_id: &str,
+) {
+    state.metrics.record_audit(action, "success");
+    let mut row = AuditEvent::new(
+        principal.key_id.clone(),
+        action.to_owned(),
+        target.to_owned(),
+        request_id.to_owned(),
+    );
+    row.status = "success";
+    state.audit.record(row);
+}
+
 /// `_audit_auth_failure`: the actor is a non-reversible fingerprint of the
 /// presented key (the first 8 hex chars of its hash), the target the path.
 /// A malformed header is rejected before the gateway audits anything, and a
@@ -1129,6 +1148,9 @@ struct RequestCtx {
     /// served row records them: a retried request carries the same results
     /// again, and an answer nobody got is not the turn they belong to.
     tool_results: Arc<Vec<ToolOutcome>>,
+    /// Approved active skill resolved from `einfachllm-skill` at request
+    /// precheck, carried into buffered and streaming response tool-call checks.
+    active_skill: Option<Arc<einfachllm_core::skills::SkillRow>>,
 }
 
 impl RequestCtx {
@@ -3464,11 +3486,12 @@ async fn precheck(
         &request_id,
     )
     .await?;
+    let mut active_skill = None;
     if matches!(
         endpoint,
         Endpoint::Chat | Endpoint::Messages | Endpoint::Responses
     ) {
-        payload = crate::tool_gate::gate_v1_request_tools(
+        let (gated_payload, skill) = crate::tool_gate::gate_v1_request_tools(
             state,
             &config,
             &principal,
@@ -3477,6 +3500,8 @@ async fn precheck(
             &request_id,
         )
         .await?;
+        payload = gated_payload;
+        active_skill = skill;
     }
     timeline.phase("guardrails", phase);
     let route = Instant::now();
@@ -3522,6 +3547,7 @@ async fn precheck(
         timeline,
         server_timing: state.server_timing,
         tool_results,
+        active_skill,
     };
 
     // Suitability demotions on the surviving candidates, least-important
@@ -4275,6 +4301,7 @@ pub async fn chat_completions(
                 .unwrap_or("text/event-stream")
                 .to_owned();
             let principal = Arc::clone(&ctx.principal);
+            let active_skill = ctx.active_skill.clone();
             let request_id = ctx.request_id.clone();
             let resp = stream_response(
                 state.clone(),
@@ -4293,6 +4320,7 @@ pub async fn chat_completions(
                     state,
                     &config,
                     principal,
+                    active_skill,
                     model,
                     request_id,
                 ),
@@ -4330,6 +4358,7 @@ pub async fn chat_completions(
             &state,
             &config,
             &ctx.principal,
+            ctx.active_skill.as_deref(),
             parsed.clone(),
             einfachllm_core::guardrails::Extractor::ChatResponseToolCalls,
             &model,
@@ -4513,6 +4542,7 @@ async fn serve_cached(
         state,
         config,
         &ctx.principal,
+        ctx.active_skill.as_deref(),
         body,
         einfachllm_core::guardrails::Extractor::ChatResponseToolCalls,
         model,
@@ -5282,6 +5312,7 @@ pub async fn responses(
                 .unwrap_or("text/event-stream")
                 .to_owned();
             let principal = Arc::clone(&ctx.principal);
+            let active_skill = ctx.active_skill.clone();
             let request_id = ctx.request_id.clone();
             let resp = if !responses_native(target) {
                 // A chat stream on the wire (translated from an Anthropic
@@ -5332,6 +5363,7 @@ pub async fn responses(
                 state,
                 &config,
                 principal,
+                active_skill,
                 model,
                 request_id,
             )
@@ -5364,6 +5396,7 @@ pub async fn responses(
                 &state,
                 &config,
                 &ctx.principal,
+                ctx.active_skill.as_deref(),
                 translated,
                 einfachllm_core::guardrails::Extractor::ResponsesOutputToolCalls,
                 &model,
@@ -5414,6 +5447,7 @@ pub async fn responses(
                     &state,
                     &config,
                     &ctx.principal,
+                    ctx.active_skill.as_deref(),
                     parsed.clone(),
                     einfachllm_core::guardrails::Extractor::ResponsesOutputToolCalls,
                     &model,
@@ -6462,6 +6496,7 @@ pub(crate) async fn serve_messages(
                 .unwrap_or("text/event-stream")
                 .to_owned();
             let principal = Arc::clone(&ctx.principal);
+            let active_skill = ctx.active_skill.clone();
             let request_id = ctx.request_id.clone();
             let resp = match target.protocol {
                 Protocol::Anthropic | Protocol::Bedrock => anthropic_stream_response(
@@ -6501,6 +6536,7 @@ pub(crate) async fn serve_messages(
                 state,
                 &config,
                 principal,
+                active_skill,
                 model,
                 request_id,
             ));
@@ -6539,6 +6575,7 @@ pub(crate) async fn serve_messages(
         &state,
         &config,
         &ctx.principal,
+        ctx.active_skill.as_deref(),
         message_obj.clone(),
         einfachllm_core::guardrails::Extractor::MessagesResponseToolCalls,
         &model,
@@ -7254,6 +7291,7 @@ pub(crate) mod tests {
             timeline: Timeline::new(Instant::now(), None),
             server_timing: false,
             tool_results: Arc::new(Vec::new()),
+            active_skill: None,
         }
     }
 

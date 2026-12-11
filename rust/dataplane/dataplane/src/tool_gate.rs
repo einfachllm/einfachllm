@@ -275,7 +275,7 @@ pub(crate) async fn gate_v1_request_tools(
     headers: &HeaderMap,
     mut payload: Value,
     request_id: &str,
-) -> Result<Value, Response> {
+) -> Result<(Value, Option<Arc<skills::SkillRow>>), Response> {
     let declared_skill = headers
         .get(SKILL_HEADER)
         .and_then(|v| v.to_str().ok())
@@ -335,8 +335,10 @@ pub(crate) async fn gate_v1_request_tools(
         None
     };
 
+    let active_skill = active_skill.map(Arc::new);
+
     if active_skill.is_none() && !has_llm_tool_controls(config, principal) {
-        return Ok(payload);
+        return Ok((payload, None));
     }
 
     let mode = effective_llm_tool_mode(config, principal);
@@ -395,7 +397,7 @@ pub(crate) async fn gate_v1_request_tools(
         }
     }
 
-    Ok(payload)
+    Ok((payload, active_skill))
 }
 
 /// Extract `(tool_name, parsed_arguments)` pairs from a `/v1` response or
@@ -461,51 +463,90 @@ fn extract_response_tool_calls(value: &Value) -> Vec<(String, Option<Value>)> {
     out
 }
 
-/// Inspect model-generated `/v1` tool calls against `llm_tools` and `arg_rules`.
+/// Inspect one model-generated `/v1` tool call (buffered or streamed) against
+/// `llm_tools`, active skill attenuation, and policy-level `arg_rules`.
+/// Returns `Some((code, message))` on block. Never records argument values.
+pub(crate) fn check_single_tool_call(
+    state: &AppState,
+    config: &DpConfig,
+    principal: &Principal,
+    active_skill: Option<&skills::SkillRow>,
+    name: &str,
+    args: Option<&Value>,
+    request_id: &str,
+) -> Option<(&'static str, String)> {
+    if active_skill.is_none() && !has_llm_tool_controls(config, principal) {
+        return None;
+    }
+    if llm_tool_denial(config, principal, name).is_some() {
+        proxy::audit_denial(state, principal, "llm.tool.call.denied", name, request_id);
+        return Some((
+            "tool_access_denied",
+            format!(
+                "tool call {} blocked by tool access policy",
+                einfachllm_core::textfmt::quote(name)
+            ),
+        ));
+    }
+    if let Some(skill) = active_skill {
+        if !skill.permits_llm_tool(name) {
+            proxy::audit_denial(state, principal, "skill.tool.call.denied", name, request_id);
+            return Some((
+                "skill_attenuation_denied",
+                format!(
+                    "tool call {} blocked by active skill bounds",
+                    einfachllm_core::textfmt::quote(name)
+                ),
+            ));
+        }
+    }
+    if let Some((_layer, action)) =
+        arg_rule_verdict(config, principal, ArgRuleScope::LlmTool, name, args)
+    {
+        match action {
+            ArgAction::Block => {
+                proxy::audit_denial(state, principal, "llm.tool.arg.denied", name, request_id);
+                return Some((
+                    "tool_arg_denied",
+                    format!(
+                        "tool call {} blocked by argument policy",
+                        einfachllm_core::textfmt::quote(name)
+                    ),
+                ));
+            }
+            ArgAction::Log => {
+                proxy::audit_success(state, principal, "llm.tool.arg.log", name, request_id);
+            }
+        }
+    }
+    None
+}
+
+/// Inspect model-generated `/v1` tool calls in a response envelope against
+/// `llm_tools`, active skill bounds, and `arg_rules`.
 /// Returns `Some((code, message))` on block. Never records argument values.
 pub(crate) fn check_response_tool_calls(
     state: &AppState,
     config: &DpConfig,
     principal: &Principal,
+    active_skill: Option<&skills::SkillRow>,
     value: &Value,
     request_id: &str,
 ) -> Option<(&'static str, String)> {
-    if !has_llm_tool_controls(config, principal) {
+    if active_skill.is_none() && !has_llm_tool_controls(config, principal) {
         return None;
     }
     for (name, args) in extract_response_tool_calls(value) {
-        if llm_tool_denial(config, principal, &name).is_some() {
-            proxy::audit_denial(state, principal, "llm.tool.call.denied", &name, request_id);
-            return Some((
-                "tool_access_denied",
-                format!(
-                    "tool call {} blocked by tool access policy",
-                    einfachllm_core::textfmt::quote(&name)
-                ),
-            ));
-        }
-        if let Some((_layer, action)) = arg_rule_verdict(
+        if let Some(denied) = check_single_tool_call(
+            state,
             config,
             principal,
-            ArgRuleScope::LlmTool,
+            active_skill,
             &name,
             args.as_ref(),
+            request_id,
         ) {
-            match action {
-                ArgAction::Block => {
-                    proxy::audit_denial(state, principal, "llm.tool.arg.denied", &name, request_id);
-                    return Some((
-                        "tool_arg_denied",
-                        format!(
-                            "tool call {} blocked by argument policy",
-                            einfachllm_core::textfmt::quote(&name)
-                        ),
-                    ));
-                }
-                ArgAction::Log => {
-                    proxy::audit_denial(state, principal, "llm.tool.arg.log", &name, request_id);
-                }
-            }
+            return Some(denied);
         }
     }
     None
@@ -666,17 +707,29 @@ pub async fn authorize_tool(
                 match action {
                     ArgAction::Block => return deny_json("arg_rule_blocked", Some(layer)),
                     ArgAction::Log => {
-                        proxy::audit_denial(&state, &principal, "pdp.arg.log", name, &request_id);
+                        proxy::audit_success(&state, &principal, "pdp.arg.log", name, &request_id);
                     }
                 }
             }
         }
         "mcp_tool" => {
-            let server = req
+            let Some((derived_server, _)) = name
+                .split_once("__")
+                .filter(|(s, t)| !s.is_empty() && !t.is_empty())
+            else {
+                return deny_json("invalid_mcp_tool_name", None);
+            };
+            if let Some(explicit) = req
                 .server
                 .as_deref()
-                .or_else(|| name.split_once("__").map(|(s, _)| s))
-                .unwrap_or("");
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                if explicit != derived_server {
+                    return deny_json("server_mismatch", None);
+                }
+            }
+            let server = derived_server;
             if let Some(layer) = crate::mcp::policy_denial(
                 &config.tool_access_policies,
                 config.default_tool_access_policy.as_deref(),
@@ -701,7 +754,7 @@ pub async fn authorize_tool(
                 match action {
                     ArgAction::Block => return deny_json("arg_rule_blocked", Some(layer)),
                     ArgAction::Log => {
-                        proxy::audit_denial(&state, &principal, "pdp.arg.log", name, &request_id);
+                        proxy::audit_success(&state, &principal, "pdp.arg.log", name, &request_id);
                     }
                 }
             }
@@ -716,7 +769,7 @@ pub async fn authorize_tool(
         }
     }
 
-    proxy::audit_denial(&state, &principal, "pdp.tool.allow", name, &request_id);
+    proxy::audit_success(&state, &principal, "pdp.tool.allow", name, &request_id);
     crate::admin_api::json_response(
         json!({
             "decision": "allow",

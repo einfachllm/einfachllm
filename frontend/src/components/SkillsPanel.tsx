@@ -64,9 +64,17 @@ export function SkillsPanel() {
   });
 
   const decide = useMutation({
-    mutationFn: ({ skillId, status }: { skillId: string; status: SkillRow["status"] }) =>
-      api.decideSkill(skillId, status),
+    mutationFn: ({
+      skillId,
+      status,
+      expectedHash,
+    }: {
+      skillId: string;
+      status: SkillRow["status"];
+      expectedHash?: string;
+    }) => api.decideSkill(skillId, status, undefined, expectedHash),
     onSuccess: invalidate,
+    onError: invalidate,
   });
 
   const remove = useMutation({
@@ -188,7 +196,16 @@ export function SkillsPanel() {
         </p>
       )}
 
-      {rows.length === 0 ? (
+      {skills.isLoading ? (
+        <p className="text-xs text-slate-500">{t("common.loading")}</p>
+      ) : skills.isError ? (
+        <div className="flex items-center gap-2 text-xs text-red-700">
+          <span>{skills.error instanceof Error ? skills.error.message : String(skills.error)}</span>
+          <Button type="button" size="sm" variant="secondary" onClick={() => skills.refetch()}>
+            {t("skills.retry")}
+          </Button>
+        </div>
+      ) : rows.length === 0 ? (
         <p className="text-xs text-slate-500">{t("skills.empty")}</p>
       ) : (
         <div className="overflow-x-auto">
@@ -237,7 +254,13 @@ export function SkillsPanel() {
                           type="button"
                           className="text-xs text-green-700 hover:underline"
                           disabled={decide.isPending}
-                          onClick={() => decide.mutate({ skillId: row.id, status: "approved" })}
+                          onClick={() =>
+                            decide.mutate({
+                              skillId: row.id,
+                              status: "approved",
+                              expectedHash: row.content_hash,
+                            })
+                          }
                         >
                           {t("skills.approve")}
                         </button>
