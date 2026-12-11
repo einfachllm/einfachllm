@@ -429,7 +429,7 @@ fn tool_allowed(p: &Principal, namespaced: &str) -> bool {
 /// compiled patterns on the serving snapshot; no database read. `None` = the
 /// policies permit the call; the catalog, the server's `allowed_tools` and
 /// the legacy key allowlists are separate conjuncts checked around it.
-fn policy_denial(
+pub(crate) fn policy_denial(
     policies: &HashMap<String, einfachllm_core::policy::tool_access::ToolAccessBody>,
     default: Option<&str>,
     p: &Principal,
@@ -2347,6 +2347,42 @@ pub async fn endpoint(
                 }
                 None => {}
             }
+            if let Some((_layer, action)) = crate::tool_gate::arg_rule_verdict(
+                &config,
+                &principal,
+                einfachllm_core::policy::tool_access::ArgRuleScope::McpTool,
+                target,
+                params.get("arguments"),
+            ) {
+                match action {
+                    einfachllm_core::mcp_arg::ArgAction::Block => {
+                        audit(
+                            &state,
+                            &principal,
+                            "error",
+                            "mcp.arg.denied",
+                            target,
+                            &request_id,
+                        );
+                        return rpc_error(
+                            rpc_id,
+                            ARG_POLICY_ERROR,
+                            "tool call denied by argument policy",
+                            None,
+                        );
+                    }
+                    einfachllm_core::mcp_arg::ArgAction::Log => {
+                        audit(
+                            &state,
+                            &principal,
+                            "success",
+                            "mcp.arg.log",
+                            target,
+                            &request_id,
+                        );
+                    }
+                }
+            }
             // The team's guardrail policy over the arguments: after the
             // argument rules (which saw them as sent) and before the
             // ceilings, so a blocked call spends nothing; a redaction is
@@ -4208,6 +4244,7 @@ mod tests {
                     allow: vec!["github__read*".to_owned()],
                     deny: Vec::new(),
                 }),
+                ..Default::default()
             },
         );
         let mut p = principal();
@@ -4278,6 +4315,7 @@ mod tests {
             ToolAccessBody {
                 servers: None,
                 tools: Some(section(&["*"], &[])),
+                ..Default::default()
             },
         );
         policies.insert(
@@ -4285,6 +4323,7 @@ mod tests {
             ToolAccessBody {
                 servers: None,
                 tools: Some(section(&["*"], &["github__delete_*"])),
+                ..Default::default()
             },
         );
         policies.insert(
@@ -4292,6 +4331,7 @@ mod tests {
             ToolAccessBody {
                 servers: None,
                 tools: Some(section(&["github__*"], &[])),
+                ..Default::default()
             },
         );
         policies.insert(
@@ -4299,6 +4339,7 @@ mod tests {
             ToolAccessBody {
                 servers: None,
                 tools: Some(section(&["github__*"], &[])),
+                ..Default::default()
             },
         );
         policies.insert(
@@ -4306,6 +4347,7 @@ mod tests {
             ToolAccessBody {
                 servers: None,
                 tools: Some(section(&["github__*"], &["github__delete_*"])),
+                ..Default::default()
             },
         );
 
@@ -4405,6 +4447,7 @@ mod tests {
         let tools = |allow: &[&str], deny: &[&str]| ToolAccessBody {
             servers: None,
             tools: Some(section(allow, deny)),
+            ..Default::default()
         };
         let mut policies = HashMap::new();
         policies.insert("agent-wide".to_owned(), tools(&["github__*"], &[]));
@@ -4462,6 +4505,7 @@ mod tests {
             ToolAccessBody {
                 servers: Some(section(&["*"], &["gitlab"])),
                 tools: None,
+                ..Default::default()
             },
         );
         policies.insert(
@@ -4469,6 +4513,7 @@ mod tests {
             ToolAccessBody {
                 servers: None,
                 tools: Some(section(&["github__read"], &[])),
+                ..Default::default()
             },
         );
         let mut p = principal();
