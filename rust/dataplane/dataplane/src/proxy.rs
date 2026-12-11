@@ -3464,6 +3464,20 @@ async fn precheck(
         &request_id,
     )
     .await?;
+    if matches!(
+        endpoint,
+        Endpoint::Chat | Endpoint::Messages | Endpoint::Responses
+    ) {
+        payload = crate::tool_gate::gate_v1_request_tools(
+            state,
+            &config,
+            &principal,
+            headers,
+            payload,
+            &request_id,
+        )
+        .await?;
+    }
     timeline.phase("guardrails", phase);
     let route = Instant::now();
 

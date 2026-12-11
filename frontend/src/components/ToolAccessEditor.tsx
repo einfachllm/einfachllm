@@ -1,6 +1,13 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, type ToolAccessBody, type ToolAccessSection } from "../api";
+import {
+  api,
+  type ArgRuleScope,
+  type LlmToolMode,
+  type ToolAccessBody,
+  type ToolAccessSection,
+  type ToolArgRule,
+} from "../api";
 import { useT } from "../lib/i18n";
 import { Button, Input, Select } from "./ui";
 
@@ -15,6 +22,124 @@ import { Button, Input, Select } from "./ui";
 // policies:write holder without it edits free patterns and server names.
 
 const EMPTY_SECTION: ToolAccessSection = { allow: [], deny: [] };
+const LLM_TOOL_GROUPS = ["@shell", "@file_write", "@file_read", "@web", "@git"];
+
+function ArgRulesEditor({
+  rules,
+  onChange,
+  disabled,
+}: {
+  rules: ToolArgRule[];
+  onChange: (next: ToolArgRule[]) => void;
+  disabled: boolean;
+}) {
+  const t = useT();
+  const [scope, setScope] = useState<ArgRuleScope>("any");
+  const [tool, setTool] = useState("");
+  const [argument, setArgument] = useState("");
+  const [pattern, setPattern] = useState("");
+  const [action, setAction] = useState<"block" | "log">("block");
+
+  const canAdd = tool.trim().length > 0 && argument.trim().length > 0 && pattern.trim().length > 0;
+  const addRule = () => {
+    if (!canAdd) return;
+    onChange([
+      ...rules,
+      {
+        scope,
+        tool: tool.trim(),
+        argument: argument.trim(),
+        pattern: pattern.trim(),
+        action,
+      },
+    ]);
+    setTool("");
+    setArgument("");
+    setPattern("");
+  };
+
+  return (
+    <div className="rounded border border-line p-3 space-y-2">
+      <div>
+        <p className="text-xs font-medium">{t("toolEditor.argRulesTitle")}</p>
+        <p className="mt-0.5 text-xs text-slate-500">{t("toolEditor.argRulesHint")}</p>
+      </div>
+      {rules.length === 0 ? (
+        <p className="text-xs text-slate-400">{t("toolEditor.argRuleEmpty")}</p>
+      ) : (
+        <div className="space-y-1">
+          {rules.map((r, idx) => (
+            <div
+              key={`${r.scope ?? "any"}-${r.tool}-${r.argument}-${r.pattern}-${idx}`}
+              className="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-50 px-2 py-1 font-mono text-xs"
+            >
+              <span>
+                <span className="text-slate-500">[{r.scope ?? "any"}]</span> {r.tool}.{r.argument} ~{" "}
+                {r.pattern} →{" "}
+                <span className={r.action === "block" ? "text-red-700 font-semibold" : "text-amber-700"}>
+                  {r.action}
+                </span>
+              </span>
+              {!disabled && (
+                <button
+                  type="button"
+                  className="text-slate-400 hover:text-danger"
+                  onClick={() => onChange(rules.filter((_, i) => i !== idx))}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {!disabled && (
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          <Select
+            value={scope}
+            onChange={(e) => setScope(e.target.value as ArgRuleScope)}
+            className="w-28 text-xs"
+            aria-label={t("toolEditor.argRuleScope")}
+          >
+            <option value="any">{t("toolEditor.argRuleScopeAny")}</option>
+            <option value="llm_tool">{t("toolEditor.argRuleScopeLlm")}</option>
+            <option value="mcp_tool">{t("toolEditor.argRuleScopeMcp")}</option>
+          </Select>
+          <Input
+            value={tool}
+            onChange={(e) => setTool(e.target.value)}
+            placeholder={t("toolEditor.argRuleTool")}
+            className="w-32 font-mono text-xs"
+          />
+          <Input
+            value={argument}
+            onChange={(e) => setArgument(e.target.value)}
+            placeholder={t("toolEditor.argRuleArg")}
+            className="w-28 font-mono text-xs"
+          />
+          <Input
+            value={pattern}
+            onChange={(e) => setPattern(e.target.value)}
+            placeholder={t("toolEditor.argRulePattern")}
+            className="w-36 font-mono text-xs"
+          />
+          <Select
+            value={action}
+            onChange={(e) => setAction(e.target.value as "block" | "log")}
+            className="w-28 text-xs"
+            aria-label={t("toolEditor.argRuleAction")}
+          >
+            <option value="block">{t("toolEditor.argRuleBlock")}</option>
+            <option value="log">{t("toolEditor.argRuleLog")}</option>
+          </Select>
+          <Button type="button" variant="secondary" size="sm" disabled={!canAdd} onClick={addRule}>
+            {t("toolEditor.argRuleAdd")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function PatternColumn({
   patterns,
@@ -206,8 +331,15 @@ export function ToolAccessEditor({
     enabled: canConfig && serverIds.length > 0,
     retry: false,
   });
+  const skillsQuery = useQuery({
+    queryKey: ["skills"],
+    queryFn: () => api.skills(),
+    enabled: canConfig,
+    retry: false,
+  });
   const serverPicker = serverIds.slice().sort();
   const toolPicker = tools.data ?? [];
+  const skillPicker = (skillsQuery.data?.skills ?? []).map((s) => s.id).sort();
   return (
     <div className="space-y-3">
       <SectionEditor
@@ -227,6 +359,43 @@ export function ToolAccessEditor({
         disabled={disabled}
         picker={toolPicker}
         placeholder="github__read_*"
+      />
+      <SectionEditor
+        title={t("toolEditor.llmToolsTitle")}
+        hint={t("toolEditor.llmToolsHint")}
+        section={body.llm_tools}
+        onChange={(llm_tools) => onChange({ ...body, llm_tools })}
+        disabled={disabled}
+        picker={LLM_TOOL_GROUPS}
+        placeholder="@shell"
+      />
+      {body.llm_tools != null && (
+        <label className="block text-xs text-slate-600">
+          {t("toolEditor.llmToolModeLabel")}
+          <Select
+            value={body.llm_tool_mode ?? "filter"}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...body, llm_tool_mode: e.target.value as LlmToolMode })}
+            className="mt-1 max-w-md text-xs"
+          >
+            <option value="filter">{t("toolEditor.llmToolModeFilter")}</option>
+            <option value="reject">{t("toolEditor.llmToolModeReject")}</option>
+          </Select>
+        </label>
+      )}
+      <SectionEditor
+        title={t("toolEditor.skillsTitle")}
+        hint={t("toolEditor.skillsHint")}
+        section={body.skills}
+        onChange={(skills) => onChange({ ...body, skills })}
+        disabled={disabled}
+        picker={skillPicker}
+        placeholder="code-review*"
+      />
+      <ArgRulesEditor
+        rules={body.arg_rules ?? []}
+        onChange={(arg_rules) => onChange({ ...body, arg_rules })}
+        disabled={disabled}
       />
       <p className="text-xs text-slate-500">{t("toolEditor.denyWins")}</p>
     </div>

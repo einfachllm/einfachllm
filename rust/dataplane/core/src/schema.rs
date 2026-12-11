@@ -941,6 +941,43 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
         postgres: "ALTER TABLE a2a_chains ADD COLUMN session_id character varying; \
                    CREATE INDEX ix_usage_logs_key_session ON usage_logs (api_key_id, session_id)",
     },
+    Migration {
+        // Unified tool & skill governance: fingerprinted skill registry with
+        // approval status (`pending` | `approved` | `blocked`) and optional
+        // capability attenuation bounds (`allowed_servers`, `allowed_tools`,
+        // `allowed_llm_tools`).
+        id: "9c2e4b7a1f30",
+        sqlite: "CREATE TABLE skills ( \
+                 id VARCHAR NOT NULL PRIMARY KEY, \
+                 kind VARCHAR NOT NULL DEFAULT 'agent_skill', \
+                 version VARCHAR NOT NULL DEFAULT '1', \
+                 status VARCHAR NOT NULL DEFAULT 'pending', \
+                 content_hash VARCHAR NOT NULL, \
+                 approved_hash VARCHAR, \
+                 allowed_servers TEXT, \
+                 allowed_tools TEXT, \
+                 allowed_llm_tools TEXT, \
+                 decided_by VARCHAR, \
+                 decided_at DATETIME, \
+                 note TEXT, \
+                 created_at DATETIME NOT NULL, \
+                 updated_at DATETIME NOT NULL)",
+        postgres: "CREATE TABLE skills ( \
+                   id character varying NOT NULL PRIMARY KEY, \
+                   kind character varying NOT NULL DEFAULT 'agent_skill', \
+                   version character varying NOT NULL DEFAULT '1', \
+                   status character varying NOT NULL DEFAULT 'pending', \
+                   content_hash character varying NOT NULL, \
+                   approved_hash character varying, \
+                   allowed_servers text, \
+                   allowed_tools text, \
+                   allowed_llm_tools text, \
+                   decided_by character varying, \
+                   decided_at timestamp with time zone, \
+                   note text, \
+                   created_at timestamp with time zone NOT NULL, \
+                   updated_at timestamp with time zone NOT NULL)",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]

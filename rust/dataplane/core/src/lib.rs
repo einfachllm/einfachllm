@@ -56,6 +56,7 @@ pub mod retention;
 pub mod schema;
 pub mod session;
 pub mod siem;
+pub mod skills;
 pub mod sso_groups;
 pub mod stats;
 pub mod textfmt;

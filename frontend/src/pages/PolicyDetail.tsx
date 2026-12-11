@@ -85,6 +85,21 @@ function ToolAccessBodyView({ body }: { body: ToolAccessBody }) {
     <ul className="list-inside list-disc text-xs">
       {section(t("toolEditor.serversTitle"), body.servers)}
       {section(t("toolEditor.toolsTitle"), body.tools)}
+      {section(t("toolEditor.llmToolsTitle"), body.llm_tools)}
+      {section(t("toolEditor.skillsTitle"), body.skills)}
+      {body.llm_tool_mode && (
+        <li key="llm_tool_mode">
+          <span className="font-medium">{t("toolEditor.llmToolModeLabel")}</span>: {body.llm_tool_mode}
+        </li>
+      )}
+      {(body.arg_rules?.length ?? 0) > 0 && (
+        <li key="arg_rules">
+          <span className="font-medium">{t("toolEditor.argRulesTitle")}</span>:{" "}
+          {body.arg_rules!
+            .map((r) => `[${r.scope ?? "any"}] ${r.tool}.${r.argument} ~ ${r.pattern} → ${r.action}`)
+            .join("; ")}
+        </li>
+      )}
     </ul>
   );
 }

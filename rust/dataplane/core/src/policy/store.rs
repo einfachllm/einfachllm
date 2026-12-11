@@ -1348,6 +1348,7 @@ mod tests {
                 deny: vec![],
             }),
             tools: None,
+            ..Default::default()
         });
         let new = NewPolicy {
             id: "ta1",
@@ -1384,6 +1385,7 @@ mod tests {
                 allow: vec!["github__*".to_owned()],
                 deny: vec!["github__delete_*".to_owned()],
             }),
+            ..Default::default()
         });
         let draft = save_draft(&db, "ta1", &edited, "tester", Utc::now())
             .await

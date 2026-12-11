@@ -63,6 +63,16 @@ async fn inspect_value(
     model: &str,
     request_id: &str,
 ) -> GuardDecision {
+    let config = state.current_config();
+    if let Some((error_type, message)) =
+        crate::tool_gate::check_response_tool_calls(state, &config, principal, &value, request_id)
+    {
+        return GuardDecision::FailClosed {
+            status: StatusCode::FORBIDDEN,
+            error_type,
+            message,
+        };
+    }
     let policies = match guardrails.resolve_all(principal.guardrail_policies()) {
         Ok(policies) if policies.is_empty() => return GuardDecision::Allow(value),
         Ok(policies) => policies,
@@ -175,9 +185,13 @@ pub(crate) async fn guard_buffered(
     }
 }
 
-/// Whether `principal` has any active guardrail policy in `guardrails`.
-/// Dangling policies return `true` so they still fail closed.
-fn needs_inspection(guardrails: &Pipeline, principal: &Principal) -> bool {
+/// Whether `principal` has any active guardrail policy in `guardrails` OR any
+/// `/v1` `llm_tools` / `arg_rules` policy in `config`.
+/// Dangling guardrail policies return `true` so they still fail closed.
+fn needs_inspection(guardrails: &Pipeline, config: &DpConfig, principal: &Principal) -> bool {
+    if crate::tool_gate::has_llm_tool_controls(config, principal) {
+        return true;
+    }
     !matches!(
         guardrails.resolve_all(principal.guardrail_policies()),
         Ok(policies) if policies.is_empty()
@@ -200,7 +214,7 @@ pub(crate) fn guard_stream(
     request_id: String,
 ) -> Response {
     let guardrails = state.guardrail_pipeline(config);
-    if !needs_inspection(&guardrails, &principal) {
+    if !needs_inspection(&guardrails, config, &principal) {
         return response;
     }
     let max_tool_bytes = if config.max_request_body_bytes > 0 {

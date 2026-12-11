@@ -527,7 +527,7 @@
       "total": 2,
       "items": [
         {
-          "id": 573,
+          "id": 589,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -538,7 +538,7 @@
           "request_id": "golden-a2a-guard-tasks-get-egress-denied"
         },
         {
-          "id": 572,
+          "id": 588,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -564,7 +564,7 @@
       "total": 1,
       "items": [
         {
-          "id": 560,
+          "id": 576,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -13550,8 +13550,8 @@
       "db_ok": true,
       "db_dialect": "sqlite",
       "schema_status": "ok",
-      "db_revision": "4f8a2c9d1e07",
-      "head_revision": "4f8a2c9d1e07",
+      "db_revision": "9c2e4b7a1f30",
+      "head_revision": "9c2e4b7a1f30",
       "config_ok": true,
       "config_error": null,
       "master_key_configured": true,
@@ -44475,6 +44475,118 @@
     },
     "upstream_calls": 0
   },
+  "pdp-local-tool-allow": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-pdp-local-tool-allow",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "decision": "allow",
+      "reason": null,
+      "layer": null,
+      "audit_id": "golden-pdp-local-tool-allow"
+    },
+    "upstream_calls": 0
+  },
+  "pdp-local-tool-deny-arg-rule": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-pdp-local-tool-deny-arg-rule",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "decision": "deny",
+      "reason": "arg_rule_blocked",
+      "layer": "policy_personal",
+      "audit_id": "golden-pdp-local-tool-deny-arg-rule"
+    },
+    "upstream_calls": 0
+  },
+  "pdp-local-tool-deny-shell": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-pdp-local-tool-deny-shell",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "decision": "deny",
+      "reason": "policy_denied",
+      "layer": "policy_personal",
+      "audit_id": "golden-pdp-local-tool-deny-shell"
+    },
+    "upstream_calls": 0
+  },
+  "pdp-skill-allow": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-pdp-skill-allow",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "decision": "allow",
+      "reason": null,
+      "layer": null,
+      "audit_id": "golden-pdp-skill-allow"
+    },
+    "upstream_calls": 0
+  },
+  "pdp-skill-attenuation-allow": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-pdp-skill-attenuation-allow",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "decision": "allow",
+      "reason": null,
+      "layer": null,
+      "audit_id": "golden-pdp-skill-attenuation-allow"
+    },
+    "upstream_calls": 0
+  },
+  "pdp-skill-attenuation-deny": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-pdp-skill-attenuation-deny",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "decision": "deny",
+      "reason": "skill_attenuation_denied",
+      "layer": "skill_registry",
+      "audit_id": "golden-pdp-skill-attenuation-deny"
+    },
+    "upstream_calls": 0
+  },
+  "pdp-skill-deny-hash-mismatch": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-pdp-skill-deny-hash-mismatch",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "decision": "deny",
+      "reason": "skill_hash_mismatch",
+      "layer": "skill_registry",
+      "audit_id": "golden-pdp-skill-deny-hash-mismatch"
+    },
+    "upstream_calls": 0
+  },
   "policy-activate": {
     "status": 200,
     "headers": {
@@ -57616,6 +57728,140 @@
     },
     "upstream_calls": 1
   },
+  "skills-approve": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-skills-approve",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "golden-skill",
+      "kind": "agent_skill",
+      "version": "1.0",
+      "status": "approved",
+      "content_hash": "sha256:golden-v1",
+      "approved_hash": "sha256:golden-v1",
+      "changed": false,
+      "allowed_servers": null,
+      "allowed_tools": null,
+      "allowed_llm_tools": [
+        "read_*"
+      ],
+      "decided_by": "master",
+      "decided_at": "<instant>",
+      "note": "reviewed",
+      "created_at": "<instant>",
+      "updated_at": "<instant>"
+    },
+    "upstream_calls": 0
+  },
+  "skills-delete": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-skills-delete",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "deleted": true,
+      "id": "golden-skill"
+    },
+    "upstream_calls": 0
+  },
+  "skills-hash-drift-reverts-pending": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-skills-hash-drift-reverts-pending",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "golden-skill",
+      "kind": "agent_skill",
+      "version": "1.1",
+      "status": "pending",
+      "content_hash": "sha256:golden-v2",
+      "approved_hash": "sha256:golden-v1",
+      "changed": true,
+      "allowed_servers": null,
+      "allowed_tools": null,
+      "allowed_llm_tools": [
+        "read_*"
+      ],
+      "decided_by": "master",
+      "decided_at": "<instant>",
+      "note": "updated manifest",
+      "created_at": "<instant>",
+      "updated_at": "<instant>"
+    },
+    "upstream_calls": 0
+  },
+  "skills-list": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-skills-list",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "skills": [
+        {
+          "id": "golden-skill",
+          "kind": "agent_skill",
+          "version": "1.0",
+          "status": "pending",
+          "content_hash": "sha256:golden-v1",
+          "approved_hash": null,
+          "changed": false,
+          "allowed_servers": null,
+          "allowed_tools": null,
+          "allowed_llm_tools": [
+            "read_*"
+          ],
+          "decided_by": null,
+          "decided_at": "<volatile>",
+          "note": "initial registration",
+          "created_at": "<instant>",
+          "updated_at": "<instant>"
+        }
+      ]
+    },
+    "upstream_calls": 0
+  },
+  "skills-upsert-pending": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-skills-upsert-pending",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "golden-skill",
+      "kind": "agent_skill",
+      "version": "1.0",
+      "status": "pending",
+      "content_hash": "sha256:golden-v1",
+      "approved_hash": null,
+      "changed": false,
+      "allowed_servers": null,
+      "allowed_tools": null,
+      "allowed_llm_tools": [
+        "read_*"
+      ],
+      "decided_by": null,
+      "decided_at": "<volatile>",
+      "note": "initial registration",
+      "created_at": "<instant>",
+      "updated_at": "<instant>"
+    },
+    "upstream_calls": 0
+  },
   "spa-shell-headers": {
     "status": 200,
     "headers": {
@@ -61300,6 +61546,62 @@
           "response_cache_saved_cost": 0.0
         }
       ]
+    },
+    "upstream_calls": 0
+  },
+  "unified-tool-policy-create": {
+    "status": 201,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-unified-tool-policy-create",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "<hex32>",
+      "kind": "tool_access",
+      "name": "unified-gate",
+      "description": "golden unified tool and skill gate",
+      "origin": null,
+      "created_by": "master",
+      "created_at": "<instant>",
+      "active": null,
+      "draft": {
+        "version": 1,
+        "status": "draft",
+        "body": {
+          "llm_tools": {
+            "allow": [
+              "*"
+            ],
+            "deny": [
+              "@shell"
+            ]
+          },
+          "skills": {
+            "allow": [
+              "golden-*"
+            ],
+            "deny": []
+          },
+          "llm_tool_mode": "reject",
+          "arg_rules": [
+            {
+              "scope": "llm_tool",
+              "tool": "run_query",
+              "argument": "sql",
+              "pattern": "DROP",
+              "action": "block"
+            }
+          ]
+        },
+        "hash": "<hex64>",
+        "parent_version": null,
+        "created_by": "master",
+        "created_at": "<instant>",
+        "activated_by": null,
+        "activated_at": null
+      }
     },
     "upstream_calls": 0
   },
@@ -72396,6 +72698,23 @@
         "message": "cannot assign role 'admin': it grants analytics:read:all, audit:read:all, catalog:read:all, config:write:all, costs:read:all, keys:read:all, keys:write:all, playground:use:all, policies:read:all, policies:write:all, providers:read:all, reload:write:all, tenancy:read:all, users:write:all, which you do not hold",
         "type": "permission_error",
         "request_id": "golden-user-patch-role-admin-by-tenancy-writer"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "v1-llm-tools-reject-shell": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-v1-llm-tools-reject-shell",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "tool 'Bash' is not permitted by policy",
+        "type": "tool_access_denied",
+        "request_id": "golden-v1-llm-tools-reject-shell"
       }
     },
     "upstream_calls": 0
