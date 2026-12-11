@@ -527,7 +527,7 @@
       "total": 2,
       "items": [
         {
-          "id": 594,
+          "id": 595,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -538,7 +538,7 @@
           "request_id": "golden-a2a-guard-tasks-get-egress-denied"
         },
         {
-          "id": 593,
+          "id": 594,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -564,7 +564,7 @@
       "total": 1,
       "items": [
         {
-          "id": 581,
+          "id": 582,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -628,7 +628,7 @@
       "total": 1,
       "items": [
         {
-          "id": 276,
+          "id": 278,
           "ts": "<instant>",
           "request_id": "golden-a2a-guard-result-block",
           "api_key_id": "<hex32>",
@@ -34687,8 +34687,8 @@
       "jsonrpc": "2.0",
       "id": 1,
       "error": {
-        "code": -32602,
-        "message": "unknown tool: golden-mcp__search"
+        "code": -32002,
+        "message": "tool call denied by argument policy"
       }
     },
     "upstream_calls": 0
@@ -34703,12 +34703,17 @@
     "body": {
       "jsonrpc": "2.0",
       "id": 1,
-      "error": {
-        "code": -32602,
-        "message": "unknown tool: golden-mcp__search"
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "search: {\"query\":\"hello\"}"
+          }
+        ],
+        "isError": false
       }
     },
-    "upstream_calls": 0
+    "upstream_calls": 1
   },
   "mcp-policy-arg-rule-log": {
     "status": 200,
@@ -34720,12 +34725,17 @@
     "body": {
       "jsonrpc": "2.0",
       "id": 1,
-      "error": {
-        "code": -32602,
-        "message": "unknown tool: golden-mcp__search"
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "search: {\"query\":\"audit-me\"}"
+          }
+        ],
+        "isError": false
       }
     },
-    "upstream_calls": 0
+    "upstream_calls": 1
   },
   "mcp-prompts-get": {
     "status": 200,
@@ -57808,6 +57818,23 @@
     },
     "upstream_calls": 0
   },
+  "skills-approve-stale-hash-conflict": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-skills-approve-stale-hash-conflict",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "skill content_hash changed since last read; refresh and review before approving",
+        "type": "error",
+        "request_id": "golden-skills-approve-stale-hash-conflict"
+      }
+    },
+    "upstream_calls": 0
+  },
   "skills-delete": {
     "status": 200,
     "headers": {
@@ -61653,14 +61680,14 @@
             },
             {
               "scope": "mcp_tool",
-              "tool": "golden-mcp__search",
+              "tool": "golden-mcp-pending__search",
               "argument": "query",
               "pattern": "forbidden-secret",
               "action": "block"
             },
             {
               "scope": "mcp_tool",
-              "tool": "golden-mcp__search",
+              "tool": "golden-mcp-pending__search",
               "argument": "query",
               "pattern": "audit-me",
               "action": "log"

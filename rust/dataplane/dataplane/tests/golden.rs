@@ -5437,13 +5437,30 @@ async fn observe_unified_tool_skill_policy(
         ),
         ("skills-list", "GET", "/admin/api/skills", None),
         (
+            "skills-approve-stale-hash-conflict",
+            "PATCH",
+            "/admin/api/skills/golden-skill/decision",
+            Some(json!({
+                "status": "approved",
+                "expected_hash": "sha256:stale",
+                "note": "stale review"
+            })),
+        ),
+        (
             "skills-approve",
             "PATCH",
             "/admin/api/skills/golden-skill/decision",
-            Some(json!({"status": "approved", "note": "reviewed"})),
+            Some(json!({
+                "status": "approved",
+                "expected_hash": "sha256:golden-v1",
+                "note": "reviewed"
+            })),
         ),
     ] {
         let (n, got) = step(name, case(name, method, path, master(), body)).await;
+        if n == "skills-approve-stale-hash-conflict" {
+            assert_eq!(got["status"], json!(409), "stale hash must 409: {got}");
+        }
         observed.insert(n.to_owned(), got);
     }
 
@@ -5479,14 +5496,14 @@ async fn observe_unified_tool_skill_policy(
                     },
                     {
                         "scope": "mcp_tool",
-                        "tool": "golden-mcp__search",
+                        "tool": "golden-mcp-pending__search",
                         "argument": "query",
                         "pattern": "forbidden-secret",
                         "action": "block"
                     },
                     {
                         "scope": "mcp_tool",
-                        "tool": "golden-mcp__search",
+                        "tool": "golden-mcp-pending__search",
                         "argument": "query",
                         "pattern": "audit-me",
                         "action": "log"
@@ -5517,7 +5534,12 @@ async fn observe_unified_tool_skill_policy(
     let minted = mint(
         client,
         base,
-        json!({"name": "unified-tool-key", "team_id": "golden-team", "user_id": "golden-user"}),
+        json!({
+            "name": "unified-tool-key",
+            "team_id": "golden-team",
+            "user_id": "golden-user",
+            "allowed_mcp_servers": ["golden-mcp-pending"]
+        }),
     )
     .await;
     let key_id = minted["id"].as_str().expect("key id").to_owned();
@@ -5640,13 +5662,27 @@ async fn observe_unified_tool_skill_policy(
                     "id": 1,
                     "method": "tools/call",
                     "params": {
-                        "name": "golden-mcp__search",
+                        "name": "golden-mcp-pending__search",
                         "arguments": {"query": query}
                     }
                 })),
             ),
         )
         .await;
+        if n == "mcp-policy-arg-rule-block" {
+            assert!(
+                got["body"]["error"]["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("argument policy"),
+                "expected MCP arg policy block: {got}"
+            );
+        } else {
+            assert!(
+                got["body"].get("result").is_some(),
+                "expected MCP tool call result for {n}: {got}"
+            );
+        }
         observed.insert(n.to_owned(), got);
     }
 

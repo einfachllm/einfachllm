@@ -65,20 +65,22 @@ async fn inspect_value(
     model: &str,
     request_id: &str,
 ) -> GuardDecision {
-    let config = state.current_config();
-    if let Some((error_type, message)) = crate::tool_gate::check_response_tool_calls(
-        state,
-        &config,
-        principal,
-        active_skill,
-        &value,
-        request_id,
-    ) {
-        return GuardDecision::FailClosed {
-            status: StatusCode::FORBIDDEN,
-            error_type,
-            message,
-        };
+    if extractor != Extractor::ToolCallArguments {
+        let config = state.current_config();
+        if let Some((error_type, message)) = crate::tool_gate::check_response_tool_calls(
+            state,
+            &config,
+            principal,
+            active_skill,
+            &value,
+            request_id,
+        ) {
+            return GuardDecision::FailClosed {
+                status: StatusCode::FORBIDDEN,
+                error_type,
+                message,
+            };
+        }
     }
     let policies = match guardrails.resolve_all(principal.guardrail_policies()) {
         Ok(policies) if policies.is_empty() => return GuardDecision::Allow(value),
