@@ -171,6 +171,49 @@ pub fn evaluate_indexed<R: ArgRuleLike>(
     first_log
 }
 
+/// Evaluate preselected argument rules without re-matching `rule_tool()`
+/// against a tool name (used when the caller already matched the tool name
+/// via its own matcher, preventing literal glob metacharacters in a tool name
+/// from bypassing argument checks).
+pub fn evaluate_preselected<R: ArgRuleLike>(
+    rules: &[R],
+    arguments: Option<&Value>,
+) -> Option<(usize, ArgAction)> {
+    let arguments = arguments?;
+    if !arguments.is_object() {
+        return None;
+    }
+    let mut first_log = None;
+    for (index, rule) in rules.iter().enumerate() {
+        let Some(Value::String(text)) = lookup(arguments, rule.rule_argument()) else {
+            continue;
+        };
+        let outcome = match rule.rule_compiled() {
+            Some(Ok(re)) => re.is_match(text).map_err(|_| ()),
+            Some(Err(_)) => Err(()),
+            None => fancy_regex::Regex::new(rule.rule_pattern())
+                .map_err(|_| ())
+                .and_then(|re| re.is_match(text).map_err(|_| ())),
+        };
+        match outcome {
+            Ok(true) => match rule.rule_action() {
+                Some(ArgAction::Block) => return Some((index, ArgAction::Block)),
+                Some(ArgAction::Log) if first_log.is_none() => {
+                    first_log = Some((index, ArgAction::Log))
+                }
+                Some(ArgAction::Log) | None => {}
+            },
+            Ok(false) => continue,
+            Err(()) => {
+                if rule.rule_action() == Some(ArgAction::Block) {
+                    return Some((index, ArgAction::Block));
+                }
+            }
+        }
+    }
+    first_log
+}
+
 /// Resolve a dotted path (`a.b`) through nested objects. Array indices are
 /// not a v1 path segment — an argument that lives in an array cannot be
 /// named, and a rule that tries matches nothing.

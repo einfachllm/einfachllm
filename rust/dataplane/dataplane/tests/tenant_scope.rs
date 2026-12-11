@@ -357,6 +357,21 @@ async fn seed(client: &reqwest::Client, base: &str) -> Fixture {
         json!({"names": ["tool-gamma-x7"], "status": "blocked"}),
     )
     .await;
+    // The skill registry is deployment config (config:write), seeded with a
+    // foreign-marked skill so the leak scan has a row to catch if a scoped
+    // reader were ever admitted.
+    master_put(
+        client,
+        base,
+        "/admin/api/skills/skill-scope-x7",
+        json!({
+            "kind": "agent_skill",
+            "version": "1",
+            "content_hash": "sha256:scope-x7",
+            "note": "foreign-skill-x7"
+        }),
+    )
+    .await;
     // Session-less, agent-tagged usage for the foreign tenants: the rows
     // the untagged per-agent bucket would group, so the sessions and
     // per-session-usage listings are leak-scanned for exactly that shape

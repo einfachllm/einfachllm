@@ -100,11 +100,13 @@ mod serve;
 mod session_api;
 mod sessions_api;
 mod setup_api;
+mod skills_api;
 mod spa;
 mod sse;
 mod sso_api;
 mod stats_api;
 mod tenancy_write;
+mod tool_gate;
 mod tool_policy_api;
 
 // The shared core: the pool, the snapshot, the sinks and the error envelopes

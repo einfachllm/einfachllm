@@ -200,6 +200,49 @@ async function fixture(t, { permissions, localSecrets = true } = {}) {
       }
       return res.end("data: [DONE]\n\n");
     }
+    if (path === "/admin/api/skills" && req.method === "GET") {
+      return json({ skills: state.skills ?? [] });
+    }
+    const skillMatch = path.match(/^\/admin\/api\/skills\/([^/]+)$/);
+    if (skillMatch && req.method === "PUT") {
+      const id = decodeURIComponent(skillMatch[1]);
+      const payload = await body(req);
+      state.skills = state.skills ?? [];
+      const row = {
+        id,
+        kind: payload.kind ?? "agent_skill",
+        version: payload.version ?? "1",
+        status: "pending",
+        content_hash: payload.content_hash,
+        approved_hash: null,
+        changed: false,
+        allowed_servers: payload.allowed_servers ?? null,
+        allowed_tools: payload.allowed_tools ?? null,
+        allowed_llm_tools: payload.allowed_llm_tools ?? null,
+        decided_by: null,
+        decided_at: null,
+        note: payload.note ?? null,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      };
+      state.skills = [...state.skills.filter((s) => s.id !== id), row];
+      return json(row);
+    }
+    if (skillMatch && req.method === "DELETE") {
+      const id = decodeURIComponent(skillMatch[1]);
+      state.skills = (state.skills ?? []).filter((s) => s.id !== id);
+      return json({ deleted: true, id });
+    }
+    const skillDecisionMatch = path.match(/^\/admin\/api\/skills\/([^/]+)\/decision$/);
+    if (skillDecisionMatch && req.method === "PATCH") {
+      const id = decodeURIComponent(skillDecisionMatch[1]);
+      const payload = await body(req);
+      const found = (state.skills ?? []).find((s) => s.id === id);
+      if (!found) return res.writeHead(404).end();
+      found.status = payload.status;
+      if (payload.status === "approved") found.approved_hash = found.content_hash;
+      return json(found);
+    }
     if (path.startsWith("/admin/api/")) return json({});
     const relative = path.startsWith("/admin/app/assets/") ? path.slice("/admin/app/".length) : "index.html";
     const filename = resolve(dist, relative);
@@ -486,7 +529,7 @@ test("a half-written argument rule in the folded section blocks the save and is 
   await page.getByLabel("Tool pattern").fill("search");
   // Fold the section with the rule still missing its argument, then save.
   await advanced.click();
-  assert.equal(await page.getByLabel("Tool pattern").count(), 0);
+  assert.equal(await page.getByLabel("Tool pattern").isVisible(), false);
   await page.getByRole("button", { name: "Save and apply" }).click();
   // Refused: the section opens on the rule, which is marked and focused.
   const argument = page.getByLabel("Argument path");
@@ -494,4 +537,24 @@ test("a half-written argument rule in the folded section blocks the save and is 
   assert.equal(await argument.getAttribute("aria-invalid"), "true");
   assert.equal(await page.getByLabel("Tool pattern").evaluate(el => el === document.activeElement), true);
   assert.deepEqual(state.writes, []);
+});
+
+test("skills registry registers, approves, blocks and deletes a skill", async (t) => {
+  const { page, goto } = await fixture(t, {
+    permissions: { "providers:read": "all", "config:write": "all", "reload:write": "all" },
+  });
+  await goto("mcp");
+  await page.getByRole("button", { name: "Register skill" }).click();
+  await page.getByLabel("Skill ID").fill("code-review");
+  await page.getByLabel("Content hash").fill("sha256:abc123");
+  await page.getByLabel("Allowed LLM tools (comma-separated, optional)").fill("@file_read, grep");
+  await page.getByRole("button", { name: "Save skill" }).click();
+  await page.getByText("code-review").waitFor();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await page.getByText("Approved").waitFor();
+  await page.getByRole("button", { name: "Block" }).click();
+  await page.getByText("Blocked").waitFor();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Remove" }).click();
+  await page.getByText("No skills registered yet.").waitFor();
 });

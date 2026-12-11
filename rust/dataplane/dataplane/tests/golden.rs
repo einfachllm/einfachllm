@@ -5405,6 +5405,313 @@ async fn observe_mcp_guardrails(
 /// OpenAI Responses. Regular text continues to stream unbuffered; tool-call
 /// blocks are buffered until complete, then blocked or redacted before
 /// reaching the client. Blocked responses still bill because the upstream ran.
+/// Unified tool & skill governance: fingerprinted skills registry, `llm_tools`,
+/// `skills`, `llm_tool_mode`, policy-level `arg_rules`, and the local PDP
+/// (`POST /v1/policy/authorize-tool`).
+async fn observe_unified_tool_skill_policy(
+    observed: &mut BTreeMap<String, Value>,
+    client: &reqwest::Client,
+    base: &str,
+    upstream: &str,
+    config_dir: &str,
+) {
+    let master = || Auth::Bearer(MASTER_KEY.to_owned());
+    let step = |name: &'static str, c: Case| async move {
+        let got = observe(client, base, upstream, config_dir, &c).await;
+        (name, got)
+    };
+
+    // 1. Register, list, and approve a fingerprinted skill with capability attenuation.
+    for (name, method, path, body) in [
+        (
+            "skills-upsert-pending",
+            "PUT",
+            "/admin/api/skills/golden-skill",
+            Some(json!({
+                "kind": "agent_skill",
+                "version": "1.0",
+                "content_hash": "sha256:golden-v1",
+                "allowed_llm_tools": ["read_*"],
+                "note": "initial registration"
+            })),
+        ),
+        ("skills-list", "GET", "/admin/api/skills", None),
+        (
+            "skills-approve-stale-hash-conflict",
+            "PATCH",
+            "/admin/api/skills/golden-skill/decision",
+            Some(json!({
+                "status": "approved",
+                "expected_hash": "sha256:stale",
+                "note": "stale review"
+            })),
+        ),
+        (
+            "skills-approve",
+            "PATCH",
+            "/admin/api/skills/golden-skill/decision",
+            Some(json!({
+                "status": "approved",
+                "expected_hash": "sha256:golden-v1",
+                "note": "reviewed"
+            })),
+        ),
+    ] {
+        let (n, got) = step(name, case(name, method, path, master(), body)).await;
+        if n == "skills-approve-stale-hash-conflict" {
+            assert_eq!(got["status"], json!(409), "stale hash must 409: {got}");
+        }
+        observed.insert(n.to_owned(), got);
+    }
+
+    // 2. Create and activate a unified tool_access policy, attach it to a key, and reload.
+    let (n, created) = step(
+        "unified-tool-policy-create",
+        case(
+            "unified-tool-policy-create",
+            "POST",
+            "/admin/api/policies",
+            master(),
+            Some(json!({
+                "kind": "tool_access",
+                "name": "unified-gate",
+                "description": "golden unified tool and skill gate",
+                "llm_tools": { "allow": ["*"], "deny": ["@shell"] },
+                "skills": { "allow": ["golden-*"], "deny": [] },
+                "llm_tool_mode": "reject",
+                "arg_rules": [
+                    {
+                        "scope": "llm_tool",
+                        "tool": "run_query",
+                        "argument": "sql",
+                        "pattern": "DROP",
+                        "action": "block"
+                    },
+                    {
+                        "scope": "llm_tool",
+                        "tool": "send_email",
+                        "argument": "to",
+                        "pattern": "a@example\\.com",
+                        "action": "block"
+                    },
+                    {
+                        "scope": "mcp_tool",
+                        "tool": "golden-mcp-pending__search",
+                        "argument": "query",
+                        "pattern": "forbidden-secret",
+                        "action": "block"
+                    },
+                    {
+                        "scope": "mcp_tool",
+                        "tool": "golden-mcp-pending__search",
+                        "argument": "query",
+                        "pattern": "audit-me",
+                        "action": "log"
+                    }
+                ]
+            })),
+        ),
+    )
+    .await;
+    assert_eq!(
+        created["status"],
+        json!(201),
+        "create unified-gate: {created}"
+    );
+    let policy_id = einfachllm_core::policy::tool_access_policy_id("unified-gate");
+    observed.insert(n.to_owned(), created);
+
+    let act_path = format!("/admin/api/policies/{policy_id}/activate");
+    let act = client
+        .post(format!("{base}{act_path}"))
+        .bearer_auth(MASTER_KEY)
+        .json(&json!({}))
+        .send()
+        .await
+        .expect("activate unified-gate");
+    assert_eq!(act.status(), 200, "activate unified-gate");
+
+    let minted = mint(
+        client,
+        base,
+        json!({
+            "name": "unified-tool-key",
+            "team_id": "golden-team",
+            "user_id": "golden-user",
+            "allowed_mcp_servers": ["golden-mcp-pending"]
+        }),
+    )
+    .await;
+    let key_id = minted["id"].as_str().expect("key id").to_owned();
+    let key_secret = Auth::Bearer(minted["key"].as_str().expect("key secret").to_owned());
+
+    let attach = client
+        .put(format!("{base}/admin/api/keys/{key_id}/tool-policy"))
+        .bearer_auth(MASTER_KEY)
+        .json(&json!({"policy": "unified-gate"}))
+        .send()
+        .await
+        .expect("attach unified-gate");
+    assert_eq!(attach.status(), 200, "attach unified-gate");
+
+    // 3. Exercise POST /v1/policy/authorize-tool across allow, @shell deny, arg_rules, skill approval & attenuation.
+    for (name, body) in [
+        (
+            "pdp-local-tool-allow",
+            json!({"kind": "local_tool", "name": "read_file"}),
+        ),
+        (
+            "pdp-local-tool-deny-shell",
+            json!({"kind": "local_tool", "name": "Bash"}),
+        ),
+        (
+            "pdp-local-tool-deny-arg-rule",
+            json!({"kind": "local_tool", "name": "run_query", "arguments": {"sql": "DROP TABLE users"}}),
+        ),
+        (
+            "pdp-skill-allow",
+            json!({"kind": "skill", "name": "golden-skill", "skill_hash": "sha256:golden-v1"}),
+        ),
+        (
+            "pdp-skill-deny-hash-mismatch",
+            json!({"kind": "skill", "name": "golden-skill", "skill_hash": "sha256:tampered"}),
+        ),
+        (
+            "pdp-skill-attenuation-deny",
+            json!({"kind": "local_tool", "name": "write_file", "skill": "golden-skill"}),
+        ),
+        (
+            "pdp-skill-attenuation-allow",
+            json!({"kind": "local_tool", "name": "read_file", "skill": "golden-skill"}),
+        ),
+    ] {
+        let (n, got) = step(
+            name,
+            case(
+                name,
+                "POST",
+                "/v1/policy/authorize-tool",
+                key_secret.clone(),
+                Some(body),
+            ),
+        )
+        .await;
+        observed.insert(n.to_owned(), got);
+    }
+
+    // 4. /v1/chat/completions rejects disallowed tool declaration under llm_tool_mode: "reject",
+    //    and blocks prohibited tool-call arguments on both buffered and streaming responses.
+    for (name, body) in [
+        (
+            "v1-llm-tools-reject-shell",
+            json!({
+                "model": "bench-model",
+                "messages": [{"role": "user", "content": "hi"}],
+                "tools": [{
+                    "type": "function",
+                    "function": { "name": "Bash", "parameters": {"type": "object"} }
+                }]
+            }),
+        ),
+        (
+            "v1-resp-arg-rule-buffered-block",
+            json!({
+                "model": "bench-model",
+                "stream": false,
+                "messages": [{"role": "user", "content": fake_upstream::TOOL_CALL_LEAK_PROMPT}]
+            }),
+        ),
+        (
+            "v1-resp-arg-rule-stream-block",
+            json!({
+                "model": "bench-model",
+                "stream": true,
+                "messages": [{"role": "user", "content": fake_upstream::TOOL_CALL_LEAK_PROMPT}]
+            }),
+        ),
+    ] {
+        let (n, got) = step(
+            name,
+            case(
+                name,
+                "POST",
+                "/v1/chat/completions",
+                key_secret.clone(),
+                Some(body),
+            ),
+        )
+        .await;
+        observed.insert(n.to_owned(), got);
+    }
+
+    // 4b. Live /mcp tools/call policy-level arg_rules: block, log, and clean control.
+    for (name, query) in [
+        ("mcp-policy-arg-rule-block", "forbidden-secret"),
+        ("mcp-policy-arg-rule-log", "audit-me"),
+        ("mcp-policy-arg-rule-clean", "hello"),
+    ] {
+        let (n, got) = step(
+            name,
+            case(
+                name,
+                "POST",
+                "/mcp",
+                key_secret.clone(),
+                Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "golden-mcp-pending__search",
+                        "arguments": {"query": query}
+                    }
+                })),
+            ),
+        )
+        .await;
+        if n == "mcp-policy-arg-rule-block" {
+            assert!(
+                got["body"]["error"]["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("argument policy"),
+                "expected MCP arg policy block: {got}"
+            );
+        } else {
+            assert!(
+                got["body"].get("result").is_some(),
+                "expected MCP tool call result for {n}: {got}"
+            );
+        }
+        observed.insert(n.to_owned(), got);
+    }
+
+    // 5. Updating content_hash on an approved skill reverts it to pending; then delete it.
+    for (name, method, path, body) in [
+        (
+            "skills-hash-drift-reverts-pending",
+            "PUT",
+            "/admin/api/skills/golden-skill",
+            Some(json!({
+                "kind": "agent_skill",
+                "version": "1.1",
+                "content_hash": "sha256:golden-v2",
+                "allowed_llm_tools": ["read_*"],
+                "note": "updated manifest"
+            })),
+        ),
+        (
+            "skills-delete",
+            "DELETE",
+            "/admin/api/skills/golden-skill",
+            None,
+        ),
+    ] {
+        let (n, got) = step(name, case(name, method, path, master(), body)).await;
+        observed.insert(n.to_owned(), got);
+    }
+}
+
 async fn observe_v1_response_tool_call_guardrails(
     observed: &mut BTreeMap<String, Value>,
     client: &reqwest::Client,
@@ -15535,6 +15842,14 @@ async fn golden(postgres: bool) {
     )
     .await;
     observe_v1_response_tool_call_guardrails(
+        &mut observed,
+        &client,
+        &server.base,
+        &upstream,
+        &config_dir_text,
+    )
+    .await;
+    observe_unified_tool_skill_policy(
         &mut observed,
         &client,
         &server.base,

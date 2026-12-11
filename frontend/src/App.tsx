@@ -25,6 +25,7 @@ import { Login } from "./pages/Login";
 import { Hardware } from "./pages/Hardware";
 import { McpServerDetail } from "./pages/McpServerDetail";
 import { McpServers } from "./pages/McpServers";
+import { SkillsPanel } from "./components/SkillsPanel";
 import { ModelDetail } from "./pages/ModelDetail";
 import { Models } from "./pages/Models";
 import { OrgDetail } from "./pages/OrgDetail";
@@ -145,6 +146,7 @@ const NAV_GROUPS: { titleKey: MessageKey; items: NavItem[] }[] = [
     titleKey: "nav.group.settings",
     items: [
       { to: "/setup", icon: "setup", labelKey: "nav.setup", perm: "reload:write", descKey: "nav.setup.desc" },
+      { to: "/skills", icon: "mcp", labelKey: "nav.skills", perm: "config:write", descKey: "nav.skills.desc" },
       { to: "/settings", icon: "settings", labelKey: "nav.settings", perm: "config:write", descKey: "nav.settings.desc" },
       { to: "/config", icon: "config", labelKey: "nav.config", perm: "config:write", descKey: "nav.config.desc" },
     ],
@@ -948,6 +950,7 @@ export function App() {
         <Route path="/hardware" element={guarded("providers:read", <Hardware />)} />
         <Route path="/mcp" element={guarded("providers:read", <McpServers />)} />
         <Route path="/mcp/:id" element={guarded("providers:read", <McpServerDetail />)} />
+        <Route path="/skills" element={guarded("config:write", <SkillsPanel />)} />
         <Route path="/keys" element={guarded("keys:read", <Keys />)} />
         <Route path="/keys/:id" element={guarded("keys:read", <KeyDetail />)} />
         <Route path="/policies" element={guarded("policies:read", <Policies />)} />

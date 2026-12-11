@@ -938,9 +938,52 @@ export interface ToolAccessSection {
   deny: string[];
 }
 
+export type LlmToolMode = "filter" | "reject";
+export type ArgRuleScope = "any" | "llm_tool" | "mcp_tool";
+
+export interface ToolArgRule {
+  scope?: ArgRuleScope;
+  tool: string;
+  argument: string;
+  pattern: string;
+  action: "block" | "log";
+}
+
 export interface ToolAccessBody {
   servers?: ToolAccessSection | null;
   tools?: ToolAccessSection | null;
+  llm_tools?: ToolAccessSection | null;
+  skills?: ToolAccessSection | null;
+  llm_tool_mode?: LlmToolMode | null;
+  arg_rules?: ToolArgRule[];
+}
+
+export interface SkillRow {
+  id: string;
+  kind: "agent_skill" | "a2a_skill";
+  version: string;
+  status: "pending" | "approved" | "blocked";
+  content_hash: string;
+  approved_hash: string | null;
+  changed: boolean;
+  allowed_servers: string[] | null;
+  allowed_tools: string[] | null;
+  allowed_llm_tools: string[] | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UpsertSkillBody {
+  kind?: "agent_skill" | "a2a_skill";
+  version?: string;
+  content_hash: string;
+  allowed_servers?: string[] | null;
+  allowed_tools?: string[] | null;
+  allowed_llm_tools?: string[] | null;
+  note?: string | null;
 }
 
 export interface ToolAccessVersion {
@@ -2192,6 +2235,30 @@ export const api = {
     ),
   keyMcpAccess: (id: string) =>
     request<McpAccessResponse>(`/admin/api/keys/${encodeURIComponent(id)}/mcp-access`),
+  skills: () => request<{ skills: SkillRow[] }>("/admin/api/skills"),
+  upsertSkill: (id: string, body: UpsertSkillBody) =>
+    request<SkillRow>(`/admin/api/skills/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  decideSkill: (
+    id: string,
+    status: SkillRow["status"],
+    note?: string,
+    expectedHash?: string,
+  ) =>
+    request<SkillRow>(`/admin/api/skills/${encodeURIComponent(id)}/decision`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        status,
+        note: note || undefined,
+        expected_hash: expectedHash || undefined,
+      }),
+    }),
+  deleteSkill: (id: string) =>
+    request<{ deleted: boolean; id: string }>(`/admin/api/skills/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
   audit: (params: AuditListParams = {}) => {
     const q = new URLSearchParams();
     if (params.actor) q.set("actor", params.actor);

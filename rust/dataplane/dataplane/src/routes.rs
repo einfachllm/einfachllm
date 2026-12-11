@@ -28,7 +28,7 @@ use crate::{
     a2a, admin_api, admin_write, agents_api, audit_api, cache_policy_api, config_api, costs_api,
     docs_site, export_api, hardware_api, invite_api, keys_api, mcp, mcp_arg_api, mcp_oauth,
     mcp_tools_api, messages, policies_api, proxy, scim_api, session_api, sessions_api, setup_api,
-    spa, sso_api, stats_api, tenancy_write, tool_policy_api,
+    skills_api, spa, sso_api, stats_api, tenancy_write, tool_gate, tool_policy_api,
 };
 
 /// What a route requires, as `tests/route_access.rs` checks it.
@@ -97,6 +97,7 @@ pub fn table() -> Vec<Route> {
         route!("/health", Access::Public("liveness probe: version only"), get => proxy::health),
         route!("/metrics", Access::Metrics, get => proxy::metrics),
         route!("/v1/models", Access::ApiKey, get => proxy::list_models),
+        route!("/v1/policy/authorize-tool", Access::ApiKey, post => tool_gate::authorize_tool),
         route!("/mcp", Access::ApiKey, post => mcp::endpoint, get => mcp::stream),
         route!("/admin/mcp/{server_id}/oauth/authorize", Access::Permission, get => mcp_oauth::authorize),
         route!("/admin/mcp/{server_id}/oauth/user/authorize", Access::Permission, get => mcp_oauth::authorize_user),
@@ -228,6 +229,9 @@ pub fn table() -> Vec<Route> {
         route!("/admin/api/mcp-servers/{id}/tools/bulk", Access::Permission, post => mcp_tools_api::bulk_tools),
         route!("/admin/api/mcp-servers/{id}/tools/refresh", Access::Permission, post => mcp_tools_api::refresh_tools),
         route!("/admin/api/mcp-servers/{id}/tools/{name}", Access::Permission, patch => mcp_tools_api::patch_tool),
+        route!("/admin/api/skills", Access::Permission, get => skills_api::list_skills),
+        route!("/admin/api/skills/{id}", Access::Permission, put => skills_api::put_skill, delete => skills_api::delete_skill),
+        route!("/admin/api/skills/{id}/decision", Access::Permission, patch => skills_api::decide_skill),
         route!("/admin/api/mcp-servers/{id}/arg-rules/test", Access::Permission, post => mcp_arg_api::test_arg_rules),
         route!("/admin/api/providers/health", Access::Permission, get => policies_api::providers_health),
         route!("/admin/api/providers/{id}/models", Access::Permission, get => policies_api::provider_models),
