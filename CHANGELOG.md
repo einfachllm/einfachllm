@@ -10,34 +10,60 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-11
+
 ### Added
-- Login page world map: with `access.login.model_catalog` on, the catalog
-  sits under a map of the continents its models run in — open by default
-  (`governance.open_regions`) or restricted to organizations that open them —
-  and picking a continent narrows the list. A second opt-in,
+- Unified tool and skill governance across `/v1`, `/mcp`, and local agent
+  policy checks (#91):
+  - Fingerprinted skills registry (`skills` table, migration `9c2e4b7a1f30`)
+    with `GET /admin/api/skills`, `PUT /admin/api/skills/{id}`,
+    `PATCH /admin/api/skills/{id}/decision` (binding approval to
+    `expected_hash` with `409 Conflict` on drift), and
+    `DELETE /admin/api/skills/{id}`, plus automatic revert to `pending` when
+    an approved skill's `content_hash` changes.
+  - Extended `tool_access` policies with `llm_tools` (supporting `@shell`,
+    `@file_write`, `@file_read`, `@web`, and `@git` aliases), `skills`,
+    `llm_tool_mode` (`filter` | `reject`), and regex-based `arg_rules`
+    (`any` | `llm_tool` | `mcp_tool`) enforced across `/v1` request gating,
+    buffered and streaming response tool-call inspection, live `/mcp` calls,
+    and `POST /v1/policy/authorize-tool`.
+  - Admin SPA support in the `tool_access` policy editor/views and a new
+    Skills Registry UI reachable at `/skills` (`config:write`) and `/mcp`.
+- Text-to-speech endpoint `POST /v1/audio/speech` (#39, #89).
+- Exact session pricing, live cost headers, session budgets, and A2A session
+  roll-up (#90).
+- Login page world map (#75, #76): with `access.login.model_catalog` on, the
+  catalog sits under a map of the continents its models run in — open by
+  default (`governance.open_regions`) or restricted to organizations that open
+  them — and picking a continent narrows the list. A second opt-in,
   `access.login.show_providers` (default off), names the providers on the map
   and on each model; `GET /admin/public/models` then carries `providers`, and
   always carries `open_regions`.
+- Process-local L1 cache in front of the exact response cache (#38, #65).
+- Short-TTL budget spend cache with singleflight and parallel cold reads
+  (#46, #53).
+- Session affinity toggle on the alias form (#56) and model type filter in
+  the catalog (#57).
 
 ### Changed
 - Admin UI forms (provider, model/alias, MCP server, API key, user, team)
-  share one layout: required fields are marked, optional sections fold away,
-  Enter submits, a submit with missing input points at the field instead of
-  a silently disabled button, unsaved input is guarded on leave, and each form
-  offers "Copy as curl". A key's, team's or MCP scope is an explicit "All" or
-  "Only these" choice, so emptying the selection no longer widens it to
-  everything. Destructive actions confirm in an in-app dialog (deleting an
-  organization or team asks for its ID). The palette is reduced to ink, one
-  accent, danger and warn; the Colorful theme keeps its accent and distinct
-  chart hues only.
-- Regions are continents, opened per organization. A provider, MCP server,
-  A2A agent or SaaS guardrail step names where it runs: `local` (on-prem),
-  `eu`, `north_america`, `south_america`, `asia`, `oceania` or `africa`. A
-  request reaches it only when that region is open to the caller's
+  share one layout with unified inline validation, model discovery, pricing
+  ergonomics, collapsible optional sections, "Copy as curl", explicit
+  "All" / "Only these" scopes, in-app destructive confirmation dialogs, and a
+  consolidated palette (#85, #88).
+- Redesigned MCP registry with card grid, detail view, and table toggle (#82).
+- Simplified quickstart to a 3-way install with a ready-to-run
+  `docker-compose.yml` (#87).
+- Decoupled usage spend deltas and deterministic bulk updates to optimize
+  Postgres metering ingestion (#60, #62).
+- Regions are continents, opened per organization (#70, #76). A provider, MCP
+  server, A2A agent or SaaS guardrail step names where it runs: `local`
+  (on-prem), `eu`, `north_america`, `south_america`, `asia`, `oceania` or
+  `africa`. A request reaches it only when that region is open to the caller's
   organization: the org's own `allowed_regions` list, else the new
   deployment-wide `governance.open_regions` (all seven openable regions by
-  default, narrowable on the Settings page). The admin UI picks regions from a list and shows an
-  organization's open regions next to its other limits.
+  default, narrowable on the Settings page). The admin UI picks regions from a
+  list and shows an organization's open regions next to its other limits.
   **Migration:** the per-key, per-agent, per-org and per-alias
   `allow_non_eu` switches are gone. The admin API refuses the field with a
   422 that names its replacement, and `admin mint --allow-non-eu` is removed.
@@ -48,7 +74,7 @@ under **Changed** with a migration note.
   region. A SaaS guardrail step (`lakera`) without a `region` never runs.
 
 ### Fixed
-- Inbound connections that never finish a request are closed. The server
+- Inbound connections that never finish a request are closed (#83). The server
   left hyper's HTTP/1 header-read timeout unarmed, so a client that connected
   and sent nothing, trickled its request head, stalled inside the HTTP/2
   preface or parked an idle keep-alive connection held a socket and a task
@@ -57,6 +83,10 @@ under **Changed** with a migration note.
   handler, an upload, an `/mcp` SSE stream) is not affected. Behind a reverse
   proxy whose upstream keep-alive idle timeout is 75 s or longer (Caddy,
   Google Cloud load balancers, Envoy), raise the variable above it.
+- MCP server templates now use a region the gateway accepts (#84).
+- Bumped `serde_json` to `1.0.157` for RUSTSEC-2026-0649 and RUSTSEC-2026-0650
+  (#64), along with Cargo, frontend, and GitHub Actions dependency updates
+  (#16, #49, #67, #74, #86).
 
 ## [0.4.0] - 2026-12-05
 
