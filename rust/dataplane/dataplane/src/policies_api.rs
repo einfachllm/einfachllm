@@ -1349,6 +1349,14 @@ struct BodyRequest {
     servers: Option<PatternSection>,
     #[serde(default)]
     tools: Option<PatternSection>,
+    #[serde(default)]
+    llm_tools: Option<PatternSection>,
+    #[serde(default)]
+    skills: Option<PatternSection>,
+    #[serde(default)]
+    llm_tool_mode: Option<einfachllm_core::policy::tool_access::LlmToolMode>,
+    #[serde(default)]
+    arg_rules: Vec<einfachllm_core::policy::tool_access::ToolArgRule>,
     /// The money windows of a `budget` policy.
     #[serde(default)]
     windows: Option<Vec<einfachllm_core::policy::budget::BudgetWindow>>,
@@ -1374,6 +1382,12 @@ impl BodyRequest {
             self.period.is_some(),
         ];
         let has_rate = rate_fields.into_iter().any(|set| set);
+        let has_tool_access = self.servers.is_some()
+            || self.tools.is_some()
+            || self.llm_tools.is_some()
+            || self.skills.is_some()
+            || self.llm_tool_mode.is_some()
+            || !self.arg_rules.is_empty();
         let has_cache =
             self.ttl_seconds.is_some() || self.max_entries.is_some() || self.share.is_some();
         if has_cache && self.kind.as_deref() != Some(KIND_CACHE) {
@@ -1384,11 +1398,7 @@ impl BodyRequest {
         }
         match self.kind.as_deref() {
             Some(KIND_CACHE) => {
-                if has_rate
-                    || self.servers.is_some()
-                    || self.tools.is_some()
-                    || self.windows.is_some()
-                {
+                if has_rate || has_tool_access || self.windows.is_some() {
                     return Err(
                         "a cache policy carries ttl_seconds, max_entries and share only".to_owned(),
                     );
@@ -1406,7 +1416,7 @@ impl BodyRequest {
                 ))
             }
             Some(einfachllm_core::policy::KIND_BUDGET) => {
-                if has_rate || self.servers.is_some() || self.tools.is_some() {
+                if has_rate || has_tool_access {
                     return Err(
                         "a budget policy carries money windows, not rate ceilings or \
                          servers/tools sections"
@@ -1432,10 +1442,14 @@ impl BodyRequest {
                 Ok(PolicyBody::ToolAccess(ToolAccessBody {
                     servers: self.servers.clone(),
                     tools: self.tools.clone(),
+                    llm_tools: self.llm_tools.clone(),
+                    skills: self.skills.clone(),
+                    llm_tool_mode: self.llm_tool_mode,
+                    arg_rules: self.arg_rules.clone(),
                 }))
             }
             Some(KIND_LIMIT) | None => {
-                if self.servers.is_some() || self.tools.is_some() {
+                if has_tool_access {
                     return Err(
                         "a rate policy carries rpm/tpm ceilings, not servers/tools sections"
                             .to_owned(),
@@ -1499,6 +1513,14 @@ struct CreatePolicyRequest {
     #[serde(default)]
     tools: Option<PatternSection>,
     #[serde(default)]
+    llm_tools: Option<PatternSection>,
+    #[serde(default)]
+    skills: Option<PatternSection>,
+    #[serde(default)]
+    llm_tool_mode: Option<einfachllm_core::policy::tool_access::LlmToolMode>,
+    #[serde(default)]
+    arg_rules: Vec<einfachllm_core::policy::tool_access::ToolArgRule>,
+    #[serde(default)]
     windows: Option<Vec<einfachllm_core::policy::budget::BudgetWindow>>,
     /// The fields of a `cache` policy.
     #[serde(default)]
@@ -1520,6 +1542,10 @@ impl CreatePolicyRequest {
             period: self.period.clone(),
             servers: self.servers.clone(),
             tools: self.tools.clone(),
+            llm_tools: self.llm_tools.clone(),
+            skills: self.skills.clone(),
+            llm_tool_mode: self.llm_tool_mode,
+            arg_rules: self.arg_rules.clone(),
             windows: self.windows.clone(),
             ttl_seconds: self.ttl_seconds,
             max_entries: self.max_entries,

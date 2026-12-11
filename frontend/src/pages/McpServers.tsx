@@ -5,6 +5,7 @@ import { api, currencySymbol, type ConfigItem, type McpServerRow } from "../api"
 import { ConfigWriteNotice } from "../components/ConfigWriteNotice";
 import { McpServerForm } from "../components/McpServerForm";
 import { McpToolsPanel } from "../components/McpToolsPanel";
+import { SkillsPanel } from "../components/SkillsPanel";
 import {
   AUTH_KEYS,
   ConnectionBadge,
@@ -440,6 +441,7 @@ export function McpServers() {
         )}
         <p className="mt-3 text-xs text-slate-500">{t("mcp.footer")}</p>
       </Card>
+      {canEdit && <SkillsPanel />}
     </div>
   );
 }

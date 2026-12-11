@@ -307,9 +307,11 @@ function ToolDiffTable({
   draft: ToolAccessBody | undefined;
 }) {
   const t = useT();
-  const rows: { key: keyof ToolAccessBody; label: string }[] = [
+  const rows: { key: "servers" | "tools" | "llm_tools" | "skills"; label: string }[] = [
     { key: "servers", label: t("toolEditor.serversTitle") },
     { key: "tools", label: t("toolEditor.toolsTitle") },
+    { key: "llm_tools", label: t("toolEditor.llmToolsTitle") },
+    { key: "skills", label: t("toolEditor.skillsTitle") },
   ];
   return (
     <div className="mt-3">
@@ -330,6 +332,32 @@ function ToolDiffTable({
               <td className="py-1 font-mono">{sectionText(draft?.[row.key])}</td>
             </tr>
           ))}
+          {(active?.llm_tool_mode || draft?.llm_tool_mode) && (
+            <tr className="border-t border-line-soft">
+              <td className="py-1 pr-3 text-slate-500">{t("toolEditor.llmToolModeLabel")}</td>
+              <td className="py-1 pr-3 font-mono">{active?.llm_tool_mode ?? "filter"}</td>
+              <td className="py-1 font-mono">{draft?.llm_tool_mode ?? "filter"}</td>
+            </tr>
+          )}
+          {((active?.arg_rules?.length ?? 0) > 0 || (draft?.arg_rules?.length ?? 0) > 0) && (
+            <tr className="border-t border-line-soft">
+              <td className="py-1 pr-3 text-slate-500">{t("toolEditor.argRulesTitle")}</td>
+              <td className="py-1 pr-3 font-mono">
+                {active?.arg_rules?.length
+                  ? active.arg_rules
+                      .map((r) => `[${r.scope ?? "any"}] ${r.tool}.${r.argument} ~ ${r.pattern} → ${r.action}`)
+                      .join("; ")
+                  : "—"}
+              </td>
+              <td className="py-1 font-mono">
+                {draft?.arg_rules?.length
+                  ? draft.arg_rules
+                      .map((r) => `[${r.scope ?? "any"}] ${r.tool}.${r.argument} ~ ${r.pattern} → ${r.action}`)
+                      .join("; ")
+                  : "—"}
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
     </div>
@@ -345,12 +373,20 @@ export function ToolDims({ body }: { body: ToolAccessBody | null }) {
   for (const [name, section] of [
     [t("toolEditor.serversTitle"), body.servers],
     [t("toolEditor.toolsTitle"), body.tools],
+    [t("toolEditor.llmToolsTitle"), body.llm_tools],
+    [t("toolEditor.skillsTitle"), body.skills],
   ] as const) {
     if (section == null) continue;
     parts.push(
       `${name}: ${section.allow.length} ${t("toolEditor.allow").toLowerCase()}` +
         (section.deny.length ? ` / ${section.deny.length} ${t("toolEditor.deny").toLowerCase()}` : ""),
     );
+  }
+  if (body.llm_tool_mode && body.llm_tool_mode !== "filter") {
+    parts.push(`mode: ${body.llm_tool_mode}`);
+  }
+  if ((body.arg_rules?.length ?? 0) > 0) {
+    parts.push(`${t("toolEditor.argRulesTitle")}: ${body.arg_rules!.length}`);
   }
   return <span className="text-xs">{parts.join(" · ") || t("toolEditor.unrestricted")}</span>;
 }
