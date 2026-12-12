@@ -40,11 +40,13 @@ fn now_secs() -> u64 {
 /// OpenAI's smaller finish-reason set: collapse anything unmapped to "stop".
 /// A model or guardrail refusal is OpenAI's `content_filter`, so a client (and
 /// the Responses translation, which reports it `incomplete`) sees the answer
-/// was withheld rather than complete.
+/// was withheld rather than complete. Running out of context window is a
+/// cut-off like `max_tokens`. Neither is `stop`, so neither is ever stored as
+/// a complete answer by the response cache.
 fn map_finish_reason(stop_reason: Option<&str>) -> &'static str {
     match stop_reason {
         Some("tool_use") => "tool_calls",
-        Some("max_tokens") => "length",
+        Some("max_tokens") | Some("model_context_window_exceeded") => "length",
         Some("refusal") => "content_filter",
         _ => "stop",
     }
@@ -1528,6 +1530,12 @@ data: {\"type\":\"message_stop\"}
         assert_eq!(
             message_finish_reason(&serde_json::json!({"stop_reason": "refusal"})),
             Some("content_filter")
+        );
+        assert_eq!(
+            message_finish_reason(
+                &serde_json::json!({"stop_reason": "model_context_window_exceeded"})
+            ),
+            Some("length")
         );
         // No usage, an empty block, or zeros: nothing reported.
         assert!(message_usage(&serde_json::json!({})).is_none());

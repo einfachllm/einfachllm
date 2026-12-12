@@ -26,7 +26,10 @@ under **Changed** with a migration note.
   Bedrock guardrail or content-filter stop on Converse) is now reported as
   `finish_reason: content_filter` on Chat Completions and as an `incomplete`
   response with reason `content_filter` on Responses, instead of `stop` /
-  `completed`.
+  `completed`. A stop at the model's context window
+  (`model_context_window_exceeded`) is reported as `length`. Neither is
+  stored by the response cache any more, which keeps complete (`stop`)
+  answers only.
 
 ## [0.4.1] - 2026-12-11
 

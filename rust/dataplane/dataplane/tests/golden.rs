@@ -8917,6 +8917,15 @@ async fn golden(postgres: bool) {
             key.clone(),
             Some(json!({"model": "converse-model", "input": "converse-guardrail"})),
         ),
+        // Out of context window is a cut-off: `length`, like `max_tokens`.
+        case(
+            "chat-bedrock-converse-context-window",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "converse-model",
+                        "messages": [{"role": "user", "content": "converse-window"}]})),
+        ),
         case(
             "chat-bedrock-converse-stream",
             "POST",
