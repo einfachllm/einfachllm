@@ -202,6 +202,13 @@ pub enum Protocol {
     /// model id in the URL, event-stream framing).
     #[serde(rename = "bedrock")]
     Bedrock,
+    /// Bedrock Runtime's Converse API: one request and response shape for
+    /// every model Bedrock serves (Mistral, Llama, Nova, Claude, …), with
+    /// the same SigV4 signing and event-stream framing as `Bedrock`. The
+    /// gateway reads its answer as Anthropic Messages after the adapter
+    /// re-shapes it, so it shares that protocol's relay paths.
+    #[serde(rename = "bedrock_converse")]
+    BedrockConverse,
     /// Azure OpenAI's v1 API (also Microsoft Foundry): the OpenAI wire
     /// format under `/openai/v1`, authenticated with the resource's
     /// `api-key` header or a Microsoft Entra ID bearer token.
@@ -252,7 +259,7 @@ pub struct Target {
     /// The provider's resolved credential; sent as a bearer token (openai) or
     /// `x-api-key` (anthropic). The caller's own bearer is never forwarded.
     pub api_key: Option<String>,
-    /// A `bedrock` provider's static AWS credentials (the loader requires
+    /// A `bedrock` / `bedrock_converse` provider's static AWS credentials (the loader requires
     /// the first three); the request is SigV4-signed with them.
     #[serde(default)]
     pub aws_region: Option<String>,

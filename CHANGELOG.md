@@ -8,6 +8,19 @@ Until 1.0.0 the public API surface (OpenAI-compatible routes, admin API, YAML
 config schema) may change in a minor release; breaking changes are called out
 under **Changed** with a migration note.
 
+## [Unreleased]
+
+### Added
+- `protocol: bedrock_converse`: Amazon Bedrock's Converse API, the one
+  request shape Bedrock offers for every model it serves — Mistral, Meta
+  Llama, Amazon Nova, Cohere, DeepSeek as well as Claude. `protocol: bedrock`
+  (InvokeModel) reaches Claude only. Chat Completions, `/v1/messages` and
+  `/v1/responses` reach a Converse target buffered and streamed, with tool
+  calling, inline images and documents, and reasoning blocks; the same static
+  AWS credentials, SigV4 signing and EU-border checks as `protocol: bedrock`
+  apply. An image or document named by URL is refused with a 400 rather than
+  fetched. See `docs/configuration.md#amazon-bedrock-converse-every-model`.
+
 ## [0.4.1] - 2026-12-11
 
 ### Added

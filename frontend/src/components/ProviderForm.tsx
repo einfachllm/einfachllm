@@ -22,7 +22,15 @@ import { publish, writeErrorMessage } from "../lib/publish";
 // unresolved reference, so editing round-trips it rather than a secret.
 
 const TYPES = ["local", "cloud"] as const;
-const PROTOCOLS = ["", "openai", "anthropic", "bedrock", "azure", "vertex"] as const;
+const PROTOCOLS = [
+  "",
+  "openai",
+  "anthropic",
+  "bedrock",
+  "bedrock_converse",
+  "azure",
+  "vertex",
+] as const;
 // An `azure` provider's Microsoft Entra ID service principal; the server
 // refuses them on any other protocol, so leaving `azure` removes them.
 // The principal's entry-carried fields; the client secret is staged through
@@ -700,7 +708,8 @@ export function ProviderForm({
 const PROTOCOL_LABELS: Record<string, string> = {
   openai: "OpenAI",
   anthropic: "Anthropic Messages",
-  bedrock: "AWS Bedrock",
+  bedrock: "AWS Bedrock (Claude, InvokeModel)",
+  bedrock_converse: "AWS Bedrock Converse (all models)",
   azure: "Azure OpenAI",
   vertex: "Google Vertex AI",
 };

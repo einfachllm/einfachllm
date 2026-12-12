@@ -138,7 +138,8 @@ responses:
     if the provider is rate-limit-parked, the circuit breaker is open, or the
     slot cap is hit (fail-fast → next target); check provider-scoped policy
     limits; dispatch through the adapter for the provider's `protocol`
-    (`openai`, `azure`, `vertex`, `anthropic` or `bedrock`). Transient failures
+    (`openai`, `azure`, `vertex`, `anthropic`, `bedrock` or
+    `bedrock_converse`). Transient failures
     (connection / timeout / 5xx) retry in place with jittered backoff
     (`retries_per_target`) then fall back to the next candidate; a 4xx is
     terminal. Mixed protocols fall back across each other.
