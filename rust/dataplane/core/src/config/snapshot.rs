@@ -471,6 +471,52 @@ pub struct SsoSnapshot {
     pub require_email_verified: bool,
 }
 
+#[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct OAuthSnapshot {
+    #[serde(default)]
+    pub enabled: bool,
+    pub issuer: Option<String>,
+    #[serde(default = "default_oauth_access_token_ttl")]
+    pub access_token_ttl_seconds: i64,
+    #[serde(default = "default_oauth_refresh_token_ttl")]
+    pub refresh_token_ttl_seconds: i64,
+    #[serde(default = "default_oauth_device_code_ttl")]
+    pub device_code_ttl_seconds: i64,
+    #[serde(default = "std_true")]
+    pub allow_dynamic_registration: bool,
+}
+
+impl OAuthSnapshot {
+    /// Resolve the gateway's public issuer URL from explicit config or the
+    /// origin of `sso.redirect_url` — never from client-controlled `Host`
+    /// headers.
+    pub fn effective_issuer(&self, sso: Option<&SsoSnapshot>) -> Option<String> {
+        if let Some(iss) = self.issuer.as_deref() {
+            let trimmed = iss.trim_end_matches('/');
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_owned());
+            }
+        }
+        let redirect = sso?.redirect_url.as_deref()?;
+        let parsed = url::Url::parse(redirect).ok()?;
+        let origin = parsed.origin().ascii_serialization();
+        (origin != "null").then_some(origin)
+    }
+}
+
+fn default_oauth_access_token_ttl() -> i64 {
+    86_400
+}
+
+fn default_oauth_refresh_token_ttl() -> i64 {
+    2_592_000
+}
+
+fn default_oauth_device_code_ttl() -> i64 {
+    600
+}
+
 fn default_username_claim() -> String {
     "upn".to_owned()
 }
@@ -836,6 +882,9 @@ pub struct DpConfig {
     /// mappings the OIDC handlers serve from. `None` = SSO off.
     #[serde(default)]
     pub sso: Option<SsoSnapshot>,
+    /// Developer SSO Device Flow & client-facing MCP OAuth 2.1 settings.
+    #[serde(default)]
+    pub oauth: Option<OAuthSnapshot>,
     /// Whether passkey ceremonies are configured (`settings.webauthn_rp_id`
     /// and `settings.webauthn_origin` both set): the security status reports
     /// it as `webauthn_available`.

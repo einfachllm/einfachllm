@@ -46,6 +46,7 @@ pub mod mcp_state;
 pub mod metering;
 pub mod metrics;
 pub mod net;
+pub mod oauth;
 pub mod oidc;
 pub mod passwords;
 pub mod policy;

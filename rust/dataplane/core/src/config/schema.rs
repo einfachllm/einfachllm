@@ -4872,6 +4872,92 @@ fn validate_sso(input: &Value) -> Result<SsoConfig, VErrs> {
     })
 }
 
+pub const DEFAULT_OAUTH_ACCESS_TOKEN_TTL_SECONDS: i64 = 86_400;
+pub const DEFAULT_OAUTH_REFRESH_TOKEN_TTL_SECONDS: i64 = 2_592_000;
+pub const DEFAULT_OAUTH_DEVICE_CODE_TTL_SECONDS: i64 = 600;
+
+/// Developer SSO Device Flow (RFC 8628) and client-facing MCP OAuth 2.1
+/// (RFC 9728 / PKCE / RFC 7591 DCR) settings.
+#[derive(Clone, Debug)]
+pub struct OAuthConfig {
+    pub enabled: bool,
+    pub issuer: Option<String>,
+    pub access_token_ttl_seconds: i64,
+    pub refresh_token_ttl_seconds: i64,
+    pub device_code_ttl_seconds: i64,
+    pub allow_dynamic_registration: bool,
+}
+
+const OAUTH_FIELDS: &[&str] = &[
+    "enabled",
+    "issuer",
+    "access_token_ttl_seconds",
+    "refresh_token_ttl_seconds",
+    "device_code_ttl_seconds",
+    "allow_dynamic_registration",
+];
+
+fn validate_oauth(input: &Value) -> Result<OAuthConfig, VErrs> {
+    let mut errs = VErrs::new("OAuthConfig");
+    let Some(entries) = as_dict(input) else {
+        errs.push(model_type_err("OAuthConfig", input));
+        return Err(errs);
+    };
+    let enabled = f_opt_bool(&mut errs, entries, "enabled").unwrap_or(false);
+    let issuer =
+        f_nullable_str(&mut errs, entries, "issuer").map(|s| s.trim_end_matches('/').to_owned());
+    let access_token_ttl_seconds = f_opt_i64_bound(
+        &mut errs,
+        entries,
+        "access_token_ttl_seconds",
+        Some(60),
+        None,
+        Some(604_800),
+    )
+    .unwrap_or(DEFAULT_OAUTH_ACCESS_TOKEN_TTL_SECONDS);
+    let refresh_token_ttl_seconds = f_opt_i64_bound(
+        &mut errs,
+        entries,
+        "refresh_token_ttl_seconds",
+        Some(300),
+        None,
+        Some(7_776_000),
+    )
+    .unwrap_or(DEFAULT_OAUTH_REFRESH_TOKEN_TTL_SECONDS);
+    let device_code_ttl_seconds = f_opt_i64_bound(
+        &mut errs,
+        entries,
+        "device_code_ttl_seconds",
+        Some(60),
+        None,
+        Some(3_600),
+    )
+    .unwrap_or(DEFAULT_OAUTH_DEVICE_CODE_TTL_SECONDS);
+    let allow_dynamic_registration =
+        f_opt_bool(&mut errs, entries, "allow_dynamic_registration").unwrap_or(true);
+    extras(&mut errs, entries, OAUTH_FIELDS);
+    if let Some(url) = issuer.as_deref() {
+        check_http_url(&mut errs, "issuer", url, input);
+        if url::Url::parse(url).is_ok_and(|u| u.query().is_some() || u.fragment().is_some()) {
+            errs.push(VErr::value_error(
+                "oauth.issuer must not carry a query or fragment",
+                input.clone(),
+            ));
+        }
+    }
+    if !errs.is_empty() {
+        return Err(errs);
+    }
+    Ok(OAuthConfig {
+        enabled,
+        issuer,
+        access_token_ttl_seconds,
+        refresh_token_ttl_seconds,
+        device_code_ttl_seconds,
+        allow_dynamic_registration,
+    })
+}
+
 /// The JWS algorithms a workload issuer may sign with: asymmetric only,
 /// the set the SSO verifier accepts.
 pub const WORKLOAD_ALGORITHMS: &[&str] = &["RS256", "RS384", "RS512", "ES256", "ES384"];
@@ -5169,6 +5255,7 @@ pub struct SettingsConfig {
     pub model_rate_limit_names: Vec<String>,
     pub custom_roles: crate::rbac::CustomRoles,
     pub sso: Option<SsoConfig>,
+    pub oauth: Option<OAuthConfig>,
     pub scim: Option<ScimConfig>,
     /// Local credentials in the admin UI: username + password and passkeys,
     /// and the invite links that set a password. Off = SSO-only for people.
@@ -5251,6 +5338,7 @@ const SETTINGS_FIELDS: &[&str] = &[
     "cache_ratio",
     "upstream_model_check",
     "sso",
+    "oauth",
     "scim",
     "api_key_login",
     "password_login",
@@ -5659,6 +5747,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
     let upstream_check = f_opt_enum(&mut errs, entries, "upstream_model_check", &["warn", "off"])
         .unwrap_or_else(|| "warn".into());
     let sso = f_nullable_model(&mut errs, entries, "sso", "SsoConfig", validate_sso);
+    let oauth = f_nullable_model(&mut errs, entries, "oauth", "OAuthConfig", validate_oauth);
     let scim = f_nullable_model(&mut errs, entries, "scim", "ScimConfig", validate_scim);
     // Retired: the admin UI no longer accepts API keys as a login. The key is
     // still parsed (a stored document or YAML of an older release may carry
@@ -5942,6 +6031,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         model_rate_limit_names,
         custom_roles,
         sso,
+        oauth,
         scim,
         password_login,
         master_key_login,

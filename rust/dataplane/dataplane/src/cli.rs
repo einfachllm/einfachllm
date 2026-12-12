@@ -54,6 +54,42 @@ pub enum Command {
     Docs(DocsArgs),
     /// print every route, its methods and the access class it enforces (JSON)
     Routes,
+    /// sign in to a running gateway via OAuth Device Authorization (for coding agents and CLIs)
+    Login(LoginArgs),
+    /// print a valid OAuth access token for a gateway (auto-refreshes; compatible with Claude Code apiKeyHelper)
+    Token(TokenArgs),
+    /// revoke and clear the stored OAuth token for a gateway
+    Logout(LogoutArgs),
+}
+
+#[derive(Args)]
+pub struct LoginArgs {
+    /// gateway base URL (e.g. https://gateway.example.com)
+    #[arg(long, env = "EINFACHLLM_URL", default_value = "http://127.0.0.1:8000")]
+    pub url: String,
+    /// OAuth client identifier
+    #[arg(long, default_value = "einfachllm-cli")]
+    pub client_id: String,
+    /// requested OAuth scopes
+    #[arg(long, default_value = "llm mcp")]
+    pub scope: String,
+    /// do not automatically open the verification URL in a browser
+    #[arg(long)]
+    pub no_browser: bool,
+}
+
+#[derive(Args)]
+pub struct TokenArgs {
+    /// gateway base URL (e.g. https://gateway.example.com)
+    #[arg(long, env = "EINFACHLLM_URL", default_value = "http://127.0.0.1:8000")]
+    pub url: String,
+}
+
+#[derive(Args)]
+pub struct LogoutArgs {
+    /// gateway base URL (e.g. https://gateway.example.com)
+    #[arg(long, env = "EINFACHLLM_URL", default_value = "http://127.0.0.1:8000")]
+    pub url: String,
 }
 
 #[derive(Args)]
