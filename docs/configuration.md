@@ -148,8 +148,10 @@ models:
 ```
 
 Chat Completions, Messages (`/v1/messages`) and Responses all reach a Converse
-target, buffered and streamed, with tool calling, images and documents
-(inline), and reasoning blocks. What maps where:
+target, buffered and streamed, with tool calling, inline images and reasoning
+blocks; documents reach it through `/v1/messages` only (the Chat and Responses
+translation to Messages carries text and images, not file parts). What maps
+where:
 
 - System prompt, `max_tokens`, `temperature`, `top_p` and stop sequences go to
   Converse's `system` and `inferenceConfig`; a chat request that names no
@@ -167,7 +169,8 @@ target, buffered and streamed, with tool calling, images and documents
 - Consecutive turns of one role (several tool results in a row) are merged
   into one, and blank text blocks are left out: Converse refuses both.
 - Images and documents must be inline: a base64 `data:` URL for an image
-  (png, jpeg, gif, webp), a base64 PDF or a text document. An image or
+  (png, jpeg, gif, webp); on `/v1/messages`, a base64 PDF or a text
+  `document` block. An image or
   document named by URL is a `400` before anything is sent — the gateway does
   not fetch URLs on a client's behalf.
 - Prompt-caching markers (`cache_control`) are not carried: Converse's

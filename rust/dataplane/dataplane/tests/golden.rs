@@ -8900,6 +8900,23 @@ async fn golden(postgres: bool) {
                         "messages": [{"role": "system", "content": "be brief"},
                                      {"role": "user", "content": "hello"}]})),
         ),
+        // A guardrail stop is a refusal: OpenAI's `content_filter` on
+        // Chat, `incomplete` on the translated Responses object.
+        case(
+            "chat-bedrock-converse-guardrail",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "converse-model",
+                        "messages": [{"role": "user", "content": "converse-guardrail"}]})),
+        ),
+        case(
+            "responses-translated-bedrock-converse-guardrail",
+            "POST",
+            "/v1/responses",
+            key.clone(),
+            Some(json!({"model": "converse-model", "input": "converse-guardrail"})),
+        ),
         case(
             "chat-bedrock-converse-stream",
             "POST",

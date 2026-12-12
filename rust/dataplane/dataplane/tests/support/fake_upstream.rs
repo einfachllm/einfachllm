@@ -1442,7 +1442,13 @@ async fn bedrock_converse(headers: HeaderMap, Json(parsed): Json<Value>) -> Resp
     if let Some(refused) = converse_refusal(&headers, &parsed) {
         return refused;
     }
-    let (content, stop) = if converse_calls_tool(&parsed) {
+    // A prompt naming this marker is stopped by a Bedrock guardrail.
+    let guarded = parsed
+        .get("messages")
+        .is_some_and(|m| m.to_string().contains("converse-guardrail"));
+    let (content, stop) = if guarded {
+        (json!([{"text": "blocked"}]), "guardrail_intervened")
+    } else if converse_calls_tool(&parsed) {
         (json!([{"toolUse": converse_tool(&parsed)}]), "tool_use")
     } else {
         (json!([{"text": "ok"}]), "end_turn")

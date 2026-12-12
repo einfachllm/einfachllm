@@ -16,10 +16,17 @@ under **Changed** with a migration note.
   Llama, Amazon Nova, Cohere, DeepSeek as well as Claude. `protocol: bedrock`
   (InvokeModel) reaches Claude only. Chat Completions, `/v1/messages` and
   `/v1/responses` reach a Converse target buffered and streamed, with tool
-  calling, inline images and documents, and reasoning blocks; the same static
-  AWS credentials, SigV4 signing and EU-border checks as `protocol: bedrock`
-  apply. An image or document named by URL is refused with a 400 rather than
+  calling, inline images (documents through `/v1/messages`), and reasoning
+  blocks; the same static AWS credentials, SigV4 signing and EU-border checks
+  as `protocol: bedrock` apply. An image or document named by URL is refused with a 400 rather than
   fetched. See `docs/configuration.md#amazon-bedrock-converse-every-model`.
+
+### Changed
+- A refusal stop (`stop_reason: refusal` on Anthropic-family targets, a
+  Bedrock guardrail or content-filter stop on Converse) is now reported as
+  `finish_reason: content_filter` on Chat Completions and as an `incomplete`
+  response with reason `content_filter` on Responses, instead of `stop` /
+  `completed`.
 
 ## [0.4.1] - 2026-12-11
 
