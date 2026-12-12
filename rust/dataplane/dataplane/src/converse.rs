@@ -23,7 +23,9 @@
 //! Signing and framing are InvokeModel's ([`crate::bedrock`]); only the path
 //! and the payloads differ.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+use base64::Engine;
 
 use serde_json::{json, Map, Value};
 
@@ -100,7 +102,6 @@ fn document_block(block: &Map<String, Value>, counter: &mut usize) -> Result<Val
             ("pdf", source.and_then(|s| s.get("data")).cloned())
         }
         Some("text") => {
-            use base64::Engine;
             let text = source
                 .and_then(|s| s.get("data"))
                 .and_then(Value::as_str)
@@ -214,7 +215,20 @@ fn content_blocks(content: Option<&Value>, documents: &mut usize) -> Result<Vec<
     Ok(out)
 }
 
-fn tool_config(tools: &[Value], choice: Option<&Value>) -> Option<Value> {
+/// The `toolConfig` for the declared tools, or `None` when there is none to
+/// send. `history_uses_tools` says whether the conversation already holds
+/// tool blocks, which Converse refuses without a `toolConfig`.
+///
+/// Converse has no `tool_choice: none` and no way to forbid parallel tool
+/// calls. A restriction the client set is never silently dropped: `none` is
+/// honoured by declaring no tools, which is possible only while the
+/// conversation holds no tool blocks; otherwise, like a parallel-call ban,
+/// it is the client's 400.
+fn tool_config(
+    tools: &[Value],
+    choice: Option<&Value>,
+    history_uses_tools: bool,
+) -> Result<Option<Value>, String> {
     // Only client tools (a name and an input schema) have a Converse form;
     // Anthropic's server tools (`web_search_…`, `bash_…`) do not.
     let specs: Vec<Value> = tools
@@ -236,12 +250,33 @@ fn tool_config(tools: &[Value], choice: Option<&Value>) -> Option<Value> {
         })
         .collect();
     if specs.is_empty() {
-        return None;
+        return Ok(None);
+    }
+    let kind = choice.and_then(|c| c.get("type")).and_then(Value::as_str);
+    if kind == Some("none") {
+        if history_uses_tools {
+            return Err(
+                "tool_choice 'none' cannot be enforced on Bedrock Converse once the \
+                        conversation holds tool calls: Converse has no 'none' and needs the \
+                        tools declared"
+                    .to_owned(),
+            );
+        }
+        return Ok(None);
+    }
+    if choice
+        .and_then(|c| c.get("disable_parallel_tool_use"))
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
+        return Err(
+            "parallel tool calls cannot be disabled on Bedrock Converse \
+                    (parallel_tool_calls: false / disable_parallel_tool_use)"
+                .to_owned(),
+        );
     }
     let mut config = json!({"tools": specs});
-    // Converse has no `none`: the tools stay declared (a conversation that
-    // already holds tool blocks needs them) and the model's default applies.
-    let chosen = match choice.and_then(|c| c.get("type")).and_then(Value::as_str) {
+    let chosen = match kind {
         Some("auto") => Some(json!({"auto": {}})),
         Some("any") => Some(json!({"any": {}})),
         Some("tool") => Some(json!({"tool": {
@@ -252,7 +287,7 @@ fn tool_config(tools: &[Value], choice: Option<&Value>) -> Option<Value> {
     if let Some(chosen) = chosen {
         config["toolChoice"] = chosen;
     }
-    Some(config)
+    Ok(Some(config))
 }
 
 /// Convert an Anthropic Messages body into a Converse body. The model id
@@ -296,6 +331,13 @@ pub fn messages_body_to_converse(body: &Value) -> Result<Value, String> {
         }
     }
     let mut out = Map::new();
+    let history_uses_tools = messages.iter().any(|m| {
+        m["content"].as_array().is_some_and(|blocks| {
+            blocks
+                .iter()
+                .any(|b| b.get("toolUse").is_some() || b.get("toolResult").is_some())
+        })
+    });
     out.insert("messages".into(), Value::Array(messages));
     let system: Vec<Value> = match obj.get("system") {
         Some(Value::String(text)) if !text.trim().is_empty() => vec![json!({"text": text})],
@@ -335,7 +377,8 @@ pub fn messages_body_to_converse(body: &Value) -> Result<Value, String> {
             .map(Vec::as_slice)
             .unwrap_or(&[]),
         obj.get("tool_choice"),
-    ) {
+        history_uses_tools,
+    )? {
         out.insert("toolConfig".into(), config);
     }
     // Model-specific fields Converse has no slot for ride in
@@ -466,6 +509,10 @@ pub struct StreamDecoder {
     model: String,
     started: bool,
     open: BTreeSet<(i64, Block)>,
+    /// Redacted reasoning by block index: Messages carries it whole in the
+    /// `content_block_start` of a `redacted_thinking` block, so the bytes
+    /// are gathered until the block closes.
+    redacted: BTreeMap<i64, Vec<u8>>,
     stop_reason: Option<String>,
     finished: bool,
 }
@@ -478,6 +525,7 @@ impl StreamDecoder {
             model: model.to_owned(),
             started: false,
             open: BTreeSet::new(),
+            redacted: BTreeMap::new(),
             stop_reason: None,
             finished: false,
         }
@@ -525,6 +573,20 @@ impl StreamDecoder {
     }
 
     fn close_block(&mut self, index: i64, out: &mut Vec<(&'static str, Value)>) {
+        if let Some(bytes) = self.redacted.remove(&index) {
+            out.push((
+                "content_block_start",
+                json!({"type": "content_block_start", "index": index, "content_block": {
+                    "type": "redacted_thinking",
+                    "data": base64::engine::general_purpose::STANDARD.encode(bytes),
+                }}),
+            ));
+            out.push((
+                "content_block_stop",
+                json!({"type": "content_block_stop", "index": index}),
+            ));
+            return;
+        }
         let before = self.open.len();
         self.open.retain(|(i, _)| *i != index);
         if self.open.len() != before {
@@ -592,6 +654,17 @@ impl StreamDecoder {
                         json!({"type": "content_block_delta", "index": index,
                                "delta": {"type": "input_json_delta", "partial_json": input}}),
                     ));
+                } else if let Some(redacted) = delta
+                    .and_then(|d| d.get("reasoningContent"))
+                    .and_then(|r| r.get("redactedContent"))
+                    .and_then(Value::as_str)
+                {
+                    // The blob arrives base64-encoded in the JSON payload;
+                    // chunks are decoded and joined, so a block split over
+                    // several deltas is re-encoded whole.
+                    if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(redacted) {
+                        self.redacted.entry(index).or_default().extend(bytes);
+                    }
                 } else if let Some(reasoning) = delta.and_then(|d| d.get("reasoningContent")) {
                     self.open_block(index, Block::Thinking, &mut out);
                     if let Some(text) = reasoning.get("text").and_then(Value::as_str) {
@@ -612,7 +685,12 @@ impl StreamDecoder {
             }
             "contentBlockStop" => self.close_block(index, &mut out),
             "messageStop" => {
-                let open: Vec<i64> = self.open.iter().map(|(i, _)| *i).collect();
+                let open: BTreeSet<i64> = self
+                    .open
+                    .iter()
+                    .map(|(i, _)| *i)
+                    .chain(self.redacted.keys().copied())
+                    .collect();
                 for index in open {
                     self.close_block(index, &mut out);
                 }
@@ -732,6 +810,32 @@ mod tests {
         ] {
             let out = converse(json!({"messages": [], "tools": tools, "tool_choice": choice}));
             assert_eq!(out["toolConfig"].get("toolChoice"), expected.as_ref());
+        }
+        // `none` is honoured by declaring no tools — impossible once the
+        // conversation holds tool blocks, which Converse refuses without a
+        // toolConfig; a parallel-call ban has no Converse form at all.
+        // Neither restriction is dropped silently.
+        let none = json!({"type": "none"});
+        let out = converse(json!({"messages": [{"role": "user", "content": "hi"}],
+                                  "tools": tools, "tool_choice": none}));
+        assert!(out.get("toolConfig").is_none());
+        let with_history = json!({"tools": tools, "tool_choice": none, "messages": [
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": [{"type": "tool_use", "id": "t", "name": "get_weather", "input": {}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "x"}]},
+        ]});
+        assert!(messages_body_to_converse(&with_history)
+            .unwrap_err()
+            .contains("tool_choice 'none'"));
+        for choice in [
+            json!({"type": "auto", "disable_parallel_tool_use": true}),
+            json!({"type": "any", "disable_parallel_tool_use": true}),
+        ] {
+            assert!(messages_body_to_converse(
+                &json!({"messages": [], "tools": tools, "tool_choice": choice})
+            )
+            .unwrap_err()
+            .contains("parallel tool calls"));
         }
         // Only server tools: nothing Converse can declare.
         let out = converse(json!({"messages": [],
@@ -1038,6 +1142,34 @@ mod tests {
             events[3]["delta"],
             json!({"type": "signature_delta", "signature": "sig"})
         );
+
+        // Redacted reasoning, split over two deltas, closes as one
+        // `redacted_thinking` block carrying the whole blob.
+        let mut decoder = StreamDecoder::new("m");
+        let mut translator = anthropic::StreamTranslator::native("m");
+        let raw = [
+            frame("messageStart", json!({"role": "assistant"})),
+            frame(
+                "contentBlockDelta",
+                json!({"contentBlockIndex": 0,
+                "delta": {"reasoningContent": {"redactedContent": "AAEC"}}}),
+            ),
+            frame(
+                "contentBlockDelta",
+                json!({"contentBlockIndex": 0,
+                "delta": {"reasoningContent": {"redactedContent": "Aw=="}}}),
+            ),
+            frame("contentBlockStop", json!({"contentBlockIndex": 0})),
+        ]
+        .concat();
+        let redacted = sse_data(&decoder.feed(&raw, &mut translator).unwrap());
+        assert_eq!(
+            redacted[1],
+            json!({"type": "content_block_start", "index": 0,
+                   "content_block": {"type": "redacted_thinking", "data": "AAECAw=="}})
+        );
+        assert_eq!(redacted[2]["type"], "content_block_stop");
+        assert_eq!(redacted.len(), 3);
 
         let mut headers = string_header(":message-type", "exception");
         headers.extend(string_header(":exception-type", "throttlingException"));

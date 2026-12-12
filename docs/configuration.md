@@ -157,10 +157,13 @@ target, buffered and streamed, with tool calling, images and documents
   protocols. Extended `thinking` and `top_k` ride in
   `additionalModelRequestFields`, so they reach the models that read them
   (Claude) and are refused by the ones that do not.
-- Tools become `toolConfig`. Converse has no `tool_choice: none`; the tools
-  stay declared (a conversation holding tool calls needs them) and the
-  model's default applies. Anthropic server tools (`web_search_…`) have no
-  Converse form and are not sent.
+- Tools become `toolConfig`; Anthropic server tools (`web_search_…`) have no
+  Converse form and are not sent. Converse has no `tool_choice: none` and no
+  way to forbid parallel tool calls, and a restriction the client set is
+  never dropped silently: `none` is honoured by declaring no tools, which is
+  possible only while the conversation holds no tool calls (Converse refuses
+  tool blocks without a `toolConfig`) — otherwise it is a `400`, as is
+  `parallel_tool_calls: false` (`disable_parallel_tool_use` on Messages).
 - Consecutive turns of one role (several tool results in a row) are merged
   into one, and blank text blocks are left out: Converse refuses both.
 - Images and documents must be inline: a base64 `data:` URL for an image

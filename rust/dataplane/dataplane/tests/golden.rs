@@ -8950,6 +8950,46 @@ async fn golden(postgres: bool) {
                         "tools": [{"type": "function", "function": {"name": "get_weather",
                                    "parameters": {"type": "object"}}}]})),
         ),
+        // Converse has no `tool_choice: none` and cannot forbid parallel
+        // calls: `none` is honoured by declaring no tools (the fake would
+        // call one if any were declared), and where it cannot be — the
+        // conversation already holds tool calls — it is the client's 400,
+        // as is `parallel_tool_calls: false`. Neither is dropped silently.
+        case(
+            "chat-bedrock-converse-tool-choice-none",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "converse-model", "tool_choice": "none",
+                        "messages": [{"role": "user", "content": "weather in Berlin?"}],
+                        "tools": [{"type": "function", "function": {"name": "get_weather",
+                                   "parameters": {"type": "object"}}}]})),
+        ),
+        case(
+            "chat-bedrock-converse-tool-choice-none-refused",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "converse-model", "tool_choice": "none",
+                        "messages": [
+                            {"role": "user", "content": "weather in Berlin?"},
+                            {"role": "assistant", "content": null, "tool_calls": [
+                                {"id": "c1", "type": "function",
+                                 "function": {"name": "get_weather", "arguments": "{}"}}]},
+                            {"role": "tool", "tool_call_id": "c1", "content": "sunny"}],
+                        "tools": [{"type": "function", "function": {"name": "get_weather",
+                                   "parameters": {"type": "object"}}}]})),
+        ),
+        case(
+            "chat-bedrock-converse-parallel-tool-calls-refused",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "converse-model", "parallel_tool_calls": false,
+                        "messages": [{"role": "user", "content": "weather in Berlin?"}],
+                        "tools": [{"type": "function", "function": {"name": "get_weather",
+                                   "parameters": {"type": "object"}}}]})),
+        ),
         // An image by URL has no Converse form: the client's 400, before
         // anything is sent upstream.
         case(
