@@ -90,6 +90,9 @@ pub struct LogoutArgs {
     /// gateway base URL (e.g. https://gateway.example.com)
     #[arg(long, env = "EINFACHLLM_URL", default_value = "http://127.0.0.1:8000")]
     pub url: String,
+    /// forget the stored credential even if the gateway did not confirm its revocation
+    #[arg(long)]
+    pub force: bool,
 }
 
 #[derive(Args)]

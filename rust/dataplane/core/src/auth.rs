@@ -117,6 +117,10 @@ pub struct Principal {
     /// be folded into this principal's own fields asks each of them too
     /// (`docs/agent-chains.md`, C4).
     pub chain_ancestors: Vec<Arc<Principal>>,
+    /// Set when the bearer is a first-class OAuth token (`oauth_tokens`):
+    /// the scopes and resource it was granted. Admission checks them against
+    /// the surface the token is presented to (`crate::oauth::Surface`).
+    pub oauth: Option<crate::oauth::OAuthGrant>,
 }
 
 /// The human a delegated call is made for, resolved from a verified token,
@@ -200,6 +204,9 @@ pub enum AuthError {
     /// The key authenticated, its chain handle did not resolve
     /// (`crate::chain`). Carries the key id for the audit row.
     Chain(crate::chain::ChainError, String),
+    /// An OAuth token whose granted scope or resource does not cover the
+    /// surface it was presented to. Carries the token id for the audit row.
+    OAuthScope(String),
 }
 
 const SQLITE_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.revoked, \
@@ -240,6 +247,7 @@ const SQLITE_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.r
 
 const SQLITE_OAUTH_QUERY: &str = "SELECT ot.id, ot.access_token_hash AS hashed_key, \
      ot.team_id, ot.user_id, ot.revoked, \
+     ot.scope AS oauth_scope, ot.resource AS oauth_resource, \
      u.disabled AS disabled, \
      COALESCE(julianday(ot.expires_at) < julianday('now'), 1) AS expired, \
      CAST((julianday(ot.expires_at) - julianday('now')) * 86400.0 AS REAL) AS expires_in, \
@@ -276,6 +284,7 @@ const SQLITE_OAUTH_QUERY: &str = "SELECT ot.id, ot.access_token_hash AS hashed_k
 
 const PG_OAUTH_QUERY: &str = "SELECT ot.id, ot.access_token_hash AS hashed_key, \
      ot.team_id, ot.user_id, ot.revoked, \
+     ot.scope AS oauth_scope, ot.resource AS oauth_resource, \
      u.disabled AS disabled, \
      (ot.expires_at < now()) AS expired, \
      EXTRACT(EPOCH FROM (ot.expires_at - now()))::float8 AS expires_in, \
@@ -349,6 +358,24 @@ const PG_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.revok
 /// A validated row: the principal plus seconds until the key expires
 /// (`None` = never), which caps how long it may be cached.
 fn principal_from_row(row: &impl RowLike) -> Result<(Arc<Principal>, Option<f64>), AuthError> {
+    principal_from_row_with(row, None)
+}
+
+/// An `oauth_tokens` row: the same principal, carrying its grant.
+fn principal_from_oauth_row(
+    row: &impl RowLike,
+) -> Result<(Arc<Principal>, Option<f64>), AuthError> {
+    let grant = crate::oauth::OAuthGrant::from_columns(
+        &row.opt_string("oauth_scope").unwrap_or_default(),
+        row.opt_string("oauth_resource"),
+    );
+    principal_from_row_with(row, Some(grant))
+}
+
+fn principal_from_row_with(
+    row: &impl RowLike,
+    oauth: Option<crate::oauth::OAuthGrant>,
+) -> Result<(Arc<Principal>, Option<f64>), AuthError> {
     if row.bool_("revoked") {
         return Err(AuthError::Invalid);
     }
@@ -418,6 +445,7 @@ fn principal_from_row(row: &impl RowLike) -> Result<(Arc<Principal>, Option<f64>
         chain: None,
         chain_only: row.bool_("chain_only"),
         chain_ancestors: Vec::new(),
+        oauth,
     });
     Ok((principal, row.opt_f64("expires_in")))
 }
@@ -590,13 +618,13 @@ async fn lookup(db: &Db, hashed: &str) -> Result<(Arc<Principal>, Option<f64>), 
             .fetch_optional(pool)
             .await
             .map_err(|_| AuthError::Backend)?
-            .map_or(Err(AuthError::Invalid), |r| principal_from_row(&r)),
+            .map_or(Err(AuthError::Invalid), |r| principal_from_oauth_row(&r)),
         Db::Postgres(pool) => sqlx::query(PG_OAUTH_QUERY)
             .bind(hashed)
             .fetch_optional(pool)
             .await
             .map_err(|_| AuthError::Backend)?
-            .map_or(Err(AuthError::Invalid), |r| principal_from_row(&r)),
+            .map_or(Err(AuthError::Invalid), |r| principal_from_oauth_row(&r)),
     }
 }
 
@@ -1092,6 +1120,7 @@ pub mod testutil {
             chain: None,
             chain_only: false,
             chain_ancestors: Vec::new(),
+            oauth: None,
         }
     }
 }

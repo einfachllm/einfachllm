@@ -188,8 +188,32 @@ async fn device_flow_and_mcp_oauth_pkce_end_to_end() {
         "unexpected WWW-Authenticate: {www}"
     );
 
-    // Sign Alice in to obtain a session cookie.
+    // Sign Alice in to obtain a session cookie. A browser sends it only to
+    // paths under its `Path` attribute, so the consent pages must live there.
     let alice_cookie = gateway::sign_in(&client, &gw.base, MASTER_KEY, "alice", PASSWORD).await;
+    let login = client
+        .post(format!("{}/admin/login", gw.base))
+        .json(&json!({"username": "alice", "password": PASSWORD}))
+        .send()
+        .await
+        .unwrap();
+    let set_cookie = login
+        .headers()
+        .get(reqwest::header::SET_COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .expect("session Set-Cookie")
+        .to_owned();
+    let cookie_path = set_cookie
+        .split(';')
+        .map(str::trim)
+        .find_map(|attr| attr.strip_prefix("Path="))
+        .expect("cookie Path");
+    for consent in ["/admin/oauth/device", "/admin/oauth/authorize"] {
+        assert!(
+            consent.starts_with(cookie_path),
+            "the session cookie (Path={cookie_path}) must reach {consent}"
+        );
+    }
 
     // 3. RFC 8628 Device Flow (Claude Code /login & einfachllm login)
     let dev_init: Value = client
@@ -208,6 +232,46 @@ async fn device_flow_and_mcp_oauth_pkce_end_to_end() {
         format!("{ISSUER}/oauth/device")
     );
 
+    // The advertised verification URI hands over to the consent page under
+    // the cookie's path, keeping the query.
+    let handover = client
+        .get(format!("{}/oauth/device?user_code={user_code}", gw.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(handover.status(), 200);
+    let handover_html = handover.text().await.unwrap();
+    assert!(
+        handover_html.contains(&format!("url=/admin/oauth/device?user_code={user_code}")),
+        "{handover_html}"
+    );
+    let consent_page = client
+        .get(format!(
+            "{}/admin/oauth/device?user_code={user_code}",
+            gw.base
+        ))
+        .header(reqwest::header::COOKIE, &alice_cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(consent_page.status(), 200);
+    assert!(consent_page
+        .text()
+        .await
+        .unwrap()
+        .contains("action=\"/admin/oauth/device\""));
+
+    // An unsupported scope is refused at initiation.
+    let bad_scope = client
+        .post(format!("{}/oauth/device/authorize", gw.base))
+        .form(&[("client_id", "claude-code"), ("scope", "admin")])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_scope.status(), 400);
+    let bad_scope_body: Value = bad_scope.json().await.unwrap();
+    assert_eq!(bad_scope_body["error"], "invalid_scope");
+
     // Polling before approval -> authorization_pending
     let pending = client
         .post(format!("{}/oauth/token", gw.base))
@@ -225,7 +289,7 @@ async fn device_flow_and_mcp_oauth_pkce_end_to_end() {
 
     // Alice tries to approve for a team she is NOT in -> 403
     let wrong_team = client
-        .post(format!("{}/oauth/device", gw.base))
+        .post(format!("{}/admin/oauth/device", gw.base))
         .header(reqwest::header::COOKIE, &alice_cookie)
         .header("X-Requested-With", "einfachllm")
         .form(&[
@@ -240,7 +304,7 @@ async fn device_flow_and_mcp_oauth_pkce_end_to_end() {
 
     // Missing CSRF token & X-Requested-With -> 403
     let no_csrf = client
-        .post(format!("{}/oauth/device", gw.base))
+        .post(format!("{}/admin/oauth/device", gw.base))
         .header(reqwest::header::COOKIE, &alice_cookie)
         .form(&[
             ("user_code", user_code),
@@ -254,7 +318,7 @@ async fn device_flow_and_mcp_oauth_pkce_end_to_end() {
 
     // Alice approves for her own team `eng` -> 200
     let approved = client
-        .post(format!("{}/oauth/device", gw.base))
+        .post(format!("{}/admin/oauth/device", gw.base))
         .header(reqwest::header::COOKIE, &alice_cookie)
         .header("X-Requested-With", "einfachllm")
         .form(&[
@@ -416,8 +480,70 @@ async fn device_flow_and_mcp_oauth_pkce_end_to_end() {
     let verifier = "einfachllm_pkce_verifier_0123456789_abcdefghijklmnopqrstuvwxyz";
     let challenge = einfachllm_core::oidc::pkce_challenge(verifier);
 
+    // The consent page allows its form to be redirected to the callback
+    // (Chromium applies form-action to the post's redirect).
+    let consent = client
+        .get(format!("{}/admin/oauth/authorize", gw.base))
+        .query(&[
+            ("response_type", "code"),
+            ("client_id", client_id),
+            ("redirect_uri", "http://127.0.0.1:43210/callback"),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
+            ("scope", "mcp"),
+            ("state", "xyz-state"),
+        ])
+        .header(reqwest::header::COOKIE, &alice_cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(consent.status(), 200);
+    let csp = consent
+        .headers()
+        .get(reqwest::header::CONTENT_SECURITY_POLICY)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    assert!(
+        csp.contains("form-action 'self' http://127.0.0.1:43210"),
+        "{csp}"
+    );
+
+    // Once client and callback are verified, request errors go to the
+    // callback with the client's state.
+    let no_pkce = client
+        .get(format!("{}/admin/oauth/authorize", gw.base))
+        .query(&[
+            ("response_type", "code"),
+            ("client_id", client_id),
+            ("redirect_uri", "http://127.0.0.1:43210/callback"),
+            ("state", "s1"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(no_pkce.status(), 302);
+    let no_pkce_loc = url::Url::parse(
+        no_pkce
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        no_pkce_loc.origin().ascii_serialization(),
+        "http://127.0.0.1:43210"
+    );
+    let pairs: std::collections::HashMap<_, _> = no_pkce_loc.query_pairs().into_owned().collect();
+    assert_eq!(
+        pairs.get("error").map(String::as_str),
+        Some("invalid_request")
+    );
+    assert_eq!(pairs.get("state").map(String::as_str), Some("s1"));
+
     let authz = client
-        .post(format!("{}/oauth/authorize", gw.base))
+        .post(format!("{}/admin/oauth/authorize", gw.base))
         .header(reqwest::header::COOKIE, &alice_cookie)
         .header("X-Requested-With", "einfachllm")
         .form(&[
@@ -427,6 +553,7 @@ async fn device_flow_and_mcp_oauth_pkce_end_to_end() {
             ("code_challenge_method", "S256"),
             ("scope", "mcp"),
             ("state", "xyz-state"),
+            ("resource", "https://gateway.oauth-test.example/mcp/"),
             ("team_id", "eng"),
             ("decision", "approve"),
         ])
@@ -486,14 +613,39 @@ async fn device_flow_and_mcp_oauth_pkce_end_to_end() {
     assert_eq!(pkce_ok.status(), 200);
     let pkce_tok: Value = pkce_ok.json().await.unwrap();
     let mcp_access = pkce_tok["access_token"].as_str().expect("mcp access_token");
+    assert!(
+        pkce_tok["refresh_token"].as_str().is_some(),
+        "the client registered the refresh_token grant by default"
+    );
 
-    let check = client
+    // An MCP-only token bound to the MCP resource reaches /mcp and nothing
+    // else: the LLM surface answers 403 insufficient_scope.
+    let llm_refused = client
         .get(format!("{}/v1/models", gw.base))
         .bearer_auth(mcp_access)
         .send()
         .await
         .unwrap();
-    assert_eq!(check.status(), 200);
+    assert_eq!(llm_refused.status(), 403);
+    let llm_refused_body: Value = llm_refused.json().await.unwrap();
+    assert_eq!(llm_refused_body["error"]["type"], "insufficient_scope");
+    let mcp_allowed = client
+        .post(format!("{}/mcp", gw.base))
+        .bearer_auth(mcp_access)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1"}
+            }
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(mcp_allowed.status(), 200);
 
     // Self-revocation (RFC 7009)
     let self_rev = client
@@ -505,8 +657,9 @@ async fn device_flow_and_mcp_oauth_pkce_end_to_end() {
     assert_eq!(self_rev.status(), 200);
 
     let after_self_rev = client
-        .get(format!("{}/v1/models", gw.base))
+        .post(format!("{}/mcp", gw.base))
         .bearer_auth(mcp_access)
+        .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"}))
         .send()
         .await
         .unwrap();

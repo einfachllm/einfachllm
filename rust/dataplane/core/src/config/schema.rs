@@ -4944,6 +4944,12 @@ fn validate_oauth(input: &Value) -> Result<OAuthConfig, VErrs> {
                 input.clone(),
             ));
         }
+        if url::Url::parse(url).is_ok() && !crate::oauth::is_secure_or_loopback(url) {
+            errs.push(VErr::value_error(
+                "oauth.issuer must use https (http only for a loopback host)",
+                input.clone(),
+            ));
+        }
     }
     if !errs.is_empty() {
         return Err(errs);

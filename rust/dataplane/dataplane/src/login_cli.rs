@@ -7,10 +7,20 @@
 //! `einfachllm token --url <URL>` prints a fresh access token to stdout
 //! (auto-refreshing when near expiry) — drop-in compatible with Claude Code's
 //! `apiKeyHelper` setting and shell scripts.
+//!
+//! Credentials travel only over `https` (plain `http` is accepted for a
+//! loopback gateway, for local development), and the credential-bearing
+//! requests never follow redirects. The file is replaced atomically, created
+//! owner-only, and every read-modify-write of it holds an exclusive lock
+//! file, so concurrent `token` runs cannot write back a rotated-out refresh
+//! token.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::time::Duration;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use einfachllm_core::oauth::is_secure_or_loopback;
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -65,43 +75,166 @@ fn load_auth_file() -> Result<AuthFile, String> {
     serde_json::from_str(&raw).map_err(|e| format!("invalid {}: {e}", path.display()))
 }
 
-fn save_auth_file(file: &AuthFile) -> Result<(), String> {
-    let path = auth_file_path()?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("failed to create {}: {e}", parent.display()))?;
-    }
-    let body = serde_json::to_string_pretty(file).map_err(|e| e.to_string())?;
-    std::fs::write(&path, body).map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+/// The credential directory, created owner-only (`0700` on Unix).
+fn ensure_private_dir(dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("failed to create {}: {e}", dir.display()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("failed to restrict {}: {e}", dir.display()))?;
     }
     Ok(())
+}
+
+/// Replace the credential file atomically: the whole body goes to a fresh
+/// owner-only temporary file in the same directory, which is renamed over the
+/// live file only after the write succeeded. A failed write leaves the old
+/// file (and every other gateway's credential in it) intact.
+fn save_auth_file(file: &AuthFile) -> Result<(), String> {
+    let path = auth_file_path()?;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    ensure_private_dir(parent)?;
+    let body = serde_json::to_string_pretty(file).map_err(|e| e.to_string())?;
+    let tmp = parent.join(format!(
+        ".{}.{}.tmp",
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("auth.json"),
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&tmp);
+    let write = || -> std::io::Result<()> {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut out = options.open(&tmp)?;
+        out.write_all(body.as_bytes())?;
+        out.sync_all()?;
+        std::fs::rename(&tmp, &path)
+    };
+    write().map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("failed to write {}: {e}", path.display())
+    })
+}
+
+/// An exclusive lock on the credential file for one read-modify-write: a
+/// sibling `.lock` file created with `create_new`, removed on drop. A lock
+/// older than [`STALE_LOCK`] is left by a crashed run and is taken over.
+struct AuthLock(PathBuf);
+
+const LOCK_WAIT: Duration = Duration::from_secs(30);
+const STALE_LOCK: Duration = Duration::from_secs(120);
+
+impl AuthLock {
+    fn acquire() -> Result<AuthLock, String> {
+        let path = auth_file_path()?;
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        ensure_private_dir(parent)?;
+        let mut lock = path.clone().into_os_string();
+        lock.push(".lock");
+        let lock = PathBuf::from(lock);
+        let started = Instant::now();
+        loop {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&lock)
+            {
+                Ok(_) => return Ok(AuthLock(lock)),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let stale = std::fs::metadata(&lock)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .is_some_and(|age| age > STALE_LOCK);
+                    if stale {
+                        let _ = std::fs::remove_file(&lock);
+                        continue;
+                    }
+                    if started.elapsed() > LOCK_WAIT {
+                        return Err(format!(
+                            "timed out waiting for {} (another einfachllm login/token/logout is running)",
+                            lock.display()
+                        ));
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(err) => return Err(format!("failed to lock {}: {err}", lock.display())),
+            }
+        }
+    }
+}
+
+impl Drop for AuthLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 fn normalize_url(raw: &str) -> String {
     raw.trim_end_matches('/').to_owned()
 }
 
+/// Refuse to send OAuth credentials to `url` unless it is `https` (or
+/// `http` on loopback).
+fn require_secure(what: &str, url: &str) -> Result<(), String> {
+    if is_secure_or_loopback(url) {
+        Ok(())
+    } else {
+        Err(format!(
+            "refusing to use {what} {url}: OAuth credentials require https (http only for localhost)"
+        ))
+    }
+}
+
+/// A blocking client for the credential-bearing requests: no redirects, so
+/// a form carrying a device code or refresh token is never re-sent elsewhere.
+fn http_client(timeout: Duration) -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        .timeout(timeout)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+/// Open the verification page in the default browser. The URL comes from
+/// the gateway, so it must be `http(s)` and is handed to a launcher as one
+/// argument, never through a shell (`cmd /C start` would run what follows a
+/// `&`).
 fn open_browser(url: &str) {
+    let Ok(parsed) = url::Url::parse(url) else {
+        return;
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return;
+    }
+    let url = parsed.as_str();
     #[cfg(target_os = "macos")]
     let _ = std::process::Command::new("open").arg(url).spawn();
     #[cfg(target_os = "linux")]
     let _ = std::process::Command::new("xdg-open").arg(url).spawn();
     #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("cmd")
-        .args(["/C", "start", "", url])
+    let _ = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", url])
         .spawn();
 }
 
 pub fn run_login(args: &LoginArgs) -> Result<(), String> {
     let base = normalize_url(&args.url);
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|e| e.to_string())?;
+    require_secure("gateway URL", &base)?;
+    let client = http_client(Duration::from_secs(30))?;
 
     // Discover OAuth endpoints (RFC 8414), falling back to standard paths.
     let meta: Option<Value> = client
@@ -129,6 +262,11 @@ pub fn run_login(args: &LoginArgs) -> Result<(), String> {
         .and_then(|m| m.get("revocation_endpoint").and_then(Value::as_str))
         .map(str::to_owned)
         .or_else(|| Some(format!("{base}/oauth/revoke")));
+    require_secure("device authorization endpoint", &device_endpoint)?;
+    require_secure("token endpoint", &token_endpoint)?;
+    if let Some(revoke) = revocation_endpoint.as_deref() {
+        require_secure("revocation endpoint", revoke)?;
+    }
 
     let init_resp = client
         .post(&device_endpoint)
@@ -202,6 +340,7 @@ pub fn run_login(args: &LoginArgs) -> Result<(), String> {
                 .get("expires_in")
                 .and_then(Value::as_i64)
                 .unwrap_or(3600);
+            let _lock = AuthLock::acquire()?;
             let mut file = load_auth_file()?;
             file.gateways.insert(
                 base.clone(),
@@ -242,6 +381,9 @@ pub fn run_login(args: &LoginArgs) -> Result<(), String> {
 
 pub fn run_token(args: &TokenArgs) -> Result<(), String> {
     let base = normalize_url(&args.url);
+    // Held from the read to the write: a concurrent run waits and then reads
+    // the token this one rotated in, instead of overwriting it.
+    let _lock = AuthLock::acquire()?;
     let mut file = load_auth_file()?;
     let Some(entry) = file.gateways.get(&base).cloned() else {
         return Err(format!(
@@ -257,10 +399,8 @@ pub fn run_token(args: &TokenArgs) -> Result<(), String> {
             "token for {base} expired; run `einfachllm login --url {base}`"
         ));
     }
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|e| e.to_string())?;
+    require_secure("token endpoint", &entry.token_endpoint)?;
+    let client = http_client(Duration::from_secs(30))?;
     let resp = client
         .post(&entry.token_endpoint)
         .form(&[
@@ -306,25 +446,53 @@ pub fn run_token(args: &TokenArgs) -> Result<(), String> {
     Ok(())
 }
 
+/// Revoke the stored grant at the gateway, then forget it. The server
+/// retires the whole grant chain the presented token belongs to, so a
+/// refresh that rotated it meanwhile is covered too. If the revocation is not
+/// confirmed (unreachable, or not a 200) the credential is kept so the
+/// command can be retried; `--force` forgets it locally anyway.
 pub fn run_logout(args: &LogoutArgs) -> Result<(), String> {
     let base = normalize_url(&args.url);
+    let _lock = AuthLock::acquire()?;
     let mut file = load_auth_file()?;
-    let Some(entry) = file.gateways.remove(&base) else {
+    let Some(entry) = file.gateways.get(&base).cloned() else {
         eprintln!("Not signed in to {base}.");
         return Ok(());
     };
-    if let Some(revoke_url) = entry.revocation_endpoint {
-        let client = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(15))
-            .build()
-            .ok();
-        if let Some(c) = client {
-            let _ = c
-                .post(&revoke_url)
-                .form(&[("token", entry.refresh_token.as_str())])
-                .send();
+    let token = if entry.refresh_token.is_empty() {
+        entry.access_token.as_str()
+    } else {
+        entry.refresh_token.as_str()
+    };
+    let revoked = match entry.revocation_endpoint.as_deref() {
+        None => Err("the gateway advertised no revocation endpoint".to_owned()),
+        Some(revoke_url) => require_secure("revocation endpoint", revoke_url)
+            .and_then(|()| http_client(Duration::from_secs(15)))
+            .and_then(|client| {
+                client
+                    .post(revoke_url)
+                    .form(&[("token", token)])
+                    .send()
+                    .map_err(|e| format!("revocation request failed: {e}"))
+            })
+            .and_then(|resp| {
+                if resp.status().is_success() {
+                    Ok(())
+                } else {
+                    Err(format!("revocation was refused ({})", resp.status()))
+                }
+            }),
+    };
+    if let Err(reason) = revoked {
+        if !args.force {
+            return Err(format!(
+                "{reason}; the credential for {base} is kept — retry `einfachllm logout --url {base}`, \
+                 or pass --force to forget it locally (it stays valid at the gateway until it expires)"
+            ));
         }
+        eprintln!("Warning: {reason}; forgetting the credential locally only.");
     }
+    file.gateways.remove(&base);
     save_auth_file(&file)?;
     eprintln!("Signed out of {base}.");
     Ok(())

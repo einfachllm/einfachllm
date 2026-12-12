@@ -7641,6 +7641,110 @@ async fn observe_medium_risk_audit(
         .await,
     );
 
+    // --- OAuth 2.1 / device flow (access.oauth enabled in the golden config) ---
+    for c in [
+        case(
+            "oauth-protected-resource-metadata",
+            "GET",
+            "/.well-known/oauth-protected-resource",
+            Auth::None,
+            None,
+        ),
+        case(
+            "oauth-authorization-server-metadata",
+            "GET",
+            "/.well-known/oauth-authorization-server",
+            Auth::None,
+            None,
+        ),
+        case(
+            "oauth-register-device-grant-refused",
+            "POST",
+            "/oauth/register",
+            Auth::None,
+            Some(json!({
+                "client_name": "golden",
+                "redirect_uris": ["http://127.0.0.1:9/cb"],
+                "grant_types": ["urn:ietf:params:oauth:grant-type:device_code"],
+            })),
+        ),
+        case(
+            "oauth-device-authorize-unknown-scope",
+            "POST",
+            "/oauth/device/authorize",
+            Auth::None,
+            Some(json!({"client_id": "golden-cli", "scope": "admin"})),
+        ),
+        case(
+            "oauth-token-unsupported-grant",
+            "POST",
+            "/oauth/token",
+            Auth::None,
+            Some(json!({"grant_type": "password"})),
+        ),
+        case(
+            "oauth-revoke-unknown-token",
+            "POST",
+            "/oauth/revoke",
+            Auth::None,
+            Some(json!({"token": "eoa_unknown"})),
+        ),
+        case(
+            "oauth-authorize-handover",
+            "GET",
+            "/oauth/authorize?client_id=oac_golden&state=s1",
+            Auth::None,
+            None,
+        ),
+        case(
+            "oauth-mcp-unauthenticated-challenge",
+            "POST",
+            "/mcp",
+            Auth::None,
+            Some(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"})),
+        ),
+    ] {
+        observed.insert(
+            c.name.into(),
+            observe(client, base, upstream, config_dir, &c).await,
+        );
+    }
+    // Seeded OAuth tokens: an `mcp`-only one is refused on the LLM surface
+    // (403 insufficient_scope), an `llm` one is admitted there.
+    pool.exec(
+        "INSERT INTO users (id, org_id, type, role) VALUES ('oauth-golden', 'golden', 'human', 'member')",
+        &[],
+    )
+    .await;
+    pool.exec(
+        "INSERT INTO team_membership (user_id, team_id, role) VALUES ('oauth-golden', 'golden-team', NULL)",
+        &[],
+    )
+    .await;
+    for (id, token, scope) in [
+        ("oat_golden_mcp", "eoa_golden_mcp_only", "mcp"),
+        ("oat_golden_llm", "eoa_golden_llm", "llm"),
+    ] {
+        pool.exec(
+            "INSERT INTO oauth_tokens (id, grant_id, access_token_hash, refresh_token_hash, client_id, \
+             user_id, team_id, scope, resource, expires_at, refresh_expires_at, revoked, created_at) \
+             VALUES (?, ?, ?, NULL, 'golden-cli', 'oauth-golden', 'golden-team', ?, NULL, \
+             '2099-01-01T00:00:00Z', '2099-01-01T00:00:00Z', false, '2026-01-01T00:00:00Z')",
+            &[id, id, &einfachllm_core::keys::hash_api_key(token), scope],
+        )
+        .await;
+    }
+    for (name, token) in [
+        ("oauth-mcp-token-on-llm-surface", "eoa_golden_mcp_only"),
+        ("oauth-llm-token-on-llm-surface", "eoa_golden_llm"),
+    ] {
+        let c = case(name, "GET", "/v1/models", Auth::Bearer(token.into()), None);
+        observed.insert(
+            c.name.into(),
+            observe(client, base, upstream, config_dir, &c).await,
+        );
+    }
+
     // --- M-5: session revocation on password reset, own password change, and TOTP disable ---
     let pre_admin_reset = einfachllm_core::session::issue_session(MASTER_KEY, "u:m5-user", None);
     let resp = client

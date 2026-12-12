@@ -6,10 +6,15 @@
 //! - The public issuer URL is derived strictly from `access.oauth.issuer` or
 //!   the origin of `access.sso.redirect_url`, never from client-controlled
 //!   `Host` or `X-Forwarded-*` headers.
-//! - Browser consent (`GET/POST /oauth/device`, `GET/POST /oauth/authorize`)
-//!   authenticates the human user via the gateway's signed session cookie (or
-//!   redirects through `/admin/sso/login?next=...`) and verifies that the
+//! - Browser consent is served at `/admin/oauth/device` and
+//!   `/admin/oauth/authorize`, inside the admin session cookie's `Path=/admin`;
+//!   the advertised `/oauth/device` and `/oauth/authorize` hand the browser
+//!   over to them. Consent authenticates the human user via that session (or
+//!   sends them through `/admin/sso/login?next=...`) and verifies that the
 //!   selected `team_id` is an actual membership of that user.
+//! - Every issued token carries a validated scope (`llm`, `mcp`, `a2a`) and,
+//!   optionally, an RFC 8707 resource on this gateway; admission enforces both
+//!   (`AppState::authenticate`).
 //! - Issued access tokens (`eoa_…`) and refresh tokens (`eor_…`) live in
 //!   `oauth_tokens` bound to `(user_id, team_id)` and resolve directly to the
 //!   standard data-plane `Principal` (inheriting all org/team/member budgets,
@@ -29,10 +34,8 @@ use serde_json::{json, Value};
 use einfachllm_core::adminauth::{self, AdminConfig};
 use einfachllm_core::audit::AuditEvent;
 use einfachllm_core::config::snapshot::OAuthSnapshot;
-use einfachllm_core::dbx;
 use einfachllm_core::errors::{detail_response, request_id, with_request_id};
-use einfachllm_core::events;
-use einfachllm_core::oauth::{self, DevicePollOutcome, TokenExchangeError};
+use einfachllm_core::oauth::{self, DevicePollOutcome, IssuedToken, TokenExchangeError};
 use einfachllm_core::rbac::Permission;
 
 use crate::admin_api::{db_unavailable, enforce_cookie_csrf, json_response, require};
@@ -61,7 +64,7 @@ fn active_oauth(state: &AppState, request_id: &str) -> Result<(OAuthSnapshot, St
     let Some(issuer) = oauth.effective_issuer(config.sso.as_ref()) else {
         return Err(detail_response(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "access.oauth.issuer (or access.sso.redirect_url) must be configured",
+            "access.oauth.issuer (or access.sso.redirect_url) must be configured as an https URL (http only for loopback)",
             request_id,
         ));
     };
@@ -107,6 +110,30 @@ fn redirect(url: &str, request_id: &str) -> Response {
 }
 
 fn html_response(status: StatusCode, html: String, request_id: &str) -> Response {
+    html_response_with_form_target(status, html, None, request_id)
+}
+
+/// The CSP source a form submission may be redirected to, for a validated
+/// redirect URI: its origin for `http(s)`, its scheme for a private-use app
+/// scheme (`cursor:`). Chromium applies `form-action` to the redirect that
+/// follows a form post, so the consent page must allow the callback.
+fn form_action_source(redirect_uri: &str) -> Option<String> {
+    let url = url::Url::parse(redirect_uri).ok()?;
+    match url.scheme() {
+        "http" | "https" => {
+            let origin = url.origin().ascii_serialization();
+            (origin != "null").then_some(origin)
+        }
+        scheme => Some(format!("{scheme}:")),
+    }
+}
+
+fn html_response_with_form_target(
+    status: StatusCode,
+    html: String,
+    form_target: Option<&str>,
+    request_id: &str,
+) -> Response {
     let mut resp = (
         status,
         [
@@ -119,9 +146,89 @@ fn html_response(status: StatusCode, html: String, request_id: &str) -> Response
     for (name, value) in
         crate::security_headers::document(html.as_bytes(), crate::security_headers::Document::Spa)
     {
+        let value = match form_target.and_then(form_action_source) {
+            Some(source) if name == axum::http::header::CONTENT_SECURITY_POLICY => value
+                .to_str()
+                .ok()
+                .map(|csp| {
+                    csp.replace(
+                        "form-action 'self'",
+                        &format!("form-action 'self' {source}"),
+                    )
+                })
+                .and_then(|csp| HeaderValue::from_str(&csp).ok())
+                .unwrap_or(value),
+            _ => value,
+        };
         resp.headers_mut().insert(name, value);
     }
     with_request_id(resp, request_id)
+}
+
+/// A same-origin hand-over page: the advertised `/oauth/*` browser endpoints
+/// send the browser to their `/admin/oauth/*` consent page with a meta
+/// refresh, not a 302, so the navigation starts on this origin and the
+/// `SameSite=strict` session cookie travels even when the client opened the
+/// flow from another site.
+fn handover(target: &str, request_id: &str) -> Response {
+    let escaped = html_escape(target);
+    html_response(
+        StatusCode::OK,
+        format!(
+            "<!doctype html>\n<meta charset=\"utf-8\">\n\
+             <meta http-equiv=\"refresh\" content=\"0; url={escaped}\">\n\
+             <title>Continue</title>\n<p><a href=\"{escaped}\">Continue</a></p>\n"
+        ),
+        request_id,
+    )
+}
+
+/// The path plus query of a consent page for `base` with the request's raw
+/// query.
+fn with_query(base: &str, raw_query: &str) -> String {
+    if raw_query.is_empty() {
+        base.to_owned()
+    } else {
+        format!("{base}?{raw_query}")
+    }
+}
+
+/// Redirect an authorization error to the verified client callback
+/// (RFC 6749 §4.1.2.1), carrying `state` back.
+fn callback_error(
+    redirect_uri: &str,
+    error: &str,
+    description: &str,
+    st: &str,
+    request_id: &str,
+) -> Response {
+    let Ok(mut target) = url::Url::parse(redirect_uri) else {
+        return oauth_error(StatusCode::BAD_REQUEST, error, description, request_id);
+    };
+    {
+        let mut pairs = target.query_pairs_mut();
+        pairs.append_pair("error", error);
+        pairs.append_pair("error_description", description);
+        if !st.is_empty() {
+            pairs.append_pair("state", st);
+        }
+    }
+    redirect(target.as_str(), request_id)
+}
+
+/// The token endpoint's success body; `refresh_token` only when one was
+/// issued.
+fn token_response(tok: &IssuedToken, request_id: &str) -> Response {
+    let mut body = json!({
+        "access_token": tok.access_token,
+        "token_type": "Bearer",
+        "expires_in": tok.expires_in,
+        "scope": tok.scope,
+    });
+    if let Some(refresh) = tok.refresh_token.as_deref() {
+        body["refresh_token"] = json!(refresh);
+    }
+    oauth_json(StatusCode::OK, body, request_id)
 }
 
 fn html_escape(input: &str) -> String {
@@ -212,15 +319,28 @@ fn login_redirect_for(
             .finish();
         redirect(&format!("/admin/sso/login?{encoded}"), request_id)
     } else {
-        redirect("/admin/app", request_id)
+        // Local sign-in happens in the admin console, which has no return
+        // path: keep this page's address on screen to come back to.
+        let back = html_escape(current_path_and_query);
+        html_response(
+            StatusCode::OK,
+            format!(
+                "<!doctype html><meta charset=\"utf-8\"><title>Sign in — einfachllm</title>\
+                 <main style=\"font-family:system-ui,sans-serif;max-width:440px;margin:48px auto;padding:24px;border:1px solid #ddd;border-radius:8px\">\
+                 <h1>Sign in to continue</h1>\
+                 <p><a href=\"/admin/app\" target=\"_blank\" rel=\"noopener\">Sign in to the admin console</a> in this browser, then \
+                 <a href=\"{back}\">continue the authorization</a>.</p></main>"
+            ),
+            request_id,
+        )
     }
 }
 
-async fn invalidate_oauth_hash(state: &AppState, access_hash: &str) {
-    state.cache.invalidate(access_hash).await;
-    if let Ok(mut tx) = dbx::begin(&state.db).await {
-        let _ = events::notify(&mut tx, events::KEY_REVOKE, Some(access_hash)).await;
-        let _ = tx.commit().await;
+/// Drop revoked access hashes from this pod's key cache, after the revoke
+/// (and its `key.revoke` notifies for the peers) committed.
+async fn invalidate_local(state: &AppState, access_hashes: &[String]) {
+    for hash in access_hashes {
+        state.cache.invalidate(hash).await;
     }
 }
 
@@ -448,9 +568,17 @@ pub async fn register_client(
         .chars()
         .take(120)
         .collect::<String>();
-    let grant_types = req
-        .grant_types
-        .unwrap_or_else(|| vec!["authorization_code".to_owned(), "refresh_token".to_owned()]);
+    let grant_types = match oauth::normalize_grant_types(req.grant_types) {
+        Ok(g) => g,
+        Err(msg) => {
+            return oauth_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_client_metadata",
+                msg,
+                &req_id,
+            )
+        }
+    };
     match oauth::register_client(&state.db, &client_name, redirect_uris, grant_types).await {
         Ok(client) => {
             audit(
@@ -512,13 +640,18 @@ pub async fn device_authorize(
             &req_id,
         );
     }
-    let scope = params
-        .get("scope")
-        .map(String::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("llm mcp");
+    let scope = match oauth::normalize_scope(
+        params
+            .get("scope")
+            .map(String::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("llm mcp"),
+    ) {
+        Ok(scope) => scope,
+        Err(msg) => return oauth_error(StatusCode::BAD_REQUEST, "invalid_scope", msg, &req_id),
+    };
 
-    match oauth::create_device_code(&state.db, client_id, scope, oauth.device_code_ttl_seconds)
+    match oauth::create_device_code(&state.db, client_id, &scope, oauth.device_code_ttl_seconds)
         .await
     {
         Ok((device_code, row)) => {
@@ -547,7 +680,20 @@ pub struct DevicePageQuery {
     user_code: Option<String>,
 }
 
-/// `GET /oauth/device` — browser verification & team-selection page.
+/// `GET /oauth/device` — the advertised verification URI: hands the browser
+/// over to the consent page under `/admin`, where the session cookie lives.
+pub async fn device_handover(State(state): State<Arc<AppState>>, req: Request) -> Response {
+    let req_id = request_id(req.headers());
+    if let Err(resp) = active_oauth(&state, &req_id) {
+        return resp;
+    }
+    handover(
+        &with_query("/admin/oauth/device", req.uri().query().unwrap_or("")),
+        &req_id,
+    )
+}
+
+/// `GET /admin/oauth/device` — browser verification & team-selection page.
 pub async fn device_verify_page(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -559,14 +705,15 @@ pub async fn device_verify_page(
     }
     let current = match q.user_code.as_deref() {
         Some(code) if !code.is_empty() => format!(
-            "/oauth/device?{}",
+            "/admin/oauth/device?{}",
             url::form_urlencoded::Serializer::new(String::new())
                 .append_pair("user_code", code)
                 .finish()
         ),
-        _ => "/oauth/device".to_owned(),
+        _ => "/admin/oauth/device".to_owned(),
     };
-    let Some((principal, _)) = signed_in_user(&state, &headers, "/oauth/device", &req_id).await
+    let Some((principal, _)) =
+        signed_in_user(&state, &headers, "/admin/oauth/device", &req_id).await
     else {
         return login_redirect_for(&state, &current, &req_id);
     };
@@ -607,7 +754,7 @@ pub async fn device_verify_page(
          <main style=\"font-family:system-ui,sans-serif;max-width:440px;margin:48px auto;padding:24px;border:1px solid #ddd;border-radius:8px\">\
          <h1>Authorize CLI / Agent</h1>\
          <p>Signed in as <strong>{}</strong>.</p>\
-         <form method=\"POST\" action=\"/oauth/device\">\
+         <form method=\"POST\" action=\"/admin/oauth/device\">\
          <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
          <label>Device code<br><input name=\"user_code\" value=\"{code_val}\" required style=\"width:100%;padding:8px;margin:6px 0 14px;font-family:monospace;font-size:1.1em\"></label>\
          <label>Team<br><select name=\"team_id\" style=\"width:100%;padding:8px;margin:6px 0 18px\">{options}</select></label>\
@@ -621,7 +768,7 @@ pub async fn device_verify_page(
     html_response(StatusCode::OK, html, &req_id)
 }
 
-/// `POST /oauth/device` — approve or deny a pending device code.
+/// `POST /admin/oauth/device` — approve or deny a pending device code.
 pub async fn device_verify_submit(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -632,7 +779,7 @@ pub async fn device_verify_submit(
         return resp;
     }
     let Some((principal, from_cookie)) =
-        signed_in_user(&state, &headers, "/oauth/device", &req_id).await
+        signed_in_user(&state, &headers, "/admin/oauth/device", &req_id).await
     else {
         return detail_response(StatusCode::UNAUTHORIZED, "authentication required", &req_id);
     };
@@ -755,13 +902,27 @@ pub struct AuthorizeQuery {
     resource: Option<String>,
 }
 
-/// `GET /oauth/authorize`
-pub async fn authorize_page(State(state): State<Arc<AppState>>, req: Request) -> Response {
-    let (parts, _) = req.into_parts();
-    let req_id = request_id(&parts.headers);
+/// `GET /oauth/authorize` — the advertised authorization endpoint: hands
+/// the browser over to the consent page under `/admin`.
+pub async fn authorize_handover(State(state): State<Arc<AppState>>, req: Request) -> Response {
+    let req_id = request_id(req.headers());
     if let Err(resp) = active_oauth(&state, &req_id) {
         return resp;
     }
+    handover(
+        &with_query("/admin/oauth/authorize", req.uri().query().unwrap_or("")),
+        &req_id,
+    )
+}
+
+/// `GET /admin/oauth/authorize`
+pub async fn authorize_page(State(state): State<Arc<AppState>>, req: Request) -> Response {
+    let (parts, _) = req.into_parts();
+    let req_id = request_id(&parts.headers);
+    let issuer = match active_oauth(&state, &req_id) {
+        Ok((_, issuer)) => issuer,
+        Err(resp) => return resp,
+    };
     let raw_query = parts.uri.query().unwrap_or("");
     let q: AuthorizeQuery = serde_json::from_value(Value::Object(
         url::form_urlencoded::parse(raw_query.as_bytes())
@@ -793,31 +954,56 @@ pub async fn authorize_page(State(state): State<Arc<AppState>>, req: Request) ->
             &req_id,
         );
     }
+    // The client and its callback are verified: from here on an invalid
+    // request is answered at the callback, with the client's `state`.
+    let st = q.state.as_deref().unwrap_or("");
     if q.response_type.as_deref() != Some("code") {
-        return oauth_error(
-            StatusCode::BAD_REQUEST,
+        return callback_error(
+            redirect_uri,
             "unsupported_response_type",
             "only response_type=code is supported",
+            st,
             &req_id,
         );
     }
     let challenge = q.code_challenge.as_deref().unwrap_or("");
     if challenge.is_empty() || q.code_challenge_method.as_deref() != Some("S256") {
-        return oauth_error(
-            StatusCode::BAD_REQUEST,
+        return callback_error(
+            redirect_uri,
             "invalid_request",
             "PKCE S256 code_challenge is required",
+            st,
             &req_id,
         );
     }
-
-    let current = if raw_query.is_empty() {
-        "/oauth/authorize".to_owned()
-    } else {
-        format!("/oauth/authorize?{raw_query}")
+    let scope = match oauth::normalize_scope(
+        q.scope
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("mcp"),
+    ) {
+        Ok(scope) => scope,
+        Err(msg) => return callback_error(redirect_uri, "invalid_scope", msg, st, &req_id),
     };
+    let res = match q.resource.as_deref().filter(|r| !r.is_empty()) {
+        None => String::new(),
+        Some(raw) => match oauth::normalize_resource(raw, &issuer) {
+            Some(resource) => resource,
+            None => {
+                return callback_error(
+                    redirect_uri,
+                    "invalid_target",
+                    "resource is not served by this gateway",
+                    st,
+                    &req_id,
+                )
+            }
+        },
+    };
+
+    let current = with_query("/admin/oauth/authorize", raw_query);
     let Some((principal, _)) =
-        signed_in_user(&state, &parts.headers, "/oauth/authorize", &req_id).await
+        signed_in_user(&state, &parts.headers, "/admin/oauth/authorize", &req_id).await
     else {
         return login_redirect_for(&state, &current, &req_id);
     };
@@ -849,16 +1035,13 @@ pub async fn authorize_page(State(state): State<Arc<AppState>>, req: Request) ->
             html_escape(tid),
         ));
     }
-    let scope = q.scope.as_deref().unwrap_or("mcp");
-    let st = q.state.as_deref().unwrap_or("");
-    let res = q.resource.as_deref().unwrap_or("");
     let csrf = make_csrf_token(&state.master_key, user_id);
     let html = format!(
         "<!doctype html><meta charset=\"utf-8\"><title>Authorize {} — einfachllm</title>\
          <main style=\"font-family:system-ui,sans-serif;max-width:440px;margin:48px auto;padding:24px;border:1px solid #ddd;border-radius:8px\">\
          <h1>Authorize {}</h1>\
          <p>Signed in as <strong>{}</strong>. Requested scope: <code>{}</code>.</p>\
-         <form method=\"POST\" action=\"/oauth/authorize\">\
+         <form method=\"POST\" action=\"/admin/oauth/authorize\">\
          <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
          <input type=\"hidden\" name=\"client_id\" value=\"{}\">\
          <input type=\"hidden\" name=\"redirect_uri\" value=\"{}\">\
@@ -875,30 +1058,31 @@ pub async fn authorize_page(State(state): State<Arc<AppState>>, req: Request) ->
         html_escape(&client.client_name),
         html_escape(&client.client_name),
         html_escape(user_id),
-        html_escape(scope),
+        html_escape(&scope),
         html_escape(&csrf),
         html_escape(client_id),
         html_escape(redirect_uri),
         html_escape(challenge),
-        html_escape(scope),
+        html_escape(&scope),
         html_escape(st),
-        html_escape(res),
+        html_escape(&res),
     );
-    html_response(StatusCode::OK, html, &req_id)
+    html_response_with_form_target(StatusCode::OK, html, Some(redirect_uri), &req_id)
 }
 
-/// `POST /oauth/authorize`
+/// `POST /admin/oauth/authorize`
 pub async fn authorize_submit(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     body: axum::body::Body,
 ) -> Response {
     let req_id = request_id(&headers);
-    if let Err(resp) = active_oauth(&state, &req_id) {
-        return resp;
-    }
+    let issuer = match active_oauth(&state, &req_id) {
+        Ok((_, issuer)) => issuer,
+        Err(resp) => return resp,
+    };
     let Some((principal, from_cookie)) =
-        signed_in_user(&state, &headers, "/oauth/authorize", &req_id).await
+        signed_in_user(&state, &headers, "/admin/oauth/authorize", &req_id).await
     else {
         return detail_response(StatusCode::UNAUTHORIZED, "authentication required", &req_id);
     };
@@ -974,10 +1158,11 @@ pub async fn authorize_submit(
         .map(String::as_str)
         .unwrap_or("");
     if challenge.is_empty() || method != "S256" {
-        return oauth_error(
-            StatusCode::BAD_REQUEST,
+        return callback_error(
+            redirect_uri,
             "invalid_request",
             "PKCE S256 code_challenge is required",
+            st,
             &req_id,
         );
     }
@@ -997,15 +1182,31 @@ pub async fn authorize_submit(
             &req_id,
         );
     };
-    let scope = params
-        .get("scope")
-        .map(String::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("mcp");
-    let resource = params
-        .get("resource")
-        .map(String::as_str)
-        .filter(|s| !s.is_empty());
+    let scope = match oauth::normalize_scope(
+        params
+            .get("scope")
+            .map(String::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("mcp"),
+    ) {
+        Ok(scope) => scope,
+        Err(msg) => return callback_error(redirect_uri, "invalid_scope", msg, st, &req_id),
+    };
+    let resource = match params.get("resource").filter(|s| !s.is_empty()) {
+        None => None,
+        Some(raw) => match oauth::normalize_resource(raw, &issuer) {
+            Some(resource) => Some(resource),
+            None => {
+                return callback_error(
+                    redirect_uri,
+                    "invalid_target",
+                    "resource is not served by this gateway",
+                    st,
+                    &req_id,
+                )
+            }
+        },
+    };
 
     let code = match oauth::create_auth_code(
         &state.db,
@@ -1013,8 +1214,8 @@ pub async fn authorize_submit(
         redirect_uri,
         challenge,
         "S256",
-        scope,
-        resource,
+        &scope,
+        resource.as_deref(),
         user_id,
         chosen_team,
     )
@@ -1123,17 +1324,7 @@ pub async fn token(
                         &tok.id,
                         &req_id,
                     );
-                    oauth_json(
-                        StatusCode::OK,
-                        json!({
-                            "access_token": tok.access_token,
-                            "token_type": "Bearer",
-                            "expires_in": tok.expires_in,
-                            "refresh_token": tok.refresh_token,
-                            "scope": tok.scope,
-                        }),
-                        &req_id,
-                    )
+                    token_response(&tok, &req_id)
                 }
                 Err(_) => db_unavailable(&req_id),
             }
@@ -1173,17 +1364,7 @@ pub async fn token(
                         &tok.id,
                         &req_id,
                     );
-                    oauth_json(
-                        StatusCode::OK,
-                        json!({
-                            "access_token": tok.access_token,
-                            "token_type": "Bearer",
-                            "expires_in": tok.expires_in,
-                            "refresh_token": tok.refresh_token,
-                            "scope": tok.scope,
-                        }),
-                        &req_id,
-                    )
+                    token_response(&tok, &req_id)
                 }
                 Err(TokenExchangeError::InvalidGrant(msg)) => {
                     oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", msg, &req_id)
@@ -1215,8 +1396,10 @@ pub async fn token(
             .await
             {
                 Ok(tok) => {
+                    // The rotation's `key.revoke` for the peers committed with
+                    // it; drop this pod's cached principal of the old token.
                     if let Some(old_hash) = tok.previous_access_token_hash.as_deref() {
-                        invalidate_oauth_hash(&state, old_hash).await;
+                        state.cache.invalidate(old_hash).await;
                     }
                     audit(
                         &state,
@@ -1225,17 +1408,7 @@ pub async fn token(
                         &tok.id,
                         &req_id,
                     );
-                    oauth_json(
-                        StatusCode::OK,
-                        json!({
-                            "access_token": tok.access_token,
-                            "token_type": "Bearer",
-                            "expires_in": tok.expires_in,
-                            "refresh_token": tok.refresh_token,
-                            "scope": tok.scope,
-                        }),
-                        &req_id,
-                    )
+                    token_response(&tok, &req_id)
                 }
                 Err(TokenExchangeError::InvalidGrant(msg)) => {
                     oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", msg, &req_id)
@@ -1271,12 +1444,26 @@ pub async fn revoke(
         Err(msg) => return oauth_error(StatusCode::BAD_REQUEST, "invalid_request", msg, &req_id),
     };
     if let Some(tok) = params.get("token").filter(|s| !s.is_empty()) {
-        if let Ok(Some(access_hash)) = oauth::revoke_by_secret(&state.db, tok).await {
-            invalidate_oauth_hash(&state, &access_hash).await;
-            audit(&state, "oauth", "oauth.token_revoke", "self", &req_id);
+        match oauth::revoke_by_secret(&state.db, tok).await {
+            Ok(hashes) => {
+                if !hashes.is_empty() {
+                    invalidate_local(&state, &hashes).await;
+                    audit(&state, "oauth", "oauth.token_revoke", "self", &req_id);
+                }
+            }
+            // A failed write is not "unknown token": the token may still be
+            // live, so the caller is told to retry (RFC 7009 §2.2.1).
+            Err(_) => {
+                return oauth_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "temporarily_unavailable",
+                    "revocation could not be recorded; retry",
+                    &req_id,
+                )
+            }
         }
     }
-    // RFC 7009 §2.2: always 200 OK whether the token existed or not.
+    // RFC 7009 §2.2: 200 OK whether the token existed or not.
     with_request_id(StatusCode::OK.into_response(), &req_id)
 }
 
@@ -1298,20 +1485,13 @@ fn reach_covers_token(
     user_id: &str,
 ) -> bool {
     let reach = principal.reach(perm);
-    if reach.everything {
-        return true;
-    }
-    if reach.teams.iter().any(|t| t == team_id) {
+    if reach.everything || reach.teams.iter().any(|t| t == team_id) {
         return true;
     }
     let caller_uid = principal.user_id.as_deref().unwrap_or("");
-    if !caller_uid.is_empty()
+    !caller_uid.is_empty()
         && caller_uid == user_id
         && (reach.own || reach.own_in.iter().any(|t| t == team_id))
-    {
-        return true;
-    }
-    false
 }
 
 /// `GET /admin/api/oauth-tokens`
@@ -1331,13 +1511,17 @@ pub async fn admin_list_tokens(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    let include_revoked = q.include_revoked.unwrap_or(false);
+    // The caller's reach and the filters run in the query, before its row
+    // limit, so tokens out of reach cannot crowd out the ones in reach.
+    let reach = ctx.principal.reach(Permission::KeysRead);
     let rows = match oauth::list_tokens(
         &state.db,
-        None,
-        None,
-        q.user_id.as_deref(),
-        include_revoked,
+        &oauth::TokenListFilter {
+            reach: &reach,
+            team_id: q.team_id.as_deref(),
+            user_id: q.user_id.as_deref(),
+            include_revoked: q.include_revoked.unwrap_or(false),
+        },
     )
     .await
     {
@@ -1347,11 +1531,6 @@ pub async fn admin_list_tokens(
     let filtered: Vec<_> = rows
         .into_iter()
         .filter(|t| {
-            if let Some(tid) = q.team_id.as_deref() {
-                if t.team_id != tid {
-                    return false;
-                }
-            }
             reach_covers_token(&ctx.principal, Permission::KeysRead, &t.team_id, &t.user_id)
         })
         .collect();
@@ -1390,17 +1569,23 @@ pub async fn admin_revoke_token(
         }
         Err(_) => return db_unavailable(&ctx.request_id),
     };
+    // Out of reach answers exactly like an unknown id: a foreign tenant's
+    // token id must not be confirmable.
     if !reach_covers_token(
         &ctx.principal,
         Permission::KeysWrite,
         &token.team_id,
         &token.user_id,
     ) {
-        return detail_response(StatusCode::FORBIDDEN, "outside your scope", &ctx.request_id);
+        return detail_response(
+            StatusCode::NOT_FOUND,
+            "OAuth token not found",
+            &ctx.request_id,
+        );
     }
     match oauth::revoke_by_id(&state.db, &token_id).await {
-        Ok(Some(access_hash)) => {
-            invalidate_oauth_hash(&state, &access_hash).await;
+        Ok(Some(hashes)) => {
+            invalidate_local(&state, &hashes).await;
             audit(
                 &state,
                 &ctx.principal.actor(),

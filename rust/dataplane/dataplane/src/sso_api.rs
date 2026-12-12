@@ -54,11 +54,13 @@ use crate::tenancy_write::{btree_pairs, replace_memberships};
 /// pass it as `id_token_hint` for seamless RP-initiated logout. Scoped to
 /// `/admin` (covers `/admin/sso`); short-lived like the token itself.
 const IDTOKEN_COOKIE: &str = "einfachllm_sso_idtoken";
-/// Optional post-login return path for `/oauth/*` consent flows.
+/// Optional post-login return path for the `/admin/oauth/*` consent pages,
+/// stored percent-encoded (a query may hold `;`, which would end the cookie
+/// value).
 const NEXT_COOKIE: &str = "einfachllm_sso_next";
 
 fn is_safe_oauth_next(path: &str) -> bool {
-    path.starts_with("/oauth/")
+    path.starts_with("/admin/oauth/")
         && !path.starts_with("//")
         && !path.contains('\r')
         && !path.contains('\n')
@@ -66,6 +68,14 @@ fn is_safe_oauth_next(path: &str) -> bool {
         && !path.contains('<')
         && !path.contains('>')
         && path.len() <= 2048
+}
+
+fn html_attr_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn done_html_for(target: &str) -> String {
@@ -233,11 +243,13 @@ pub async fn login(State(state): State<Arc<AppState>>, req: Request) -> Response
             .map(|(_, v)| v.into_owned())
     }) {
         if is_safe_oauth_next(&next_path) {
+            let encoded: String =
+                url::form_urlencoded::byte_serialize(next_path.as_bytes()).collect();
             append_cookie(
                 &mut resp,
                 &set_cookie(
                     NEXT_COOKIE,
-                    &next_path,
+                    &encoded,
                     oidc::MAX_AGE_SECONDS,
                     "/admin/sso",
                     "lax",
@@ -627,10 +639,16 @@ pub async fn callback(State(state): State<Arc<AppState>>, req: Request) -> Respo
 
     let subject = format!("u:{}", identity.user_id);
     let secure = state.current_config().session_cookie_secure;
-    let next_target =
-        adminauth::cookie_value(&parts.headers, NEXT_COOKIE).filter(|p| is_safe_oauth_next(p));
+    let next_target = adminauth::cookie_value(&parts.headers, NEXT_COOKIE)
+        .map(|raw| {
+            url::form_urlencoded::parse(format!("v={raw}").as_bytes())
+                .next()
+                .map(|(_, v)| v.into_owned())
+                .unwrap_or_default()
+        })
+        .filter(|p| is_safe_oauth_next(p));
     let html = match next_target.as_deref() {
-        Some(target) => done_html_for(target),
+        Some(target) => done_html_for(&html_attr_escape(target)),
         None => DONE_HTML.to_owned(),
     };
     let mut resp = (

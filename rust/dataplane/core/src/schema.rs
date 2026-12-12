@@ -1019,6 +1019,7 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                  CREATE INDEX ix_oauth_auth_codes_expires ON oauth_auth_codes (expires_at); \
                  CREATE TABLE oauth_tokens ( \
                  id VARCHAR NOT NULL PRIMARY KEY, \
+                 grant_id VARCHAR NOT NULL, \
                  access_token_hash VARCHAR NOT NULL UNIQUE, \
                  refresh_token_hash VARCHAR UNIQUE, \
                  client_id VARCHAR NOT NULL, \
@@ -1033,7 +1034,8 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                  last_used_at DATETIME); \
                  CREATE INDEX ix_oauth_tokens_user ON oauth_tokens (user_id); \
                  CREATE INDEX ix_oauth_tokens_team ON oauth_tokens (team_id); \
-                 CREATE INDEX ix_oauth_tokens_expires ON oauth_tokens (expires_at)",
+                 CREATE INDEX ix_oauth_tokens_expires ON oauth_tokens (expires_at); \
+                 CREATE INDEX ix_oauth_tokens_grant ON oauth_tokens (grant_id)",
         postgres: "CREATE TABLE oauth_clients ( \
                    client_id character varying NOT NULL PRIMARY KEY, \
                    client_name character varying NOT NULL, \
@@ -1070,6 +1072,7 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                    CREATE INDEX ix_oauth_auth_codes_expires ON oauth_auth_codes (expires_at); \
                    CREATE TABLE oauth_tokens ( \
                    id character varying NOT NULL PRIMARY KEY, \
+                   grant_id character varying NOT NULL, \
                    access_token_hash character varying NOT NULL UNIQUE, \
                    refresh_token_hash character varying UNIQUE, \
                    client_id character varying NOT NULL, \
@@ -1084,7 +1087,8 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                    last_used_at timestamp with time zone); \
                    CREATE INDEX ix_oauth_tokens_user ON oauth_tokens (user_id); \
                    CREATE INDEX ix_oauth_tokens_team ON oauth_tokens (team_id); \
-                   CREATE INDEX ix_oauth_tokens_expires ON oauth_tokens (expires_at)",
+                   CREATE INDEX ix_oauth_tokens_expires ON oauth_tokens (expires_at); \
+                   CREATE INDEX ix_oauth_tokens_grant ON oauth_tokens (grant_id)",
     },
 ];
 

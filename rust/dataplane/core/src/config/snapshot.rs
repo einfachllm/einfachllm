@@ -490,18 +490,20 @@ pub struct OAuthSnapshot {
 impl OAuthSnapshot {
     /// Resolve the gateway's public issuer URL from explicit config or the
     /// origin of `sso.redirect_url` — never from client-controlled `Host`
-    /// headers.
+    /// headers. Either must be `https` (plain `http` only on loopback, for
+    /// local development): token and refresh secrets are posted to the
+    /// endpoints derived from it. `None` keeps OAuth closed.
     pub fn effective_issuer(&self, sso: Option<&SsoSnapshot>) -> Option<String> {
         if let Some(iss) = self.issuer.as_deref() {
             let trimmed = iss.trim_end_matches('/');
             if !trimmed.is_empty() {
-                return Some(trimmed.to_owned());
+                return crate::oauth::is_secure_or_loopback(trimmed).then(|| trimmed.to_owned());
             }
         }
         let redirect = sso?.redirect_url.as_deref()?;
         let parsed = url::Url::parse(redirect).ok()?;
         let origin = parsed.origin().ascii_serialization();
-        (origin != "null").then_some(origin)
+        (origin != "null" && crate::oauth::is_secure_or_loopback(&origin)).then_some(origin)
     }
 }
 
