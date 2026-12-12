@@ -85,6 +85,7 @@ mod keys_api;
 mod login_cli;
 mod mcp;
 mod mcp_arg_api;
+mod mcp_bridge;
 mod mcp_oauth;
 mod mcp_tools_api;
 mod messages;
@@ -852,6 +853,17 @@ fn main() -> Result<(), String> {
         }
         return Ok(());
     }
+    if let Some(cli::Command::McpBridge(args)) = &cli.command {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .map_err(|err| format!("cannot start the runtime: {err}"))?;
+        if let Err(message) = runtime.block_on(mcp_bridge::run(args)) {
+            eprintln!("{message}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -924,7 +936,8 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
             | cli::Command::Docs(_)
             | cli::Command::Login(_)
             | cli::Command::Token(_)
-            | cli::Command::Logout(_),
+            | cli::Command::Logout(_)
+            | cli::Command::McpBridge(_),
         ) => {
             unreachable!("handled before the runtime starts")
         }
