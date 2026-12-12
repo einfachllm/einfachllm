@@ -1392,15 +1392,14 @@ fn converse_validation(body: &Value) -> Option<&'static str> {
     None
 }
 
-fn converse_refusal(headers: &HeaderMap, body: &[u8]) -> Option<Response> {
+fn converse_refusal(headers: &HeaderMap, parsed: &Value) -> Option<Response> {
     if let Some(refused) = sigv4_refusal(headers) {
         return Some(refused);
     }
-    let parsed: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let reason = if parsed.get("messages").and_then(Value::as_array).is_none() {
         Some("Malformed input request: messages is required")
     } else {
-        converse_validation(&parsed)
+        converse_validation(parsed)
     };
     reason.map(|message| {
         (
@@ -1439,11 +1438,10 @@ fn converse_tool(body: &Value) -> Value {
     json!({"toolUseId": "tooluse_golden", "name": name, "input": {"city": "Berlin"}})
 }
 
-async fn bedrock_converse(headers: HeaderMap, body: Bytes) -> Response {
-    if let Some(refused) = converse_refusal(&headers, &body) {
+async fn bedrock_converse(headers: HeaderMap, Json(parsed): Json<Value>) -> Response {
+    if let Some(refused) = converse_refusal(&headers, &parsed) {
         return refused;
     }
-    let parsed: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let (content, stop) = if converse_calls_tool(&parsed) {
         (json!([{"toolUse": converse_tool(&parsed)}]), "tool_use")
     } else {
@@ -1478,11 +1476,10 @@ fn converse_frame(event_type: &str, event: &Value) -> Vec<u8> {
     frame
 }
 
-async fn bedrock_converse_stream(headers: HeaderMap, body: Bytes) -> Response {
-    if let Some(refused) = converse_refusal(&headers, &body) {
+async fn bedrock_converse_stream(headers: HeaderMap, Json(parsed): Json<Value>) -> Response {
+    if let Some(refused) = converse_refusal(&headers, &parsed) {
         return refused;
     }
-    let parsed: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let mut events = vec![("messageStart", json!({"role": "assistant", "p": "abcd"}))];
     let stop = if converse_calls_tool(&parsed) {
         let tool = converse_tool(&parsed);
