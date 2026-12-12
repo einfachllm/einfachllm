@@ -809,7 +809,7 @@ impl MessagesStreamTranslator {
 // --------------------------------------------------------------------------- //
 
 /// The error message inside a drained pipeline error body (`_error_message`).
-fn error_message(body: &[u8], status: u16) -> String {
+pub(crate) fn error_message(body: &[u8], status: u16) -> String {
     serde_json::from_slice::<serde_json::Value>(body)
         .ok()
         .and_then(|parsed| {
@@ -866,7 +866,7 @@ fn with_bearer(headers: &HeaderMap) -> HeaderMap {
 
 /// The pipeline's own authentication and source-IP check, run by this
 /// surface before the body is read. The audit row names the surface's path.
-async fn authenticate_surface(
+pub(crate) async fn authenticate_surface(
     state: &AppState,
     peer: std::net::SocketAddr,
     headers: &HeaderMap,

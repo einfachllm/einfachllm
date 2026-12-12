@@ -353,7 +353,8 @@ the authenticated key/team looked up server-side, never from request input, and
 nothing is stored for anyone who did not opt in. Capture covers
 `/v1/chat/completions` (`messages`), `/v1/messages` (the top-level `system`
 prompt plus `messages`, with `thinking`/`redacted_thinking` blocks dropped) and
-`/v1/responses` (`input` / `output_text`), streaming and not;
+`/v1/responses` (`input` / `output_text`) and the Gemini surface (captured as
+the chat request it is translated into), streaming and not;
 `/v1/messages/count_tokens` is not captured, and `/v1/embeddings` and
 `/v1/rerank` also send an `input` field but are vectors rather than
 conversation content and stay uncaptured. Each row carries the prompt,

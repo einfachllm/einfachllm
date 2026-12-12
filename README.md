@@ -62,7 +62,8 @@ not host them.
   MCP and A2A gateways and the schema migrator ship in one Rust binary. SQLite
   for a single machine, Postgres for replicas. No telemetry, no phone-home.
 - **OpenAI-compatible, plus the native shapes.** `/v1/chat/completions`,
-  `/v1/responses`, Anthropic-native `/v1/messages`, embeddings and rerank —
+  `/v1/responses`, Anthropic-native `/v1/messages`, the Gemini API's
+  `generateContent` (Gemini CLI), embeddings and rerank —
   behind per-key fallback and retries across providers (OpenAI, Anthropic,
   AWS Bedrock, Azure OpenAI, Google Vertex AI, local Ollama).
 - **Agents as first-class citizens.** Serve MCP servers (stdio and HTTP,
@@ -177,7 +178,7 @@ production HA & high-load deployments, see the
 
 ## Key API surfaces
 
-- **LLM APIs:** `POST /v1/chat/completions`, `/v1/responses`, `/v1/messages` (Anthropic native / Claude Code), `/v1/embeddings`, `/v1/rerank`, `GET /v1/models`
+- **LLM APIs:** `POST /v1/chat/completions`, `/v1/responses`, `/v1/messages` (Anthropic native / Claude Code), `/v1beta/models/{model}:generateContent` (Gemini native / Gemini CLI), `/v1/embeddings`, `/v1/rerank`, `GET /v1/models`
 - **Agent gateways:** `/mcp` (MCP servers) and `/a2a/{agent}` (A2A agents)
 - **Admin & ops:** `/admin/app` (SPA), `/admin/*` (API), `/health`, `/health/ready`, `/metrics`, `/docs`, `/llms.txt`
 

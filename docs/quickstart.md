@@ -256,6 +256,7 @@ Other built-in surfaces (same auth, sovereignty, budgets, and metering):
 - `GET /v1/models` — lists only the models and aliases your key may call.
 - `POST /v1/messages` — Anthropic Messages API (Claude Code: `ANTHROPIC_BASE_URL=http://localhost:8000`, `ANTHROPIC_AUTH_TOKEN=ein_…`).
 - `POST /v1/responses` — OpenAI Responses API (Codex: `base_url = "http://localhost:8000/v1"`, `wire_api = "responses"`).
+- `POST /v1beta/models/{model}:generateContent` / `:streamGenerateContent` — Gemini API (Gemini CLI: `GOOGLE_GEMINI_BASE_URL=http://localhost:8000`, `GEMINI_API_KEY=ein_…`, auth method "Gemini API key"; see [api.md](api.md#gemini-api-v1betamodels)).
 - `POST /v1/embeddings` and `POST /v1/rerank` — embeddings and reranking.
 - Every response includes `X-Request-Id` for troubleshooting.
 

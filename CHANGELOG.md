@@ -8,6 +8,24 @@ Until 1.0.0 the public API surface (OpenAI-compatible routes, admin API, YAML
 config schema) may change in a minor release; breaking changes are called out
 under **Changed** with a migration note.
 
+## [Unreleased]
+
+### Added
+- Gemini-native ingress for Gemini CLI and the Google Gen AI SDKs:
+  `POST /v1beta/models/{model}:generateContent`, `:streamGenerateContent`
+  (`alt=sse` or a streamed JSON array) and `:countTokens`, plus
+  `GET /v1beta/models[/{model}]`. The key is read from `x-goog-api-key` (or
+  `Authorization: Bearer`); requests are translated into chat completions and
+  served by the chat pipeline, so every governance check applies and every
+  target protocol is reachable. Errors use the Google API envelope.
+
+### Fixed
+- Gemini CLI requests are tagged `gemini-cli` in the per-agent statistics:
+  its `User-Agent` is `GeminiCLI/…`, which the known-agent table did not match.
+- On Postgres, the skills registry (`/admin/api/skills`) rendered its
+  timestamps with a bare `+00` offset (`…+00Z`); they now use the same
+  `…Z` form as every other admin read.
+
 ## [0.4.1] - 2026-12-11
 
 ### Added

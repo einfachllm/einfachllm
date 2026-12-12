@@ -26,7 +26,7 @@ use axum::Router;
 use crate::proxy::AppState;
 use crate::{
     a2a, admin_api, admin_write, agents_api, audit_api, cache_policy_api, config_api, costs_api,
-    docs_site, export_api, hardware_api, invite_api, keys_api, mcp, mcp_arg_api, mcp_oauth,
+    docs_site, export_api, gemini, hardware_api, invite_api, keys_api, mcp, mcp_arg_api, mcp_oauth,
     mcp_tools_api, messages, policies_api, proxy, scim_api, session_api, sessions_api, setup_api,
     skills_api, spa, sso_api, stats_api, tenancy_write, tool_gate, tool_policy_api,
 };
@@ -117,6 +117,8 @@ pub fn table() -> Vec<Route> {
         route!("/v1/images/generations", Access::ApiKey, post => proxy::images),
         route!("/v1/messages", Access::ApiKey, post => messages::messages),
         route!("/v1/messages/count_tokens", Access::ApiKey, post => messages::count_tokens),
+        route!("/v1beta/models", Access::ApiKey, get => gemini::list_models),
+        route!("/v1beta/models/{*model}", Access::ApiKey, get => gemini::get_model, post => gemini::model_action),
         route!("/admin/login", Access::Public("the login itself; throttled per client IP and per account"), post => session_api::login),
         route!("/admin/logout", Access::Public("ends the caller's own session; without one it changes nothing"), post => session_api::logout),
         route!("/admin/session", Access::Public("reports whether the caller is signed in; unauthenticated callers get that answer"), get => session_api::session),

@@ -4231,7 +4231,23 @@ pub async fn chat_completions(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let mut pre = match precheck(&state, peer, &headers, body, Endpoint::Chat, None).await {
+    serve_chat(state, peer, headers, body, None).await
+}
+
+/// The chat pipeline behind `/v1/chat/completions`, also entered by a
+/// surface that translates its own wire format into a chat request
+/// (`gemini.rs`). Such a surface authenticates — and checks the IP
+/// allowlist — before it reads its body, and hands the principal in; the
+/// chat route itself passes `None` and the precheck authenticates.
+pub(crate) async fn serve_chat(
+    state: Arc<AppState>,
+    peer: SocketAddr,
+    headers: HeaderMap,
+    body: Body,
+    authenticated: Option<Authenticated>,
+) -> Response {
+    let mut pre = match precheck(&state, peer, &headers, body, Endpoint::Chat, authenticated).await
+    {
         Ok(pre) => pre,
         Err(resp) => return resp,
     };

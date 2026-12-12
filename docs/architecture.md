@@ -159,7 +159,11 @@ target as it is (the native relay: thinking, betas and unknown block types
 pass through, usage is read off the wire) or an OpenAI-protocol target through
 a translation to the OpenAI dialect. `POST /v1/responses` works the same way
 the other way round: native to targets that serve it, translated to chat for
-every other target. `GET /v1/models`
+every other target. The Gemini surface (`/v1beta/models/{model}:generateContent`
+and `:streamGenerateContent`, for Gemini CLI) authenticates the same way
+before the body is read, translates the request into a chat completion and
+hands it to the chat pipeline itself, translating the answer back into
+Gemini's response shape. `GET /v1/models`
 returns the key's requestable models/aliases. `GET /health` is an
 unauthenticated liveness probe; `GET /health/ready` adds a DB ping and sink
 health.

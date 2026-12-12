@@ -14,8 +14,9 @@ workflows live in [operations.md](operations.md).
 
 ## Authentication
 
-- **Per-key** (`/v1/*`, `/mcp`, `/a2a/*`): `Authorization: Bearer <ein_…>` (or
-  `x-api-key` on `/v1/messages`), SHA-256 hashed and checked against the DB.
+- **Per-key** (`/v1/*`, `/v1beta/*`, `/mcp`, `/a2a/*`): `Authorization: Bearer <ein_…>` (or
+  `x-api-key` on `/v1/messages`, `x-goog-api-key` on `/v1beta/*`), SHA-256
+  hashed and checked against the DB.
 - **Master key** (`/admin/*`): `Authorization: Bearer <EINFACHLLM_MASTER_KEY>`
   (every permission at `all` scope). Required for `einfachllm gateway`;
   generated on first run by `einfachllm serve`.
@@ -34,7 +35,8 @@ The `Bearer` scheme is case-insensitive. Missing or malformed headers return `40
 
 Errors on `/v1/*` (except the Messages surface, `/v1/messages` and
 `/v1/messages/count_tokens`, which use the Anthropic envelope), the admin API
-and the stats API are an OpenAI-style object:
+and the stats API are an OpenAI-style object (the Gemini surface,
+`/v1beta/*`, uses the Google envelope — see [Gemini API](#gemini-api-v1betamodels)):
 
 ```json
 { "error": { "message": "…", "type": "…", "request_id": "…" } }
@@ -56,8 +58,9 @@ rerank; streaming and non-streaming) additionally carry
 alias routing and fallback — so with `routing: round_robin` or a failover you
 can see which target answered. Content-free metadata only. Error responses
 that no upstream served carry neither header, and so do the routes that serve
-no target: `GET /v1/models`, `GET /v1/models/{model}` and
-`POST /v1/messages/count_tokens`.
+no target: `GET /v1/models`, `GET /v1/models/{model}`,
+`POST /v1/messages/count_tokens` and their Gemini counterparts
+(`GET /v1beta/models[/{model}]`, `:countTokens`).
 
 `type` values: `invalid_request_error`, `authentication_error`,
 `permission_error`, `not_found_error`, `model_not_allowed`, `model_not_found`,
@@ -250,6 +253,66 @@ applies, and so does a `parameter_override` of `system`, `tools`,
 `tool_choice` or `thinking` (a ceiling or sampling override changes no
 prompt and is not a count field). Claude Code calls this for context
 accounting; no usage row is written.
+
+### Gemini API (`/v1beta/models`)
+For Gemini CLI and the Google Gen AI SDKs. Auth: API key — in the SDKs' own
+`x-goog-api-key` header, or `Authorization: Bearer`. A key in the `key` query
+parameter is **not** read (a URL ends up in access logs). Point Gemini CLI at
+the gateway with:
+
+```bash
+export GOOGLE_GEMINI_BASE_URL=http://localhost:8000   # https unless localhost
+export GEMINI_API_KEY=ein_…                            # your einfachllm key
+gemini -m <model>   # a model or alias name from GET /v1/models
+```
+
+and choose **Use Gemini API key** as the auth method (in
+`~/.gemini/settings.json`: `{"security": {"auth": {"selectedType":
+"gemini-api-key"}}}`). Gemini CLI also calls a few models by their Google names
+for internal steps (routing, checks); create aliases with those names, or pin
+the model with `-m`/`model.name`, if your catalog has none.
+
+- `POST /v1beta/models/{model}:generateContent` and
+  `POST /v1beta/models/{model}:streamGenerateContent` (`?alt=sse` for
+  server-sent events, as the SDKs send it; otherwise one streamed JSON
+  array). The `GenerateContentRequest` is translated into a chat completion
+  request and served by the **chat pipeline itself** — model allowlists, team
+  entitlement, sovereignty ceiling, rate limits, budgets, guardrails, the
+  response cache, metering and audit are exactly the chat route's, and every
+  target protocol is reachable (an Anthropic or Bedrock target through the
+  chat pipeline's own translation). `systemInstruction`, the `user`/`model`
+  turns, `functionCall`/`functionResponse` parts (paired by `id`, or by name
+  and order when the client sends none), inline images/audio/documents,
+  `functionDeclarations` (`parameters` in Gemini `Schema` form or
+  `parametersJsonSchema`), `toolConfig.functionCallingConfig` and the
+  `generationConfig` fields with a chat counterpart (`temperature`, `topP`,
+  `maxOutputTokens`, `stopSequences`, penalties, `seed`, JSON
+  `responseMimeType` + schema) are translated. Thought parts, `topK`,
+  `thinkingConfig`, `safetySettings` and Gemini's server-side tools (Google
+  Search, code execution, URL context) have no chat shape and are dropped. A
+  request that needs state this side does not keep (`cachedContent`), asks
+  for `candidateCount` > 1, or references a non-image `fileData` URI is
+  refused with 400. The answer is a `GenerateContentResponse`: text parts
+  as they stream, upstream reasoning (`reasoning_content`) as `thought`
+  parts, function calls whole in the closing chunk with `finishReason`
+  (`STOP`, `MAX_TOKENS`, `SAFETY`) and `usageMetadata`. An in-band error after
+  the 200 ends the stream with a bare Google error object, which the SDKs
+  raise as an API error. Usage rows are the chat route's: `model` is the
+  path's public name.
+- `POST /v1beta/models/{model}:countTokens` — the same admission (the model
+  rules, the count RPM ceiling, the key's guardrails), then
+  `{"totalTokens": <estimate>}`, the gateway's own prompt estimate. The body
+  is the bare `contents` (+ `systemInstruction`, `tools`) or a whole
+  `generateContentRequest`. No usage row is written.
+- `GET /v1beta/models` and `GET /v1beta/models/{model}` — the `/v1/models`
+  catalog (only what the key may use; a forbidden name is a 404) as Gemini
+  `Model` objects.
+
+Any other method (`embedContent`, `batchGenerateContent`, …) is a 404. Errors
+use the Google envelope (`{"error": {"code", "message", "status"}}`, e.g.
+`INVALID_ARGUMENT`, `UNAUTHENTICATED`, `PERMISSION_DENIED`, `NOT_FOUND`,
+`RESOURCE_EXHAUSTED`) with the same statuses as chat, keeping `Retry-After`
+and `x-request-id`.
 
 ### `POST /v1/responses`
 Auth: API key. OpenAI [Responses API](https://platform.openai.com/docs/api-reference/responses)
