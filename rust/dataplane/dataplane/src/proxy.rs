@@ -3676,7 +3676,10 @@ async fn precheck(
 /// version's `/`), mapped to the agent tag it aggregates under — `kilo` and
 /// `Kilo-Code` are the two `User-Agent` shapes Kilo Code sends (its
 /// installation UA on Anthropic targets, its `DEFAULT_HEADERS` override
-/// elsewhere), so both land on one agent.
+/// elsewhere), so both land on one agent. Gemini CLI's own `User-Agent` is
+/// `GeminiCLI/<version>/<model> (…)` — `GeminiCLI-<client>` when an
+/// embedding surface names itself — so `geminicli` and its `geminicli-`
+/// variants land on the `gemini-cli` tag too.
 const KNOWN_AGENT_PRODUCTS: &[(&str, &str)] = &[
     ("claude-cli", "claude-cli"),
     ("codex_cli_rs", "codex_cli_rs"),
@@ -3687,6 +3690,7 @@ const KNOWN_AGENT_PRODUCTS: &[(&str, &str)] = &[
     ("cline", "cline"),
     ("aider", "aider"),
     ("gemini-cli", "gemini-cli"),
+    ("geminicli", "gemini-cli"),
     ("roo-code", "roo-code"),
     ("goose", "goose"),
     ("openhands", "openhands"),
@@ -3702,6 +3706,9 @@ fn infer_agent(headers: &HeaderMap) -> Option<String> {
     let ua = headers.get(header::USER_AGENT)?.to_str().ok()?;
     let product = ua.split_whitespace().next()?.split('/').next()?;
     let lowered = product.to_ascii_lowercase();
+    if lowered.starts_with("geminicli-") {
+        return Some("gemini-cli".to_owned());
+    }
     KNOWN_AGENT_PRODUCTS
         .iter()
         .find(|(product, _)| *product == lowered)
@@ -8449,6 +8456,16 @@ pub(crate) mod tests {
         // generic client stays untagged.
         let cline = headers_with(&[("user-agent", "Cline/3.0")]);
         assert_eq!(infer_agent(&cline).as_deref(), Some("cline"));
+        // Gemini CLI: `GeminiCLI/<version>/<model> (…)`, or
+        // `GeminiCLI-<client>/…` from an embedding surface.
+        let gemini = headers_with(&[(
+            "user-agent",
+            "GeminiCLI/0.73.0/gemini-2.5-pro (linux; x64; terminal)",
+        )]);
+        assert_eq!(infer_agent(&gemini).as_deref(), Some("gemini-cli"));
+        let gemini_client =
+            headers_with(&[("user-agent", "GeminiCLI-a2a-server/0.73.0/m (linux)")]);
+        assert_eq!(infer_agent(&gemini_client).as_deref(), Some("gemini-cli"));
         let curl = headers_with(&[("user-agent", "curl/8.4.0")]);
         assert_eq!(infer_agent(&curl), None);
         assert_eq!(infer_agent(&HeaderMap::new()), None);

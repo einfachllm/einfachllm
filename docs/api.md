@@ -174,7 +174,7 @@ what coding agents already send, so `GET /admin/api/stats/top/{agents,sessions}`
 work without any client configuration: the agent from Codex's `originator`
 header or a known `User-Agent` product (`claude-cli`, `codex_cli_rs`,
 `opencode`, `deepseek-harness`, `kilo`/`Kilo-Code` → `kilo-code`, `cline`,
-`aider`, `gemini-cli`, `roo-code`, `goose`, `openhands`), the session from the
+`aider`, `gemini-cli`/`GeminiCLI` → `gemini-cli`, `roo-code`, `goose`, `openhands`), the session from the
 session header the agent sends (Codex's `session_id`, OpenCode's
 `x-session-id`/`x-session-affinity`, Kilo Code's `x-kilo-session`, OpenCode
 Go's `x-opencode-session`, DeepSeek Harness's
