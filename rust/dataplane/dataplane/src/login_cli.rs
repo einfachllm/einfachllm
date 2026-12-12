@@ -81,7 +81,7 @@ fn save_auth_file(file: &AuthFile) -> Result<(), String> {
     Ok(())
 }
 
-fn normalize_url(raw: &str) -> String {
+pub(crate) fn normalize_url(raw: &str) -> String {
     raw.trim_end_matches('/').to_owned()
 }
 
@@ -241,16 +241,33 @@ pub fn run_login(args: &LoginArgs) -> Result<(), String> {
 }
 
 pub fn run_token(args: &TokenArgs) -> Result<(), String> {
-    let base = normalize_url(&args.url);
+    let token = resolve_access_token(&args.url)?;
+    println!("{token}");
+    Ok(())
+}
+
+/// Return a valid OAuth access token for `gateway_url` from the local auth
+/// store, refreshing it automatically when within 60 seconds of expiry.
+pub(crate) fn resolve_access_token(gateway_url: &str) -> Result<String, String> {
+    resolve_access_token_inner(gateway_url, false)
+}
+
+/// Force an OAuth refresh for `gateway_url` even if the locally recorded
+/// expiry has not elapsed (e.g. after a `401` from the gateway).
+pub(crate) fn force_refresh_access_token(gateway_url: &str) -> Result<String, String> {
+    resolve_access_token_inner(gateway_url, true)
+}
+
+fn resolve_access_token_inner(gateway_url: &str, force_refresh: bool) -> Result<String, String> {
+    let base = normalize_url(gateway_url);
     let mut file = load_auth_file()?;
     let Some(entry) = file.gateways.get(&base).cloned() else {
         return Err(format!(
             "not signed in to {base}; run `einfachllm login --url {base}`"
         ));
     };
-    if entry.expires_at_epoch > Utc::now().timestamp() + 60 {
-        println!("{}", entry.access_token);
-        return Ok(());
+    if !force_refresh && entry.expires_at_epoch > Utc::now().timestamp() + 60 {
+        return Ok(entry.access_token);
     }
     if entry.refresh_token.is_empty() {
         return Err(format!(
@@ -302,8 +319,7 @@ pub fn run_token(args: &TokenArgs) -> Result<(), String> {
         },
     );
     save_auth_file(&file)?;
-    println!("{access_token}");
-    Ok(())
+    Ok(access_token)
 }
 
 pub fn run_logout(args: &LogoutArgs) -> Result<(), String> {
