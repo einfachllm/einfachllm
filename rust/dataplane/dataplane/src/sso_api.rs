@@ -54,6 +54,25 @@ use crate::tenancy_write::{btree_pairs, replace_memberships};
 /// pass it as `id_token_hint` for seamless RP-initiated logout. Scoped to
 /// `/admin` (covers `/admin/sso`); short-lived like the token itself.
 const IDTOKEN_COOKIE: &str = "einfachllm_sso_idtoken";
+/// Optional post-login return path for `/oauth/*` consent flows.
+const NEXT_COOKIE: &str = "einfachllm_sso_next";
+
+fn is_safe_oauth_next(path: &str) -> bool {
+    path.starts_with("/oauth/")
+        && !path.starts_with("//")
+        && !path.contains('\r')
+        && !path.contains('\n')
+        && !path.contains('"')
+        && !path.contains('<')
+        && !path.contains('>')
+        && path.len() <= 2048
+}
+
+fn done_html_for(target: &str) -> String {
+    format!(
+        "<!doctype html>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"refresh\" content=\"0; url={target}\">\n<title>Signed in</title>\n<p>Signed in — redirecting…</p>\n"
+    )
+}
 
 /// Post-login interstitial: the session cookie is `samesite=strict`, so a
 /// 302 in the IdP's cross-site redirect chain would not carry it. The meta
@@ -208,6 +227,25 @@ pub async fn login(State(state): State<Arc<AppState>>, req: Request) -> Response
             state.current_config().session_cookie_secure,
         ),
     );
+    if let Some(next_path) = parts.uri.query().and_then(|q| {
+        url::form_urlencoded::parse(q.as_bytes())
+            .find(|(k, _)| k == "next")
+            .map(|(_, v)| v.into_owned())
+    }) {
+        if is_safe_oauth_next(&next_path) {
+            append_cookie(
+                &mut resp,
+                &set_cookie(
+                    NEXT_COOKIE,
+                    &next_path,
+                    oidc::MAX_AGE_SECONDS,
+                    "/admin/sso",
+                    "lax",
+                    state.current_config().session_cookie_secure,
+                ),
+            );
+        }
+    }
     resp
 }
 
@@ -589,16 +627,21 @@ pub async fn callback(State(state): State<Arc<AppState>>, req: Request) -> Respo
 
     let subject = format!("u:{}", identity.user_id);
     let secure = state.current_config().session_cookie_secure;
+    let next_target =
+        adminauth::cookie_value(&parts.headers, NEXT_COOKIE).filter(|p| is_safe_oauth_next(p));
+    let html = match next_target.as_deref() {
+        Some(target) => done_html_for(target),
+        None => DONE_HTML.to_owned(),
+    };
     let mut resp = (
         StatusCode::OK,
         [(CONTENT_TYPE, "text/html; charset=utf-8")],
-        DONE_HTML,
+        html.clone(),
     )
         .into_response();
-    for (name, value) in crate::security_headers::document(
-        DONE_HTML.as_bytes(),
-        crate::security_headers::Document::Spa,
-    ) {
+    for (name, value) in
+        crate::security_headers::document(html.as_bytes(), crate::security_headers::Document::Spa)
+    {
         resp.headers_mut().insert(name, value);
     }
     append_cookie(
@@ -624,6 +667,12 @@ pub async fn callback(State(state): State<Arc<AppState>>, req: Request) -> Respo
         &mut resp,
         &delete_cookie_at(STATE_COOKIE, "/admin/sso", Utc::now()),
     );
+    if next_target.is_some() {
+        append_cookie(
+            &mut resp,
+            &delete_cookie_at(NEXT_COOKIE, "/admin/sso", Utc::now()),
+        );
+    }
     // The gateway's echo middleware tags every response; the shared helper
     // does the same for the JSON/error paths, so tag this one too.
     let tagged = with_request_id(resp, &request_id);
