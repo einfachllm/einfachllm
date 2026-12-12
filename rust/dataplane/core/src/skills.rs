@@ -135,15 +135,36 @@ fn from_row(row: &dyn RowLike) -> SkillRow {
     }
 }
 
-const SELECT_COLS: &str = "id, kind, version, status, content_hash, approved_hash, \
-    allowed_servers, allowed_tools, allowed_llm_tools, decided_by, \
-    CAST(decided_at AS TEXT) AS decided_at, note, \
-    CAST(created_at AS TEXT) AS created_at, CAST(updated_at AS TEXT) AS updated_at";
+/// The row's columns. The timestamps travel as text the way every admin read
+/// renders them: SQLite stores the text it was given, while a Postgres
+/// `timestamptz` cast to text carries a bare `+00` offset that no reader
+/// normalizes, so Postgres formats them explicitly (as `mcp_catalog` does).
+fn select_cols(is_postgres: bool) -> String {
+    let ts = |col: &str| {
+        if is_postgres {
+            format!(
+                "to_char({col} AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US+00:00') AS {col}"
+            )
+        } else {
+            format!("{col} AS {col}")
+        }
+    };
+    format!(
+        "id, kind, version, status, content_hash, approved_hash, \
+         allowed_servers, allowed_tools, allowed_llm_tools, decided_by, {}, note, {}, {}",
+        ts("decided_at"),
+        ts("created_at"),
+        ts("updated_at"),
+    )
+}
 
 pub async fn list(db: &Db) -> Result<Vec<SkillRow>, sqlx::Error> {
     let rows = dbx::all_rows_with(
         db,
-        &format!("SELECT {SELECT_COLS} FROM skills ORDER BY id"),
+        &format!(
+            "SELECT {} FROM skills ORDER BY id",
+            select_cols(matches!(db, Db::Postgres(_)))
+        ),
         &[],
     )
     .await?;
@@ -153,7 +174,10 @@ pub async fn list(db: &Db) -> Result<Vec<SkillRow>, sqlx::Error> {
 pub async fn get(db: &Db, id: &str) -> Result<Option<SkillRow>, sqlx::Error> {
     let rows = dbx::all_rows_with(
         db,
-        &format!("SELECT {SELECT_COLS} FROM skills WHERE id = ?"),
+        &format!(
+            "SELECT {} FROM skills WHERE id = ?",
+            select_cols(matches!(db, Db::Postgres(_)))
+        ),
         &[Val::str(id)],
     )
     .await?;
@@ -219,7 +243,10 @@ pub async fn upsert(
     .await?;
     let row = tx
         .fetch_optional(
-            &format!("SELECT {SELECT_COLS} FROM skills WHERE id = ?"),
+            &format!(
+                "SELECT {} FROM skills WHERE id = ?",
+                select_cols(tx.is_postgres())
+            ),
             &[Val::str(input.id)],
         )
         .await?
@@ -245,7 +272,10 @@ pub async fn decide(
     let mut tx = dbx::begin(db).await?;
     let Some(prev) = tx
         .fetch_optional(
-            &format!("SELECT {SELECT_COLS} FROM skills WHERE id = ?"),
+            &format!(
+                "SELECT {} FROM skills WHERE id = ?",
+                select_cols(tx.is_postgres())
+            ),
             &[Val::str(id)],
         )
         .await?
@@ -315,7 +345,10 @@ pub async fn decide(
     }
     let row = tx
         .fetch_optional(
-            &format!("SELECT {SELECT_COLS} FROM skills WHERE id = ?"),
+            &format!(
+                "SELECT {} FROM skills WHERE id = ?",
+                select_cols(tx.is_postgres())
+            ),
             &[Val::str(id)],
         )
         .await?
