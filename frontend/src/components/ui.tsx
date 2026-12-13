@@ -830,7 +830,8 @@ export function Kpi({
 }) {
   // A width container: the value font scales with the tile via cqw, so a long
   // figure (grouped tokens, money) shrinks instead of spilling out of the box
-  // when the grid gives the tile little room.
+  // when the grid gives the tile little room. A value in words ("all follow
+  // the default regions") wraps at its spaces rather than spill.
   return (
     <Card className={"kpi @container " + (accent2 ? "bg-accent2-100" : "")}>
       <div
@@ -845,7 +846,7 @@ export function Kpi({
         <span
           title={title}
           className={
-            "min-w-0 whitespace-nowrap text-[length:min(28px,13cqw)] font-semibold leading-none tabular-nums " +
+            "min-w-0 text-[length:min(28px,13cqw)] font-semibold leading-none tabular-nums " +
             (accent2 ? "text-accent2-800" : "")
           }
         >

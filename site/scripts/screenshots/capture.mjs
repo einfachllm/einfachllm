@@ -7,10 +7,17 @@ const require = createRequire(new URL("../../../frontend/package.json", import.m
 const { chromium } = require("playwright");
 const [out, origin, key, password, only] = process.argv.slice(2);
 const BASE = `${origin}/admin/app`;
+// The master key (run.sh exports it): signs in as the operator for the admin pages.
+const master = process.env.SCREENSHOT_MASTER_KEY;
+// [file-name part, SPA path] of each operator page photographed.
+const ADMIN_PAGES = [
+  ["teams", "/teams"], ["keys", "/keys"], ["models", "/models"],
+  ["policies", "/policies"], ["audit", "/audit"], ["compliance", "/compliance"],
+];
 const L = {
-  de: { locale: "de-DE", signIn: "Anmelden", keyLabel: "API-Schlüssel (ein_…)", load: "Laden", add: "Weiteres Modell vergleichen",
+  de: { locale: "de-DE", signIn: "Anmelden", keyLabel: "API-Schlüssel (ein_…)", master: "Master-Key", load: "Laden", add: "Weiteres Modell vergleichen",
         budget: "Budget-Verbrauch", byModel: "Nach Modell", trend: "Nutzungstrend", localCloud: "Lokale vs. Cloud-Tokens", prompt: "Erklär mir Rate-Limiting in zwei Sätzen." },
-  en: { locale: "en-US", signIn: "Sign in", keyLabel: "API key (ein_…)", load: "Load", add: "Compare another model",
+  en: { locale: "en-US", signIn: "Sign in", keyLabel: "API key (ein_…)", master: "Master key", load: "Load", add: "Compare another model",
         budget: "Budget burn-down", byModel: "By model", trend: "Usage trend", localCloud: "Local vs. cloud tokens", prompt: "Explain rate limiting in two sentences." },
 };
 const settle = async (pg) => { await pg.waitForLoadState("networkidle"); await pg.evaluate(() => document.fonts.ready); await pg.waitForTimeout(400); };
@@ -80,6 +87,29 @@ for (const lang of only ? [only] : ["en"]) {
   await pg.screenshot({ path: `${out}/ui-playground-${lang}.png`, animations: "disabled", clip: { x: 0, y: 0, width: 1180, height: bottom } });
   console.log(lang, "playground height", bottom);
   await ctx.close();
+  // Signed in with the master key: the operator's pages, one image each.
+  if (master) {
+    const op = await b.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: t.locale, reducedMotion: "reduce" });
+    pg = await op.newPage(); pg.on("pageerror", (e) => errors.push(e.message));
+    await pg.goto(BASE + "/");
+    await pg.getByRole("button", { name: t.master, exact: true }).click();
+    await pg.fill("#login-master", master);
+    await pg.getByRole("button", { name: t.signIn }).click(); await settle(pg);
+    for (const [name, path] of ADMIN_PAGES) {
+      await pg.setViewportSize({ width: 1440, height: 900 });
+      await pg.goto(BASE + path); await pg.locator("main h1").waitFor(); await settle(pg);
+      await pg.waitForTimeout(800); await settle(pg);
+      // Down to the end of the page content plus a margin, 560..1400 px: a
+      // short table is not followed by an empty page.
+      await pg.setViewportSize({ width: 1440, height: 1400 }); await settle(pg);
+      const end = await pg.evaluate(() => Math.ceil(Math.max(
+        ...[...document.querySelectorAll("main *")].map((e) => e.getBoundingClientRect().bottom))));
+      const height = Math.min(Math.max(end + 32, 560), 1400);
+      await pg.screenshot({ path: `${out}/ui-admin-${name}-${lang}.png`, animations: "disabled", clip: { x: 0, y: 0, width: 1440, height } });
+      console.log(lang, "admin", name, "height", height);
+    }
+    await op.close();
+  }
 }
 await b.close();
 if (errors.length) throw new Error("page errors: " + errors.join("; "));

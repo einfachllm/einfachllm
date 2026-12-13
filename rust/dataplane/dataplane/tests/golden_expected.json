@@ -8113,7 +8113,7 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
-      "version": "0.4.1",
+      "version": "0.4.2",
       "currency": "EUR",
       "max_key_lifetime_days": 365,
       "session_header": "X-EinfachLLM-Session",
@@ -13628,7 +13628,7 @@
       "successful_requests": true,
       "local_secrets_available": false,
       "secret_storage": "encrypted",
-      "version": "0.4.1"
+      "version": "0.4.2"
     },
     "upstream_calls": 0
   },
@@ -34811,7 +34811,7 @@
         },
         "serverInfo": {
           "name": "einfachllm",
-          "version": "0.4.1"
+          "version": "0.4.2"
         }
       }
     },
@@ -34843,7 +34843,7 @@
         },
         "serverInfo": {
           "name": "einfachllm",
-          "version": "0.4.1"
+          "version": "0.4.2"
         }
       }
     },

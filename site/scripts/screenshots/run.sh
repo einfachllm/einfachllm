@@ -90,5 +90,5 @@ node --no-warnings "$HERE/backdate.mjs" "$WORK/demo.db"
 start_gateway
 
 mkdir -p "$OUT"
-node "$HERE/capture.mjs" "$OUT" "$BASE" "$KEY" "$PASSWORD" "${SCREENSHOT_LANG:-}"
+SCREENSHOT_MASTER_KEY="$MASTER" node "$HERE/capture.mjs" "$OUT" "$BASE" "$KEY" "$PASSWORD" "${SCREENSHOT_LANG:-}"
 echo "screenshots written to $OUT"
