@@ -350,6 +350,19 @@ claude
     </div>
   </section>
 
+  <section class="landing-section" id="history">
+    <p class="landing-kicker">Release history</p>
+    <h2>How it grew</h2>
+    <p class="landing-lede">
+      Every release widens the umbrella. Press play to watch the gateway grow
+      from its first release, or pick a version to see what it brought.
+    </p>
+    <ReleaseUmbrella />
+    <p class="landing-followup">
+      Every change in detail: <a href="reference/changelog">Release notes</a>
+    </p>
+  </section>
+
   <section class="landing-section" id="deployment">
     <p class="landing-kicker">Deployment</p>
     <h2>Your environment. Your rules.</h2>
