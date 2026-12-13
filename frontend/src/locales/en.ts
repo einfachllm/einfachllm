@@ -1169,6 +1169,15 @@ export const en = {
   "providerForm.googleServiceAccountJson": "Service account key JSON",
   "providerForm.googleServiceAccountJsonHint":
     "Paste the Google service-account key JSON. The gateway mints the OAuth bearer from it itself, so no API key is needed. Treated as a secret: leave the field empty on an edit to keep the stored key.",
+  "providerForm.awsRegion": "AWS region",
+  "providerForm.awsRegionHint":
+    "AWS region for SigV4 signing (must start with eu- when provider region is Europe, e.g. eu-central-1).",
+  "providerForm.awsAccessKeyId": "AWS access key ID",
+  "providerForm.awsSecretAccessKey": "AWS secret access key",
+  "providerForm.awsSecretRefHint": "Use an ${ENV_VAR} or secret-manager reference.",
+  "providerForm.awsSessionToken": "AWS session token (optional)",
+  "providerForm.awsSessionTokenHint":
+    "Optional temporary STS session token reference, e.g. ${AWS_SESSION_TOKEN}.",
   "providerForm.save": "Save and apply",
   "providerForm.saving": "Saving…",
   "providers.th.name": "name",

@@ -42,6 +42,18 @@ const AZURE_ENTRY_FIELDS = [
 ] as const;
 // Everything a protocol exit removes, staged secret included.
 const AZURE_FIELDS = [...AZURE_ENTRY_FIELDS, "azure_client_secret"] as const;
+// Bedrock SigV4 fields; the server refuses them on any other protocol, so
+// leaving `bedrock` / `bedrock_converse` removes them.
+const BEDROCK_FIELDS = [
+  "aws_region",
+  "aws_access_key_id",
+  "aws_secret_access_key",
+  "aws_session_token",
+] as const;
+
+function isBedrockProtocol(protocol: string): boolean {
+  return protocol === "bedrock" || protocol === "bedrock_converse";
+}
 
 export interface ProviderDraft {
   id: string;
@@ -81,6 +93,11 @@ export interface ProviderDraft {
   // The stored service-account key's reference, kept across an edit that does
   // not paste a new key (mirrors `stored_ref` for api_key).
   google_stored_ref: string;
+  // protocol "bedrock" / "bedrock_converse" only: AWS SigV4 credentials.
+  aws_region: string;
+  aws_access_key_id: string;
+  aws_secret_access_key: string;
+  aws_session_token: string;
 }
 
 export function draftFrom(item: ConfigItem | null): ProviderDraft {
@@ -125,6 +142,10 @@ export function draftFrom(item: ConfigItem | null): ProviderDraft {
     google_stored_ref: isStoredReference(item?.google_service_account_json)
       ? value("google_service_account_json")
       : "",
+    aws_region: value("aws_region"),
+    aws_access_key_id: value("aws_access_key_id"),
+    aws_secret_access_key: value("aws_secret_access_key"),
+    aws_session_token: value("aws_session_token"),
   };
 }
 
@@ -157,9 +178,10 @@ function toEntry(draft: ProviderDraft): {
   let azureClientSecret: string | undefined;
   const entra = draft.protocol === "azure" && draft.azureAuth === "entra";
   const vertex = draft.protocol === "vertex";
+  const bedrock = isBedrockProtocol(draft.protocol);
   if (entra) {
     // The principal replaces the key: the server refuses both at once.
-    remove.push("api_key");
+    remove.push("api_key", ...BEDROCK_FIELDS);
     for (const field of AZURE_ENTRY_FIELDS) optional(field, draft[field].trim());
     // Mirrors api_key: the pasted secret goes to the server's credential store
     // through the body param and the entry keeps only its reference; empty on
@@ -176,7 +198,11 @@ function toEntry(draft: ProviderDraft): {
   } else if (vertex) {
     // The service-account key replaces api_key: the server refuses api_key
     // on vertex, so a provider switched to vertex drops its old key.
+    remove.push("api_key", ...AZURE_FIELDS, ...BEDROCK_FIELDS);
+  } else if (bedrock) {
+    // Bedrock authenticates via SigV4 with aws_* fields and refuses api_key.
     remove.push("api_key", ...AZURE_FIELDS);
+    for (const field of BEDROCK_FIELDS) optional(field, draft[field].trim());
   } else {
     if (draft.credentialMode === "local") {
       // Empty keeps the stored key; the server writes the new reference.
@@ -184,7 +210,7 @@ function toEntry(draft: ProviderDraft): {
     } else {
       optional("api_key", draft.api_key.trim() || draft.stored_ref);
     }
-    remove.push(...AZURE_FIELDS);
+    remove.push(...AZURE_FIELDS, ...BEDROCK_FIELDS);
   }
   // The service-account key is a staged secret, never the entry: the pasted
   // JSON goes to the server's credential store through the body param and the
@@ -302,7 +328,12 @@ export function ProviderForm({
     const stem = draft.id.trim() || "provider";
     // A literal typed where a reference belongs never reaches the clipboard
     // either: it is exported as the same $VARIABLE a staged secret gets.
-    for (const [field, suffix] of [["api_key", "API_KEY"], ["azure_client_secret", "CLIENT_SECRET"]] as const) {
+    for (const [field, suffix] of [
+      ["api_key", "API_KEY"],
+      ["azure_client_secret", "CLIENT_SECRET"],
+      ["aws_secret_access_key", "AWS_SECRET_ACCESS_KEY"],
+      ["aws_session_token", "AWS_SESSION_TOKEN"],
+    ] as const) {
       const value = entry[field];
       if (typeof value === "string" && !isSecretReference(value)) entry[field] = secretVar(`${stem}_${suffix}`);
     }
@@ -316,6 +347,7 @@ export function ProviderForm({
 
   const entra = draft.protocol === "azure" && draft.azureAuth === "entra";
   const vertex = draft.protocol === "vertex";
+  const bedrock = isBedrockProtocol(draft.protocol);
   // A secret is present either as a freshly pasted one or as the stored one an
   // edit keeps (mirrors the api_key field, which the server never requires the
   // form to resend). Without one, the server refuses the incomplete principal.
@@ -337,6 +369,11 @@ export function ProviderForm({
       vertex && draft.google_service_account_json.trim() === "" && draft.google_stored_ref === ""
         ? t("providerForm.errSaJson")
         : null,
+    aws_region: bedrock && draft.aws_region.trim() === "" ? t("form.fieldRequired") : null,
+    aws_access_key_id:
+      bedrock && draft.aws_access_key_id.trim() === "" ? t("form.fieldRequired") : null,
+    aws_secret_access_key:
+      bedrock && draft.aws_secret_access_key.trim() === "" ? t("form.fieldRequired") : null,
   };
   const valid = Object.values(errors).every((e) => e === null);
   const error = save.isError ? writeErrorMessage(save.error, t, "modelForms.saveFailed") : null;
@@ -592,7 +629,66 @@ export function ProviderForm({
           </div>
         )}
 
-        {!entra && !vertex && (
+        {bedrock && (
+          <>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field
+                label={t("providerForm.awsRegion")}
+                required
+                error={errors.aws_region}
+                hint={t("providerForm.awsRegionHint")}
+              >
+                <Input
+                  value={draft.aws_region}
+                  onChange={(e) => set({ aws_region: e.target.value })}
+                  placeholder="e.g. eu-central-1"
+                />
+              </Field>
+              <Field
+                label={t("providerForm.awsAccessKeyId")}
+                required
+                error={errors.aws_access_key_id}
+                hint={t("providerForm.awsSecretRefHint")}
+              >
+                <Input
+                  autoComplete="off"
+                  value={draft.aws_access_key_id}
+                  onChange={(e) => set({ aws_access_key_id: e.target.value })}
+                  placeholder="${AWS_ACCESS_KEY_ID}"
+                />
+              </Field>
+              <Field
+                label={t("providerForm.awsSecretAccessKey")}
+                required
+                error={errors.aws_secret_access_key}
+                hint={t("providerForm.awsSecretRefHint")}
+              >
+                <Input
+                  autoComplete="off"
+                  value={draft.aws_secret_access_key}
+                  onChange={(e) => set({ aws_secret_access_key: e.target.value })}
+                  placeholder="${AWS_SECRET_ACCESS_KEY}"
+                />
+              </Field>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field
+                className="sm:col-span-2"
+                label={t("providerForm.awsSessionToken")}
+                hint={t("providerForm.awsSessionTokenHint")}
+              >
+                <Input
+                  autoComplete="off"
+                  value={draft.aws_session_token}
+                  onChange={(e) => set({ aws_session_token: e.target.value })}
+                  placeholder="${AWS_SESSION_TOKEN}"
+                />
+              </Field>
+            </div>
+          </>
+        )}
+
+        {!entra && !vertex && !bedrock && (
           <div className="grid gap-3 sm:grid-cols-3">
             {localAvailable && (
               <Field label={t("providerForm.credentialMode")}>

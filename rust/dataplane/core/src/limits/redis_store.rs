@@ -353,7 +353,10 @@ mod tests {
         // the reserved tag, and an error.
         let scope_id = scope("unreachable");
         let check = Check::hard(scope_id.clone(), 1, "key:rpm");
-        let denial = primary.admit(&[check.clone()]).await.expect("store error");
+        let denial = primary
+            .admit(std::slice::from_ref(&check))
+            .await
+            .expect("store error");
         assert_eq!(denial.tag, STORE_ERROR_TAG);
         assert!(primary
             .spend(&[Debit {
@@ -371,7 +374,7 @@ mod tests {
             Box::new(primary),
             Box::new(MemoryBucketStore::with_clock(Box::new(|| 1_000_000.0))),
         );
-        assert!(store.admit(&[check.clone()]).await.is_none());
+        assert!(store.admit(std::slice::from_ref(&check)).await.is_none());
         let denial = store.admit(&[check]).await.expect("second is denied");
         assert_eq!(denial.tag, "key:rpm");
     }

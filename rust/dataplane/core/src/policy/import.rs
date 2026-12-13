@@ -458,7 +458,6 @@ mod tests {
             rpm: Some(10),
             tpm: Some(1000),
             successful_rpm: Some(7),
-            ..LimitBody::default()
         };
         let combined = combine([&named, &rate]);
         assert_eq!(combined.rpm, Some(10));
