@@ -109,6 +109,11 @@ pub fn invoke_url(base_url: &str, model_id: &str, stream: bool) -> String {
     } else {
         "invoke"
     };
+    model_url(base_url, model_id, action)
+}
+
+/// `{base}/model/{id}/{action}` with the model id percent-encoded.
+pub(crate) fn model_url(base_url: &str, model_id: &str, action: &str) -> String {
     format!(
         "{}/model/{}/{action}",
         base_url.trim_end_matches('/'),
@@ -116,7 +121,8 @@ pub fn invoke_url(base_url: &str, model_id: &str, stream: bool) -> String {
     )
 }
 
-/// The static credentials a `protocol: bedrock` target carries.
+/// The static credentials a `protocol: bedrock` or `bedrock_converse` target
+/// carries.
 pub struct Credentials<'a> {
     pub region: &'a str,
     pub access_key_id: &'a str,
@@ -325,15 +331,14 @@ fn exception_message(payload: &[u8]) -> String {
         .collect()
 }
 
-/// The Anthropic event carried by one event-stream frame, if it carries
-/// one. Frame layout: `[total_len][headers_len][prelude_crc][headers]
-/// [payload][crc]`. Both checksums are verified — an unnoticed corrupt frame
-/// would desync every frame after it. An `exception` frame (Bedrock
-/// throttling or a model error raised *after* the 200) is the upstream
-/// failing mid-answer, so it is an error rather than skipped; anything that
-/// is neither a chunk nor an exception (the trailing invocation metrics,
-/// future event types) yields `None`.
-fn frame_event(frame: &[u8]) -> Result<Option<Value>, String> {
+/// One event-stream frame's `:event-type` and payload. Frame layout:
+/// `[total_len][headers_len][prelude_crc][headers][payload][crc]`. Both
+/// checksums are verified — an unnoticed corrupt frame would desync every
+/// frame after it. An `exception` frame (Bedrock throttling or a model error
+/// raised *after* the 200) is the upstream failing mid-answer, so it is an
+/// error rather than an event. Shared by InvokeModel and Converse, which
+/// differ only in what the payload carries.
+pub(crate) fn frame_message(frame: &[u8]) -> Result<(Option<String>, &[u8]), String> {
     if crc32fast::hash(&frame[..8]) != be_u32(&frame[8..PRELUDE_LEN]) {
         return Err("bedrock event-stream prelude checksum mismatch".to_owned());
     }
@@ -361,12 +366,15 @@ fn frame_event(frame: &[u8]) -> Result<Option<Value>, String> {
             exception_message(payload)
         ));
     }
-    if headers
-        .get(":event-type")
-        .map(String::as_str)
-        .unwrap_or("chunk")
-        != "chunk"
-    {
+    Ok((headers.get(":event-type").cloned(), payload))
+}
+
+/// The Anthropic event carried by one InvokeModel frame, if it carries one:
+/// anything that is not a chunk (the trailing invocation metrics, future
+/// event types) yields `None`.
+fn frame_event(frame: &[u8]) -> Result<Option<Value>, String> {
+    let (event_type, payload) = frame_message(frame)?;
+    if event_type.as_deref().unwrap_or("chunk") != "chunk" {
         return Ok(None);
     }
     let Ok(envelope) = serde_json::from_slice::<Value>(payload) else {
@@ -421,27 +429,31 @@ impl FrameDecoder {
         Ok(out)
     }
 
-    /// Split off the next complete frame, or `None` while one is pending.
     fn take_frame(&mut self) -> Result<Option<Vec<u8>>, String> {
-        if self.buf.len() < PRELUDE_LEN {
-            return Ok(None);
-        }
-        let total = be_u32(&self.buf[..4]) as usize;
-        if !(FRAME_OVERHEAD..=MAX_FRAME_BYTES).contains(&total) {
-            // Nothing after an unreadable length can be located, so the rest
-            // of the body is lost.
-            self.buf.clear();
-            return Err(format!(
-                "bedrock event-stream frame length {total} is out of range"
-            ));
-        }
-        if self.buf.len() < total {
-            return Ok(None);
-        }
-        let rest = self.buf.split_off(total);
-        let frame = std::mem::replace(&mut self.buf, rest);
-        Ok(Some(frame))
+        take_frame(&mut self.buf)
     }
+}
+
+/// Split the next complete event-stream frame off `buf`, or `None` while one
+/// is pending.
+pub(crate) fn take_frame(buf: &mut Vec<u8>) -> Result<Option<Vec<u8>>, String> {
+    if buf.len() < PRELUDE_LEN {
+        return Ok(None);
+    }
+    let total = be_u32(&buf[..4]) as usize;
+    if !(FRAME_OVERHEAD..=MAX_FRAME_BYTES).contains(&total) {
+        // Nothing after an unreadable length can be located, so the rest
+        // of the body is lost.
+        buf.clear();
+        return Err(format!(
+            "bedrock event-stream frame length {total} is out of range"
+        ));
+    }
+    if buf.len() < total {
+        return Ok(None);
+    }
+    let rest = buf.split_off(total);
+    Ok(Some(std::mem::replace(buf, rest)))
 }
 
 /// Bedrock's own token counts, applied only where the Anthropic usage

@@ -73,6 +73,7 @@ mod cli;
 mod config_api;
 mod config_seed;
 mod config_store;
+mod converse;
 mod costs_api;
 mod docs_check;
 mod docs_index;

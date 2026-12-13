@@ -644,6 +644,7 @@ pub async fn list_providers(State(state): State<Arc<AppState>>, headers: HeaderM
                     einfachllm_core::config::Protocol::OpenAi => "openai",
                     einfachllm_core::config::Protocol::Anthropic => "anthropic",
                     einfachllm_core::config::Protocol::Bedrock => "bedrock",
+                    einfachllm_core::config::Protocol::BedrockConverse => "bedrock_converse",
                     einfachllm_core::config::Protocol::Azure => "azure",
                     einfachllm_core::config::Protocol::Vertex => "vertex",
                 },

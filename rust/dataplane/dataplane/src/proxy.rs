@@ -1667,6 +1667,7 @@ fn protocol_str(target: &Target) -> &'static str {
         Protocol::OpenAi => "openai",
         Protocol::Anthropic => "anthropic",
         Protocol::Bedrock => "bedrock",
+        Protocol::BedrockConverse => "bedrock_converse",
         Protocol::Azure => "azure",
         Protocol::Vertex => "vertex",
     }
@@ -1934,10 +1935,36 @@ async fn dispatch_target<'a>(
         };
     let body = upstream_body(&shaped, target, endpoint);
     let body = body.as_ref().unwrap_or(&shaped);
+    // A Converse target's body is built once: the Messages shape (the
+    // client's own on the Messages ingress, the OpenAI translation
+    // elsewhere) re-shaped for Converse. Content Converse has no form for is
+    // the client's request, refused like an untranslatable Responses one.
+    let converse_body = if target.protocol == Protocol::BedrockConverse {
+        let messages_shape = if endpoint == Endpoint::Messages {
+            std::borrow::Cow::Borrowed(body)
+        } else {
+            std::borrow::Cow::Owned(anthropic::openai_body_to_anthropic(body))
+        };
+        match crate::converse::messages_body_to_converse(&messages_shape) {
+            Ok(converse) => Some(serde_json::to_vec(&converse).expect("serializable")),
+            Err(detail) => {
+                return Attempt::Terminal {
+                    target,
+                    status: StatusCode::BAD_REQUEST,
+                    kind: "invalid_request_error",
+                    detail,
+                }
+            }
+        }
+    } else {
+        None
+    };
     // The native passthrough: the Messages ingress reaches an Anthropic or
     // Bedrock target with the client's own body — thinking, betas, block
     // types this side has no name for, all as sent. Every other surface
-    // reaches those targets through the OpenAI → Messages translation.
+    // reaches those targets through the OpenAI → Messages translation. (A
+    // Converse target's body is built above; `native` still decides that its
+    // answer, re-told as Messages, is relayed as Messages.)
     let native = endpoint == Endpoint::Messages;
     // The OpenAI-protocol path: a translated Responses request is a chat
     // completion on the wire.
@@ -2077,13 +2104,54 @@ async fn dispatch_target<'a>(
                     .header(header::ACCEPT_ENCODING, "identity")
                     .body(bytes)
             }
+            Protocol::BedrockConverse => {
+                // The Converse body, signed like InvokeModel; the stream
+                // arrives in the same event-stream frames.
+                let Some(creds) = bedrock::Credentials::of(target) else {
+                    last = (
+                        502,
+                        format!("provider '{}' has no AWS credentials", target.provider_id),
+                    );
+                    break;
+                };
+                let url =
+                    crate::converse::converse_url(base_url(target), &target.upstream_model, stream);
+                let bytes = converse_body.clone().expect("built for this protocol");
+                let Some(signed_headers) =
+                    bedrock::sigv4_headers(&url, &bytes, &creds, chrono::Utc::now())
+                else {
+                    last = (
+                        502,
+                        format!(
+                            "provider '{}' has a base_url SigV4 cannot sign",
+                            target.provider_id
+                        ),
+                    );
+                    break;
+                };
+                let mut signed = client.post(&url);
+                for (name, value) in signed_headers {
+                    signed = signed.header(name, value);
+                }
+                signed
+                    .header(
+                        header::ACCEPT,
+                        if stream {
+                            "application/vnd.amazon.eventstream"
+                        } else {
+                            "application/json"
+                        },
+                    )
+                    .header(header::ACCEPT_ENCODING, "identity")
+                    .body(bytes)
+            }
         };
         if let Some(key) = &target.api_key {
             request = match target.protocol {
                 Protocol::Anthropic => request.header("x-api-key", key),
                 Protocol::OpenAi => request.bearer_auth(key),
                 // The loader refuses `api_key` on a bedrock provider.
-                Protocol::Bedrock => request,
+                Protocol::Bedrock | Protocol::BedrockConverse => request,
                 // Already set as `api-key` (never a bearer: Azure reads it
                 // there), or replaced by an Entra ID token.
                 Protocol::Azure => request,
@@ -2095,7 +2163,10 @@ async fn dispatch_target<'a>(
         // OpenCode Go refuses a request without its session header; the
         // header goes only to that host, never to other providers. Any wire
         // protocol: OpenCode serves its Claude models on the Messages shape.
-        if target.protocol != Protocol::Bedrock {
+        if !matches!(
+            target.protocol,
+            Protocol::Bedrock | Protocol::BedrockConverse
+        ) {
             if let Some(value) = opencode_session_header(base_url(target), session, request_id) {
                 request = request.header("x-opencode-session", value);
             }
@@ -2105,7 +2176,12 @@ async fn dispatch_target<'a>(
         // The attempt's own span as the upstream's parent, so a provider that
         // traces joins this request's trace. Never on Bedrock: the request
         // is SigV4-signed as built, and AWS traces by its own header.
-        if propagate && target.protocol != Protocol::Bedrock {
+        if propagate
+            && !matches!(
+                target.protocol,
+                Protocol::Bedrock | Protocol::BedrockConverse
+            )
+        {
             if let Some(traceparent) = attempt_span.and_then(|span| timeline.traceparent(span)) {
                 request = request.header("traceparent", traceparent);
             }
@@ -2239,38 +2315,50 @@ async fn dispatch_target<'a>(
         match read_bounded(resp, state.max_response_bytes).await {
             Ok(bytes) => {
                 if status.is_success() {
-                    let bytes =
-                        if matches!(target.protocol, Protocol::Anthropic | Protocol::Bedrock) {
-                            // A 2xx whose body is not a Messages object is a
-                            // failed dispatch (the gateway's relay falls back the
-                            // same way), not a success to relay. Bedrock's
-                            // InvokeModel answers the model's native Messages
-                            // object, so the one translation serves both — and
-                            // the native ingress relays that object as it is.
-                            let translated = if native {
-                                serde_json::from_slice::<serde_json::Value>(&bytes)
-                                    .ok()
-                                    .filter(serde_json::Value::is_object)
-                                    .map(|_| bytes.clone())
-                            } else {
-                                anthropic::translate_buffered(&bytes, model).map(Bytes::from)
-                            };
-                            match translated {
-                                Some(translated) => translated,
-                                None => {
-                                    last = (
-                                        502,
-                                        format!(
-                                            "provider '{}' returned an unusable response body",
-                                            target.provider_id
-                                        ),
-                                    );
-                                    break;
-                                }
-                            }
+                    // A Converse answer is first re-shaped into the Messages
+                    // object the model would have answered; from there it
+                    // is one of the Messages protocols.
+                    let bytes = if target.protocol == Protocol::BedrockConverse {
+                        crate::converse::translate_buffered(&bytes, &target.upstream_model)
+                            .map(Bytes::from)
+                            .unwrap_or_default()
+                    } else {
+                        bytes
+                    };
+                    let bytes = if matches!(
+                        target.protocol,
+                        Protocol::Anthropic | Protocol::Bedrock | Protocol::BedrockConverse
+                    ) {
+                        // A 2xx whose body is not a Messages object is a
+                        // failed dispatch (the gateway's relay falls back the
+                        // same way), not a success to relay. Bedrock's
+                        // InvokeModel answers the model's native Messages
+                        // object, so the one translation serves both — and
+                        // the native ingress relays that object as it is.
+                        let translated = if native {
+                            serde_json::from_slice::<serde_json::Value>(&bytes)
+                                .ok()
+                                .filter(serde_json::Value::is_object)
+                                .map(|_| bytes.clone())
                         } else {
-                            bytes
+                            anthropic::translate_buffered(&bytes, model).map(Bytes::from)
                         };
+                        match translated {
+                            Some(translated) => translated,
+                            None => {
+                                last = (
+                                    502,
+                                    format!(
+                                        "provider '{}' returned an unusable response body",
+                                        target.provider_id
+                                    ),
+                                );
+                                break;
+                            }
+                        }
+                    } else {
+                        bytes
+                    };
                     state
                         .health
                         .lock()
@@ -4649,8 +4737,10 @@ fn reported_usage(parsed: &serde_json::Value, protocol: Protocol) -> Option<Pars
     // estimate. That is the intended reading — a negative count is no more a
     // measurement than a synthesized zero — and it is why this protocol bills
     // an estimate for the same block a Chat target bills at zero.
-    if matches!(protocol, Protocol::Anthropic | Protocol::Bedrock)
-        && usage.tokens_in == 0
+    if matches!(
+        protocol,
+        Protocol::Anthropic | Protocol::Bedrock | Protocol::BedrockConverse
+    ) && usage.tokens_in == 0
         && usage.tokens_out == 0
     {
         return None;
@@ -4679,7 +4769,7 @@ fn honored_ceilings(target: &Target, endpoint: Endpoint) -> (&'static [&'static 
                 None
             } else {
                 match target.protocol {
-                    Protocol::Anthropic | Protocol::Bedrock => {
+                    Protocol::Anthropic | Protocol::Bedrock | Protocol::BedrockConverse => {
                         Some(crate::anthropic::DEFAULT_MAX_TOKENS)
                     }
                     Protocol::OpenAi | Protocol::Azure | Protocol::Vertex => None,
@@ -4689,7 +4779,7 @@ fn honored_ceilings(target: &Target, endpoint: Endpoint) -> (&'static [&'static 
         }
         Endpoint::Messages => (&["max_tokens"], None),
         _ => match target.protocol {
-            Protocol::Anthropic | Protocol::Bedrock => (
+            Protocol::Anthropic | Protocol::Bedrock | Protocol::BedrockConverse => (
                 &["max_completion_tokens", "max_tokens"],
                 Some(crate::anthropic::DEFAULT_MAX_TOKENS),
             ),
@@ -4855,7 +4945,10 @@ fn meter_usage(
     event.reasoning_tokens = usage.reasoning_tokens;
     // Only the Anthropic translation reports cache writes; the gateway's
     // `extract_usage` ignores the field on OpenAI upstreams.
-    let usage = if matches!(target.protocol, Protocol::Anthropic | Protocol::Bedrock) {
+    let usage = if matches!(
+        target.protocol,
+        Protocol::Anthropic | Protocol::Bedrock | Protocol::BedrockConverse
+    ) {
         event.cache_write_tokens = usage.cache_write_tokens;
         usage
     } else {
@@ -5067,7 +5160,10 @@ fn meter_feature_usage(
         // Only the Anthropic translation reports cache writes, like the chat
         // path (`meter_usage`); the feature endpoints serve OpenAI-protocol
         // targets, where the field is ignored.
-        let usage = if matches!(target.protocol, Protocol::Anthropic | Protocol::Bedrock) {
+        let usage = if matches!(
+            target.protocol,
+            Protocol::Anthropic | Protocol::Bedrock | Protocol::BedrockConverse
+        ) {
             event.cache_write_tokens = usage.cache_write_tokens;
             usage
         } else {
@@ -6061,7 +6157,7 @@ fn stream_response(
     hold: Option<HoldGuard>,
 ) -> Response {
     match target.protocol {
-        Protocol::Anthropic | Protocol::Bedrock => {
+        Protocol::Anthropic | Protocol::Bedrock | Protocol::BedrockConverse => {
             return anthropic_stream_response(
                 state,
                 ctx,
@@ -6138,6 +6234,22 @@ fn anthropic_stream_response(
             // The upstream body is AWS event-stream frames; the client gets
             // SSE either way, so the content type is ours.
             let mut decoder = bedrock::FrameDecoder::default();
+            translated_stream_response(
+                state,
+                ctx,
+                target,
+                upstream,
+                "text/event-stream".to_owned(),
+                client_wants_usage,
+                hold,
+                native,
+                move |chunk, translator| decoder.feed(chunk, translator),
+            )
+        }
+        Protocol::BedrockConverse => {
+            // The same frames, carrying Converse events: re-told as the
+            // Anthropic events the translator reads.
+            let mut decoder = crate::converse::StreamDecoder::new(&target.upstream_model);
             translated_stream_response(
                 state,
                 ctx,
@@ -6499,16 +6611,18 @@ pub(crate) async fn serve_messages(
             let active_skill = ctx.active_skill.clone();
             let request_id = ctx.request_id.clone();
             let resp = match target.protocol {
-                Protocol::Anthropic | Protocol::Bedrock => anthropic_stream_response(
-                    state.clone(),
-                    ctx,
-                    target.clone(),
-                    upstream,
-                    content_type,
-                    false,
-                    hold,
-                    true,
-                ),
+                Protocol::Anthropic | Protocol::Bedrock | Protocol::BedrockConverse => {
+                    anthropic_stream_response(
+                        state.clone(),
+                        ctx,
+                        target.clone(),
+                        upstream,
+                        content_type,
+                        false,
+                        hold,
+                        true,
+                    )
+                }
                 Protocol::OpenAi | Protocol::Azure | Protocol::Vertex => {
                     // The chat relay meters the OpenAI stream (usage chunk
                     // kept: `client_wants_usage` is forced on this endpoint);
