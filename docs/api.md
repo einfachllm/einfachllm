@@ -216,6 +216,14 @@ OpenAI target and refused by an Anthropic one). Guardrails scan the top-level
   thinking is stored (the retained record for an opted-in key holds the
   `text` blocks only). The response's `model` is the upstream's own, as in
   the Responses passthrough.
+- **Bedrock Converse targets** (`protocol: bedrock_converse`) get the
+  Messages body re-shaped for Converse and answer with a Messages object or
+  event stream re-told from Converse's: text, tool use, thinking and its
+  signature survive both ways, usage is Converse's own count. Server tools,
+  `cache_control` and the `anthropic-beta` header have no Converse form and
+  are not sent; an image or document named by URL is a 400
+  ([configuration.md](configuration.md#amazon-bedrock-converse-every-model)).
+  The response's `model` is the upstream model id.
 - **OpenAI-protocol targets are reached through a translation.** Tool
   definitions/`tool_use`/`tool_result`, images (base64 → data URL) and
   `stop_sequences` are translated both ways; thinking has no chat shape and
@@ -401,9 +409,11 @@ exists only where it was attached. See [response-cache.md](response-cache.md).
 
 Prompt caching is the provider's and works through the gateway:
 
-- `cache_control` markers are carried to Anthropic and Bedrock targets, on
-  `/v1/messages` and on chat requests translated to them. They are stripped
-  for OpenAI-protocol targets, which may reject the unknown key.
+- `cache_control` markers are carried to Anthropic and Bedrock (InvokeModel)
+  targets, on `/v1/messages` and on chat requests translated to them. They
+  are stripped for OpenAI-protocol targets, which may reject the unknown key,
+  and not carried to `bedrock_converse` targets
+  ([configuration.md](configuration.md#amazon-bedrock-converse-every-model)).
 - An alias with `policy.session_affinity` keeps a conversation on the target
   that holds its prompt cache
   ([configuration.md](configuration.md#session-affinity)).

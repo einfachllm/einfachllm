@@ -8888,6 +8888,146 @@ async fn golden(postgres: bool) {
             Some(json!({"model": "bedrock-model", "stream": true,
                         "messages": [{"role": "user", "content": "hello"}]})),
         ),
+        // Bedrock Converse: the same signing, a Converse body the fake
+        // validates as AWS does (alternating turns, no blank text, a
+        // toolConfig beside tool blocks), its answer read back as chat.
+        case(
+            "chat-bedrock-converse",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "converse-model", "max_tokens": 32, "temperature": 0.1,
+                        "messages": [{"role": "system", "content": "be brief"},
+                                     {"role": "user", "content": "hello"}]})),
+        ),
+        // A guardrail stop is a refusal: OpenAI's `content_filter` on
+        // Chat, `incomplete` on the translated Responses object.
+        case(
+            "chat-bedrock-converse-guardrail",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "converse-model",
+                        "messages": [{"role": "user", "content": "converse-guardrail"}]})),
+        ),
+        case(
+            "responses-translated-bedrock-converse-guardrail",
+            "POST",
+            "/v1/responses",
+            key.clone(),
+            Some(json!({"model": "converse-model", "input": "converse-guardrail"})),
+        ),
+        // Out of context window is a cut-off: `length`, like `max_tokens`.
+        case(
+            "chat-bedrock-converse-context-window",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "converse-model",
+                        "messages": [{"role": "user", "content": "converse-window"}]})),
+        ),
+        case(
+            "chat-bedrock-converse-stream",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "converse-model", "stream": true,
+                        "stream_options": {"include_usage": true},
+                        "messages": [{"role": "user", "content": "hello"}]})),
+        ),
+        // A tool call, buffered and streamed, and the turn that answers it:
+        // two tool results in a row reach Converse as one user turn.
+        case(
+            "chat-bedrock-converse-tool-call",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "converse-model",
+                        "messages": [{"role": "user", "content": "weather in Berlin?"}],
+                        "tools": [{"type": "function", "function": {"name": "get_weather",
+                                   "parameters": {"type": "object",
+                                                  "properties": {"city": {"type": "string"}}}}}]})),
+        ),
+        case(
+            "chat-bedrock-converse-tool-call-stream",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "converse-model", "stream": true,
+                        "messages": [{"role": "user", "content": "weather in Berlin?"}],
+                        "tools": [{"type": "function", "function": {"name": "get_weather",
+                                   "parameters": {"type": "object"}}}]})),
+        ),
+        case(
+            "chat-bedrock-converse-tool-results",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "converse-model",
+                        "messages": [
+                            {"role": "user", "content": "weather in Berlin and Paris?"},
+                            {"role": "assistant", "content": null, "tool_calls": [
+                                {"id": "c1", "type": "function",
+                                 "function": {"name": "get_weather", "arguments": "{\"city\":\"Berlin\"}"}},
+                                {"id": "c2", "type": "function",
+                                 "function": {"name": "get_weather", "arguments": "{\"city\":\"Paris\"}"}}]},
+                            {"role": "tool", "tool_call_id": "c1", "content": "sunny"},
+                            {"role": "tool", "tool_call_id": "c2", "content": "rainy"}],
+                        "tools": [{"type": "function", "function": {"name": "get_weather",
+                                   "parameters": {"type": "object"}}}]})),
+        ),
+        // Converse has no `tool_choice: none` and cannot forbid parallel
+        // calls: `none` is honoured by declaring no tools (the fake would
+        // call one if any were declared), and where it cannot be — the
+        // conversation already holds tool calls — it is the client's 400,
+        // as is `parallel_tool_calls: false`. Neither is dropped silently.
+        case(
+            "chat-bedrock-converse-tool-choice-none",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "converse-model", "tool_choice": "none",
+                        "messages": [{"role": "user", "content": "weather in Berlin?"}],
+                        "tools": [{"type": "function", "function": {"name": "get_weather",
+                                   "parameters": {"type": "object"}}}]})),
+        ),
+        case(
+            "chat-bedrock-converse-tool-choice-none-refused",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "converse-model", "tool_choice": "none",
+                        "messages": [
+                            {"role": "user", "content": "weather in Berlin?"},
+                            {"role": "assistant", "content": null, "tool_calls": [
+                                {"id": "c1", "type": "function",
+                                 "function": {"name": "get_weather", "arguments": "{}"}}]},
+                            {"role": "tool", "tool_call_id": "c1", "content": "sunny"}],
+                        "tools": [{"type": "function", "function": {"name": "get_weather",
+                                   "parameters": {"type": "object"}}}]})),
+        ),
+        case(
+            "chat-bedrock-converse-parallel-tool-calls-refused",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "converse-model", "parallel_tool_calls": false,
+                        "messages": [{"role": "user", "content": "weather in Berlin?"}],
+                        "tools": [{"type": "function", "function": {"name": "get_weather",
+                                   "parameters": {"type": "object"}}}]})),
+        ),
+        // An image by URL has no Converse form: the client's 400, before
+        // anything is sent upstream.
+        case(
+            "chat-bedrock-converse-image-url-refused",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "converse-model",
+                        "messages": [{"role": "user", "content": [
+                            {"type": "text", "text": "what is this?"},
+                            {"type": "image_url", "image_url": {"url": "https://example.com/cat.png"}}]}]})),
+        ),
         // Azure: the fake refuses a request without the resource key in
         // `api-key`, or without the minted Entra ID bearer, so a 200 here
         // pins both credentials and the /openai/v1 path.
@@ -9886,6 +10026,26 @@ async fn golden(postgres: bool) {
                         "messages": [{"role": "user", "content": "hello"}]}),
             ),
         ),
+        // A Converse target: the Messages body re-shaped for Converse, the
+        // answer re-told as the Messages object and events.
+        case(
+            "messages-bedrock-converse-buffered",
+            "POST",
+            "/v1/messages",
+            key.clone(),
+            Some(json!({"model": "converse-model", "max_tokens": 16, "system": "be brief",
+                        "messages": [{"role": "user", "content": "hello"}]})),
+        ),
+        case(
+            "messages-bedrock-converse-stream",
+            "POST",
+            "/v1/messages",
+            key.clone(),
+            Some(
+                json!({"model": "converse-model", "max_tokens": 16, "stream": true,
+                        "messages": [{"role": "user", "content": "hello"}]}),
+            ),
+        ),
         // An OpenAI-protocol target: the translation, both ways. The
         // thinking request has no chat shape and is dropped on this path.
         case(
@@ -10856,6 +11016,20 @@ async fn golden(postgres: bool) {
             "/v1/responses",
             key.clone(),
             Some(json!({"model": "bedrock-model", "input": "hello"})),
+        ),
+        case(
+            "responses-translated-bedrock-converse-buffered",
+            "POST",
+            "/v1/responses",
+            key.clone(),
+            Some(json!({"model": "converse-model", "input": "hello"})),
+        ),
+        case(
+            "responses-translated-bedrock-converse-stream",
+            "POST",
+            "/v1/responses",
+            key.clone(),
+            Some(json!({"model": "converse-model", "input": "hello", "stream": true})),
         ),
         // A length cutoff ends the translated stream with
         // `response.incomplete` and an `incomplete` object.

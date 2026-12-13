@@ -1,7 +1,7 @@
 //! An in-process fake upstream for the golden test.
 //!
 //! Just enough of the OpenAI, Anthropic Messages, embeddings, rerank and
-//! Responses APIs — plus Bedrock's InvokeModel envelope and a Presidio
+//! Responses APIs — plus Bedrock's InvokeModel and Converse APIs and a Presidio
 //! Analyzer's `/analyze` — to satisfy the data plane's dispatchers, with
 //! fixed ids, canned token counts and deterministic bodies, so a relayed
 //! response can be compared byte for byte against a recorded one.
@@ -1219,10 +1219,8 @@ fn message_events(model: &str) -> Vec<Value> {
     events
 }
 
-/// A Bedrock request must be SigV4-signed with the golden credentials and
-/// carry a body in the InvokeModel shape (no `model`, `anthropic_version`
-/// set); anything else is AWS's 403 or 400.
-fn bedrock_refusal(headers: &HeaderMap, body: &[u8]) -> Option<Response> {
+/// AWS's 403 for a request not SigV4-signed with the golden credentials.
+fn sigv4_refusal(headers: &HeaderMap) -> Option<Response> {
     let authorization = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -1240,6 +1238,16 @@ fn bedrock_refusal(headers: &HeaderMap, body: &[u8]) -> Option<Response> {
             )
                 .into_response(),
         );
+    }
+    None
+}
+
+/// A Bedrock request must be SigV4-signed with the golden credentials and
+/// carry a body in the InvokeModel shape (no `model`, `anthropic_version`
+/// set); anything else is AWS's 403 or 400.
+fn bedrock_refusal(headers: &HeaderMap, body: &[u8]) -> Option<Response> {
+    if let Some(refused) = sigv4_refusal(headers) {
+        return Some(refused);
     }
     let parsed: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     if parsed.get("model").is_some()
@@ -1312,6 +1320,212 @@ async fn bedrock_invoke_stream(
     let frames: Vec<Vec<u8>> = message_events(&model)
         .iter()
         .map(event_stream_frame)
+        .collect();
+    let stream = async_stream::stream! {
+        tokio::time::sleep(TTFB).await;
+        for (i, frame) in frames.into_iter().enumerate() {
+            if i > 0 {
+                tokio::time::sleep(INTER).await;
+            }
+            yield Ok::<_, std::convert::Infallible>(frame);
+        }
+    };
+    (
+        [(header::CONTENT_TYPE, "application/vnd.amazon.eventstream")],
+        Body::from_stream(stream),
+    )
+        .into_response()
+}
+
+/// What Converse's validation refuses, in AWS's wording where it has one:
+/// no envelope fields in the body, a conversation that starts with the user
+/// and alternates, every turn a non-empty list of blocks, no blank text, and
+/// a `toolConfig` whenever the conversation holds tool blocks.
+fn converse_validation(body: &Value) -> Option<&'static str> {
+    if [
+        "model",
+        "stream",
+        "anthropic_version",
+        "max_tokens",
+        "tools",
+    ]
+    .iter()
+    .any(|key| body.get(key).is_some())
+    {
+        return Some("Malformed input request: extraneous key");
+    }
+    let messages = body.get("messages").and_then(Value::as_array)?;
+    if messages.is_empty() {
+        return Some("A conversation must start with a user message.");
+    }
+    let mut expected = "user";
+    let mut tool_blocks = false;
+    for message in messages {
+        if message.get("role").and_then(Value::as_str) != Some(expected) {
+            return Some("A conversation must alternate between user and assistant roles.");
+        }
+        expected = if expected == "user" {
+            "assistant"
+        } else {
+            "user"
+        };
+        let Some(blocks) = message.get("content").and_then(Value::as_array) else {
+            return Some("Malformed input request: content must be a list");
+        };
+        if blocks.is_empty() {
+            return Some("The content field in the Message object is empty.");
+        }
+        for block in blocks {
+            if block
+                .get("text")
+                .and_then(Value::as_str)
+                .is_some_and(|t| t.trim().is_empty())
+            {
+                return Some("The text field in the ContentBlock object is blank.");
+            }
+            tool_blocks |= block.get("toolUse").is_some() || block.get("toolResult").is_some();
+        }
+    }
+    if tool_blocks && body.get("toolConfig").is_none() {
+        return Some("The toolConfig field must be defined when using toolUse and toolResult content blocks.");
+    }
+    None
+}
+
+fn converse_refusal(headers: &HeaderMap, parsed: &Value) -> Option<Response> {
+    if let Some(refused) = sigv4_refusal(headers) {
+        return Some(refused);
+    }
+    let reason = if parsed.get("messages").and_then(Value::as_array).is_none() {
+        Some("Malformed input request: messages is required")
+    } else {
+        converse_validation(parsed)
+    };
+    reason.map(|message| {
+        (
+            StatusCode::BAD_REQUEST,
+            [("x-amzn-errortype", "ValidationException")],
+            Json(json!({"message": message})),
+        )
+            .into_response()
+    })
+}
+
+/// Whether the model should call a tool: tools are declared and the last
+/// turn is not already a tool result.
+fn converse_calls_tool(body: &Value) -> bool {
+    let answered = body
+        .get("messages")
+        .and_then(Value::as_array)
+        .and_then(|m| m.last())
+        .and_then(|m| m.get("content"))
+        .and_then(Value::as_array)
+        .is_some_and(|blocks| blocks.iter().any(|b| b.get("toolResult").is_some()));
+    body.get("toolConfig").is_some() && !answered
+}
+
+fn converse_usage() -> Value {
+    json!({"inputTokens": PROMPT_TOKENS, "outputTokens": COMPLETION_TOKENS,
+           "totalTokens": PROMPT_TOKENS + COMPLETION_TOKENS})
+}
+
+/// The tool the fake calls: the first one declared, with fixed arguments.
+fn converse_tool(body: &Value) -> Value {
+    let name = body["toolConfig"]["tools"][0]["toolSpec"]["name"]
+        .as_str()
+        .unwrap_or("tool")
+        .to_owned();
+    json!({"toolUseId": "tooluse_golden", "name": name, "input": {"city": "Berlin"}})
+}
+
+async fn bedrock_converse(headers: HeaderMap, Json(parsed): Json<Value>) -> Response {
+    if let Some(refused) = converse_refusal(&headers, &parsed) {
+        return refused;
+    }
+    // A prompt naming one of these markers is stopped by a Bedrock
+    // guardrail, or cut off at the model's context window.
+    let prompt = parsed
+        .get("messages")
+        .map(Value::to_string)
+        .unwrap_or_default();
+    let (content, stop) = if prompt.contains("converse-guardrail") {
+        (json!([{"text": "blocked"}]), "guardrail_intervened")
+    } else if prompt.contains("converse-window") {
+        (
+            json!([{"text": "partial"}]),
+            "model_context_window_exceeded",
+        )
+    } else if converse_calls_tool(&parsed) {
+        (json!([{"toolUse": converse_tool(&parsed)}]), "tool_use")
+    } else {
+        (json!([{"text": "ok"}]), "end_turn")
+    };
+    Json(json!({
+        "output": {"message": {"role": "assistant", "content": content}},
+        "stopReason": stop,
+        "usage": converse_usage(),
+        "metrics": {"latencyMs": 5},
+    }))
+    .into_response()
+}
+
+/// One ConverseStream frame: the event JSON is the payload itself, named by
+/// `:event-type` (no base64 `bytes` wrapper as on InvokeModel).
+fn converse_frame(event_type: &str, event: &Value) -> Vec<u8> {
+    let mut headers = event_stream_header(":event-type", event_type);
+    headers.extend(event_stream_header(":content-type", "application/json"));
+    headers.extend(event_stream_header(":message-type", "event"));
+    let payload = event.to_string();
+    let total = (12 + headers.len() + payload.len() + 4) as u32;
+    let mut frame = Vec::new();
+    frame.extend_from_slice(&total.to_be_bytes());
+    frame.extend_from_slice(&(headers.len() as u32).to_be_bytes());
+    let prelude_crc = crc32fast::hash(&frame);
+    frame.extend_from_slice(&prelude_crc.to_be_bytes());
+    frame.extend_from_slice(&headers);
+    frame.extend_from_slice(payload.as_bytes());
+    let crc = crc32fast::hash(&frame);
+    frame.extend_from_slice(&crc.to_be_bytes());
+    frame
+}
+
+async fn bedrock_converse_stream(headers: HeaderMap, Json(parsed): Json<Value>) -> Response {
+    if let Some(refused) = converse_refusal(&headers, &parsed) {
+        return refused;
+    }
+    let mut events = vec![("messageStart", json!({"role": "assistant", "p": "abcd"}))];
+    let stop = if converse_calls_tool(&parsed) {
+        let tool = converse_tool(&parsed);
+        events.push((
+            "contentBlockStart",
+            json!({"contentBlockIndex": 0, "start": {"toolUse": {
+                "toolUseId": tool["toolUseId"], "name": tool["name"]}}}),
+        ));
+        for part in ["{\"city\":", "\"Berlin\"}"] {
+            events.push((
+                "contentBlockDelta",
+                json!({"contentBlockIndex": 0, "delta": {"toolUse": {"input": part}}}),
+            ));
+        }
+        "tool_use"
+    } else {
+        for _ in 0..CHUNKS {
+            events.push((
+                "contentBlockDelta",
+                json!({"contentBlockIndex": 0, "delta": {"text": "ok"}}),
+            ));
+        }
+        "end_turn"
+    };
+    events.push(("contentBlockStop", json!({"contentBlockIndex": 0})));
+    events.push(("messageStop", json!({"stopReason": stop})));
+    events.push((
+        "metadata",
+        json!({"usage": converse_usage(), "metrics": {"latencyMs": 5}}),
+    ));
+    let frames: Vec<Vec<u8>> = events
+        .iter()
+        .map(|(event_type, event)| converse_frame(event_type, event))
         .collect();
     let stream = async_stream::stream! {
         tokio::time::sleep(TTFB).await;
@@ -2386,6 +2600,11 @@ pub async fn start() -> String {
         .route(
             "/model/{model}/invoke-with-response-stream",
             post(bedrock_invoke_stream),
+        )
+        .route("/model/{model}/converse", post(bedrock_converse))
+        .route(
+            "/model/{model}/converse-stream",
+            post(bedrock_converse_stream),
         )
         .route("/analyze", post(presidio_analyze))
         .route("/mcp", post(mcp).get(mcp_stream))

@@ -52,7 +52,7 @@ mappings on each team ([sso.md](sso.md#group-mappings-on-the-team)).
 | `region` | `local` \| `eu` \| `north_america` \| `south_america` \| `asia` \| `oceania` \| `africa` \| `unassigned` | required | Where the provider runs: `local` (your own servers) or a continent. A request reaches it only when the region is open to the caller's organization (its `allowed_regions`, else `governance.open_regions`); `unassigned` is never open. A legacy `other` reads as `unassigned`. Operator-declared and taken as written: nothing derives it from `base_url` (only a Bedrock `aws_region` is cross-checked), so a provider tagged `eu` is one you vouch for. |
 | `base_url` | str | required | Upstream base URL. An `https://` upstream is verified against the bundled Mozilla roots plus the operating system's trust store (`SSL_CERT_FILE` / `SSL_CERT_DIR` override it), so an internal CA installed on the host is trusted. |
 | `api_key` | str \| null | `null` | Usually `${ENV_VAR}`; omit for local providers that need none. |
-| `protocol` | `openai` \| `anthropic` \| `bedrock` \| `azure` \| `vertex` | `openai` | Wire protocol; chooses request/response translation and auth. See [Amazon Bedrock](#amazon-bedrock), [Azure OpenAI](#azure-openai) and [Google Vertex AI](#google-vertex-ai). |
+| `protocol` | `openai` \| `anthropic` \| `bedrock` \| `bedrock_converse` \| `azure` \| `vertex` | `openai` | Wire protocol; chooses request/response translation and auth. See [Amazon Bedrock](#amazon-bedrock), [Bedrock Converse](#amazon-bedrock-converse-every-model), [Azure OpenAI](#azure-openai) and [Google Vertex AI](#google-vertex-ai). |
 | `max_concurrency` | int ≥ 1 \| null | `null` | Max in-flight requests to this provider; at the cap the router fails fast to the next target. `null` = unlimited. |
 | `cache_ratio` | 0 ≤ float ≤ 1 \| null | `null` | Provider-level cache discount for cached-prompt billing. `null` = the gateway default (`routing.cache_ratio`). |
 | `limit_policy` | str \| null | `null` | Name of a limit policy (a record on the Policies page) attached to this provider. Unknown names fail validation. |
@@ -60,7 +60,7 @@ mappings on each team ([sso.md](sso.md#group-mappings-on-the-team)).
 | `first_byte_timeout_seconds` | float > 0 \| null | `null` | Overrides `routing.resilience.first_byte_timeout_seconds` for this provider. Lets a slow-starting local runner keep a generous bound while cloud targets fail fast enough to fall back. |
 | `read_timeout_seconds` | float > 0 \| null | `null` | Overrides the shared HTTP client's read timeout (the gap allowed between response chunks during generation) for this provider. |
 | `degraded_after_seconds` | float > 0 \| null | `null` | Demote this provider once its recent time-to-first-byte exceeds this. `null` = never. See [Provider health](#provider-health). |
-| `aws_region`, `aws_access_key_id`, `aws_secret_access_key`, `aws_session_token` | str \| null | `null` | `protocol: bedrock` only — the first three are required there, the session token is optional; rejected on any other protocol. `api_key` is rejected on `bedrock`. |
+| `aws_region`, `aws_access_key_id`, `aws_secret_access_key`, `aws_session_token` | str \| null | `null` | `protocol: bedrock` and `bedrock_converse` only — the first three are required there, the session token is optional; rejected on any other protocol. `api_key` is rejected on both. |
 | `azure_tenant_id`, `azure_client_id`, `azure_client_secret` | str \| null | `null` | `protocol: azure` only — a Microsoft Entra ID service principal, all three or none, instead of `api_key` (one of the two is required); rejected on any other protocol. `azure_client_secret` must be a `${…}` reference in the stored config — the config store refuses a literal credential. The admin UI and the config items API accept it as a separate `azure_client_secret` body parameter instead: the server stages the pasted secret in the credential store (a `${local:…}` / `${enc:…}` reference) exactly like a pasted `api_key`, so a principal is completed from the UI alone. |
 | `azure_authority_host` | URL \| null | `null` | `protocol: azure` with Entra ID only — the token authority; `null` = `https://login.microsoftonline.com`. Set it for sovereign clouds: on `login.microsoftonline.us` and `login.chinacloudapi.cn` the token is minted for that cloud's Cognitive Services audience (`cognitiveservices.azure.us` / `.cn`), elsewhere for `cognitiveservices.azure.com`. |
 | `google_service_account_json` | str \| null | `null` | `protocol: vertex` only — the Google service-account key as JSON (a `service_account` key carrying a non-empty `client_email` and `private_key`); the gateway mints and caches an OAuth2 bearer from it with the JWT-bearer grant. Rejected on any other protocol, and `api_key` is rejected on `vertex`. The whole key must be a `${…}` reference (env / `enc:` / `local:` / secret-manager backend) — the config store refuses a literal credential, and the SPA pastes it into the credential store, which writes the reference. |
@@ -113,6 +113,75 @@ IRSA, `~/.aws/credentials`) is not consulted. On EKS, project the role's
 credentials into the environment and reference them as `${AWS_…}`, or use one of
 the secret backends in [secrets](secrets.md). The binary signs every request
 itself (SigV4, no AWS SDK on the request path).
+
+### Amazon Bedrock Converse (every model)
+
+`protocol: bedrock` uses InvokeModel, whose body is each model's own native
+format — the Anthropic Messages shape only for Claude. `protocol:
+bedrock_converse` uses Bedrock's Converse API instead: one request and
+response shape for every model Bedrock serves, so it reaches Mistral, Meta
+Llama, Amazon Nova, Cohere Command, DeepSeek, Claude and the rest of the
+catalog in your AWS region. Credentials, SigV4 signing, the two sovereignty
+rules above, `not_probeable` in the providers probe, and the absence of a
+`traceparent` are exactly as on `protocol: bedrock`.
+
+```yaml
+providers:
+  - id: bedrock-converse-frankfurt
+    type: cloud
+    region: eu
+    protocol: bedrock_converse
+    base_url: https://bedrock-runtime.eu-central-1.amazonaws.com
+    aws_region: eu-central-1
+    aws_access_key_id: ${AWS_ACCESS_KEY_ID}
+    aws_secret_access_key: ${AWS_SECRET_ACCESS_KEY}
+```
+
+```yaml
+models:
+  - name: mistral-large-eu
+    provider: bedrock-converse-frankfurt
+    upstream_model: mistral.mistral-large-2407-v1:0
+  - name: nova-pro-eu
+    provider: bedrock-converse-frankfurt
+    upstream_model: eu.amazon.nova-pro-v1:0
+```
+
+Chat Completions, Messages (`/v1/messages`) and Responses all reach a Converse
+target, buffered and streamed, with tool calling, inline images and reasoning
+blocks; documents reach it through `/v1/messages` only (the Chat and Responses
+translation to Messages carries text and images, not file parts). What maps
+where:
+
+- System prompt, `max_tokens`, `temperature`, `top_p` and stop sequences go to
+  Converse's `system` and `inferenceConfig`; a chat request that names no
+  completion ceiling gets the translator's 1024, as on the other Messages
+  protocols. Extended `thinking` and `top_k` ride in
+  `additionalModelRequestFields`, so they reach the models that read them
+  (Claude) and are refused by the ones that do not.
+- Tools become `toolConfig`; Anthropic server tools (`web_search_…`) have no
+  Converse form and are not sent. Converse has no `tool_choice: none` and no
+  way to forbid parallel tool calls, and a restriction the client set is
+  never dropped silently: `none` is honoured by declaring no tools, which is
+  possible only while the conversation holds no tool calls (Converse refuses
+  tool blocks without a `toolConfig`) — otherwise it is a `400`, as is
+  `parallel_tool_calls: false` (`disable_parallel_tool_use` on Messages).
+- Consecutive turns of one role (several tool results in a row) are merged
+  into one, and blank text blocks are left out: Converse refuses both.
+- Images and documents must be inline: a base64 `data:` URL for an image
+  (png, jpeg, gif, webp); on `/v1/messages`, a base64 PDF or a text
+  `document` block. An image or
+  document named by URL is a `400` before anything is sent — the gateway does
+  not fetch URLs on a client's behalf.
+- Prompt-caching markers (`cache_control`) are not carried: Converse's
+  `cachePoint` is supported by a few models only and refused by the rest.
+- The `anthropic-beta` header is not forwarded; it has no Converse form.
+- Usage — input, output, cache reads and cache writes — is read from
+  Converse's own counts and billed at the model's prices.
+
+Which models a given region serves, and which of them support tool use,
+images or reasoning, is AWS's catalog; a model that refuses a feature answers
+`400 ValidationException`, which reaches the client as the upstream's error.
 
 ### Azure OpenAI
 

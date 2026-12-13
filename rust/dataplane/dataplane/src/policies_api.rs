@@ -180,7 +180,10 @@ pub(crate) async fn probe_provider(
         latency_ms: None,
         models: Vec::new(),
     };
-    if provider.protocol == Protocol::Bedrock {
+    if matches!(
+        provider.protocol,
+        Protocol::Bedrock | Protocol::BedrockConverse
+    ) {
         return not_probeable;
     }
     if provider.protocol == Protocol::Vertex {
@@ -236,9 +239,11 @@ pub(crate) async fn probe_provider(
                 Protocol::Anthropic => request
                     .header("x-api-key", key)
                     .header("anthropic-version", crate::anthropic::ANTHROPIC_VERSION),
-                Protocol::OpenAi | Protocol::Bedrock | Protocol::Azure | Protocol::Vertex => {
-                    request.bearer_auth(key)
-                }
+                Protocol::OpenAi
+                | Protocol::Bedrock
+                | Protocol::BedrockConverse
+                | Protocol::Azure
+                | Protocol::Vertex => request.bearer_auth(key),
             };
         }
         request.send()

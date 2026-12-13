@@ -33,6 +33,10 @@ models:
   - name: bedrock-model
     provider: fake-bedrock
     upstream_model: eu.anthropic.claude-golden-v1:0
+  # A Mistral model through Converse, by its EU inference profile.
+  - name: converse-model
+    provider: fake-bedrock-converse
+    upstream_model: eu.mistral.mistral-golden-v1:0
   # Azure deployments: the deployment name is the upstream model.
   - name: azure-model
     provider: fake-azure
