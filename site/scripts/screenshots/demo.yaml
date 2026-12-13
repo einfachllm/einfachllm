@@ -64,18 +64,29 @@ tenancy:
       org: muster
       name: Produktteam
       budget_policy: budget-200-month
+      use_case: Product copy and research summaries
+      risk_class: minimal
+      owner: Anna Beispiel
     - id: service
       org: muster
       name: Kundenservice
       budget_policy: budget-350-month
+      use_case: Customer-service chat assistant
+      risk_class: limited
+      owner: Mara Muster
     - id: recht
       org: muster
       name: Recht & Compliance
       budget_policy: budget-80-month
+      use_case: Contract review support
+      risk_class: high
+      owner: Head of Legal
     - id: data
       org: muster
       name: Data & Analytics
       budget_policy: budget-200-month
+      use_case: Internal reporting pipeline
+      risk_class: minimal
   users:
     - id: alice
       org: muster
