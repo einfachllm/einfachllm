@@ -876,7 +876,10 @@ async fn authenticate_surface(
     path: &str,
 ) -> Result<Arc<einfachllm_core::auth::Principal>, Response> {
     let request_id = proxy::request_id(headers);
-    let principal = match state.authenticate(headers).await {
+    let principal = match state
+        .authenticate(headers, einfachllm_core::oauth::Surface::Llm)
+        .await
+    {
         Ok(principal) => principal,
         Err(err) => {
             proxy::audit_auth_failure(state, headers, &err, path, &request_id);

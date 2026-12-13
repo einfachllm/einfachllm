@@ -42,6 +42,11 @@ const PASSWORD: &str = "Tenant-Scope-Probe-Passw0rd!";
 /// teammate's carries `-mk`: distinct enough to search response bodies for.
 const CONFIG: &str = r#"
 access:
+  # OAuth grants are tenant data the admin token routes expose: every
+  # tenant gets one, issued through the real device flow.
+  oauth:
+    enabled: true
+    issuer: https://scope.example
   workload_identity:
     issuers:
       # A static key set: the foreign team's workload key binds a subject
@@ -257,6 +262,50 @@ struct Fixture {
     /// from the cache, or a foreign purge acted.
     cache_policy: String,
     cache_beta_secret: String,
+    /// Each tenant's OAuth token id (`oauth_tokens.id`), by fixture name.
+    oauth_token_ids: BTreeMap<&'static str, String>,
+}
+
+/// An OAuth grant for `user` in `team` through the device flow: the user
+/// signs in, approves the code on the consent page, the token is polled.
+async fn oauth_grant(client: &reqwest::Client, base: &str, user: &str, team: &str) {
+    let cookie = gateway::sign_in(client, base, MASTER_KEY, user, PASSWORD).await;
+    let init: Value = client
+        .post(format!("{base}/oauth/device/authorize"))
+        .form(&[("client_id", "scope-cli"), ("scope", "llm mcp")])
+        .send()
+        .await
+        .expect("device authorize")
+        .json()
+        .await
+        .expect("device authorize body");
+    let approve = client
+        .post(format!("{base}/admin/oauth/device"))
+        .header(reqwest::header::COOKIE, &cookie)
+        .header("X-Requested-With", "einfachllm")
+        .form(&[
+            ("user_code", init["user_code"].as_str().expect("user_code")),
+            ("team_id", team),
+            ("decision", "approve"),
+        ])
+        .send()
+        .await
+        .expect("device approve");
+    assert_eq!(approve.status(), 200, "approve device code for {user}");
+    let token = client
+        .post(format!("{base}/oauth/token"))
+        .form(&[
+            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            (
+                "device_code",
+                init["device_code"].as_str().expect("device_code"),
+            ),
+            ("client_id", "scope-cli"),
+        ])
+        .send()
+        .await
+        .expect("device token");
+    assert_eq!(token.status(), 200, "device token for {user}");
 }
 
 async fn master_post(client: &reqwest::Client, base: &str, path: &str, body: Value) -> Value {
@@ -720,6 +769,25 @@ async fn seed(client: &reqwest::Client, base: &str) -> Fixture {
         assert!(Instant::now() < deadline, "usage rows never landed: {logs}");
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+    let mut oauth_token_ids = BTreeMap::new();
+    for (name, user, team) in [
+        ("member", "member-alpha", "team-alpha"),
+        ("beta", "user-beta-x7", "team-beta-x7"),
+        ("gamma", "user-gamma-x7", "team-gamma-x7"),
+    ] {
+        oauth_grant(client, base, user, team).await;
+        let listed = master_get(
+            client,
+            base,
+            &format!("/admin/api/oauth-tokens?user_id={user}"),
+        )
+        .await;
+        let id = listed["tokens"][0]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("oauth token of {user}: {listed}"))
+            .to_owned();
+        oauth_token_ids.insert(name, id);
+    }
     Fixture {
         key_ids,
         key_secrets: a2a_secrets,
@@ -728,6 +796,7 @@ async fn seed(client: &reqwest::Client, base: &str) -> Fixture {
         tool_policy_gamma,
         cache_policy,
         cache_beta_secret,
+        oauth_token_ids,
     }
 }
 
@@ -1121,6 +1190,16 @@ async fn no_principal_reaches_another_tenant() {
                 ),
             ),
             ("key_id", (keys, vec![fx.key_ids["member"].clone()])),
+            (
+                "token_id",
+                (
+                    vec![
+                        fx.oauth_token_ids["beta"].clone(),
+                        fx.oauth_token_ids["gamma"].clone(),
+                    ],
+                    vec![fx.oauth_token_ids["member"].clone()],
+                ),
+            ),
             ("org_id", (s(&["org-other-x7"]), vec![])),
             ("request_id", (requests, vec![])),
             (

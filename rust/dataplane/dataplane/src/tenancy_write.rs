@@ -685,6 +685,9 @@ async fn revoke_keys(
         .await?;
         events::notify(tx, events::KEY_REVOKE, Some(&key.hashed_key)).await?;
     }
+    // The user's OAuth grants in the same teams go with the keys: a
+    // membership restored later must not revive them.
+    einfachllm_core::oauth::revoke_for_identity(tx, Some(user_id), teams).await?;
     Ok(revoked)
 }
 
@@ -1908,6 +1911,14 @@ pub async fn delete_team(
             )
             .await
             .is_ok()
+        // OAuth grants bound to the team end with it (a team id is reusable).
+        && einfachllm_core::oauth::revoke_for_identity(
+            &mut tx,
+            None,
+            Some(std::slice::from_ref(&team_id)),
+        )
+        .await
+        .is_ok()
         // Stored answers go with the team: a team id can be reused, and a
         // new team of that id must never be served the old team's answers.
         && einfachllm_core::response_cache::purge_team(&mut tx, &team_id)
@@ -2929,6 +2940,11 @@ pub async fn delete_user(
             .await
             .is_ok()
         && crate::mcp_oauth::purge_user_tokens_in_tx(&mut tx, &user_id)
+            .await
+            .is_ok()
+        // Gateway OAuth grants too: a user recreated with this id must not
+        // be able to refresh the old one's tokens.
+        && einfachllm_core::oauth::revoke_for_identity(&mut tx, Some(&user_id), None)
             .await
             .is_ok()
         && tx

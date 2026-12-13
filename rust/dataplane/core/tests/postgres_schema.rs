@@ -378,3 +378,158 @@ async fn an_hour_summing_past_32_bits_rolls_up_on_postgres() {
     pool.close().await;
     drop_database(&name).await;
 }
+
+/// The OAuth store on Postgres, on a session whose `TimeZone` and
+/// `DateStyle` are not UTC/ISO: every grant's timestamps are read back and
+/// compared correctly (a `timestamptz::text` cast would render `+01` and
+/// `SQL, DMY` and make fresh grants look expired), and a token issued here
+/// authenticates through the OAuth lookup.
+#[tokio::test]
+#[ignore = "needs POSTGRES_URL"]
+async fn oauth_grants_round_trip_on_postgres_whatever_the_session_settings() {
+    use einfachllm_core::oauth::{self, DevicePollOutcome};
+    let (setup, name) = fresh().await;
+    setup.close().await;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(2)
+        .after_connect(|conn, _meta| {
+            Box::pin(async move {
+                sqlx::query("SET TimeZone = 'Asia/Kolkata'")
+                    .execute(&mut *conn)
+                    .await?;
+                sqlx::query("SET DateStyle = 'SQL, DMY'")
+                    .execute(&mut *conn)
+                    .await?;
+                Ok(())
+            })
+        })
+        .connect(&pg_url::with_database(&url(), &name))
+        .await
+        .expect("connect");
+    let db = Db::Postgres(pool.clone());
+    schema::migrate(&db).await.expect("migrate");
+    for sql in [
+        "INSERT INTO organizations (id, name, allow_non_eu, spend) VALUES ('org-a', 'Org A', false, 0.0)",
+        "INSERT INTO teams (id, name, org_id, spend) VALUES ('team-a', 'Team A', 'org-a', 0.0)",
+        "INSERT INTO users (id, org_id, type, role, email, disabled) \
+         VALUES ('alice', 'org-a', 'human', 'member', 'alice@example.com', false)",
+        "INSERT INTO team_membership (user_id, team_id, role) VALUES ('alice', 'team-a', 'member')",
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(&pool)
+            .await
+            .expect(sql);
+    }
+
+    // Device flow: pending, approved, issued, single use.
+    let (device_code, row) = oauth::create_device_code(&db, "cli", "llm mcp", 600)
+        .await
+        .unwrap();
+    assert!(
+        oauth::get_device_code_by_user_code(&db, &row.user_code)
+            .await
+            .unwrap()
+            .is_some_and(|r| r.expires_at > chrono::Utc::now()),
+        "a fresh device code reads as unexpired"
+    );
+    assert!(matches!(
+        oauth::poll_device_code(&db, &device_code, Some("cli"), 3600, 86400)
+            .await
+            .unwrap(),
+        DevicePollOutcome::Pending
+    ));
+    assert!(
+        oauth::approve_device_code(&db, &row.user_code, "alice", "team-a")
+            .await
+            .unwrap()
+    );
+    let DevicePollOutcome::Issued(device_tok) =
+        oauth::poll_device_code(&db, &device_code, Some("cli"), 3600, 86400)
+            .await
+            .unwrap()
+    else {
+        panic!("approved device code must issue");
+    };
+
+    // The issued token authenticates through the OAuth lookup.
+    let cache = einfachllm_core::auth::KeyCache::new(std::time::Duration::from_secs(30));
+    let principal =
+        einfachllm_core::auth::principal_by_hash(&db, &cache, &device_tok.access_token_hash)
+            .await
+            .unwrap_or_else(|_| panic!("OAuth token authenticates"));
+    assert_eq!(principal.user_id, "alice");
+    assert_eq!(
+        principal.oauth.as_ref().map(|g| g.scopes.clone()),
+        Some(vec!["llm".to_owned(), "mcp".to_owned()])
+    );
+
+    // Refresh rotation reads `refresh_expires_at` back.
+    let rotated = oauth::rotate_refresh_token(
+        &db,
+        device_tok.refresh_token.as_deref().unwrap(),
+        Some("cli"),
+        3600,
+        86400,
+    )
+    .await
+    .expect("fresh refresh token rotates");
+
+    // Authorization code + PKCE reads `expires_at` back.
+    let client = oauth::register_client(
+        &db,
+        "PG client",
+        vec!["http://127.0.0.1:9999/cb".into()],
+        vec!["authorization_code".into(), "refresh_token".into()],
+    )
+    .await
+    .unwrap();
+    let verifier = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    let code = oauth::create_auth_code(
+        &db,
+        &client.client_id,
+        "http://127.0.0.1:9999/cb",
+        &einfachllm_core::oidc::pkce_challenge(verifier),
+        "S256",
+        "mcp",
+        None,
+        "alice",
+        "team-a",
+    )
+    .await
+    .unwrap();
+    oauth::exchange_auth_code(
+        &db,
+        &code,
+        &client.client_id,
+        "http://127.0.0.1:9999/cb",
+        verifier,
+        3600,
+        86400,
+    )
+    .await
+    .expect("fresh authorization code exchanges");
+
+    // Membership loss retires every grant of the user in that team.
+    let mut tx = einfachllm_core::dbx::begin(&db).await.unwrap();
+    let revoked = oauth::revoke_for_identity(&mut tx, Some("alice"), Some(&["team-a".to_owned()]))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        revoked.len(),
+        2,
+        "the rotated device token and the PKCE token"
+    );
+    assert!(oauth::rotate_refresh_token(
+        &db,
+        rotated.refresh_token.as_deref().unwrap(),
+        None,
+        3600,
+        86400
+    )
+    .await
+    .is_err());
+
+    pool.close().await;
+    drop_database(&name).await;
+}

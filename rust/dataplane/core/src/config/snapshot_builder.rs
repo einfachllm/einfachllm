@@ -718,6 +718,14 @@ pub fn build_snapshot(config: &Config, database_url: &str) -> Json {
                 "default_role": sso.default_role,
                 "require_email_verified": sso.require_email_verified,
             })),
+            "oauth": settings.oauth.as_ref().map(|oauth| json!({
+                "enabled": oauth.enabled,
+                "issuer": oauth.issuer,
+                "access_token_ttl_seconds": oauth.access_token_ttl_seconds,
+                "refresh_token_ttl_seconds": oauth.refresh_token_ttl_seconds,
+                "device_code_ttl_seconds": oauth.device_code_ttl_seconds,
+                "allow_dynamic_registration": oauth.allow_dynamic_registration,
+            })),
         }),
     );
     merge(
