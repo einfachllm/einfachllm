@@ -576,7 +576,10 @@ pub async fn authorize_tool(
     body: Body,
 ) -> Response {
     let request_id = proxy::request_id(&headers);
-    let principal = match state.authenticate(&headers).await {
+    let principal = match state
+        .authenticate(&headers, einfachllm_core::oauth::Surface::Llm)
+        .await
+    {
         Ok(p) => p,
         Err(err) => {
             proxy::audit_auth_failure(

@@ -117,6 +117,10 @@ pub struct Principal {
     /// be folded into this principal's own fields asks each of them too
     /// (`docs/agent-chains.md`, C4).
     pub chain_ancestors: Vec<Arc<Principal>>,
+    /// Set when the bearer is a first-class OAuth token (`oauth_tokens`):
+    /// the scopes and resource it was granted. Admission checks them against
+    /// the surface the token is presented to (`crate::oauth::Surface`).
+    pub oauth: Option<crate::oauth::OAuthGrant>,
 }
 
 /// The human a delegated call is made for, resolved from a verified token,
@@ -200,6 +204,9 @@ pub enum AuthError {
     /// The key authenticated, its chain handle did not resolve
     /// (`crate::chain`). Carries the key id for the audit row.
     Chain(crate::chain::ChainError, String),
+    /// An OAuth token whose granted scope or resource does not cover the
+    /// surface it was presented to. Carries the token id for the audit row.
+    OAuthScope(String),
 }
 
 const SQLITE_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.revoked, \
@@ -237,6 +244,80 @@ const SQLITE_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.r
      JOIN teams t ON t.id = k.team_id \
      LEFT JOIN organizations o ON o.id = t.org_id \
      WHERE k.hashed_key = ?1";
+
+const SQLITE_OAUTH_QUERY: &str = "SELECT ot.id, ot.access_token_hash AS hashed_key, \
+     ot.team_id, ot.user_id, ot.revoked, \
+     ot.scope AS oauth_scope, ot.resource AS oauth_resource, \
+     u.disabled AS disabled, \
+     COALESCE(julianday(ot.expires_at) < julianday('now'), 1) AS expired, \
+     CAST((julianday(ot.expires_at) - julianday('now')) * 86400.0 AS REAL) AS expires_in, \
+     o.allowed_regions AS org_allowed_regions, \
+     '[]' AS allowed_models, \
+     t.org_id, \
+     ('oauth:' || ot.user_id || ':' || ot.team_id) AS lineage_id, \
+     t.limit_policy AS team_limit_policy, \
+     o.limit_policy AS org_limit_policy, \
+     t.budget_policy AS team_budget_policy, \
+     t.member_budget_policy AS member_budget_policy, \
+     o.budget_policy AS org_budget_policy, \
+     o.tool_policy AS org_tool_policy, t.tool_policy AS team_tool_policy, \
+     NULL AS key_tool_policy, u.tool_policy AS user_tool_policy, \
+     t.member_limit_policy, \
+     t.guardrail_policy, \
+     t.cache_policy AS cache_policy, \
+     '[]' AS ip_allowlist, \
+     '[]' AS allowed_a2a_agents, '[]' AS allowed_mcp_servers, '[]' AS allowed_mcp_tools, \
+     t.audit_content AS audit_content, \
+     t.allow_content_export_langfuse AS allow_content_export_langfuse, \
+     t.risk_class AS risk_class, \
+     t.use_case AS use_case, \
+     CAST(t.allowed_models AS TEXT) AS team_allowed_models, \
+     NULL AS delegation_issuer, NULL AS delegation_client_id, \
+     NULL AS delegation_teams, \
+     0 AS chain_only \
+     FROM oauth_tokens ot \
+     JOIN users u ON u.id = ot.user_id \
+     JOIN team_membership tm ON tm.user_id = ot.user_id AND tm.team_id = ot.team_id \
+     JOIN teams t ON t.id = ot.team_id \
+     LEFT JOIN organizations o ON o.id = t.org_id \
+     WHERE ot.access_token_hash = ?1";
+
+const PG_OAUTH_QUERY: &str = "SELECT ot.id, ot.access_token_hash AS hashed_key, \
+     ot.team_id, ot.user_id, ot.revoked, \
+     ot.scope AS oauth_scope, ot.resource AS oauth_resource, \
+     u.disabled AS disabled, \
+     (ot.expires_at < now()) AS expired, \
+     EXTRACT(EPOCH FROM (ot.expires_at - now()))::float8 AS expires_in, \
+     o.allowed_regions AS org_allowed_regions, \
+     '[]'::text AS allowed_models, \
+     t.org_id, \
+     ('oauth:' || ot.user_id || ':' || ot.team_id) AS lineage_id, \
+     t.limit_policy AS team_limit_policy, \
+     o.limit_policy AS org_limit_policy, \
+     t.budget_policy AS team_budget_policy, \
+     t.member_budget_policy AS member_budget_policy, \
+     o.budget_policy AS org_budget_policy, \
+     o.tool_policy AS org_tool_policy, t.tool_policy AS team_tool_policy, \
+     NULL::text AS key_tool_policy, u.tool_policy AS user_tool_policy, \
+     t.member_limit_policy, \
+     t.guardrail_policy, \
+     t.cache_policy AS cache_policy, \
+     '[]'::text AS ip_allowlist, \
+     '[]'::text AS allowed_a2a_agents, '[]'::text AS allowed_mcp_servers, '[]'::text AS allowed_mcp_tools, \
+     t.audit_content AS audit_content, \
+     t.allow_content_export_langfuse AS allow_content_export_langfuse, \
+     t.risk_class AS risk_class, \
+     t.use_case AS use_case, \
+     t.allowed_models::text AS team_allowed_models, \
+     NULL::text AS delegation_issuer, NULL::text AS delegation_client_id, \
+     NULL::text AS delegation_teams, \
+     false AS chain_only \
+     FROM oauth_tokens ot \
+     JOIN users u ON u.id = ot.user_id \
+     JOIN team_membership tm ON tm.user_id = ot.user_id AND tm.team_id = ot.team_id \
+     JOIN teams t ON t.id = ot.team_id \
+     LEFT JOIN organizations o ON o.id = t.org_id \
+     WHERE ot.access_token_hash = $1";
 
 const PG_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.revoked, \
      (u.disabled OR COALESCE(ow.disabled, false)) AS disabled, \
@@ -277,6 +358,24 @@ const PG_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.revok
 /// A validated row: the principal plus seconds until the key expires
 /// (`None` = never), which caps how long it may be cached.
 fn principal_from_row(row: &impl RowLike) -> Result<(Arc<Principal>, Option<f64>), AuthError> {
+    principal_from_row_with(row, None)
+}
+
+/// An `oauth_tokens` row: the same principal, carrying its grant.
+fn principal_from_oauth_row(
+    row: &impl RowLike,
+) -> Result<(Arc<Principal>, Option<f64>), AuthError> {
+    let grant = crate::oauth::OAuthGrant::from_columns(
+        &row.opt_string("oauth_scope").unwrap_or_default(),
+        row.opt_string("oauth_resource"),
+    );
+    principal_from_row_with(row, Some(grant))
+}
+
+fn principal_from_row_with(
+    row: &impl RowLike,
+    oauth: Option<crate::oauth::OAuthGrant>,
+) -> Result<(Arc<Principal>, Option<f64>), AuthError> {
     if row.bool_("revoked") {
         return Err(AuthError::Invalid);
     }
@@ -346,6 +445,7 @@ fn principal_from_row(row: &impl RowLike) -> Result<(Arc<Principal>, Option<f64>
         chain: None,
         chain_only: row.bool_("chain_only"),
         chain_ancestors: Vec::new(),
+        oauth,
     });
     Ok((principal, row.opt_f64("expires_in")))
 }
@@ -494,19 +594,37 @@ fn pg_integer(row: &sqlx::postgres::PgRow, name: &str) -> Option<i64> {
 }
 
 async fn lookup(db: &Db, hashed: &str) -> Result<(Arc<Principal>, Option<f64>), AuthError> {
-    match db {
+    let key_hit = match db {
         Db::Sqlite(pool) => sqlx::query(SQLITE_QUERY)
             .bind(hashed)
             .fetch_optional(pool)
             .await
             .map_err(|_| AuthError::Backend)?
-            .map_or(Err(AuthError::Invalid), |r| principal_from_row(&r)),
+            .map(|r| principal_from_row(&r)),
         Db::Postgres(pool) => sqlx::query(PG_QUERY)
             .bind(hashed)
             .fetch_optional(pool)
             .await
             .map_err(|_| AuthError::Backend)?
-            .map_or(Err(AuthError::Invalid), |r| principal_from_row(&r)),
+            .map(|r| principal_from_row(&r)),
+    };
+    if let Some(res) = key_hit {
+        return res;
+    }
+    // First-class OAuth tokens (`eoa_…`, stored hashed in `oauth_tokens`).
+    match db {
+        Db::Sqlite(pool) => sqlx::query(SQLITE_OAUTH_QUERY)
+            .bind(hashed)
+            .fetch_optional(pool)
+            .await
+            .map_err(|_| AuthError::Backend)?
+            .map_or(Err(AuthError::Invalid), |r| principal_from_oauth_row(&r)),
+        Db::Postgres(pool) => sqlx::query(PG_OAUTH_QUERY)
+            .bind(hashed)
+            .fetch_optional(pool)
+            .await
+            .map_err(|_| AuthError::Backend)?
+            .map_or(Err(AuthError::Invalid), |r| principal_from_oauth_row(&r)),
     }
 }
 
@@ -1002,6 +1120,7 @@ pub mod testutil {
             chain: None,
             chain_only: false,
             chain_ancestors: Vec::new(),
+            oauth: None,
         }
     }
 }
