@@ -1661,9 +1661,9 @@ mod tests {
         // Its own predecessor: due. A later revision this binary knows: a
         // peer got there first. Anything else: refuse, rather than let an
         // older process boot on a schema a newer one migrated it to.
-        assert_eq!(due_now(head(), 0).unwrap(), true);
+        assert!(due_now(head(), 0).unwrap());
         if let Some(first) = MIGRATIONS.first() {
-            assert_eq!(due_now(first.id, 0).unwrap(), false);
+            assert!(!due_now(first.id, 0).unwrap());
         }
         assert!(matches!(
             due_now("ffffffffffff", 0),

@@ -1893,10 +1893,12 @@ mod tests {
     use super::*;
     use einfachllm_core::config::schema::TenancyConfig;
 
+    type AnswerFn = Box<dyn Fn(&str, &str) -> Value>;
+
     /// A recording transport with canned answers.
     struct Fake {
         calls: Vec<(String, String, Option<Value>, bool)>,
-        answers: Box<dyn Fn(&str, &str) -> Value>,
+        answers: AnswerFn,
     }
 
     impl Fake {

@@ -7192,8 +7192,7 @@ mod team_refs {
         ))
         .expect("object");
         validate_user(&input)
-            .err()
-            .expect("teams entry fails")
+            .expect_err("teams entry fails")
             .render()
     }
 
@@ -7255,7 +7254,7 @@ mod team_refs {
              \"tool_prices\": {\"t\": -1.0}}",
         )
         .expect("object");
-        let err = validate_mcp_server(&input).err().expect("negative price");
+        let err = validate_mcp_server(&input).expect_err("negative price");
         assert!(err
             .render()
             .contains("mcp server 'srv': tool_prices['t'] must be >= 0"));

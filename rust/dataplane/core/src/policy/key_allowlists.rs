@@ -181,7 +181,7 @@ mod tests {
              VALUES (?, 't', 'u', ?, 'p', ?, '[]', 0.0, false, false, '[]', ?, false, ?, '[]')",
             &[
                 Val::str(id),
-                Val::str(&format!("hash-{id}")),
+                Val::str(format!("hash-{id}")),
                 Val::str(id),
                 Val::str(servers),
                 Val::str(tools),

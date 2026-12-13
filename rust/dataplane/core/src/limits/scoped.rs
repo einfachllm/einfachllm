@@ -208,235 +208,6 @@ impl PolicyCatalog {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::limits::store::MemoryBucketStore;
-
-    fn catalog(policy: LimitPolicy) -> PolicyCatalog {
-        PolicyCatalog {
-            policies: HashMap::from([("provider-policy".to_owned(), policy)]),
-            by_provider: HashMap::from([
-                ("provider-a".to_owned(), "provider-policy".to_owned()),
-                ("provider-b".to_owned(), "provider-policy".to_owned()),
-            ]),
-            ..PolicyCatalog::default()
-        }
-    }
-
-    fn limiter() -> ScopedLimiter {
-        ScopedLimiter::new(Box::new(MemoryBucketStore::new()))
-    }
-
-    #[tokio::test]
-    async fn provider_rpm_is_scoped_by_provider_id() {
-        let catalog = catalog(LimitPolicy {
-            rpm: Some(1),
-            ..LimitPolicy::default()
-        });
-        let limiter = limiter();
-
-        assert_eq!(
-            limiter.check_provider(&catalog, "provider-a", 0).await,
-            Ok(())
-        );
-        let denial = limiter
-            .check_provider(&catalog, "provider-a", 0)
-            .await
-            .expect_err("the second request must exhaust provider-a");
-        assert_eq!(denial.scope, "provider");
-        assert_eq!(denial.kind, "rpm");
-        assert!(denial.retry_after > 59.0);
-        assert_eq!(
-            limiter.check_provider(&catalog, "provider-b", 0).await,
-            Ok(())
-        );
-    }
-
-    #[tokio::test]
-    async fn provider_tpm_is_settled_only_for_the_selected_provider() {
-        let catalog = catalog(LimitPolicy {
-            tpm: Some(100),
-            ..LimitPolicy::default()
-        });
-        let limiter = limiter();
-        let attached = Attachments::default();
-
-        limiter
-            .record_tokens(&catalog, &attached, "model", Some("provider-b"), 150)
-            .await;
-
-        assert_eq!(
-            limiter.check_provider(&catalog, "provider-a", 0).await,
-            Ok(())
-        );
-        let denial = limiter
-            .check_provider(&catalog, "provider-b", 0)
-            .await
-            .expect_err("selected provider must carry the token debt");
-        assert_eq!(denial.scope, "provider");
-        assert_eq!(denial.kind, "tpm");
-        assert!(denial.retry_after > 0.0);
-    }
-
-    #[tokio::test]
-    async fn a_dimensionless_provider_policy_does_not_touch_rate_buckets() {
-        let catalog = catalog(LimitPolicy::default());
-        let limiter = limiter();
-
-        assert_eq!(
-            limiter.check_provider(&catalog, "provider-a", 0).await,
-            Ok(())
-        );
-        assert_eq!(
-            limiter.check_provider(&catalog, "provider-a", 0).await,
-            Ok(())
-        );
-    }
-
-    fn model_catalog(policy: LimitPolicy) -> PolicyCatalog {
-        PolicyCatalog {
-            policies: HashMap::from([("m-policy".to_owned(), policy)]),
-            by_model: HashMap::from([("m".to_owned(), "m-policy".to_owned())]),
-            ..PolicyCatalog::default()
-        }
-    }
-
-    /// The successful ceiling is check-only at admission and settles one debt
-    /// per relayed 2xx — the `model_rate_limits` `successful` semantics,
-    /// carried over unchanged.
-    #[tokio::test]
-    async fn a_successful_ceiling_settles_on_a_2xx_and_not_on_a_failure() {
-        let catalog = model_catalog(LimitPolicy {
-            successful_rpm: Some(1),
-            ..LimitPolicy::default()
-        });
-        let limiter = limiter();
-        let attached = Attachments::default();
-
-        limiter
-            .check(&catalog, &attached, "m", 0)
-            .await
-            .expect("entry is free");
-        limiter
-            .check(&catalog, &attached, "m", 0)
-            .await
-            .expect("still free: nothing settled a debt yet");
-
-        limiter.record_success(&catalog, &attached, "m", None).await;
-        let denial = limiter
-            .check(&catalog, &attached, "m", 0)
-            .await
-            .expect_err("the settled debt exceeds the ceiling");
-        assert_eq!(denial.scope, "model");
-        assert_eq!(denial.kind, "successful_rpm");
-    }
-
-    /// The org scope is one more conjunction member: its own bucket, its own
-    /// scope tag, and it gates MCP/A2A traffic like every request scope.
-    #[tokio::test]
-    async fn the_org_scope_is_enforced_and_bucketed_per_org() {
-        let catalog = PolicyCatalog {
-            policies: HashMap::from([(
-                "org-policy".to_owned(),
-                LimitPolicy {
-                    rpm: Some(1),
-                    ..LimitPolicy::default()
-                },
-            )]),
-            ..PolicyCatalog::default()
-        };
-        let limiter = limiter();
-        let attached = |org: &'static str| Attachments {
-            org_id: org,
-            org_policy: Some("org-policy"),
-            ..Attachments::default()
-        };
-
-        // A `/v1` request spends the org's rpm bucket...
-        limiter
-            .check(&catalog, &attached("org-a"), "m", 0)
-            .await
-            .expect("first request is free");
-        let denial = limiter
-            .check(&catalog, &attached("org-a"), "m", 0)
-            .await
-            .expect_err("the second request exhausts the org ceiling");
-        assert_eq!(denial.scope, "org");
-        assert_eq!(denial.kind, "rpm");
-        // ...and is per org: another org has its own bucket.
-        limiter
-            .check(&catalog, &attached("org-b"), "m", 0)
-            .await
-            .expect("another org has its own capacity");
-
-        // An MCP tool call checks the same scope through `mcp_rpm`, with the
-        // MCP scope tag, so a tool-heavy caller cannot bypass the org.
-        let call = limiter.check_mcp(&catalog, &attached("org-c")).await;
-        assert_eq!(call, Ok(()));
-        let denial = limiter
-            .check_mcp(&catalog, &attached("org-c"))
-            .await
-            .expect_err("the org rpm ceiling applies to tool calls too");
-        assert_eq!(denial.scope, "org");
-        // One counter: a tool call is an rpm, not a separate dimension.
-        assert_eq!(denial.kind, "rpm");
-    }
-
-    /// Without an org (a team with no `org_id`) the scope resolves to nothing,
-    /// even if an org policy name is somehow attached: the empty id must never
-    /// mint an `org:` bucket shared by every org-less team.
-    #[tokio::test]
-    async fn an_orgless_caller_has_no_org_ceiling() {
-        let catalog = PolicyCatalog {
-            policies: HashMap::from([(
-                "org-policy".to_owned(),
-                LimitPolicy {
-                    rpm: Some(0),
-                    ..LimitPolicy::default()
-                },
-            )]),
-            ..PolicyCatalog::default()
-        };
-        let limiter = limiter();
-        let attached = Attachments {
-            org_id: "",
-            org_policy: Some("org-policy"),
-            ..Attachments::default()
-        };
-        for _ in 0..3 {
-            limiter
-                .check(&catalog, &attached, "m", 0)
-                .await
-                .expect("an org-less caller is not capped by an org policy");
-        }
-    }
-
-    /// The hard `rpm` keeps denial precedence over the soft successful
-    /// ceiling, as `total` had over `successful` in the config ceilings.
-    #[tokio::test]
-    async fn a_hard_rpm_denial_shadows_the_successful_ceiling() {
-        let catalog = model_catalog(LimitPolicy {
-            rpm: Some(1),
-            successful_rpm: Some(1),
-            ..LimitPolicy::default()
-        });
-        let limiter = limiter();
-        let attached = Attachments::default();
-
-        limiter
-            .check(&catalog, &attached, "m", 0)
-            .await
-            .expect("first");
-        limiter.record_success(&catalog, &attached, "m", None).await;
-        let denial = limiter
-            .check(&catalog, &attached, "m", 0)
-            .await
-            .expect_err("both are exhausted");
-        assert_eq!(denial.kind, "rpm");
-    }
-}
-
 pub struct ScopedLimiter {
     store: Box<dyn AsyncBucketStore>,
 }
@@ -837,5 +608,234 @@ impl ScopedLimiter {
         if !debits.is_empty() {
             let _ = self.store.spend(&debits).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::limits::store::MemoryBucketStore;
+
+    fn catalog(policy: LimitPolicy) -> PolicyCatalog {
+        PolicyCatalog {
+            policies: HashMap::from([("provider-policy".to_owned(), policy)]),
+            by_provider: HashMap::from([
+                ("provider-a".to_owned(), "provider-policy".to_owned()),
+                ("provider-b".to_owned(), "provider-policy".to_owned()),
+            ]),
+            ..PolicyCatalog::default()
+        }
+    }
+
+    fn limiter() -> ScopedLimiter {
+        ScopedLimiter::new(Box::new(MemoryBucketStore::new()))
+    }
+
+    #[tokio::test]
+    async fn provider_rpm_is_scoped_by_provider_id() {
+        let catalog = catalog(LimitPolicy {
+            rpm: Some(1),
+            ..LimitPolicy::default()
+        });
+        let limiter = limiter();
+
+        assert_eq!(
+            limiter.check_provider(&catalog, "provider-a", 0).await,
+            Ok(())
+        );
+        let denial = limiter
+            .check_provider(&catalog, "provider-a", 0)
+            .await
+            .expect_err("the second request must exhaust provider-a");
+        assert_eq!(denial.scope, "provider");
+        assert_eq!(denial.kind, "rpm");
+        assert!(denial.retry_after > 59.0);
+        assert_eq!(
+            limiter.check_provider(&catalog, "provider-b", 0).await,
+            Ok(())
+        );
+    }
+
+    #[tokio::test]
+    async fn provider_tpm_is_settled_only_for_the_selected_provider() {
+        let catalog = catalog(LimitPolicy {
+            tpm: Some(100),
+            ..LimitPolicy::default()
+        });
+        let limiter = limiter();
+        let attached = Attachments::default();
+
+        limiter
+            .record_tokens(&catalog, &attached, "model", Some("provider-b"), 150)
+            .await;
+
+        assert_eq!(
+            limiter.check_provider(&catalog, "provider-a", 0).await,
+            Ok(())
+        );
+        let denial = limiter
+            .check_provider(&catalog, "provider-b", 0)
+            .await
+            .expect_err("selected provider must carry the token debt");
+        assert_eq!(denial.scope, "provider");
+        assert_eq!(denial.kind, "tpm");
+        assert!(denial.retry_after > 0.0);
+    }
+
+    #[tokio::test]
+    async fn a_dimensionless_provider_policy_does_not_touch_rate_buckets() {
+        let catalog = catalog(LimitPolicy::default());
+        let limiter = limiter();
+
+        assert_eq!(
+            limiter.check_provider(&catalog, "provider-a", 0).await,
+            Ok(())
+        );
+        assert_eq!(
+            limiter.check_provider(&catalog, "provider-a", 0).await,
+            Ok(())
+        );
+    }
+
+    fn model_catalog(policy: LimitPolicy) -> PolicyCatalog {
+        PolicyCatalog {
+            policies: HashMap::from([("m-policy".to_owned(), policy)]),
+            by_model: HashMap::from([("m".to_owned(), "m-policy".to_owned())]),
+            ..PolicyCatalog::default()
+        }
+    }
+
+    /// The successful ceiling is check-only at admission and settles one debt
+    /// per relayed 2xx — the `model_rate_limits` `successful` semantics,
+    /// carried over unchanged.
+    #[tokio::test]
+    async fn a_successful_ceiling_settles_on_a_2xx_and_not_on_a_failure() {
+        let catalog = model_catalog(LimitPolicy {
+            successful_rpm: Some(1),
+            ..LimitPolicy::default()
+        });
+        let limiter = limiter();
+        let attached = Attachments::default();
+
+        limiter
+            .check(&catalog, &attached, "m", 0)
+            .await
+            .expect("entry is free");
+        limiter
+            .check(&catalog, &attached, "m", 0)
+            .await
+            .expect("still free: nothing settled a debt yet");
+
+        limiter.record_success(&catalog, &attached, "m", None).await;
+        let denial = limiter
+            .check(&catalog, &attached, "m", 0)
+            .await
+            .expect_err("the settled debt exceeds the ceiling");
+        assert_eq!(denial.scope, "model");
+        assert_eq!(denial.kind, "successful_rpm");
+    }
+
+    /// The org scope is one more conjunction member: its own bucket, its own
+    /// scope tag, and it gates MCP/A2A traffic like every request scope.
+    #[tokio::test]
+    async fn the_org_scope_is_enforced_and_bucketed_per_org() {
+        let catalog = PolicyCatalog {
+            policies: HashMap::from([(
+                "org-policy".to_owned(),
+                LimitPolicy {
+                    rpm: Some(1),
+                    ..LimitPolicy::default()
+                },
+            )]),
+            ..PolicyCatalog::default()
+        };
+        let limiter = limiter();
+        let attached = |org: &'static str| Attachments {
+            org_id: org,
+            org_policy: Some("org-policy"),
+            ..Attachments::default()
+        };
+
+        // A `/v1` request spends the org's rpm bucket...
+        limiter
+            .check(&catalog, &attached("org-a"), "m", 0)
+            .await
+            .expect("first request is free");
+        let denial = limiter
+            .check(&catalog, &attached("org-a"), "m", 0)
+            .await
+            .expect_err("the second request exhausts the org ceiling");
+        assert_eq!(denial.scope, "org");
+        assert_eq!(denial.kind, "rpm");
+        // ...and is per org: another org has its own bucket.
+        limiter
+            .check(&catalog, &attached("org-b"), "m", 0)
+            .await
+            .expect("another org has its own capacity");
+
+        // An MCP tool call checks the same scope through `mcp_rpm`, with the
+        // MCP scope tag, so a tool-heavy caller cannot bypass the org.
+        let call = limiter.check_mcp(&catalog, &attached("org-c")).await;
+        assert_eq!(call, Ok(()));
+        let denial = limiter
+            .check_mcp(&catalog, &attached("org-c"))
+            .await
+            .expect_err("the org rpm ceiling applies to tool calls too");
+        assert_eq!(denial.scope, "org");
+        // One counter: a tool call is an rpm, not a separate dimension.
+        assert_eq!(denial.kind, "rpm");
+    }
+
+    /// Without an org (a team with no `org_id`) the scope resolves to nothing,
+    /// even if an org policy name is somehow attached: the empty id must never
+    /// mint an `org:` bucket shared by every org-less team.
+    #[tokio::test]
+    async fn an_orgless_caller_has_no_org_ceiling() {
+        let catalog = PolicyCatalog {
+            policies: HashMap::from([(
+                "org-policy".to_owned(),
+                LimitPolicy {
+                    rpm: Some(0),
+                    ..LimitPolicy::default()
+                },
+            )]),
+            ..PolicyCatalog::default()
+        };
+        let limiter = limiter();
+        let attached = Attachments {
+            org_id: "",
+            org_policy: Some("org-policy"),
+            ..Attachments::default()
+        };
+        for _ in 0..3 {
+            limiter
+                .check(&catalog, &attached, "m", 0)
+                .await
+                .expect("an org-less caller is not capped by an org policy");
+        }
+    }
+
+    /// The hard `rpm` keeps denial precedence over the soft successful
+    /// ceiling, as `total` had over `successful` in the config ceilings.
+    #[tokio::test]
+    async fn a_hard_rpm_denial_shadows_the_successful_ceiling() {
+        let catalog = model_catalog(LimitPolicy {
+            rpm: Some(1),
+            successful_rpm: Some(1),
+            ..LimitPolicy::default()
+        });
+        let limiter = limiter();
+        let attached = Attachments::default();
+
+        limiter
+            .check(&catalog, &attached, "m", 0)
+            .await
+            .expect("first");
+        limiter.record_success(&catalog, &attached, "m", None).await;
+        let denial = limiter
+            .check(&catalog, &attached, "m", 0)
+            .await
+            .expect_err("both are exhausted");
+        assert_eq!(denial.kind, "rpm");
     }
 }

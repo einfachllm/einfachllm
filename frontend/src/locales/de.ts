@@ -1180,6 +1180,15 @@ export const de: Record<MessageKey, string> = {
   "providerForm.googleServiceAccountJson": "Service-Account-Key-JSON",
   "providerForm.googleServiceAccountJsonHint":
     "Den Google-Service-Account-Key als JSON einfügen. Das Gateway erzeugt den OAuth-Bearer daraus selbst, ein API-Key ist nicht nötig. Als Secret behandelt: beim Bearbeiten leer lassen, um den gespeicherten Key zu behalten.",
+  "providerForm.awsRegion": "AWS-Region",
+  "providerForm.awsRegionHint":
+    "AWS-Region für die SigV4-Signierung (muss bei Region Europa mit eu- beginnen, z. B. eu-central-1).",
+  "providerForm.awsAccessKeyId": "AWS Access Key ID",
+  "providerForm.awsSecretAccessKey": "AWS Secret Access Key",
+  "providerForm.awsSecretRefHint": "Eine ${ENV_VAR}- oder Secret-Manager-Referenz verwenden.",
+  "providerForm.awsSessionToken": "AWS Session Token (optional)",
+  "providerForm.awsSessionTokenHint":
+    "Optionale temporäre STS-Session-Token-Referenz, z. B. ${AWS_SESSION_TOKEN}.",
   "providerForm.save": "Speichern und anwenden",
   "providerForm.saving": "Speichern…",
   "providers.th.name": "Name",

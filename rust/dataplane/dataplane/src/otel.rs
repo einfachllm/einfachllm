@@ -557,6 +557,44 @@ fn call_type(event: &einfachllm_core::metering::UsageEvent) -> &'static str {
     }
 }
 
+impl einfachllm_core::metrics::CallSink for Otel {
+    fn record_call(
+        &self,
+        labels: &einfachllm_core::metrics::CallLabels,
+        status: &str,
+        tokens_in: i64,
+        tokens_out: i64,
+        cached_tokens: i64,
+        cost: f64,
+        duration_secs: f64,
+        ttft_secs: Option<f64>,
+        timing: einfachllm_core::metrics::CallTiming,
+    ) {
+        let labels = Labels {
+            model: labels.model.clone(),
+            provider: labels.provider.clone(),
+            protocol: labels.protocol.to_owned(),
+            team: labels.team.clone(),
+            status: status.to_owned(),
+        };
+        Otel::record_call(
+            self,
+            &labels,
+            tokens_in,
+            tokens_out,
+            cached_tokens,
+            cost,
+            duration_secs,
+            ttft_secs,
+            timing,
+        );
+    }
+
+    fn record_audit(&self, action: &str, status: &str) {
+        Otel::record_audit(self, action, status);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -811,43 +849,5 @@ mod tests {
             posts.load(Ordering::SeqCst) >= 1,
             "no OTLP metrics post arrived"
         );
-    }
-}
-
-impl einfachllm_core::metrics::CallSink for Otel {
-    fn record_call(
-        &self,
-        labels: &einfachllm_core::metrics::CallLabels,
-        status: &str,
-        tokens_in: i64,
-        tokens_out: i64,
-        cached_tokens: i64,
-        cost: f64,
-        duration_secs: f64,
-        ttft_secs: Option<f64>,
-        timing: einfachllm_core::metrics::CallTiming,
-    ) {
-        let labels = Labels {
-            model: labels.model.clone(),
-            provider: labels.provider.clone(),
-            protocol: labels.protocol.to_owned(),
-            team: labels.team.clone(),
-            status: status.to_owned(),
-        };
-        Otel::record_call(
-            self,
-            &labels,
-            tokens_in,
-            tokens_out,
-            cached_tokens,
-            cost,
-            duration_secs,
-            ttft_secs,
-            timing,
-        );
-    }
-
-    fn record_audit(&self, action: &str, status: &str) {
-        Otel::record_audit(self, action, status);
     }
 }

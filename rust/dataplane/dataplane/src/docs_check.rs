@@ -598,7 +598,7 @@ mod tests {
     }
 
     fn problems(dir: &TempDir) -> Vec<Problem> {
-        check(&[dir.0.clone()]).unwrap().problems
+        check(std::slice::from_ref(&dir.0)).unwrap().problems
     }
 
     #[test]
@@ -631,7 +631,7 @@ mod tests {
     fn argument_dot_segments_are_normalized() {
         let dir = TempDir::new();
         dir.write("sub/a.md", "[gone](../missing.md)\n");
-        let plain = check(&[dir.0.clone()]).unwrap();
+        let plain = check(std::slice::from_ref(&dir.0)).unwrap();
         let dotted = check(&[dir.0.join("sub/..")]).unwrap();
         assert_eq!(plain.files, dotted.files);
         assert_eq!(plain.problems, dotted.problems);
@@ -642,7 +642,7 @@ mod tests {
         let dir = TempDir::new();
         dir.write("a.md", "See [b](b.md#hello) and [self](#top).\n\n# Top\n");
         dir.write("b.md", "# Hello\n\nBack to [a](a.md).\n");
-        let report = check(&[dir.0.clone()]).unwrap();
+        let report = check(std::slice::from_ref(&dir.0)).unwrap();
         assert!(report.is_clean(), "{:?}", report.problems);
         assert_eq!(report.files, 2);
         assert_eq!(report.links, 3);
@@ -710,7 +710,7 @@ mod tests {
             "[web](https://example.com/missing) [mail](mailto:a@b) \
              [cdn](//cdn.example.com/x) [site](/img/x.png) [scheme](ftp://host/x)\n",
         );
-        let report = check(&[dir.0.clone()]).unwrap();
+        let report = check(std::slice::from_ref(&dir.0)).unwrap();
         assert!(report.is_clean());
         // Skips are not "examined": the summary counts only checked links.
         assert_eq!(report.links, 0);
@@ -758,7 +758,7 @@ mod tests {
     fn render_names_each_problem_before_the_summary() {
         let dir = TempDir::new();
         dir.write("a.md", "[gone](missing.md)\n");
-        let report = check(&[dir.0.clone()]).unwrap();
+        let report = check(std::slice::from_ref(&dir.0)).unwrap();
         let text = render(&report);
         assert!(
             text.contains("a.md:1: `missing.md` points at missing"),
