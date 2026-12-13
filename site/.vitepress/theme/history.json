@@ -1,0 +1,69 @@
+[
+  {
+    "version": "0.1.0",
+    "date": "2026-08-11",
+    "title": "The first gateway",
+    "features": {
+      "apis": ["OpenAI-compatible /v1", "Anthropic /v1/messages", "Aliases with fallback and retry"],
+      "agents": ["MCP gateway", "A2A gateway"],
+      "gov": ["Budgets per key, team and member", "Rate limits with Redis", "Budget alerts", "EU-only routing"],
+      "sec": ["OIDC SSO and SCIM", "Passwords, TOTP and passkeys", "Hash-chained audit log", "PII guardrails"],
+      "ops": ["Helm chart", "Docker Compose", "Admin UI in English and German"]
+    }
+  },
+  {
+    "version": "0.2.0",
+    "date": "2026-10-20",
+    "title": "One Rust binary",
+    "features": {
+      "apis": ["Amazon Bedrock", "Responses to Chat translation", "Claude Code token counting"],
+      "gov": ["Prices per token kind"],
+      "sec": ["Presidio guardrail", "Revocable admin sessions", "Login brute-force protection"],
+      "ops": ["Single Rust binary", "Models as database records", "Where a request's time went"]
+    }
+  },
+  {
+    "version": "0.3.0",
+    "date": "2026-11-29",
+    "title": "Agents and governance",
+    "features": {
+      "apis": ["Azure OpenAI and Foundry"],
+      "agents": ["Agents as identities", "Calls on behalf of a person", "Agent chains across A2A", "Per-user MCP OAuth", "stdio MCP servers", "High-risk tool flags"],
+      "gov": ["Budget policies", "Organization rate limits"],
+      "sec": ["Route-access proof", "Tenant-isolation tests", "Hardening headers"],
+      "ops": ["One-line install", "Agent session analytics"]
+    }
+  },
+  {
+    "version": "0.4.0",
+    "date": "2026-12-05",
+    "title": "Cache and signed releases",
+    "features": {
+      "apis": ["Exact response cache"],
+      "gov": ["One list for every policy"],
+      "sec": ["Signed releases", "cargo-deny and Trivy scans"],
+      "ops": ["macOS builds"]
+    }
+  },
+  {
+    "version": "0.4.1",
+    "date": "2026-12-11",
+    "title": "Tools, skills and sessions",
+    "features": {
+      "apis": ["Text-to-speech"],
+      "agents": ["Skills registry"],
+      "gov": ["Tool and skill governance", "Session budgets", "Regions opened per organization"],
+      "ops": ["In-process L1 cache", "Login world map"]
+    }
+  },
+  {
+    "version": "0.4.2",
+    "date": "2026-12-13",
+    "title": "Developer SSO",
+    "features": {
+      "apis": ["Bedrock Converse, every model"],
+      "agents": ["einfachllm mcp-bridge"],
+      "sec": ["Device-flow developer SSO", "MCP OAuth 2.1"]
+    }
+  }
+]

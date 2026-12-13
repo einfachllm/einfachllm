@@ -70,6 +70,16 @@ The split is deliberate and worth keeping:
 A page that starts explaining `providers.yaml` belongs in `docs/`, not in the
 handbook.
 
+## Release history
+
+The landing page's "How it grew" umbrella (`.vitepress/theme/ReleaseUmbrella.vue`)
+draws `.vitepress/theme/history.json`: per release, its version, date, a short
+title and a few highlights per theme (`apis`, `agents`, `gov`, `sec`, `ops`).
+`scripts/sync-reference.mjs` fails the build unless that file lists exactly the
+releases in `CHANGELOG.md`, with the same dates, so cutting a release means
+adding its entry here too. Pick highlights a visitor would recognise, not every
+changelog line.
+
 ## Screenshots
 
 `public/img/ui-*-en.png` show the real admin SPA (sign-in, dashboard,
