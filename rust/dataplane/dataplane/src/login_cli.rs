@@ -75,8 +75,13 @@ fn load_auth_file() -> Result<AuthFile, String> {
     serde_json::from_str(&raw).map_err(|e| format!("invalid {}: {e}", path.display()))
 }
 
-/// The credential directory, created owner-only (`0700` on Unix).
+/// Create the credential directory if missing. Only sets `0700` when this
+/// process created the directory, so a custom `EINFACHLLM_AUTH_FILE` inside an
+/// existing directory (e.g. `.` or `/tmp`) never mutates that directory's mode.
 fn ensure_private_dir(dir: &Path) -> Result<(), String> {
+    if dir.exists() {
+        return Ok(());
+    }
     std::fs::create_dir_all(dir).map_err(|e| format!("failed to create {}: {e}", dir.display()))?;
     #[cfg(unix)]
     {
@@ -126,15 +131,68 @@ fn save_auth_file(file: &AuthFile) -> Result<(), String> {
     })
 }
 
-/// An exclusive lock on the credential file for one read-modify-write: a
-/// sibling `.lock` file created with `create_new`, removed on drop. A lock
-/// older than [`STALE_LOCK`] is left by a crashed run and is taken over.
+/// An exclusive OS-managed lock on the credential file for one
+/// read-modify-write. On Unix, uses `flock(2)` on a sibling `.lock` file so
+/// the kernel automatically releases the lock on process exit/crash without
+/// any stale-lock unlinking race.
+#[cfg(unix)]
+struct AuthLock(std::fs::File);
+
+#[cfg(not(unix))]
 struct AuthLock(PathBuf);
 
 const LOCK_WAIT: Duration = Duration::from_secs(30);
+#[cfg(not(unix))]
 const STALE_LOCK: Duration = Duration::from_secs(120);
 
 impl AuthLock {
+    #[cfg(unix)]
+    fn acquire() -> Result<AuthLock, String> {
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::os::unix::io::AsRawFd;
+
+        let path = auth_file_path()?;
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        ensure_private_dir(parent)?;
+        let mut lock = path.into_os_string();
+        lock.push(".lock");
+        let lock = PathBuf::from(lock);
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(&lock)
+            .map_err(|err| format!("failed to open {}: {err}", lock.display()))?;
+        let started = Instant::now();
+        loop {
+            // SAFETY: `file` is a valid open descriptor owned by this function.
+            let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+            if rc == 0 {
+                return Ok(AuthLock(file));
+            }
+            let err = std::io::Error::last_os_error();
+            if err.kind() == std::io::ErrorKind::WouldBlock
+                || err.kind() == std::io::ErrorKind::Interrupted
+            {
+                if started.elapsed() > LOCK_WAIT {
+                    return Err(format!(
+                        "timed out waiting for {} (another einfachllm login/token/logout is running)",
+                        lock.display()
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+            return Err(format!("failed to lock {}: {err}", lock.display()));
+        }
+    }
+
+    #[cfg(not(unix))]
     fn acquire() -> Result<AuthLock, String> {
         let path = auth_file_path()?;
         let parent = path
@@ -177,6 +235,18 @@ impl AuthLock {
     }
 }
 
+#[cfg(unix)]
+impl Drop for AuthLock {
+    fn drop(&mut self) {
+        use std::os::unix::io::AsRawFd;
+        // SAFETY: `self.0` is an open descriptor owned by `self`.
+        unsafe {
+            libc::flock(self.0.as_raw_fd(), libc::LOCK_UN);
+        }
+    }
+}
+
+#[cfg(not(unix))]
 impl Drop for AuthLock {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);

@@ -8,7 +8,6 @@ mod gateway;
 use serde_json::{json, Value};
 
 const MASTER_KEY: &str = "oauth-test-master-key-0123456789abcdef";
-const PASSWORD: &str = "OAuth-Test-Passw0rd!2026";
 const ISSUER: &str = "https://gateway.oauth-test.example";
 
 const CONFIG_ENABLED: &str = r#"
@@ -190,10 +189,11 @@ async fn device_flow_and_mcp_oauth_pkce_end_to_end() {
 
     // Sign Alice in to obtain a session cookie. A browser sends it only to
     // paths under its `Path` attribute, so the consent pages must live there.
-    let alice_cookie = gateway::sign_in(&client, &gw.base, MASTER_KEY, "alice", PASSWORD).await;
+    let password = format!("OAuth-Test-{}!2026", uuid::Uuid::new_v4());
+    let alice_cookie = gateway::sign_in(&client, &gw.base, MASTER_KEY, "alice", &password).await;
     let login = client
         .post(format!("{}/admin/login", gw.base))
-        .json(&json!({"username": "alice", "password": PASSWORD}))
+        .json(&json!({"username": "alice", "password": &password}))
         .send()
         .await
         .unwrap();

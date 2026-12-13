@@ -1369,6 +1369,12 @@ pub async fn token(
                 Err(TokenExchangeError::InvalidGrant(msg)) => {
                     oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", msg, &req_id)
                 }
+                Err(TokenExchangeError::InvalidGrantRevoked(msg, hashes)) => {
+                    for h in &hashes {
+                        state.cache.invalidate(h).await;
+                    }
+                    oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", msg, &req_id)
+                }
                 Err(TokenExchangeError::Db(_)) => db_unavailable(&req_id),
             }
         }
@@ -1411,6 +1417,12 @@ pub async fn token(
                     token_response(&tok, &req_id)
                 }
                 Err(TokenExchangeError::InvalidGrant(msg)) => {
+                    oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", msg, &req_id)
+                }
+                Err(TokenExchangeError::InvalidGrantRevoked(msg, hashes)) => {
+                    for h in &hashes {
+                        state.cache.invalidate(h).await;
+                    }
                     oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", msg, &req_id)
                 }
                 Err(TokenExchangeError::Db(_)) => db_unavailable(&req_id),

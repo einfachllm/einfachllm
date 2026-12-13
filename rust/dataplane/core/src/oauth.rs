@@ -245,6 +245,10 @@ pub enum DevicePollOutcome {
 #[derive(Debug)]
 pub enum TokenExchangeError {
     InvalidGrant(&'static str),
+    /// The grant was rejected and its live access tokens were revoked (e.g.
+    /// refresh-token reuse detection); the caller must evict these access
+    /// hashes from its local `KeyCache`.
+    InvalidGrantRevoked(&'static str, Vec<String>),
     Db(sqlx::Error),
 }
 
@@ -946,11 +950,27 @@ async fn insert_token(tx: &mut Tx, new: &NewToken<'_>) -> Result<IssuedToken, sq
     })
 }
 
+/// Serialize concurrent PostgreSQL transactions touching the same OAuth grant
+/// or membership scope (`READ COMMITTED` otherwise lets a revocation or
+/// membership-removal scan miss a successor row inserted concurrently).
+/// SQLite already serializes write transactions.
+async fn lock_pg_advisory(tx: &mut Tx, domain: &str, key: &str) -> Result<(), sqlx::Error> {
+    if tx.is_postgres() {
+        tx.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))",
+            &[Val::str(domain), Val::str(key)],
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 /// Revoke every live token of a grant chain inside `tx`, queueing a
 /// `key.revoke` per access hash so peers drop their cached principals
 /// exactly when the revoke commits. Returns the revoked access hashes, for
 /// the caller's local cache after commit.
 async fn revoke_grant_in_tx(tx: &mut Tx, grant_id: &str) -> Result<Vec<String>, sqlx::Error> {
+    lock_pg_advisory(tx, "oauth_grant", grant_id).await?;
     let rows = tx
         .fetch_all(
             "SELECT id, access_token_hash FROM oauth_tokens WHERE grant_id = ? AND revoked = ?",
@@ -1006,9 +1026,12 @@ pub async fn rotate_refresh_token(
         // A rotated (or revoked) refresh token presented again: whoever holds
         // it, the chain is compromised. Retire every live token of it.
         let mut tx = dbx::begin(db).await?;
-        revoke_grant_in_tx(&mut tx, &grant_id).await?;
+        let revoked_hashes = revoke_grant_in_tx(&mut tx, &grant_id).await?;
         tx.commit().await?;
-        return Err(TokenExchangeError::InvalidGrant("refresh token revoked"));
+        return Err(TokenExchangeError::InvalidGrantRevoked(
+            "refresh token revoked",
+            revoked_hashes,
+        ));
     }
     if r.bool_("user_disabled") || !r.bool_("still_member") {
         return Err(TokenExchangeError::InvalidGrant(
@@ -1046,6 +1069,10 @@ pub async fn rotate_refresh_token(
     let resource = r.opt_string("resource");
 
     let mut tx = dbx::begin(db).await?;
+    // Serialize against concurrent revocation, rotation, and membership removal
+    // on Postgres (lock order: member before grant, matching revoke_for_identity).
+    lock_pg_advisory(&mut tx, "oauth_member", &format!("{user_id}:{team_id}")).await?;
+    lock_pg_advisory(&mut tx, "oauth_grant", &grant_id).await?;
     // The claim re-checks expiry, the user and the membership at the write,
     // on the database clock: a revoke or removal that committed after the
     // read above wins.
@@ -1068,6 +1095,23 @@ pub async fn rotate_refresh_token(
         )
         .await?;
     if revoked != 1 {
+        // If another concurrent refresh just rotated this row, apply OAuth 2.1
+        // reuse detection and retire the entire grant chain.
+        let now_revoked = tx
+            .fetch_optional(
+                "SELECT revoked FROM oauth_tokens WHERE id = ?",
+                &[Val::str(&old_id)],
+            )
+            .await?
+            .is_some_and(|row| row.bool_("revoked"));
+        if now_revoked {
+            let revoked_hashes = revoke_grant_in_tx(&mut tx, &grant_id).await?;
+            tx.commit().await?;
+            return Err(TokenExchangeError::InvalidGrantRevoked(
+                "refresh token revoked",
+                revoked_hashes,
+            ));
+        }
         tx.rollback().await;
         return Err(TokenExchangeError::InvalidGrant(
             "refresh token already rotated or no longer valid",
@@ -1177,6 +1221,14 @@ pub async fn revoke_for_identity(
 ) -> Result<Vec<String>, sqlx::Error> {
     if teams.is_some_and(<[String]>::is_empty) || (user_id.is_none() && teams.is_none()) {
         return Ok(Vec::new());
+    }
+    if let (Some(uid), Some(team_list)) = (user_id, teams) {
+        let mut sorted: Vec<&str> = team_list.iter().map(String::as_str).collect();
+        sorted.sort_unstable();
+        sorted.dedup();
+        for tid in sorted {
+            lock_pg_advisory(tx, "oauth_member", &format!("{uid}:{tid}")).await?;
+        }
     }
     let mut filter = String::new();
     let mut params: Vec<Val> = Vec::new();
