@@ -1342,13 +1342,12 @@ mod tests {
                 }
             }
             Value::Array(items) => items.iter_mut().for_each(scrub),
-            Value::String(_) => {
+            Value::String(_)
                 if ["resp", "msg", "fc", "call"]
                     .iter()
-                    .any(|p| is_id(value, p))
-                {
-                    *value = json!("<id>");
-                }
+                    .any(|p| is_id(value, p)) =>
+            {
+                *value = json!("<id>");
             }
             _ => {}
         }

@@ -267,3 +267,60 @@ access:
 
 For push-based deprovisioning from Okta (deactivate → keys revoked without a
 login), add SCIM on top: [scim.md](scim.md).
+
+---
+
+## Developer SSO & MCP OAuth 2.1
+
+When `access.oauth.enabled: true` is configured, the gateway acts as an OAuth 2.1
+authorization server for developer CLIs, coding agents, and remote MCP clients
+(RFC 9728 protected-resource metadata, RFC 8414 server metadata, RFC 8628 device
+authorization, PKCE S256, RFC 7591 dynamic client registration, and RFC 7009
+revocation):
+
+```yaml
+access:
+  oauth:
+    enabled: true
+    issuer: https://gateway.example.com
+    access_token_ttl_seconds: 3600
+    refresh_token_ttl_seconds: 86400
+    device_code_ttl_seconds: 300
+    allow_dynamic_registration: true
+```
+
+### CLI login (`einfachllm login` / `token` / `logout`)
+
+Developers sign in once in the browser via the device flow and obtain
+short-lived, auto-refreshing tokens stored in `~/.config/einfachllm/auth.json`
+(override with `EINFACHLLM_AUTH_FILE`):
+
+```bash
+einfachllm login --url https://gateway.example.com
+einfachllm token --url https://gateway.example.com   # prints a fresh Bearer token (Claude Code apiKeyHelper)
+einfachllm logout --url https://gateway.example.com  # revokes the grant chain at the gateway
+```
+
+Tokens are scoped to the user's selected team and granted scopes (`llm` for
+`/v1`, `mcp` for `/mcp`). Refresh tokens rotate on every use with reuse
+detection, and user/team deprovisioning revokes live OAuth grants immediately.
+
+### Stdio MCP bridge (`einfachllm mcp-bridge`)
+
+Modern MCP clients connect directly to `https://gateway.example.com/mcp` using
+Streamable HTTP + OAuth 2.1. For desktop or IDE agents that only speak local
+**stdio** MCP, configure them to spawn `einfachllm mcp-bridge`:
+
+```bash
+einfachllm mcp-bridge \
+  --url https://gateway.example.com \
+  --session my-session \
+  --skill approved-skill-id
+```
+
+`mcp-bridge` forwards newline-delimited JSON-RPC over stdin/stdout to
+`POST /mcp` (and subscribes to `GET /mcp` SSE notifications unless `--no-sse`
+is passed), authenticating with `--api-key` / `EINFACHLLM_API_KEY` or the
+auto-refreshing `einfachllm login` token store. All gateway policies
+(`tool_access`, `arg_rules`, region ceilings, guardrails, audit, and session
+metering) apply transparently.

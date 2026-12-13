@@ -8420,8 +8420,10 @@ pub(crate) mod tests {
         // all three are inside the window and the ratio trips.
         let s = settings(3, 0.5);
         for (shift, open) in [(61u64, false), (59, true)] {
-            let mut health = Health::default();
-            health.started = Instant::now() - Duration::from_secs(120);
+            let mut health = Health {
+                started: Instant::now() - Duration::from_secs(120),
+                ..Health::default()
+            };
             health.record_failure("p", s);
             health.record_failure("p", s);
             health.record_success("p", s);

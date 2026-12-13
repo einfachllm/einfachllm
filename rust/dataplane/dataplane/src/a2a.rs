@@ -2552,10 +2552,9 @@ mod tests {
             .collect();
         bind(&db, "ag", &p, &msg).await.unwrap();
         assert!(
-            unowned(&db, "ag", "delegating", &BTreeSet::new(), &set(&["c-msg"]))
+            !unowned(&db, "ag", "delegating", &BTreeSet::new(), &set(&["c-msg"]))
                 .await
                 .unwrap()
-                == false
         );
         assert!(
             unowned(&db, "ag", "intruder", &BTreeSet::new(), &set(&["c-msg"]))
