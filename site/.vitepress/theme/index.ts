@@ -4,6 +4,7 @@ import { defineComponent, h, onMounted, watch } from "vue";
 import type { Theme } from "vitepress";
 import "./custom.css";
 import UmbrellaViz from "./UmbrellaViz.vue";
+import ReleaseUmbrella from "./ReleaseUmbrella.vue";
 import BlogIndex from "./BlogIndex.vue";
 import BlogPostHeader from "./BlogPostHeader.vue";
 
@@ -113,6 +114,7 @@ const theme: Theme = {
   }),
   enhanceApp({ app, router, siteData }) {
     app.component("UmbrellaViz", UmbrellaViz);
+    app.component("ReleaseUmbrella", ReleaseUmbrella);
     app.component("BlogIndex", BlogIndex);
     if (!inBrowser) return;
     redirectLegacy(siteData.value.base);
