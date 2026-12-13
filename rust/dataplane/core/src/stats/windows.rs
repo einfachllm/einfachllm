@@ -156,6 +156,32 @@ pub fn resolve_bucket_for_range(
     Ok(resolved)
 }
 
+/// A window bound in the form the gateway's driver binds it: SQLite compares
+/// against the naive UTC string it stores, Postgres against a timestamptz
+/// literal. Same rule as `limits::cost`'s bound — the two must agree about
+/// what "since" means or a budget and its chart would disagree.
+pub fn sql_instant(db: &crate::auth::Db, at: DateTime<Utc>) -> String {
+    match db {
+        crate::auth::Db::Sqlite(_) => at.format("%Y-%m-%d %H:%M:%S%.6f").to_string(),
+        crate::auth::Db::Postgres(_) => at.to_rfc3339(),
+    }
+}
+
+/// `range_(window, previous)`: the current window, or the one immediately
+/// before it (the dashboard's percentage delta). `previous` shifts both
+/// bounds back by one span, which is why it closes the range at `now - span`
+/// where the current window leaves `until` open.
+pub fn range_(window: Option<&str>, previous: bool, now: DateTime<Utc>) -> Result<Range, String> {
+    match window {
+        None | Some("all") => Ok((None, None)),
+        Some(name) => match window_span(name) {
+            None => Err(format!("unknown window {}", crate::textfmt::quote(name))),
+            Some(span) if previous => Ok((Some(now - span - span), Some(now - span))),
+            Some(span) => Ok((Some(now - span), None)),
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,31 +263,5 @@ mod tests {
             resolve_bucket_for_range(None, None, None, now()).unwrap(),
             "day"
         );
-    }
-}
-
-/// A window bound in the form the gateway's driver binds it: SQLite compares
-/// against the naive UTC string it stores, Postgres against a timestamptz
-/// literal. Same rule as `limits::cost`'s bound — the two must agree about
-/// what "since" means or a budget and its chart would disagree.
-pub fn sql_instant(db: &crate::auth::Db, at: DateTime<Utc>) -> String {
-    match db {
-        crate::auth::Db::Sqlite(_) => at.format("%Y-%m-%d %H:%M:%S%.6f").to_string(),
-        crate::auth::Db::Postgres(_) => at.to_rfc3339(),
-    }
-}
-
-/// `range_(window, previous)`: the current window, or the one immediately
-/// before it (the dashboard's percentage delta). `previous` shifts both
-/// bounds back by one span, which is why it closes the range at `now - span`
-/// where the current window leaves `until` open.
-pub fn range_(window: Option<&str>, previous: bool, now: DateTime<Utc>) -> Result<Range, String> {
-    match window {
-        None | Some("all") => Ok((None, None)),
-        Some(name) => match window_span(name) {
-            None => Err(format!("unknown window {}", crate::textfmt::quote(name))),
-            Some(span) if previous => Ok((Some(now - span - span), Some(now - span))),
-            Some(span) => Ok((Some(now - span), None)),
-        },
     }
 }

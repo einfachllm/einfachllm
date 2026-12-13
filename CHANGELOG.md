@@ -11,6 +11,25 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- Developer SSO Device Flow (RFC 8628) and client-facing MCP OAuth 2.1
+  (RFC 9728, RFC 8414, PKCE S256, RFC 7591 dynamic client registration,
+  RFC 7009 revocation) (#94):
+  - Opt-in `access.oauth` config (`enabled`, `issuer`, token/device-code TTLs,
+    `allow_dynamic_registration`).
+  - CLI commands `einfachllm login`, `einfachllm token` (auto-refreshing,
+    compatible with Claude Code `apiKeyHelper`), and `einfachllm logout` with
+    atomic, `flock`-serialized credential storage in
+    `~/.config/einfachllm/auth.json`.
+  - OAuth 2.1 scope/resource enforcement across `/v1` (`llm`) and `/mcp`
+    (`mcp`), refresh-token rotation with reuse detection, and admin token
+    inspection/revocation endpoints. See `docs/sso.md#developer-sso--mcp-oauth-21`.
+- Local stdio-to-Streamable-HTTP MCP bridge `einfachllm mcp-bridge` (#96):
+  - Bridges stdio-only desktop/IDE coding agents to a remote gateway's `/mcp`
+    endpoint using either `--api-key` (`EINFACHLLM_API_KEY`) or the
+    auto-refreshing `einfachllm login` OAuth store (with transparent `401`
+    refresh-and-retry), forwarding `X-EinfachLLM-Session`, `EinfachLLM-Skill`,
+    custom `--header`s, JSON/SSE responses, and optional `GET /mcp` server
+    notifications.
 - `protocol: bedrock_converse`: Amazon Bedrock's Converse API, the one
   request shape Bedrock offers for every model it serves — Mistral, Meta
   Llama, Amazon Nova, Cohere, DeepSeek as well as Claude. `protocol: bedrock`
