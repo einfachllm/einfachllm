@@ -880,7 +880,14 @@ pub fn validate_provider(input: &Value) -> Result<Provider, VErrs> {
         &mut errs,
         entries,
         "protocol",
-        &["openai", "anthropic", "bedrock", "azure", "vertex"],
+        &[
+            "openai",
+            "anthropic",
+            "bedrock",
+            "bedrock_converse",
+            "azure",
+            "vertex",
+        ],
     )
     .unwrap_or_else(|| "openai".to_string());
     let max_concurrency = f_nullable_i64_bound(
@@ -987,9 +994,17 @@ pub fn validate_provider(input: &Value) -> Result<Provider, VErrs> {
     Ok(provider)
 }
 
+/// The Bedrock Runtime protocols: InvokeModel (`bedrock`, Anthropic models)
+/// and the Converse API (`bedrock_converse`, every model). Both are SigV4-
+/// signed with the same static credentials and dispatched in the same
+/// region, so every credential and border rule applies to both.
+pub fn is_bedrock_protocol(protocol: &str) -> bool {
+    matches!(protocol, "bedrock" | "bedrock_converse")
+}
+
 fn bedrock_credentials(p: &Provider) -> Option<String> {
     let aws_fields = ["aws_region", "aws_access_key_id", "aws_secret_access_key"];
-    if p.protocol != "bedrock" {
+    if !is_bedrock_protocol(&p.protocol) {
         let mut stray = Vec::new();
         for f in aws_fields {
             if field_of(p, f).is_some() {
@@ -1003,7 +1018,7 @@ fn bedrock_credentials(p: &Provider) -> Option<String> {
             // The plain field names, unquoted.
             let names: Vec<String> = stray.to_vec();
             return Some(format!(
-                "provider {}: {} apply only to protocol 'bedrock'",
+                "provider {}: {} apply only to protocols 'bedrock' and 'bedrock_converse'",
                 super::super::textfmt::quote(&p.id),
                 names.join(", ")
             ));
@@ -1022,16 +1037,18 @@ fn bedrock_credentials(p: &Provider) -> Option<String> {
     if !missing.is_empty() {
         let names: Vec<String> = missing.to_vec();
         return Some(format!(
-            "provider {}: protocol 'bedrock' requires {}",
+            "provider {}: protocol {} requires {}",
             super::super::textfmt::quote(&p.id),
+            super::super::textfmt::quote(&p.protocol),
             names.join(", ")
         ));
     }
     if p.api_key.is_some() {
         return Some(format!(
-            "provider {}: 'api_key' is not used on protocol 'bedrock' — \
+            "provider {}: 'api_key' is not used on protocol {} — \
              credentials are the aws_* fields",
-            super::super::textfmt::quote(&p.id)
+            super::super::textfmt::quote(&p.id),
+            super::super::textfmt::quote(&p.protocol)
         ));
     }
     if p.region == "eu" && !p.aws_region.as_deref().unwrap_or("").starts_with("eu-") {
@@ -5982,7 +5999,7 @@ pub fn cross_file_refs(config: &Config, input: &Value) -> Result<(), VErrs> {
         // whatever region its prefix names, and `global` leaves the choice
         // to AWS. A bare foundation-model id has no prefix and no region, so
         // it is dispatched in the provider's own `aws_region` and stays.
-        if provider.protocol == "bedrock" && provider.region == "eu" {
+        if is_bedrock_protocol(&provider.protocol) && provider.region == "eu" {
             // Case-insensitive: `US.` is the same profile as `us.`.
             let non_eu_profile = |id: &str| -> Option<String> {
                 let raw = id.split('.').next().unwrap_or("");
@@ -6322,6 +6339,61 @@ mod bounds {
         );
     }
 
+    /// `bedrock_converse` signs with the same static credentials as
+    /// `bedrock`: it needs all three, takes no `api_key`, an EU provider's
+    /// `aws_region` must be in the EU, and `aws_*` fields belong to the two
+    /// Bedrock protocols alone.
+    #[test]
+    fn bedrock_converse_carries_the_bedrock_credential_rules() {
+        let provider = |region: &str, extra: &str| {
+            validate_provider(
+                &parse(&format!(
+                    "id: p\ntype: cloud\nregion: {region}\nbase_url: https://b/\n{extra}"
+                ))
+                .expect("yaml"),
+            )
+        };
+        let creds = "aws_region: eu-central-1\naws_access_key_id: A\naws_secret_access_key: s\n";
+        assert!(provider("eu", &format!("protocol: bedrock_converse\n{creds}")).is_ok());
+        let err = provider(
+            "eu",
+            "protocol: bedrock_converse\naws_region: eu-central-1\n",
+        )
+        .expect_err("rejected")
+        .render();
+        assert!(
+            err.contains(
+                "protocol 'bedrock_converse' requires aws_access_key_id, aws_secret_access_key"
+            ),
+            "{err}"
+        );
+        let err = provider(
+            "eu",
+            &format!("protocol: bedrock_converse\napi_key: k\n{creds}"),
+        )
+        .expect_err("rejected")
+        .render();
+        assert!(
+            err.contains("'api_key' is not used on protocol 'bedrock_converse'"),
+            "{err}"
+        );
+        let err = provider(
+            "eu",
+            "protocol: bedrock_converse\naws_region: us-east-1\n\
+             aws_access_key_id: A\naws_secret_access_key: s\n",
+        )
+        .expect_err("rejected")
+        .render();
+        assert!(err.contains("outside the EU"), "{err}");
+        let err = provider("eu", &format!("protocol: openai\n{creds}"))
+            .expect_err("rejected")
+            .render();
+        assert!(
+            err.contains("apply only to protocols 'bedrock' and 'bedrock_converse'"),
+            "{err}"
+        );
+    }
+
     /// An `azure` provider authenticates with exactly one of the resource
     /// key or a complete Entra ID principal; `azure_*` fields belong to
     /// `azure` alone, and the tenant cannot smuggle a path into the token
@@ -6547,6 +6619,14 @@ mod bounds {
             );
             assert!(err.contains(&format!("is a '{prefix}'")), "{bad}: {err}");
         }
+        // The Converse protocol crosses the same border the same way.
+        let eu_converse = eu_bedrock.replace("protocol: bedrock", "protocol: bedrock_converse");
+        assert_eq!(
+            err_of(&eu_converse, "eu.mistral.mistral-large-2407-v1:0"),
+            ""
+        );
+        assert!(err_of(&eu_converse, "us.meta.llama3-3-70b-instruct-v1:0")
+            .contains("inference profile on EU-region provider"));
         // An ARN carries its own region, which wins over `aws_region`.
         for bad in [
             "arn:aws:bedrock:us-east-1:111122223333:inference-profile/us.anthropic.claude",
