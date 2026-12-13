@@ -8,7 +8,7 @@ Until 1.0.0 the public API surface (OpenAI-compatible routes, admin API, YAML
 config schema) may change in a minor release; breaking changes are called out
 under **Changed** with a migration note.
 
-## [Unreleased]
+## [0.4.2] - 2026-12-13
 
 ### Added
 - Developer SSO Device Flow (RFC 8628) and client-facing MCP OAuth 2.1
@@ -49,6 +49,11 @@ under **Changed** with a migration note.
   (`model_context_window_exceeded`) is reported as `length`. Neither is
   stored by the response cache any more, which keeps complete (`stop`)
   answers only.
+
+### Fixed
+- Admin UI: a KPI tile whose value is a phrase (the Organizations page's
+  "all follow the default regions") wraps inside its tile instead of spilling
+  out of it.
 
 ## [0.4.1] - 2026-12-11
 
