@@ -18,7 +18,10 @@ SPA="$REPO/frontend/dist"
 OUT="${SCREENSHOT_OUT:-$REPO/site/public/img}"
 PORT="${GATEWAY_PORT:-18000}"
 BASE="http://127.0.0.1:$PORT"
-MASTER="screenshots-master-key-0123456789-abcdefghij"
+# A fresh master key per run: only the gateway this run started accepts it, so
+# if another instance took the port during the restart below, every admin call
+# and the operator sign-in fail instead of photographing that instance.
+MASTER="screenshots-$(node -e 'console.log(require("crypto").randomBytes(24).toString("hex"))')"
 PASSWORD="Demo-Passwort-2026!x"
 
 [ -x "$BIN" ] || { echo "missing $BIN — cargo build --release in rust/dataplane" >&2; exit 1; }
