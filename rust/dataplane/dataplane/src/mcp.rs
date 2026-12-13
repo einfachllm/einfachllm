@@ -2106,11 +2106,21 @@ pub async fn endpoint(
 ) -> Response {
     let arrived = Instant::now();
     let request_id = einfachllm_core::errors::request_id(&headers);
-    let principal = match state.authenticate(&headers).await {
+    let principal = match state
+        .authenticate(&headers, einfachllm_core::oauth::Surface::Mcp)
+        .await
+    {
         Ok(p) => p,
         Err(err) => {
             proxy::audit_auth_failure(&state, &headers, &err, "/mcp", &request_id);
-            return proxy::auth_error_response(err, &request_id);
+            let mut resp = proxy::auth_error_response(err, &request_id);
+            if let Some(www) = crate::oauth_api::mcp_www_authenticate(&state) {
+                if let Ok(val) = axum::http::HeaderValue::from_str(&www) {
+                    resp.headers_mut()
+                        .insert(axum::http::header::WWW_AUTHENTICATE, val);
+                }
+            }
+            return resp;
         }
     };
     if let Some(denied) = proxy::ip_denied(
@@ -3935,11 +3945,21 @@ pub async fn stream(
     headers: HeaderMap,
 ) -> Response {
     let request_id = einfachllm_core::errors::request_id(&headers);
-    let principal = match state.authenticate(&headers).await {
+    let principal = match state
+        .authenticate(&headers, einfachllm_core::oauth::Surface::Mcp)
+        .await
+    {
         Ok(p) => p,
         Err(err) => {
             proxy::audit_auth_failure(&state, &headers, &err, "/mcp", &request_id);
-            return proxy::auth_error_response(err, &request_id);
+            let mut resp = proxy::auth_error_response(err, &request_id);
+            if let Some(www) = crate::oauth_api::mcp_www_authenticate(&state) {
+                if let Ok(val) = axum::http::HeaderValue::from_str(&www) {
+                    resp.headers_mut()
+                        .insert(axum::http::header::WWW_AUTHENTICATE, val);
+                }
+            }
+            return resp;
         }
     };
     if let Some(denied) = proxy::ip_denied(

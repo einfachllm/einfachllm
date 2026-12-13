@@ -82,11 +82,13 @@ mod export_api;
 mod hardware_api;
 mod invite_api;
 mod keys_api;
+mod login_cli;
 mod mcp;
 mod mcp_arg_api;
 mod mcp_oauth;
 mod mcp_tools_api;
 mod messages;
+mod oauth_api;
 mod otel;
 mod policies_api;
 mod proxy;
@@ -804,6 +806,27 @@ fn main() -> Result<(), String> {
         );
         return Ok(());
     }
+    if let Some(cli::Command::Login(args)) = &cli.command {
+        if let Err(message) = login_cli::run_login(args) {
+            eprintln!("{message}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(cli::Command::Token(args)) = &cli.command {
+        if let Err(message) = login_cli::run_token(args) {
+            eprintln!("{message}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(cli::Command::Logout(args)) = &cli.command {
+        if let Err(message) = login_cli::run_logout(args) {
+            eprintln!("{message}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     // `docs check` scans Markdown on disk: no config, no database, no runtime.
     if let Some(cli::Command::Docs(docs)) = &cli.command {
         match &docs.command {
@@ -898,7 +921,10 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
             | cli::Command::Snapshot(_)
             | cli::Command::Health(_)
             | cli::Command::Routes
-            | cli::Command::Docs(_),
+            | cli::Command::Docs(_)
+            | cli::Command::Login(_)
+            | cli::Command::Token(_)
+            | cli::Command::Logout(_),
         ) => {
             unreachable!("handled before the runtime starts")
         }

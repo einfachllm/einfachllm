@@ -81,6 +81,7 @@ use einfachllm_core::metering::{
     TriedTarget, UsageEvent,
 };
 use einfachllm_core::metrics::{CallLabels, CallTiming, Metrics};
+use einfachllm_core::oauth::Surface;
 use einfachllm_core::region::RegionSet;
 use einfachllm_core::timing::{millis, Timeline, TraceIds};
 use einfachllm_core::tool_outcomes::{ToolOutcome, Wire};
@@ -295,8 +296,14 @@ impl AppState {
     }
 
     /// Authenticate a data-plane request: the key (secret or workload
-    /// token), then its delegation header, if any (Stage B).
-    pub async fn authenticate(&self, headers: &HeaderMap) -> Result<Arc<Principal>, AuthError> {
+    /// token), then its delegation header, if any (Stage B). An OAuth token
+    /// is admitted only while `access.oauth` is enabled, and only on a
+    /// `surface` its granted scope and resource cover.
+    pub async fn authenticate(
+        &self,
+        headers: &HeaderMap,
+        surface: Surface,
+    ) -> Result<Arc<Principal>, AuthError> {
         let config = self.current_config();
         let delegator = einfachllm_core::delegation::Delegator {
             store: &self.delegation,
@@ -307,7 +314,7 @@ impl AppState {
             header: &config.chain_header,
             delegation_header: &config.delegation_header,
         };
-        einfachllm_core::auth::authenticate(
+        let principal = einfachllm_core::auth::authenticate(
             &self.db,
             &self.cache,
             &self.workload,
@@ -315,7 +322,24 @@ impl AppState {
             &chains,
             headers,
         )
-        .await
+        .await?;
+        if let Some(grant) = principal.oauth.as_ref() {
+            // OAuth off (or without an issuer) closes the bearer path too:
+            // a token issued before stops working, it is not merely no
+            // longer issued.
+            let issuer = config
+                .oauth
+                .as_ref()
+                .filter(|o| o.enabled)
+                .and_then(|o| o.effective_issuer(config.sso.as_ref()));
+            let Some(issuer) = issuer else {
+                return Err(AuthError::Invalid);
+            };
+            if !grant.admits(surface, Some(&issuer)) {
+                return Err(AuthError::OAuthScope(principal.key_id.clone()));
+            }
+        }
+        Ok(principal)
     }
 
     /// The guardrail pipeline for `cfg`, compiled on first use after a
@@ -858,6 +882,12 @@ pub(crate) fn auth_error_response(err: AuthError, request_id: &str) -> Response 
             "API key expired",
             request_id,
         ),
+        AuthError::OAuthScope(_) => error_response(
+            StatusCode::FORBIDDEN,
+            "insufficient_scope",
+            "OAuth token scope does not cover this endpoint",
+            request_id,
+        ),
         AuthError::Backend => error_response(
             StatusCode::BAD_GATEWAY,
             "api_error",
@@ -924,12 +954,15 @@ pub(crate) fn audit_auth_failure(
         AuthError::Delegation(err, _) => err.action(),
         AuthError::Chain(ChainError::Backend, _) => return,
         AuthError::Chain(err, _) => err.action(),
+        AuthError::OAuthScope(_) => "auth.oauth_scope",
         AuthError::Malformed | AuthError::Backend => return,
     };
     // A refused delegation or chain follows an authenticated key: the key
     // is the actor.
     let actor = match err {
-        AuthError::Delegation(_, key_id) | AuthError::Chain(_, key_id) => key_id.clone(),
+        AuthError::Delegation(_, key_id)
+        | AuthError::Chain(_, key_id)
+        | AuthError::OAuthScope(key_id) => key_id.clone(),
         _ => hash_bearer(headers)
             .map(|hashed| hashed[..8].to_owned())
             .unwrap_or_else(|| "unknown".to_owned()),
@@ -3210,7 +3243,7 @@ async fn precheck(
         Some(auth) => auth.principal,
         None => {
             let phase = Instant::now();
-            let principal = match state.authenticate(headers).await {
+            let principal = match state.authenticate(headers, Surface::Llm).await {
                 Ok(p) => p,
                 Err(err) => {
                     audit_auth_failure(state, headers, &err, endpoint.path(), &request_id);
@@ -5898,7 +5931,7 @@ pub async fn retrieve_model(
     headers: HeaderMap,
 ) -> Response {
     let request_id = request_id(&headers);
-    let principal = match state.authenticate(&headers).await {
+    let principal = match state.authenticate(&headers, Surface::Llm).await {
         Ok(p) => p,
         Err(err) => {
             audit_auth_failure(&state, &headers, &err, "/v1/models", &request_id);
@@ -7076,7 +7109,7 @@ pub async fn list_models(
     headers: HeaderMap,
 ) -> Response {
     let request_id = request_id(&headers);
-    let principal = match state.authenticate(&headers).await {
+    let principal = match state.authenticate(&headers, Surface::Llm).await {
         Ok(p) => p,
         Err(err) => {
             audit_auth_failure(&state, &headers, &err, "/v1/models", &request_id);

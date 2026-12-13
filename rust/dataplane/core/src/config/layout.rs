@@ -164,6 +164,7 @@ pub const LAYOUT: &[(&str, &str)] = &[
     ("access.invites.ttl_hours", "settings.invite_ttl_hours"),
     ("access.invites.base_url", "settings.invite_base_url"),
     ("access.sso", "settings.sso"),
+    ("access.oauth", "settings.oauth"),
     ("access.scim", "settings.scim"),
     (
         "access.workload_identity.issuers",
