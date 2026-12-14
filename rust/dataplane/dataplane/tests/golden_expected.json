@@ -53329,6 +53329,91 @@
     },
     "upstream_calls": 0
   },
+  "race-login": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-race-login",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "session_revoked",
+        "type": "error",
+        "request_id": "golden-race-login"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "race-logout": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-race-logout",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "session_revoked",
+        "type": "error",
+        "request_id": "golden-race-logout"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "race-password": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-race-password",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "password changed while this request was in flight; retry",
+        "type": "error",
+        "request_id": "golden-race-password"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "race-reauth": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-race-reauth",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "session_revoked",
+        "type": "error",
+        "request_id": "golden-race-reauth"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "race-totp": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-race-totp",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "credentials changed while this request was in flight; retry",
+        "type": "error",
+        "request_id": "golden-race-totp"
+      }
+    },
+    "upstream_calls": 0
+  },
   "rate-create-with-cost-refused": {
     "status": 422,
     "headers": {
