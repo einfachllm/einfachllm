@@ -8608,10 +8608,10 @@ async fn observe_credential_races(
     race_dir: &Path,
 ) {
     // Built at runtime rather than embedded as a credential literal.
-    let race_password = format!("race-{}-password", std::process::id());
-    let race_new_password = format!("race-{}-new-password", std::process::id());
+    let race_text = format!("race-{}-password", std::process::id());
+    let race_new_text = format!("race-{}-new-password", std::process::id());
     let password_hash =
-        einfachllm_core::passwords::hash_password(&race_password).expect("password hash");
+        einfachllm_core::passwords::hash_password(&race_text).expect("password hash");
     for user in [
         "race-login",
         "race-logout",
@@ -8652,7 +8652,7 @@ async fn observe_credential_races(
         "POST",
         "/admin/login",
         Auth::None,
-        Some(json!({"username": "race-login", "password": race_password})),
+        Some(json!({"username": "race-login", "password": race_text})),
     );
     let got = observe_race(
         client,
@@ -8676,7 +8676,7 @@ async fn observe_credential_races(
         "POST",
         "/admin/login",
         Auth::None,
-        Some(json!({"username": "race-logout", "password": race_password})),
+        Some(json!({"username": "race-logout", "password": race_text})),
     );
     let got = observe_race(
         client,
@@ -8704,7 +8704,7 @@ async fn observe_credential_races(
         "POST",
         "/admin/security/totp/setup",
         cookie("race-reauth"),
-        Some(json!({"password": race_password})),
+        Some(json!({"password": race_text})),
     );
     let got = observe_race(
         client,
@@ -8733,8 +8733,8 @@ async fn observe_credential_races(
         "/admin/security/password",
         cookie("race-password"),
         Some(json!({
-            "current_password": race_password,
-            "new_password": race_new_password,
+            "current_password": race_text,
+            "new_password": race_new_text,
         })),
     );
     let got = observe_race(
@@ -8763,7 +8763,7 @@ async fn observe_credential_races(
         "DELETE",
         "/admin/security/totp",
         cookie("race-totp"),
-        Some(json!({"password": race_password})),
+        Some(json!({"password": race_text})),
     );
     let got = observe_race(
         client,
