@@ -880,7 +880,14 @@ pub fn validate_provider(input: &Value) -> Result<Provider, VErrs> {
         &mut errs,
         entries,
         "protocol",
-        &["openai", "anthropic", "bedrock", "azure", "vertex"],
+        &[
+            "openai",
+            "anthropic",
+            "bedrock",
+            "bedrock_converse",
+            "azure",
+            "vertex",
+        ],
     )
     .unwrap_or_else(|| "openai".to_string());
     let max_concurrency = f_nullable_i64_bound(
@@ -987,9 +994,17 @@ pub fn validate_provider(input: &Value) -> Result<Provider, VErrs> {
     Ok(provider)
 }
 
+/// The Bedrock Runtime protocols: InvokeModel (`bedrock`, Anthropic models)
+/// and the Converse API (`bedrock_converse`, every model). Both are SigV4-
+/// signed with the same static credentials and dispatched in the same
+/// region, so every credential and border rule applies to both.
+pub fn is_bedrock_protocol(protocol: &str) -> bool {
+    matches!(protocol, "bedrock" | "bedrock_converse")
+}
+
 fn bedrock_credentials(p: &Provider) -> Option<String> {
     let aws_fields = ["aws_region", "aws_access_key_id", "aws_secret_access_key"];
-    if p.protocol != "bedrock" {
+    if !is_bedrock_protocol(&p.protocol) {
         let mut stray = Vec::new();
         for f in aws_fields {
             if field_of(p, f).is_some() {
@@ -1003,7 +1018,7 @@ fn bedrock_credentials(p: &Provider) -> Option<String> {
             // The plain field names, unquoted.
             let names: Vec<String> = stray.to_vec();
             return Some(format!(
-                "provider {}: {} apply only to protocol 'bedrock'",
+                "provider {}: {} apply only to protocols 'bedrock' and 'bedrock_converse'",
                 super::super::textfmt::quote(&p.id),
                 names.join(", ")
             ));
@@ -1022,16 +1037,18 @@ fn bedrock_credentials(p: &Provider) -> Option<String> {
     if !missing.is_empty() {
         let names: Vec<String> = missing.to_vec();
         return Some(format!(
-            "provider {}: protocol 'bedrock' requires {}",
+            "provider {}: protocol {} requires {}",
             super::super::textfmt::quote(&p.id),
+            super::super::textfmt::quote(&p.protocol),
             names.join(", ")
         ));
     }
     if p.api_key.is_some() {
         return Some(format!(
-            "provider {}: 'api_key' is not used on protocol 'bedrock' — \
+            "provider {}: 'api_key' is not used on protocol {} — \
              credentials are the aws_* fields",
-            super::super::textfmt::quote(&p.id)
+            super::super::textfmt::quote(&p.id),
+            super::super::textfmt::quote(&p.protocol)
         ));
     }
     if p.region == "eu" && !p.aws_region.as_deref().unwrap_or("").starts_with("eu-") {
@@ -4855,6 +4872,98 @@ fn validate_sso(input: &Value) -> Result<SsoConfig, VErrs> {
     })
 }
 
+pub const DEFAULT_OAUTH_ACCESS_TOKEN_TTL_SECONDS: i64 = 86_400;
+pub const DEFAULT_OAUTH_REFRESH_TOKEN_TTL_SECONDS: i64 = 2_592_000;
+pub const DEFAULT_OAUTH_DEVICE_CODE_TTL_SECONDS: i64 = 600;
+
+/// Developer SSO Device Flow (RFC 8628) and client-facing MCP OAuth 2.1
+/// (RFC 9728 / PKCE / RFC 7591 DCR) settings.
+#[derive(Clone, Debug)]
+pub struct OAuthConfig {
+    pub enabled: bool,
+    pub issuer: Option<String>,
+    pub access_token_ttl_seconds: i64,
+    pub refresh_token_ttl_seconds: i64,
+    pub device_code_ttl_seconds: i64,
+    pub allow_dynamic_registration: bool,
+}
+
+const OAUTH_FIELDS: &[&str] = &[
+    "enabled",
+    "issuer",
+    "access_token_ttl_seconds",
+    "refresh_token_ttl_seconds",
+    "device_code_ttl_seconds",
+    "allow_dynamic_registration",
+];
+
+fn validate_oauth(input: &Value) -> Result<OAuthConfig, VErrs> {
+    let mut errs = VErrs::new("OAuthConfig");
+    let Some(entries) = as_dict(input) else {
+        errs.push(model_type_err("OAuthConfig", input));
+        return Err(errs);
+    };
+    let enabled = f_opt_bool(&mut errs, entries, "enabled").unwrap_or(false);
+    let issuer =
+        f_nullable_str(&mut errs, entries, "issuer").map(|s| s.trim_end_matches('/').to_owned());
+    let access_token_ttl_seconds = f_opt_i64_bound(
+        &mut errs,
+        entries,
+        "access_token_ttl_seconds",
+        Some(60),
+        None,
+        Some(604_800),
+    )
+    .unwrap_or(DEFAULT_OAUTH_ACCESS_TOKEN_TTL_SECONDS);
+    let refresh_token_ttl_seconds = f_opt_i64_bound(
+        &mut errs,
+        entries,
+        "refresh_token_ttl_seconds",
+        Some(300),
+        None,
+        Some(7_776_000),
+    )
+    .unwrap_or(DEFAULT_OAUTH_REFRESH_TOKEN_TTL_SECONDS);
+    let device_code_ttl_seconds = f_opt_i64_bound(
+        &mut errs,
+        entries,
+        "device_code_ttl_seconds",
+        Some(60),
+        None,
+        Some(3_600),
+    )
+    .unwrap_or(DEFAULT_OAUTH_DEVICE_CODE_TTL_SECONDS);
+    let allow_dynamic_registration =
+        f_opt_bool(&mut errs, entries, "allow_dynamic_registration").unwrap_or(true);
+    extras(&mut errs, entries, OAUTH_FIELDS);
+    if let Some(url) = issuer.as_deref() {
+        check_http_url(&mut errs, "issuer", url, input);
+        if url::Url::parse(url).is_ok_and(|u| u.query().is_some() || u.fragment().is_some()) {
+            errs.push(VErr::value_error(
+                "oauth.issuer must not carry a query or fragment",
+                input.clone(),
+            ));
+        }
+        if url::Url::parse(url).is_ok() && !crate::oauth::is_secure_or_loopback(url) {
+            errs.push(VErr::value_error(
+                "oauth.issuer must use https (http only for a loopback host)",
+                input.clone(),
+            ));
+        }
+    }
+    if !errs.is_empty() {
+        return Err(errs);
+    }
+    Ok(OAuthConfig {
+        enabled,
+        issuer,
+        access_token_ttl_seconds,
+        refresh_token_ttl_seconds,
+        device_code_ttl_seconds,
+        allow_dynamic_registration,
+    })
+}
+
 /// The JWS algorithms a workload issuer may sign with: asymmetric only,
 /// the set the SSO verifier accepts.
 pub const WORKLOAD_ALGORITHMS: &[&str] = &["RS256", "RS384", "RS512", "ES256", "ES384"];
@@ -5152,6 +5261,7 @@ pub struct SettingsConfig {
     pub model_rate_limit_names: Vec<String>,
     pub custom_roles: crate::rbac::CustomRoles,
     pub sso: Option<SsoConfig>,
+    pub oauth: Option<OAuthConfig>,
     pub scim: Option<ScimConfig>,
     /// Local credentials in the admin UI: username + password and passkeys,
     /// and the invite links that set a password. Off = SSO-only for people.
@@ -5234,6 +5344,7 @@ const SETTINGS_FIELDS: &[&str] = &[
     "cache_ratio",
     "upstream_model_check",
     "sso",
+    "oauth",
     "scim",
     "api_key_login",
     "password_login",
@@ -5642,6 +5753,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
     let upstream_check = f_opt_enum(&mut errs, entries, "upstream_model_check", &["warn", "off"])
         .unwrap_or_else(|| "warn".into());
     let sso = f_nullable_model(&mut errs, entries, "sso", "SsoConfig", validate_sso);
+    let oauth = f_nullable_model(&mut errs, entries, "oauth", "OAuthConfig", validate_oauth);
     let scim = f_nullable_model(&mut errs, entries, "scim", "ScimConfig", validate_scim);
     // Retired: the admin UI no longer accepts API keys as a login. The key is
     // still parsed (a stored document or YAML of an older release may carry
@@ -5925,6 +6037,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         model_rate_limit_names,
         custom_roles,
         sso,
+        oauth,
         scim,
         password_login,
         master_key_login,
@@ -5982,7 +6095,7 @@ pub fn cross_file_refs(config: &Config, input: &Value) -> Result<(), VErrs> {
         // whatever region its prefix names, and `global` leaves the choice
         // to AWS. A bare foundation-model id has no prefix and no region, so
         // it is dispatched in the provider's own `aws_region` and stays.
-        if provider.protocol == "bedrock" && provider.region == "eu" {
+        if is_bedrock_protocol(&provider.protocol) && provider.region == "eu" {
             // Case-insensitive: `US.` is the same profile as `us.`.
             let non_eu_profile = |id: &str| -> Option<String> {
                 let raw = id.split('.').next().unwrap_or("");
@@ -6322,6 +6435,61 @@ mod bounds {
         );
     }
 
+    /// `bedrock_converse` signs with the same static credentials as
+    /// `bedrock`: it needs all three, takes no `api_key`, an EU provider's
+    /// `aws_region` must be in the EU, and `aws_*` fields belong to the two
+    /// Bedrock protocols alone.
+    #[test]
+    fn bedrock_converse_carries_the_bedrock_credential_rules() {
+        let provider = |region: &str, extra: &str| {
+            validate_provider(
+                &parse(&format!(
+                    "id: p\ntype: cloud\nregion: {region}\nbase_url: https://b/\n{extra}"
+                ))
+                .expect("yaml"),
+            )
+        };
+        let creds = "aws_region: eu-central-1\naws_access_key_id: A\naws_secret_access_key: s\n";
+        assert!(provider("eu", &format!("protocol: bedrock_converse\n{creds}")).is_ok());
+        let err = provider(
+            "eu",
+            "protocol: bedrock_converse\naws_region: eu-central-1\n",
+        )
+        .expect_err("rejected")
+        .render();
+        assert!(
+            err.contains(
+                "protocol 'bedrock_converse' requires aws_access_key_id, aws_secret_access_key"
+            ),
+            "{err}"
+        );
+        let err = provider(
+            "eu",
+            &format!("protocol: bedrock_converse\napi_key: k\n{creds}"),
+        )
+        .expect_err("rejected")
+        .render();
+        assert!(
+            err.contains("'api_key' is not used on protocol 'bedrock_converse'"),
+            "{err}"
+        );
+        let err = provider(
+            "eu",
+            "protocol: bedrock_converse\naws_region: us-east-1\n\
+             aws_access_key_id: A\naws_secret_access_key: s\n",
+        )
+        .expect_err("rejected")
+        .render();
+        assert!(err.contains("outside the EU"), "{err}");
+        let err = provider("eu", &format!("protocol: openai\n{creds}"))
+            .expect_err("rejected")
+            .render();
+        assert!(
+            err.contains("apply only to protocols 'bedrock' and 'bedrock_converse'"),
+            "{err}"
+        );
+    }
+
     /// An `azure` provider authenticates with exactly one of the resource
     /// key or a complete Entra ID principal; `azure_*` fields belong to
     /// `azure` alone, and the tenant cannot smuggle a path into the token
@@ -6547,6 +6715,14 @@ mod bounds {
             );
             assert!(err.contains(&format!("is a '{prefix}'")), "{bad}: {err}");
         }
+        // The Converse protocol crosses the same border the same way.
+        let eu_converse = eu_bedrock.replace("protocol: bedrock", "protocol: bedrock_converse");
+        assert_eq!(
+            err_of(&eu_converse, "eu.mistral.mistral-large-2407-v1:0"),
+            ""
+        );
+        assert!(err_of(&eu_converse, "us.meta.llama3-3-70b-instruct-v1:0")
+            .contains("inference profile on EU-region provider"));
         // An ARN carries its own region, which wins over `aws_region`.
         for bad in [
             "arn:aws:bedrock:us-east-1:111122223333:inference-profile/us.anthropic.claude",
@@ -7016,8 +7192,7 @@ mod team_refs {
         ))
         .expect("object");
         validate_user(&input)
-            .err()
-            .expect("teams entry fails")
+            .expect_err("teams entry fails")
             .render()
     }
 
@@ -7079,7 +7254,7 @@ mod team_refs {
              \"tool_prices\": {\"t\": -1.0}}",
         )
         .expect("object");
-        let err = validate_mcp_server(&input).err().expect("negative price");
+        let err = validate_mcp_server(&input).expect_err("negative price");
         assert!(err
             .render()
             .contains("mcp server 'srv': tool_prices['t'] must be >= 0"));

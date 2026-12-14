@@ -20,6 +20,12 @@ a2a_public_base_url: https://gateway.example
 # Invite links point at the same public address; a mailed invite goes
 # through the fake's plaintext relay, whose port is this run's.
 invite_base_url: https://gateway.example
+# Client-facing OAuth 2.1 and the device flow: discovery, registration,
+# token and revocation answers, the MCP challenge, and scope enforcement on
+# seeded OAuth tokens.
+oauth:
+  enabled: true
+  issuer: https://gateway.example
 smtp:
   host: 127.0.0.1
   port: ${GOLDEN_SMTP_PORT}

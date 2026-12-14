@@ -274,7 +274,6 @@ mod tests {
             rpm: Some(5),
             tpm: Some(10),
             successful_rpm: Some(3),
-            ..LimitBody::default()
         };
         for scope in [
             AttachScope::Key,
@@ -315,7 +314,6 @@ mod tests {
             rpm: Some(5),
             tpm: Some(10),
             successful_rpm: Some(1),
-            ..LimitBody::default()
         };
         let warnings = check_attachment("p", &body, AttachScope::McpServer).unwrap();
         assert_eq!(warnings.len(), 2, "{warnings:?}");

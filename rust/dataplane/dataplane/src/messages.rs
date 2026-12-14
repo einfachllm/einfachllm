@@ -9,11 +9,14 @@
 //! (`proxy::serve_messages`). How the target is reached depends on what it
 //! speaks:
 //!
-//! - An Anthropic or Bedrock target gets the client's own Messages body,
-//!   the `anthropic-beta` header included, and its answer — the buffered
+//! - An Anthropic or Bedrock (InvokeModel) target gets the client's own
+//!   Messages body, the `anthropic-beta` header included, and its answer — the buffered
 //!   object or the event stream — is relayed as it is, metered off the wire.
 //!   Extended thinking, server tools, and every block type this side has no
 //!   name for pass through untouched; nothing of it is stored.
+//! - A Bedrock Converse target gets the Messages body re-shaped for Converse
+//!   and answers with the Messages object or events re-told from Converse's
+//!   ([`crate::converse`]); from there it is relayed like an Anthropic one.
 //! - An OpenAI-protocol target is reached through the translation in this
 //!   module: the Messages body becomes the internal chat shape, and the
 //!   chat completion (buffered, or the chunk stream) is translated back into
@@ -873,7 +876,10 @@ pub(crate) async fn authenticate_surface(
     path: &str,
 ) -> Result<Arc<einfachllm_core::auth::Principal>, Response> {
     let request_id = proxy::request_id(headers);
-    let principal = match state.authenticate(headers).await {
+    let principal = match state
+        .authenticate(headers, einfachllm_core::oauth::Surface::Llm)
+        .await
+    {
         Ok(principal) => principal,
         Err(err) => {
             proxy::audit_auth_failure(state, headers, &err, path, &request_id);
@@ -896,7 +902,9 @@ pub(crate) async fn authenticate_surface(
 /// Anthropic Messages (`messages_endpoint`): the shared pipeline on the
 /// Messages endpoint (`proxy::serve_messages`). An Anthropic or Bedrock
 /// target gets the client's own body and answers in its own events — the
-/// native relay, thinking included; an OpenAI-protocol target is reached
+/// native relay, thinking included; a Bedrock Converse target gets it
+/// re-shaped and answers in Messages events re-told from Converse's; an
+/// OpenAI-protocol target is reached
 /// through the chat translation and its answer translated back. Errors
 /// wear the Anthropic envelope.
 pub async fn messages(

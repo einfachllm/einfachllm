@@ -202,6 +202,13 @@ pub enum Protocol {
     /// model id in the URL, event-stream framing).
     #[serde(rename = "bedrock")]
     Bedrock,
+    /// Bedrock Runtime's Converse API: one request and response shape for
+    /// every model Bedrock serves (Mistral, Llama, Nova, Claude, …), with
+    /// the same SigV4 signing and event-stream framing as `Bedrock`. The
+    /// gateway reads its answer as Anthropic Messages after the adapter
+    /// re-shapes it, so it shares that protocol's relay paths.
+    #[serde(rename = "bedrock_converse")]
+    BedrockConverse,
     /// Azure OpenAI's v1 API (also Microsoft Foundry): the OpenAI wire
     /// format under `/openai/v1`, authenticated with the resource's
     /// `api-key` header or a Microsoft Entra ID bearer token.
@@ -252,7 +259,7 @@ pub struct Target {
     /// The provider's resolved credential; sent as a bearer token (openai) or
     /// `x-api-key` (anthropic). The caller's own bearer is never forwarded.
     pub api_key: Option<String>,
-    /// A `bedrock` provider's static AWS credentials (the loader requires
+    /// A `bedrock` / `bedrock_converse` provider's static AWS credentials (the loader requires
     /// the first three); the request is SigV4-signed with them.
     #[serde(default)]
     pub aws_region: Option<String>,
@@ -462,6 +469,54 @@ pub struct SsoSnapshot {
     /// field) keeps the fail-closed behaviour.
     #[serde(default = "std_true")]
     pub require_email_verified: bool,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct OAuthSnapshot {
+    #[serde(default)]
+    pub enabled: bool,
+    pub issuer: Option<String>,
+    #[serde(default = "default_oauth_access_token_ttl")]
+    pub access_token_ttl_seconds: i64,
+    #[serde(default = "default_oauth_refresh_token_ttl")]
+    pub refresh_token_ttl_seconds: i64,
+    #[serde(default = "default_oauth_device_code_ttl")]
+    pub device_code_ttl_seconds: i64,
+    #[serde(default = "std_true")]
+    pub allow_dynamic_registration: bool,
+}
+
+impl OAuthSnapshot {
+    /// Resolve the gateway's public issuer URL from explicit config or the
+    /// origin of `sso.redirect_url` — never from client-controlled `Host`
+    /// headers. Either must be `https` (plain `http` only on loopback, for
+    /// local development): token and refresh secrets are posted to the
+    /// endpoints derived from it. `None` keeps OAuth closed.
+    pub fn effective_issuer(&self, sso: Option<&SsoSnapshot>) -> Option<String> {
+        if let Some(iss) = self.issuer.as_deref() {
+            let trimmed = iss.trim_end_matches('/');
+            if !trimmed.is_empty() {
+                return crate::oauth::is_secure_or_loopback(trimmed).then(|| trimmed.to_owned());
+            }
+        }
+        let redirect = sso?.redirect_url.as_deref()?;
+        let parsed = url::Url::parse(redirect).ok()?;
+        let origin = parsed.origin().ascii_serialization();
+        (origin != "null" && crate::oauth::is_secure_or_loopback(&origin)).then_some(origin)
+    }
+}
+
+fn default_oauth_access_token_ttl() -> i64 {
+    86_400
+}
+
+fn default_oauth_refresh_token_ttl() -> i64 {
+    2_592_000
+}
+
+fn default_oauth_device_code_ttl() -> i64 {
+    600
 }
 
 fn default_username_claim() -> String {
@@ -829,6 +884,9 @@ pub struct DpConfig {
     /// mappings the OIDC handlers serve from. `None` = SSO off.
     #[serde(default)]
     pub sso: Option<SsoSnapshot>,
+    /// Developer SSO Device Flow & client-facing MCP OAuth 2.1 settings.
+    #[serde(default)]
+    pub oauth: Option<OAuthSnapshot>,
     /// Whether passkey ceremonies are configured (`settings.webauthn_rp_id`
     /// and `settings.webauthn_origin` both set): the security status reports
     /// it as `webauthn_available`.

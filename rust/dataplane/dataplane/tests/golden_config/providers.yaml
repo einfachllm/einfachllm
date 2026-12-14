@@ -31,6 +31,16 @@ providers:
     aws_region: eu-central-1
     aws_access_key_id: GOLDENKEY
     aws_secret_access_key: ${GOLDEN_AWS_SECRET}
+  # The same fake behind Bedrock's Converse API: the same signing and
+  # framing, one request shape for every model (here a non-Claude one).
+  - id: fake-bedrock-converse
+    type: cloud
+    region: eu
+    protocol: bedrock_converse
+    base_url: ${FAKE_UPSTREAM_URL}
+    aws_region: eu-central-1
+    aws_access_key_id: GOLDENKEY
+    aws_secret_access_key: ${GOLDEN_AWS_SECRET}
   # The same fake behind Azure OpenAI's v1 API: the OpenAI wire under
   # /openai/v1, the resource key in `api-key` (the fake refuses a bearer).
   - id: fake-azure

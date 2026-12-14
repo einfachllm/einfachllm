@@ -240,7 +240,7 @@ claude
     <figure class="landing-frame landing-shot-wide">
       <img :src="withBase('/img/ui-dashboard-en.png')"
            alt="einfachllm dashboard: provider health, requests, cost, latency and tokens with the change against the previous day, token trend by model, budgets and the local vs. cloud share"
-           width="2880" height="1826" loading="lazy">
+           width="2880" height="2090" loading="lazy">
       <figcaption>
         The dashboard: traffic, cost and health of every team at a glance,
         compared with the previous day. Example data, figures are illustrative.
@@ -286,6 +286,81 @@ claude
         Which model was used how often and at what cost — local or EU cloud.
       </p>
     </figure>
+    <h3 class="landing-subhead">For the operator</h3>
+    <p class="landing-lede">
+      Signed in as administrator, the same console runs the gateway:
+      organizations, teams, keys, models, policies and the audit trail.
+      Example data.
+    </p>
+    <div class="landing-grid landing-grid-shots">
+      <figure class="landing-card">
+        <div class="landing-frame">
+          <img :src="withBase('/img/ui-admin-teams-en.png')"
+               alt="Teams page: each team with its use case, AI Act risk class, members, keys and spend against its budget"
+               width="2880" height="1248" loading="lazy">
+        </div>
+        <h3>Teams</h3>
+        <p>Every team with its use case, AI Act risk class and spend against its budget.</p>
+      </figure>
+      <figure class="landing-card">
+        <div class="landing-frame">
+          <img :src="withBase('/img/ui-admin-keys-en.png')"
+               alt="Keys page: API keys with prefix, team, user, spend, expiry and status"
+               width="2880" height="1120" loading="lazy">
+        </div>
+        <h3>Keys</h3>
+        <p>Mint, rotate and revoke keys per team or user. Only the prefix is ever shown again.</p>
+      </figure>
+      <figure class="landing-card">
+        <div class="landing-frame">
+          <img :src="withBase('/img/ui-admin-models-en.png')"
+               alt="Models page: the model catalog with region, provider, prices per million tokens, requests and cost"
+               width="2880" height="1310" loading="lazy">
+        </div>
+        <h3>Models</h3>
+        <p>The catalog clients can call, with region, provider, prices and traffic.</p>
+      </figure>
+      <figure class="landing-card">
+        <div class="landing-frame">
+          <img :src="withBase('/img/ui-admin-policies-en.png')"
+               alt="Policies page: versioned budget policies and the teams and organization they are attached to"
+               width="2880" height="1956" loading="lazy">
+        </div>
+        <h3>Policies</h3>
+        <p>Named, versioned rate limits, budgets, tool access and response caching, attached to an org, team or user.</p>
+      </figure>
+      <figure class="landing-card">
+        <div class="landing-frame">
+          <img :src="withBase('/img/ui-admin-audit-en.png')"
+               alt="Audit page: admin action log with time, actor, action, team and target, plus the hash-chain integrity check"
+               width="2880" height="2076" loading="lazy">
+        </div>
+        <h3>Audit</h3>
+        <p>Who did what, when — exportable as CSV or JSONL, protected by a hash chain.</p>
+      </figure>
+      <figure class="landing-card">
+        <div class="landing-frame">
+          <img :src="withBase('/img/ui-admin-compliance-en.png')"
+               alt="Compliance page: teams grouped by AI Act risk class with use case, Annex III flag and accountable owner"
+               width="2880" height="1364" loading="lazy">
+        </div>
+        <h3>Compliance</h3>
+        <p>An EU AI Act overview per team, with the gaps — such as a missing owner — flagged.</p>
+      </figure>
+    </div>
+  </section>
+
+  <section class="landing-section" id="history">
+    <p class="landing-kicker">Release history</p>
+    <h2>How it grew</h2>
+    <p class="landing-lede">
+      Every release widens the umbrella. Press play to watch the gateway grow
+      from its first release, or pick a version to see what it brought.
+    </p>
+    <ReleaseUmbrella />
+    <p class="landing-followup">
+      Every change in detail: <a href="reference/changelog">Release notes</a>
+    </p>
   </section>
 
   <section class="landing-section" id="deployment">

@@ -829,7 +829,10 @@ async fn authenticated(
     path: &str,
     request_id: &str,
 ) -> Result<Arc<Principal>, Response> {
-    let principal = match state.authenticate(headers).await {
+    let principal = match state
+        .authenticate(headers, einfachllm_core::oauth::Surface::A2a)
+        .await
+    {
         Ok(p) => p,
         Err(err) => {
             proxy::audit_auth_failure(state, headers, &err, path, request_id);
@@ -2549,10 +2552,9 @@ mod tests {
             .collect();
         bind(&db, "ag", &p, &msg).await.unwrap();
         assert!(
-            unowned(&db, "ag", "delegating", &BTreeSet::new(), &set(&["c-msg"]))
+            !unowned(&db, "ag", "delegating", &BTreeSet::new(), &set(&["c-msg"]))
                 .await
                 .unwrap()
-                == false
         );
         assert!(
             unowned(&db, "ag", "intruder", &BTreeSet::new(), &set(&["c-msg"]))

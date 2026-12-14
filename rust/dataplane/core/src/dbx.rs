@@ -355,6 +355,61 @@ pub fn parse_json_list(raw: Option<String>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Every row of a read-only query, as the dialect-erased `RowLike`.
+///
+/// Reads on the admin and stats surfaces build their SQL as text (the values
+/// interpolated are internal ids and validated enums, never client input) and
+/// map columns by name, so one helper serves both backends.
+pub async fn all_rows(db: &Db, sql: &str) -> Result<Vec<Box<dyn RowLike>>, sqlx::Error> {
+    all_rows_with(db, sql, &[]).await
+}
+
+/// [`all_rows`] with bound parameters, for a read that selects one row or one
+/// entity — still without a transaction, so a read never takes SQLite's write
+/// lock.
+pub async fn all_rows_with(
+    db: &Db,
+    sql: &str,
+    params: &[Val],
+) -> Result<Vec<Box<dyn RowLike>>, sqlx::Error> {
+    // Logged like a failed admin write: the callers answer "database
+    // unavailable" without the cause, and a query that only one dialect
+    // accepts would otherwise fail silently on the other.
+    let log = |err: sqlx::Error| {
+        eprintln!("read statement failed: {err}\n  {sql}");
+        err
+    };
+    Ok(match db {
+        Db::Sqlite(pool) => {
+            let mut query = sqlx::query(audited(sql));
+            for param in params {
+                query = bind_sqlite(query, param);
+            }
+            query
+                .fetch_all(pool)
+                .await
+                .map_err(log)?
+                .into_iter()
+                .map(|row| Box::new(row) as Box<dyn RowLike>)
+                .collect()
+        }
+        Db::Postgres(pool) => {
+            let rewritten = pg_sql(sql);
+            let mut query = sqlx::query(audited(&rewritten));
+            for param in params {
+                query = bind_pg(query, param);
+            }
+            query
+                .fetch_all(pool)
+                .await
+                .map_err(log)?
+                .into_iter()
+                .map(|row| Box::new(row) as Box<dyn RowLike>)
+                .collect()
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -476,59 +531,4 @@ mod tests {
         assert_eq!(json_list(&["🦀".to_owned()]), "[\"\\ud83e\\udd80\"]");
         assert_eq!(json_list(&["plain".to_owned()]), "[\"plain\"]");
     }
-}
-
-/// Every row of a read-only query, as the dialect-erased `RowLike`.
-///
-/// Reads on the admin and stats surfaces build their SQL as text (the values
-/// interpolated are internal ids and validated enums, never client input) and
-/// map columns by name, so one helper serves both backends.
-pub async fn all_rows(db: &Db, sql: &str) -> Result<Vec<Box<dyn RowLike>>, sqlx::Error> {
-    all_rows_with(db, sql, &[]).await
-}
-
-/// [`all_rows`] with bound parameters, for a read that selects one row or one
-/// entity — still without a transaction, so a read never takes SQLite's write
-/// lock.
-pub async fn all_rows_with(
-    db: &Db,
-    sql: &str,
-    params: &[Val],
-) -> Result<Vec<Box<dyn RowLike>>, sqlx::Error> {
-    // Logged like a failed admin write: the callers answer "database
-    // unavailable" without the cause, and a query that only one dialect
-    // accepts would otherwise fail silently on the other.
-    let log = |err: sqlx::Error| {
-        eprintln!("read statement failed: {err}\n  {sql}");
-        err
-    };
-    Ok(match db {
-        Db::Sqlite(pool) => {
-            let mut query = sqlx::query(audited(sql));
-            for param in params {
-                query = bind_sqlite(query, param);
-            }
-            query
-                .fetch_all(pool)
-                .await
-                .map_err(log)?
-                .into_iter()
-                .map(|row| Box::new(row) as Box<dyn RowLike>)
-                .collect()
-        }
-        Db::Postgres(pool) => {
-            let rewritten = pg_sql(sql);
-            let mut query = sqlx::query(audited(&rewritten));
-            for param in params {
-                query = bind_pg(query, param);
-            }
-            query
-                .fetch_all(pool)
-                .await
-                .map_err(log)?
-                .into_iter()
-                .map(|row| Box::new(row) as Box<dyn RowLike>)
-                .collect()
-        }
-    })
 }

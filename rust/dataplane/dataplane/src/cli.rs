@@ -54,6 +54,72 @@ pub enum Command {
     Docs(DocsArgs),
     /// print every route, its methods and the access class it enforces (JSON)
     Routes,
+    /// sign in to a running gateway via OAuth Device Authorization (for coding agents and CLIs)
+    Login(LoginArgs),
+    /// print a valid OAuth access token for a gateway (auto-refreshes; compatible with Claude Code apiKeyHelper)
+    Token(TokenArgs),
+    /// revoke and clear the stored OAuth token for a gateway
+    Logout(LogoutArgs),
+    /// bridge a local stdio MCP client to a remote einfachllm gateway over Streamable HTTP
+    McpBridge(McpBridgeArgs),
+}
+
+#[derive(Args)]
+pub struct LoginArgs {
+    /// gateway base URL (e.g. https://gateway.example.com)
+    #[arg(long, env = "EINFACHLLM_URL", default_value = "http://127.0.0.1:8000")]
+    pub url: String,
+    /// OAuth client identifier
+    #[arg(long, default_value = "einfachllm-cli")]
+    pub client_id: String,
+    /// requested OAuth scopes
+    #[arg(long, default_value = "llm mcp")]
+    pub scope: String,
+    /// do not automatically open the verification URL in a browser
+    #[arg(long)]
+    pub no_browser: bool,
+}
+
+#[derive(Args)]
+pub struct TokenArgs {
+    /// gateway base URL (e.g. https://gateway.example.com)
+    #[arg(long, env = "EINFACHLLM_URL", default_value = "http://127.0.0.1:8000")]
+    pub url: String,
+}
+
+#[derive(Args)]
+pub struct LogoutArgs {
+    /// gateway base URL (e.g. https://gateway.example.com)
+    #[arg(long, env = "EINFACHLLM_URL", default_value = "http://127.0.0.1:8000")]
+    pub url: String,
+    /// forget the stored credential even if the gateway did not confirm its revocation
+    #[arg(long)]
+    pub force: bool,
+}
+
+#[derive(Args)]
+pub struct McpBridgeArgs {
+    /// gateway base URL or full /mcp endpoint URL (e.g. https://gateway.example.com)
+    #[arg(long, env = "EINFACHLLM_URL", default_value = "http://127.0.0.1:8000")]
+    pub url: String,
+    /// static API key (overrides stored OAuth token from `einfachllm login`)
+    #[arg(long, env = "EINFACHLLM_API_KEY")]
+    pub api_key: Option<String>,
+    /// optional session ID forwarded as X-EinfachLLM-Session
+    #[arg(long, env = "EINFACHLLM_SESSION")]
+    pub session: Option<String>,
+    /// optional skill identifier forwarded as EinfachLLM-Skill
+    #[arg(long, env = "EINFACHLLM_SKILL")]
+    pub skill: Option<String>,
+    /// extra HTTP headers as "Name: Value" (repeatable)
+    #[arg(long = "header")]
+    pub headers: Vec<String>,
+    /// disable the background GET /mcp server-notification SSE stream
+    #[arg(long)]
+    pub no_sse: bool,
+    /// per-request HTTP timeout in seconds
+    #[arg(long, default_value_t = 300)]
+    pub timeout_secs: u64,
 }
 
 #[derive(Args)]

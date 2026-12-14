@@ -27,8 +27,8 @@ use crate::proxy::AppState;
 use crate::{
     a2a, admin_api, admin_write, agents_api, audit_api, cache_policy_api, config_api, costs_api,
     docs_site, export_api, gemini, hardware_api, invite_api, keys_api, mcp, mcp_arg_api, mcp_oauth,
-    mcp_tools_api, messages, policies_api, proxy, scim_api, session_api, sessions_api, setup_api,
-    skills_api, spa, sso_api, stats_api, tenancy_write, tool_gate, tool_policy_api,
+    mcp_tools_api, messages, oauth_api, policies_api, proxy, scim_api, session_api, sessions_api,
+    setup_api, skills_api, spa, sso_api, stats_api, tenancy_write, tool_gate, tool_policy_api,
 };
 
 /// What a route requires, as `tests/route_access.rs` checks it.
@@ -119,6 +119,22 @@ pub fn table() -> Vec<Route> {
         route!("/v1/messages/count_tokens", Access::ApiKey, post => messages::count_tokens),
         route!("/v1beta/models", Access::ApiKey, get => gemini::list_models),
         route!("/v1beta/models/{*model}", Access::ApiKey, get => gemini::get_model, post => gemini::model_action),
+        route!("/claude_code_gateway/v1/models", Access::ApiKey, get => proxy::list_models),
+        route!("/claude_code_gateway/v1/messages", Access::ApiKey, post => messages::messages),
+        route!("/claude_code_gateway/v1/messages/count_tokens", Access::ApiKey, post => messages::count_tokens),
+        route!("/.well-known/oauth-protected-resource", Access::Public("RFC 9728 OAuth 2.1 protected resource metadata (404 when access.oauth.enabled is false)"), get => oauth_api::protected_resource_metadata),
+        route!("/.well-known/oauth-authorization-server", Access::Public("RFC 8414 OAuth 2.1 authorization server metadata (404 when access.oauth.enabled is false)"), get => oauth_api::authorization_server_metadata),
+        route!("/claude_code_gateway/.well-known/oauth-authorization-server", Access::Public("Claude Code gateway OAuth discovery metadata (404 when access.oauth.enabled is false)"), get => oauth_api::authorization_server_metadata),
+        route!("/oauth/register", Access::Public("RFC 7591 dynamic client registration for MCP clients (404 when OAuth disabled)"), post => oauth_api::register_client),
+        route!("/oauth/device/authorize", Access::Public("RFC 8628 device authorization initiation (404 when OAuth disabled)"), post => oauth_api::device_authorize),
+        route!("/oauth/device", Access::Public("RFC 8628 verification URI; hands the browser over to /admin/oauth/device (404 when OAuth disabled)"), get => oauth_api::device_handover),
+        route!("/oauth/authorize", Access::Public("OAuth 2.1 authorization endpoint; hands the browser over to /admin/oauth/authorize (404 when OAuth disabled)"), get => oauth_api::authorize_handover),
+        route!("/admin/oauth/device", Access::Public("device consent page: a signed-in session approves, anyone else is sent to sign in; the POST requires the session and a CSRF token (404 when OAuth disabled)"), get => oauth_api::device_verify_page, post => oauth_api::device_verify_submit),
+        route!("/admin/oauth/authorize", Access::Public("OAuth consent page: a signed-in session approves, anyone else is sent to sign in; the POST requires the session and a CSRF token (404 when OAuth disabled)"), get => oauth_api::authorize_page, post => oauth_api::authorize_submit),
+        route!("/oauth/token", Access::Public("OAuth 2.1 / RFC 8628 token exchange and refresh endpoint (404 when OAuth disabled)"), post => oauth_api::token),
+        route!("/oauth/revoke", Access::Public("RFC 7009 token revocation endpoint (404 when OAuth disabled)"), post => oauth_api::revoke),
+        route!("/admin/api/oauth-tokens", Access::Permission, get => oauth_api::admin_list_tokens),
+        route!("/admin/api/oauth-tokens/{token_id}/revoke", Access::Permission, post => oauth_api::admin_revoke_token),
         route!("/admin/login", Access::Public("the login itself; throttled per client IP and per account"), post => session_api::login),
         route!("/admin/logout", Access::Public("ends the caller's own session; without one it changes nothing"), post => session_api::logout),
         route!("/admin/session", Access::Public("reports whether the caller is signed in; unauthenticated callers get that answer"), get => session_api::session),

@@ -1095,15 +1095,16 @@ mod tests {
         // The first invalid entry in config
         // order wins, not the alphabetically first — and the message says
         // "custom role name".
-        let mut roles = CustomRoles::new();
-        roles.push((
-            "zz_bad!".to_string(),
-            vec![("reports:read".to_string(), "all".to_string())],
-        ));
-        roles.push((
-            "aa_bad".to_string(),
-            vec![("reports:read".to_string(), "all".to_string())],
-        ));
+        let roles: CustomRoles = vec![
+            (
+                "zz_bad!".to_string(),
+                vec![("reports:read".to_string(), "all".to_string())],
+            ),
+            (
+                "aa_bad".to_string(),
+                vec![("reports:read".to_string(), "all".to_string())],
+            ),
+        ];
         let err = validate_custom_roles(&roles).unwrap_err();
         assert!(
             err.contains("custom role name 'zz_bad!' is invalid"),

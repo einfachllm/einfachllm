@@ -70,15 +70,26 @@ The split is deliberate and worth keeping:
 A page that starts explaining `providers.yaml` belongs in `docs/`, not in the
 handbook.
 
+## Release history
+
+The landing page's "How it grew" umbrella (`.vitepress/theme/ReleaseUmbrella.vue`)
+draws `.vitepress/theme/history.json`: per release, its version, date, a short
+title and a few highlights per theme (`apis`, `agents`, `gov`, `sec`, `ops`).
+`scripts/sync-reference.mjs` fails the build unless that file lists exactly the
+releases in `CHANGELOG.md`, with the same dates, so cutting a release means
+adding its entry here too. Pick highlights a visitor would recognise, not every
+changelog line.
+
 ## Screenshots
 
 `public/img/ui-*-en.png` show the real admin SPA (sign-in, dashboard,
-playground, usage) in English. They were taken against a throwaway local instance: SQLite,
+playground, usage, and as the master-key operator teams, keys, models,
+policies, audit and compliance) in English. They were taken against a throwaway local instance: SQLite,
 a demo tenancy (Muster AG / Produktteam), and a mock upstream so the playground
 shows a real answer with real latency and cost. No production data, no real key
 — the key fields are masked password inputs.
 
-They go stale when the SPA changes; retake all five together so they show
+They go stale when the SPA changes; retake them all together so they show
 the same release and the same data. `scripts/screenshots/run.sh` does the whole
 job: it boots the release binary on a throwaway SQLite database with the demo
 tenancy in `scripts/screenshots/demo.yaml`, points both providers at a local
@@ -95,8 +106,8 @@ site/scripts/screenshots/run.sh
 
 If the installed Chromium does not match the pinned Playwright, pass its path
 as `PLAYWRIGHT_CHROMIUM_EXECUTABLE`. The playground image's height follows the
-longer answer, so update the `width`/`height` attributes in `index.md` when
-it changes.
+longer answer, the dashboard's and each `ui-admin-*` image's the page content,
+so update the `width`/`height` attributes in `index.md` when they change.
 
 ## Base path
 

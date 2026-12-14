@@ -26,6 +26,53 @@ under **Changed** with a migration note.
   timestamps with a bare `+00` offset (`…+00Z`); they now use the same
   `…Z` form as every other admin read.
 
+## [0.4.2] - 2026-12-13
+
+### Added
+- Developer SSO Device Flow (RFC 8628) and client-facing MCP OAuth 2.1
+  (RFC 9728, RFC 8414, PKCE S256, RFC 7591 dynamic client registration,
+  RFC 7009 revocation) (#94):
+  - Opt-in `access.oauth` config (`enabled`, `issuer`, token/device-code TTLs,
+    `allow_dynamic_registration`).
+  - CLI commands `einfachllm login`, `einfachllm token` (auto-refreshing,
+    compatible with Claude Code `apiKeyHelper`), and `einfachllm logout` with
+    atomic, `flock`-serialized credential storage in
+    `~/.config/einfachllm/auth.json`.
+  - OAuth 2.1 scope/resource enforcement across `/v1` (`llm`) and `/mcp`
+    (`mcp`), refresh-token rotation with reuse detection, and admin token
+    inspection/revocation endpoints. See `docs/sso.md#developer-sso--mcp-oauth-21`.
+- Local stdio-to-Streamable-HTTP MCP bridge `einfachllm mcp-bridge` (#96):
+  - Bridges stdio-only desktop/IDE coding agents to a remote gateway's `/mcp`
+    endpoint using either `--api-key` (`EINFACHLLM_API_KEY`) or the
+    auto-refreshing `einfachllm login` OAuth store (with transparent `401`
+    refresh-and-retry), forwarding `X-EinfachLLM-Session`, `EinfachLLM-Skill`,
+    custom `--header`s, JSON/SSE responses, and optional `GET /mcp` server
+    notifications.
+- `protocol: bedrock_converse`: Amazon Bedrock's Converse API, the one
+  request shape Bedrock offers for every model it serves — Mistral, Meta
+  Llama, Amazon Nova, Cohere, DeepSeek as well as Claude. `protocol: bedrock`
+  (InvokeModel) reaches Claude only. Chat Completions, `/v1/messages` and
+  `/v1/responses` reach a Converse target buffered and streamed, with tool
+  calling, inline images (documents through `/v1/messages`), and reasoning
+  blocks; the same static AWS credentials, SigV4 signing and EU-border checks
+  as `protocol: bedrock` apply. An image or document named by URL is refused with a 400 rather than
+  fetched. See `docs/configuration.md#amazon-bedrock-converse-every-model`.
+
+### Changed
+- A refusal stop (`stop_reason: refusal` on Anthropic-family targets, a
+  Bedrock guardrail or content-filter stop on Converse) is now reported as
+  `finish_reason: content_filter` on Chat Completions and as an `incomplete`
+  response with reason `content_filter` on Responses, instead of `stop` /
+  `completed`. A stop at the model's context window
+  (`model_context_window_exceeded`) is reported as `length`. Neither is
+  stored by the response cache any more, which keeps complete (`stop`)
+  answers only.
+
+### Fixed
+- Admin UI: a KPI tile whose value is a phrase (the Organizations page's
+  "all follow the default regions") wraps inside its tile instead of spilling
+  out of it.
+
 ## [0.4.1] - 2026-12-11
 
 ### Added

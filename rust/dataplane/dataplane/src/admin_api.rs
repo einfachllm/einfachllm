@@ -644,6 +644,7 @@ pub async fn list_providers(State(state): State<Arc<AppState>>, headers: HeaderM
                     einfachllm_core::config::Protocol::OpenAi => "openai",
                     einfachllm_core::config::Protocol::Anthropic => "anthropic",
                     einfachllm_core::config::Protocol::Bedrock => "bedrock",
+                    einfachllm_core::config::Protocol::BedrockConverse => "bedrock_converse",
                     einfachllm_core::config::Protocol::Azure => "azure",
                     einfachllm_core::config::Protocol::Vertex => "vertex",
                 },
@@ -807,106 +808,6 @@ async fn ping(db: &Db) -> Result<(), sqlx::Error> {
     match db {
         Db::Sqlite(pool) => sqlx::query("SELECT 1").execute(pool).await.map(|_| ()),
         Db::Postgres(pool) => sqlx::query("SELECT 1").execute(pool).await.map(|_| ()),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ready_reports_the_three_db_backed_sinks_unconfigured() {
-        let sinks = sinks_status((0, 0), (1, 2), (3, 4), None, None, None);
-        let keys: Vec<&str> = sinks.keys().map(String::as_str).collect();
-        assert_eq!(keys, vec!["usage", "audit_logs", "inference_audit"]);
-        assert_eq!(sinks["usage"], serde_json::json!([0, 0]));
-        assert_eq!(sinks["audit_logs"], serde_json::json!([1, 2]));
-        assert_eq!(sinks["inference_audit"], serde_json::json!([3, 4]));
-    }
-
-    #[test]
-    fn ready_adds_each_optional_sink_only_when_configured() {
-        let sinks = sinks_status((0, 0), (0, 0), (0, 0), Some((5, 6)), None, Some((7, 8)));
-        let keys: Vec<&str> = sinks.keys().map(String::as_str).collect();
-        assert_eq!(
-            keys,
-            vec!["usage", "audit_logs", "inference_audit", "siem", "alerts"]
-        );
-        assert_eq!(sinks["siem"], serde_json::json!([5, 6]));
-        assert_eq!(sinks["alerts"], serde_json::json!([7, 8]));
-        assert!(!sinks.contains_key("langfuse"));
-    }
-
-    #[test]
-    fn trim_team_memberships_hides_foreign_teams_and_roles() {
-        let mut user = serde_json::json!({
-            "id": "shared",
-            "teams": ["team-a", "team-b"],
-            "team_roles": {
-                "team-a": "member",
-                "team-b": "team_admin"
-            }
-        });
-        let reach = einfachllm_core::rbac::Reach {
-            everything: false,
-            teams: BTreeSet::from(["team-a".to_owned()]),
-            own: false,
-            own_in: Default::default(),
-            user_id: None,
-        };
-        trim_team_memberships(&mut user, &reach);
-        assert_eq!(user["teams"], serde_json::json!(["team-a"]));
-        assert_eq!(user["team_roles"], serde_json::json!({"team-a": "member"}));
-    }
-
-    /// Both backends' stored forms render in UTC with `Z`: SQLite's zoneless
-    /// string, Postgres' `timestamptz` (selected through `ts_column`) — the
-    /// fraction only when it is nonzero, in both.
-    #[test]
-    fn datetimes_render_in_utc_on_both_backends() {
-        for (raw, want) in [
-            ("2026-09-02 10:00:00.000000", "2026-09-02T10:00:00Z"),
-            ("2026-09-02 10:00:00.123456", "2026-09-02T10:00:00.123456Z"),
-            ("2026-09-02 10:00:00.123000", "2026-09-02T10:00:00.123000Z"),
-            ("2026-09-02 10:00:00", "2026-09-02T10:00:00Z"),
-            (
-                "2026-09-02T10:00:00.123456+00:00",
-                "2026-09-02T10:00:00.123456Z",
-            ),
-            ("2026-09-02T10:00:00.000000Z", "2026-09-02T10:00:00Z"),
-            ("2026-09-02T10:00:00.123456Z", "2026-09-02T10:00:00.123456Z"),
-            ("", ""),
-        ] {
-            assert_eq!(api_datetime(raw), want, "{raw:?}");
-        }
-    }
-
-    /// A column type `RowLike` cannot decode as it stands: a Postgres
-    /// `timestamptz` read as text panics in `Row::get`, so the query has to
-    /// render it — on either backend, since one `key_json` maps both.
-    #[tokio::test]
-    async fn key_queries_render_the_types_the_row_mapping_reads() {
-        let sqlite = Db::Sqlite(sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap());
-        // Lazy: the URL is never dialled, only the dialect is needed.
-        let postgres =
-            Db::Postgres(sqlx::PgPool::connect_lazy("postgres://u@127.0.0.1/db").unwrap());
-
-        for db in [&sqlite, &postgres] {
-            let keys = keys_sql(db);
-            // Never the bare column: Postgres hands back a `timestamptz`.
-            assert!(!keys.contains("k.expires_at,"));
-        }
-        // SQLite keeps its stored zoneless string; Postgres renders the value
-        // as UTC text.
-        assert_eq!(
-            ts_column(&sqlite, "k.expires_at", "expires_at"),
-            "k.expires_at AS expires_at"
-        );
-        assert_eq!(
-            ts_column(&postgres, "k.expires_at", "expires_at"),
-            "to_char(k.expires_at AT TIME ZONE 'UTC', \
-             'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS expires_at"
-        );
     }
 }
 
@@ -1258,4 +1159,104 @@ pub async fn model_catalog(State(state): State<Arc<AppState>>, headers: HeaderMa
     };
     let config = state.current_config();
     json_response(Value::Array(config.model_catalog.clone()), &ctx.request_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ready_reports_the_three_db_backed_sinks_unconfigured() {
+        let sinks = sinks_status((0, 0), (1, 2), (3, 4), None, None, None);
+        let keys: Vec<&str> = sinks.keys().map(String::as_str).collect();
+        assert_eq!(keys, vec!["usage", "audit_logs", "inference_audit"]);
+        assert_eq!(sinks["usage"], serde_json::json!([0, 0]));
+        assert_eq!(sinks["audit_logs"], serde_json::json!([1, 2]));
+        assert_eq!(sinks["inference_audit"], serde_json::json!([3, 4]));
+    }
+
+    #[test]
+    fn ready_adds_each_optional_sink_only_when_configured() {
+        let sinks = sinks_status((0, 0), (0, 0), (0, 0), Some((5, 6)), None, Some((7, 8)));
+        let keys: Vec<&str> = sinks.keys().map(String::as_str).collect();
+        assert_eq!(
+            keys,
+            vec!["usage", "audit_logs", "inference_audit", "siem", "alerts"]
+        );
+        assert_eq!(sinks["siem"], serde_json::json!([5, 6]));
+        assert_eq!(sinks["alerts"], serde_json::json!([7, 8]));
+        assert!(!sinks.contains_key("langfuse"));
+    }
+
+    #[test]
+    fn trim_team_memberships_hides_foreign_teams_and_roles() {
+        let mut user = serde_json::json!({
+            "id": "shared",
+            "teams": ["team-a", "team-b"],
+            "team_roles": {
+                "team-a": "member",
+                "team-b": "team_admin"
+            }
+        });
+        let reach = einfachllm_core::rbac::Reach {
+            everything: false,
+            teams: BTreeSet::from(["team-a".to_owned()]),
+            own: false,
+            own_in: Default::default(),
+            user_id: None,
+        };
+        trim_team_memberships(&mut user, &reach);
+        assert_eq!(user["teams"], serde_json::json!(["team-a"]));
+        assert_eq!(user["team_roles"], serde_json::json!({"team-a": "member"}));
+    }
+
+    /// Both backends' stored forms render in UTC with `Z`: SQLite's zoneless
+    /// string, Postgres' `timestamptz` (selected through `ts_column`) — the
+    /// fraction only when it is nonzero, in both.
+    #[test]
+    fn datetimes_render_in_utc_on_both_backends() {
+        for (raw, want) in [
+            ("2026-09-02 10:00:00.000000", "2026-09-02T10:00:00Z"),
+            ("2026-09-02 10:00:00.123456", "2026-09-02T10:00:00.123456Z"),
+            ("2026-09-02 10:00:00.123000", "2026-09-02T10:00:00.123000Z"),
+            ("2026-09-02 10:00:00", "2026-09-02T10:00:00Z"),
+            (
+                "2026-09-02T10:00:00.123456+00:00",
+                "2026-09-02T10:00:00.123456Z",
+            ),
+            ("2026-09-02T10:00:00.000000Z", "2026-09-02T10:00:00Z"),
+            ("2026-09-02T10:00:00.123456Z", "2026-09-02T10:00:00.123456Z"),
+            ("", ""),
+        ] {
+            assert_eq!(api_datetime(raw), want, "{raw:?}");
+        }
+    }
+
+    /// A column type `RowLike` cannot decode as it stands: a Postgres
+    /// `timestamptz` read as text panics in `Row::get`, so the query has to
+    /// render it — on either backend, since one `key_json` maps both.
+    #[tokio::test]
+    async fn key_queries_render_the_types_the_row_mapping_reads() {
+        let sqlite = Db::Sqlite(sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap());
+        // Lazy: the URL is never dialled, only the dialect is needed.
+        let postgres =
+            Db::Postgres(sqlx::PgPool::connect_lazy("postgres://u@127.0.0.1/db").unwrap());
+
+        for db in [&sqlite, &postgres] {
+            let keys = keys_sql(db);
+            // Never the bare column: Postgres hands back a `timestamptz`.
+            assert!(!keys.contains("k.expires_at,"));
+        }
+        // SQLite keeps its stored zoneless string; Postgres renders the value
+        // as UTC text.
+        assert_eq!(
+            ts_column(&sqlite, "k.expires_at", "expires_at"),
+            "k.expires_at AS expires_at"
+        );
+        assert_eq!(
+            ts_column(&postgres, "k.expires_at", "expires_at"),
+            "to_char(k.expires_at AT TIME ZONE 'UTC', \
+             'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS expires_at"
+        );
+    }
 }

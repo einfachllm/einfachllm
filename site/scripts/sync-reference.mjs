@@ -88,7 +88,24 @@ const changelog = join(REPO, "CHANGELOG.md");
 if (!existsSync(changelog)) {
   throw new Error(`${changelog} not found — the site build needs the root CHANGELOG.md next to docs/`);
 }
-await writeFile(join(OUT, "changelog.md"), fixChangelogLinks(await readFile(changelog, "utf8")));
+const changelogText = await readFile(changelog, "utf8");
+await writeFile(join(OUT, "changelog.md"), fixChangelogLinks(changelogText));
+
+// The landing page's release umbrella reads .vitepress/theme/history.json. It
+// must list exactly the changelog's releases, with the same dates, so a new
+// release cannot ship with a history that stops one version short.
+const released = [...changelogText.matchAll(/^## \[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})$/gm)]
+  .map(([, version, date]) => `${version} ${date}`)
+  .reverse();
+const historyFile = join(SITE, ".vitepress", "theme", "history.json");
+const history = JSON.parse(await readFile(historyFile, "utf8")).map((r) => `${r.version} ${r.date}`);
+if (released.join("\n") !== history.join("\n")) {
+  throw new Error(
+    `${historyFile} is out of step with CHANGELOG.md: it lists [${history.join(", ")}], ` +
+      `the changelog's releases (oldest first) are [${released.join(", ")}]. ` +
+      `Add the new release's highlights to history.json.`
+  );
+}
 
 // Non-markdown assets referenced by the docs (diagrams, sample configs).
 for (const entry of await readdir(SRC, { withFileTypes: true })) {

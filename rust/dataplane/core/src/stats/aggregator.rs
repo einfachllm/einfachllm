@@ -330,7 +330,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let cells: Vec<(
+        type RollupCell = (
             String,
             String,
             String,
@@ -343,7 +343,8 @@ mod tests {
             f64,
             i64,
             i64,
-        )> = rows
+        );
+        let cells: Vec<RollupCell> = rows
             .iter()
             .map(|r| {
                 (

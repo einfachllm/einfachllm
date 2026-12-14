@@ -3751,14 +3751,15 @@ mod tests {
 
         let rows =
             |sql: &'static str| async move { crate::dbx::all_rows(db, sql).await.expect(sql) };
-        let usage: Vec<(
+        type UsageRow = (
             String,
             i64,
             Option<f64>,
             Option<f64>,
             Option<f64>,
             Option<f64>,
-        )> = rows(
+        );
+        let usage: Vec<UsageRow> = rows(
             "SELECT request_id, latency_ms, price_input, price_output, \
              price_cached_input, price_cache_write FROM usage_logs ORDER BY id",
         )
@@ -3775,14 +3776,7 @@ mod tests {
             )
         })
         .collect();
-        let want: Vec<(
-            String,
-            i64,
-            Option<f64>,
-            Option<f64>,
-            Option<f64>,
-            Option<f64>,
-        )> = events
+        let want: Vec<UsageRow> = events
             .iter()
             .map(|e| {
                 (

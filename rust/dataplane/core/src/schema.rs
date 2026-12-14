@@ -978,6 +978,118 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                    created_at timestamp with time zone NOT NULL, \
                    updated_at timestamp with time zone NOT NULL)",
     },
+    Migration {
+        // Developer SSO Device Flow (RFC 8628) & client-facing MCP OAuth 2.1
+        // (RFC 9728 / PKCE / RFC 7591 DCR): first-class short-lived OAuth
+        // tokens bound to (user_id, team_id) without polluting `api_keys`.
+        id: "7e3a91c4d208",
+        sqlite: "CREATE TABLE oauth_clients ( \
+                 client_id VARCHAR NOT NULL PRIMARY KEY, \
+                 client_name VARCHAR NOT NULL, \
+                 redirect_uris TEXT NOT NULL, \
+                 grant_types TEXT NOT NULL, \
+                 token_endpoint_auth_method VARCHAR NOT NULL DEFAULT 'none', \
+                 created_at DATETIME NOT NULL); \
+                 CREATE TABLE oauth_device_codes ( \
+                 device_code_hash VARCHAR NOT NULL PRIMARY KEY, \
+                 user_code VARCHAR NOT NULL UNIQUE, \
+                 client_id VARCHAR NOT NULL, \
+                 scope VARCHAR NOT NULL DEFAULT '', \
+                 status VARCHAR NOT NULL DEFAULT 'pending', \
+                 user_id VARCHAR, \
+                 team_id VARCHAR, \
+                 interval_secs INTEGER NOT NULL DEFAULT 5, \
+                 last_polled_at DATETIME, \
+                 expires_at DATETIME NOT NULL, \
+                 created_at DATETIME NOT NULL); \
+                 CREATE INDEX ix_oauth_device_codes_expires ON oauth_device_codes (expires_at); \
+                 CREATE TABLE oauth_auth_codes ( \
+                 code_hash VARCHAR NOT NULL PRIMARY KEY, \
+                 client_id VARCHAR NOT NULL, \
+                 redirect_uri TEXT NOT NULL, \
+                 code_challenge VARCHAR NOT NULL, \
+                 code_challenge_method VARCHAR NOT NULL DEFAULT 'S256', \
+                 scope VARCHAR NOT NULL DEFAULT '', \
+                 resource TEXT, \
+                 user_id VARCHAR NOT NULL, \
+                 team_id VARCHAR NOT NULL, \
+                 expires_at DATETIME NOT NULL, \
+                 consumed BOOLEAN NOT NULL DEFAULT 0, \
+                 created_at DATETIME NOT NULL); \
+                 CREATE INDEX ix_oauth_auth_codes_expires ON oauth_auth_codes (expires_at); \
+                 CREATE TABLE oauth_tokens ( \
+                 id VARCHAR NOT NULL PRIMARY KEY, \
+                 grant_id VARCHAR NOT NULL, \
+                 access_token_hash VARCHAR NOT NULL UNIQUE, \
+                 refresh_token_hash VARCHAR UNIQUE, \
+                 client_id VARCHAR NOT NULL, \
+                 user_id VARCHAR NOT NULL, \
+                 team_id VARCHAR NOT NULL, \
+                 scope VARCHAR NOT NULL DEFAULT '', \
+                 resource TEXT, \
+                 expires_at DATETIME NOT NULL, \
+                 refresh_expires_at DATETIME NOT NULL, \
+                 revoked BOOLEAN NOT NULL DEFAULT 0, \
+                 created_at DATETIME NOT NULL, \
+                 last_used_at DATETIME); \
+                 CREATE INDEX ix_oauth_tokens_user ON oauth_tokens (user_id); \
+                 CREATE INDEX ix_oauth_tokens_team ON oauth_tokens (team_id); \
+                 CREATE INDEX ix_oauth_tokens_expires ON oauth_tokens (expires_at); \
+                 CREATE INDEX ix_oauth_tokens_grant ON oauth_tokens (grant_id)",
+        postgres: "CREATE TABLE oauth_clients ( \
+                   client_id character varying NOT NULL PRIMARY KEY, \
+                   client_name character varying NOT NULL, \
+                   redirect_uris text NOT NULL, \
+                   grant_types text NOT NULL, \
+                   token_endpoint_auth_method character varying NOT NULL DEFAULT 'none', \
+                   created_at timestamp with time zone NOT NULL); \
+                   CREATE TABLE oauth_device_codes ( \
+                   device_code_hash character varying NOT NULL PRIMARY KEY, \
+                   user_code character varying NOT NULL UNIQUE, \
+                   client_id character varying NOT NULL, \
+                   scope character varying NOT NULL DEFAULT '', \
+                   status character varying NOT NULL DEFAULT 'pending', \
+                   user_id character varying, \
+                   team_id character varying, \
+                   interval_secs integer NOT NULL DEFAULT 5, \
+                   last_polled_at timestamp with time zone, \
+                   expires_at timestamp with time zone NOT NULL, \
+                   created_at timestamp with time zone NOT NULL); \
+                   CREATE INDEX ix_oauth_device_codes_expires ON oauth_device_codes (expires_at); \
+                   CREATE TABLE oauth_auth_codes ( \
+                   code_hash character varying NOT NULL PRIMARY KEY, \
+                   client_id character varying NOT NULL, \
+                   redirect_uri text NOT NULL, \
+                   code_challenge character varying NOT NULL, \
+                   code_challenge_method character varying NOT NULL DEFAULT 'S256', \
+                   scope character varying NOT NULL DEFAULT '', \
+                   resource text, \
+                   user_id character varying NOT NULL, \
+                   team_id character varying NOT NULL, \
+                   expires_at timestamp with time zone NOT NULL, \
+                   consumed boolean NOT NULL DEFAULT false, \
+                   created_at timestamp with time zone NOT NULL); \
+                   CREATE INDEX ix_oauth_auth_codes_expires ON oauth_auth_codes (expires_at); \
+                   CREATE TABLE oauth_tokens ( \
+                   id character varying NOT NULL PRIMARY KEY, \
+                   grant_id character varying NOT NULL, \
+                   access_token_hash character varying NOT NULL UNIQUE, \
+                   refresh_token_hash character varying UNIQUE, \
+                   client_id character varying NOT NULL, \
+                   user_id character varying NOT NULL, \
+                   team_id character varying NOT NULL, \
+                   scope character varying NOT NULL DEFAULT '', \
+                   resource text, \
+                   expires_at timestamp with time zone NOT NULL, \
+                   refresh_expires_at timestamp with time zone NOT NULL, \
+                   revoked boolean NOT NULL DEFAULT false, \
+                   created_at timestamp with time zone NOT NULL, \
+                   last_used_at timestamp with time zone); \
+                   CREATE INDEX ix_oauth_tokens_user ON oauth_tokens (user_id); \
+                   CREATE INDEX ix_oauth_tokens_team ON oauth_tokens (team_id); \
+                   CREATE INDEX ix_oauth_tokens_expires ON oauth_tokens (expires_at); \
+                   CREATE INDEX ix_oauth_tokens_grant ON oauth_tokens (grant_id)",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1549,9 +1661,9 @@ mod tests {
         // Its own predecessor: due. A later revision this binary knows: a
         // peer got there first. Anything else: refuse, rather than let an
         // older process boot on a schema a newer one migrated it to.
-        assert_eq!(due_now(head(), 0).unwrap(), true);
+        assert!(due_now(head(), 0).unwrap());
         if let Some(first) = MIGRATIONS.first() {
-            assert_eq!(due_now(first.id, 0).unwrap(), false);
+            assert!(!due_now(first.id, 0).unwrap());
         }
         assert!(matches!(
             due_now("ffffffffffff", 0),
