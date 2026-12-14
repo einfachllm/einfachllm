@@ -8564,7 +8564,7 @@ async fn observe_invites(
 
 /// One request whose credential row changes between its read and its
 /// freshness check: the debug-only `golden_race_point` in the binary signals
-/// `point.ready`, this helper rewrites the stored hash, then writes `go`.
+/// `point.ready`, this helper runs the row mutation, then writes `go`.
 async fn observe_race(
     client: &reqwest::Client,
     base: &str,
@@ -8575,6 +8575,8 @@ async fn observe_race(
     case: &Case,
     point: &'static str,
     user_id: &str,
+    mutation_sql: &'static str,
+    mutation_value: &'static str,
 ) -> Value {
     let ready = race_dir.join(format!("{point}.ready"));
     let go = race_dir.join(format!("{point}.go"));
@@ -8586,11 +8588,7 @@ async fn observe_race(
             assert!(Instant::now() < deadline, "race hook {point} never reached");
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
-        pool.exec(
-            "UPDATE admin_credentials SET password_hash = ? WHERE user_id = ?",
-            &["admin-reset-hash", user_id],
-        )
-        .await;
+        pool.exec(mutation_sql, &[mutation_value, user_id]).await;
         std::fs::write(&go, b"1").expect("race go");
     };
     let (_, got) = tokio::join!(race, observe(client, base, upstream, config_dir, case));
@@ -8609,9 +8607,18 @@ async fn observe_credential_races(
     pool: &GoldenPool,
     race_dir: &Path,
 ) {
+    // Built at runtime rather than embedded as a credential literal.
+    let race_password = format!("race-{}-password", std::process::id());
+    let race_new_password = format!("race-{}-new-password", std::process::id());
     let password_hash =
-        einfachllm_core::passwords::hash_password("race-password-1").expect("password hash");
-    for user in ["race-login", "race-reauth", "race-password", "race-totp"] {
+        einfachllm_core::passwords::hash_password(&race_password).expect("password hash");
+    for user in [
+        "race-login",
+        "race-logout",
+        "race-reauth",
+        "race-password",
+        "race-totp",
+    ] {
         let email = format!("{user}@golden.example");
         pool.exec(
             "INSERT INTO users (id, org_id, type, role, email, disabled) \
@@ -8638,12 +8645,14 @@ async fn observe_credential_races(
         ))
     };
 
+    const CREDENTIAL_MUTATION: &str =
+        "UPDATE admin_credentials SET password_hash = ? WHERE user_id = ?";
     let login = case(
         "race-login",
         "POST",
         "/admin/login",
         Auth::None,
-        Some(json!({"username": "race-login", "password": "race-password-1"})),
+        Some(json!({"username": "race-login", "password": race_password})),
     );
     let got = observe_race(
         client,
@@ -8655,17 +8664,47 @@ async fn observe_credential_races(
         &login,
         "login",
         "race-login",
+        CREDENTIAL_MUTATION,
+        "admin-reset-hash",
     )
     .await;
     assert_eq!(got["status"], json!(401), "login freshness refusal: {got}");
     observed.insert("race-login".into(), got);
+
+    let logout = case(
+        "race-logout",
+        "POST",
+        "/admin/login",
+        Auth::None,
+        Some(json!({"username": "race-logout", "password": race_password})),
+    );
+    let got = observe_race(
+        client,
+        base,
+        upstream,
+        config_dir,
+        pool,
+        race_dir,
+        &logout,
+        "logout",
+        "race-logout",
+        "UPDATE users SET session_revoked_at = ? WHERE id = ?",
+        "2030-01-01 00:00:00",
+    )
+    .await;
+    assert_eq!(
+        got["status"],
+        json!(401),
+        "logout during login must refuse the session: {got}"
+    );
+    observed.insert("race-logout".into(), got);
 
     let reauth = case(
         "race-reauth",
         "POST",
         "/admin/security/totp/setup",
         cookie("race-reauth"),
-        Some(json!({"password": "race-password-1"})),
+        Some(json!({"password": race_password})),
     );
     let got = observe_race(
         client,
@@ -8677,6 +8716,8 @@ async fn observe_credential_races(
         &reauth,
         "reauth",
         "race-reauth",
+        CREDENTIAL_MUTATION,
+        "admin-reset-hash",
     )
     .await;
     assert_eq!(
@@ -8692,8 +8733,8 @@ async fn observe_credential_races(
         "/admin/security/password",
         cookie("race-password"),
         Some(json!({
-            "current_password": "race-password-1",
-            "new_password": "race-password-2",
+            "current_password": race_password,
+            "new_password": race_new_password,
         })),
     );
     let got = observe_race(
@@ -8706,6 +8747,8 @@ async fn observe_credential_races(
         &password,
         "password",
         "race-password",
+        CREDENTIAL_MUTATION,
+        "admin-reset-hash",
     )
     .await;
     assert_eq!(
@@ -8720,7 +8763,7 @@ async fn observe_credential_races(
         "DELETE",
         "/admin/security/totp",
         cookie("race-totp"),
-        Some(json!({"password": "race-password-1"})),
+        Some(json!({"password": race_password})),
     );
     let got = observe_race(
         client,
@@ -8732,6 +8775,8 @@ async fn observe_credential_races(
         &totp,
         "totp",
         "race-totp",
+        CREDENTIAL_MUTATION,
+        "admin-reset-hash",
     )
     .await;
     assert_eq!(

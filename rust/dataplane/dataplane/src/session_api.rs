@@ -290,7 +290,7 @@ async fn login_master(
     state: &Arc<AppState>,
     login: &LoginRequest,
     request_id: &str,
-) -> Result<String, Response> {
+) -> Result<(String, Option<String>), Response> {
     let config = state.current_config();
     if !config.master_key_login {
         // Retired as a daily login — per-user credentials/SSO only.
@@ -330,8 +330,8 @@ async fn login_master(
     let row = match tx
         .fetch_optional(
             "SELECT totp_secret, totp_confirmed, \
-             CAST(totp_last_counter AS BIGINT) AS totp_last_counter \
-             FROM master_credential WHERE id = 1",
+             CAST(totp_last_counter AS BIGINT) AS totp_last_counter, \
+             session_revoked_at FROM master_credential WHERE id = 1",
             &[],
         )
         .await
@@ -342,6 +342,9 @@ async fn login_master(
             return Err(db_unavailable(request_id));
         }
     };
+    let initial_revoked = row
+        .as_deref()
+        .and_then(|row| row.opt_string("session_revoked_at"));
     let enrolled: Option<(String, i64)> = match row.as_deref() {
         Some(row) if row.bool_("totp_confirmed") => row
             .opt_string("totp_secret")
@@ -351,7 +354,7 @@ async fn login_master(
     // Read-only from here: release the lock before verifying the code.
     tx.rollback().await;
     let Some((secret, last)) = enrolled else {
-        return Ok(MASTER_SUBJECT.to_owned());
+        return Ok((MASTER_SUBJECT.to_owned(), initial_revoked));
     };
     let Some(counter) = verify_code(
         &secret,
@@ -397,7 +400,7 @@ async fn login_master(
     if tx.commit().await.is_err() {
         return Err(db_unavailable(request_id));
     }
-    Ok(MASTER_SUBJECT.to_owned())
+    Ok((MASTER_SUBJECT.to_owned(), initial_revoked))
 }
 
 /// The user id a typed login name signs in as. User ids are case-sensitive
@@ -455,7 +458,7 @@ pub(crate) fn password_login_disabled(
 async fn golden_race_point(request_id: &str, point: &str) {
     #[cfg(debug_assertions)]
     {
-        if !request_id.starts_with("golden-race-") {
+        if request_id != format!("golden-race-{point}") {
             return;
         }
         let Ok(dir) = std::env::var("EINFACHLLM_GOLDEN_RACE_DIR") else {
@@ -502,11 +505,44 @@ async fn password_still_matches(
     }))
 }
 
+/// The subject's current `session_revoked_at` stamp, read directly (not from
+/// the principal cache). A login snapshots it before credential checks and
+/// compares it after they finish, so any logout/reset that committed during
+/// the login — including one whose stamp was taken before the login started
+/// but which committed while it was in flight — refuses the new session.
+async fn session_revocation_stamp(
+    db: &einfachllm_core::auth::Db,
+    subject: &str,
+) -> Result<Option<String>, ()> {
+    let rows = if subject == MASTER_SUBJECT {
+        dbx::all_rows_with(
+            db,
+            "SELECT session_revoked_at FROM master_credential WHERE id = 1",
+            &[],
+        )
+        .await
+        .map_err(|_| ())?
+    } else if let Some(user_id) = subject.strip_prefix("u:") {
+        dbx::all_rows_with(
+            db,
+            "SELECT session_revoked_at FROM users WHERE id = ?",
+            &[Val::str(user_id)],
+        )
+        .await
+        .map_err(|_| ())?
+    } else {
+        Vec::new()
+    };
+    Ok(rows
+        .first()
+        .and_then(|row| row.opt_string("session_revoked_at")))
+}
+
 async fn login_password(
     state: &Arc<AppState>,
     login: &LoginRequest,
     request_id: &str,
-) -> Result<String, Response> {
+) -> Result<(String, Option<String>), Response> {
     if let Some(resp) = password_login_disabled(state, "password", request_id) {
         return Err(resp);
     }
@@ -526,7 +562,7 @@ async fn login_password(
     };
     let user = match tx
         .fetch_optional(
-            "SELECT id, disabled FROM users WHERE id = ?",
+            "SELECT id, disabled, session_revoked_at FROM users WHERE id = ?",
             &[Val::str(&username)],
         )
         .await
@@ -553,6 +589,9 @@ async fn login_password(
         }
     };
     let enabled = user.as_ref().is_some_and(|user| !user.bool_("disabled"));
+    let initial_revoked = user
+        .as_ref()
+        .and_then(|user| user.opt_string("session_revoked_at"));
     let stored_hash: Option<String> = credential
         .as_ref()
         .and_then(|row| row.opt_string("password_hash"));
@@ -565,6 +604,7 @@ async fn login_password(
     // Read-only from here: release the lock before the memory-hard verify.
     tx.rollback().await;
     golden_race_point(request_id, "login").await;
+    golden_race_point(request_id, "logout").await;
     let password = login.password.clone().unwrap_or_default();
     // Unknown, disabled and password-less accounts still pay for one verify
     // against a fixed hash: the miss is decided after the work, never
@@ -630,7 +670,7 @@ async fn login_password(
     if let Some((secret, last)) = enrolled {
         require_totp(state, login, &username, &secret, last, request_id).await?;
     }
-    Ok(subject)
+    Ok((subject, initial_revoked))
 }
 
 /// The second factor once a user has enrolled one: the code must verify and
@@ -833,9 +873,9 @@ pub async fn login(
     // revokes the in-flight login too, instead of minting a cookie that is
     // newer than the revocation.
     let issued_at_ms = chrono::Utc::now().timestamp_millis();
-    let subject = if login.master_key.is_some() {
+    let (subject, initial_revoked) = if login.master_key.is_some() {
         match login_master(&state, &login, &request_id).await {
-            Ok(subject) => subject,
+            Ok(pair) => pair,
             Err(resp) => {
                 if resp.status() == StatusCode::UNAUTHORIZED {
                     admission.fail();
@@ -845,7 +885,7 @@ pub async fn login(
         }
     } else if login.username.is_some() {
         match login_password(&state, &login, &request_id).await {
-            Ok(subject) => subject,
+            Ok(pair) => pair,
             Err(resp) => {
                 if resp.status() == StatusCode::UNAUTHORIZED {
                     admission.fail();
@@ -870,7 +910,35 @@ pub async fn login(
             &request_id,
         );
     };
-    if let Some(cleared) = success_account(&subject) {
+    let cleared = success_account(&subject);
+    let body = match status_body(&state, &subject).await {
+        Ok(body) => body,
+        Err(resp) => return resp,
+    };
+    // Re-read the revocation stamp after all authentication awaits: a logout
+    // or reset that committed while the login was in flight (even one whose
+    // stamp was taken before the request's issued_at) must not yield a
+    // cookie, and must not report a successful login.
+    let current_revoked = match session_revocation_stamp(&state.db, &subject).await {
+        Ok(stamp) => stamp,
+        Err(()) => return db_unavailable(&request_id),
+    };
+    if current_revoked != initial_revoked {
+        if cleared.is_some() {
+            admission.fail();
+        } else {
+            drop(admission);
+        }
+        audit(
+            &state,
+            &subject,
+            "auth.login_invalid",
+            "session",
+            &request_id,
+        );
+        return detail_response(StatusCode::UNAUTHORIZED, "session_revoked", &request_id);
+    }
+    if let Some(cleared) = cleared {
         admission.succeed(&cleared);
     } else {
         // No attributable account (unreachable today — every method mints a
@@ -881,10 +949,6 @@ pub async fn login(
     let token = session::issue_session_ms(&state.master_key, &subject, Some(issued_at_ms));
     let secure = state.current_config().session_cookie_secure;
     audit(&state, &subject, "auth.login", &path, &request_id);
-    let body = match status_body(&state, &subject).await {
-        Ok(body) => body,
-        Err(resp) => return resp,
-    };
     let mut resp = json_response(body, &request_id);
     append_cookie(&mut resp, &set_session_cookie(&token, secure));
     resp

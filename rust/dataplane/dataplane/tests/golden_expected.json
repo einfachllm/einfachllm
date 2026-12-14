@@ -53115,6 +53115,23 @@
     },
     "upstream_calls": 0
   },
+  "race-logout": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-race-logout",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "session_revoked",
+        "type": "authentication_error",
+        "request_id": "golden-race-logout"
+      }
+    },
+    "upstream_calls": 0
+  },
   "race-password": {
     "status": 409,
     "headers": {
