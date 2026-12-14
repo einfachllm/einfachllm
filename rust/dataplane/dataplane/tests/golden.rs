@@ -5432,6 +5432,8 @@ async fn observe_unified_tool_skill_policy(
                 "version": "1.0",
                 "content_hash": "sha256:golden-v1",
                 "allowed_llm_tools": ["read_*"],
+                "allowed_servers": ["golden-mcp-pending"],
+                "allowed_tools": ["golden-mcp-pending__search"],
                 "note": "initial registration"
             })),
         ),
@@ -5682,6 +5684,142 @@ async fn observe_unified_tool_skill_policy(
                 got["body"].get("result").is_some(),
                 "expected MCP tool call result for {n}: {got}"
             );
+        }
+        observed.insert(n.to_owned(), got);
+    }
+
+    // 4c. The same skill header, approval, and attenuation bounds are enforced
+    // on the MCP surface: list filtering, tool bounds, policy denial, and an
+    // unregistered skill refused when the policy controls skills.
+    let skill_call = |name: &'static str, target: &'static str| {
+        with_header(
+            "EinfachLLM-Skill",
+            "golden-skill",
+            case(
+                name,
+                "POST",
+                "/mcp",
+                key_secret.clone(),
+                Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": target, "arguments": {}}
+                })),
+            ),
+        )
+    };
+    for (name, c) in [
+        (
+            "mcp-skill-attenuation-allow",
+            skill_call("mcp-skill-attenuation-allow", "golden-mcp-pending__search"),
+        ),
+        (
+            "mcp-skill-attenuation-deny-tool",
+            skill_call(
+                "mcp-skill-attenuation-deny-tool",
+                "golden-mcp-pending__progress",
+            ),
+        ),
+        (
+            "mcp-skill-tools-list-filtered",
+            with_header(
+                "EinfachLLM-Skill",
+                "golden-skill",
+                case(
+                    "mcp-skill-tools-list-filtered",
+                    "POST",
+                    "/mcp",
+                    key_secret.clone(),
+                    Some(json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/list",
+                        "params": {}
+                    })),
+                ),
+            ),
+        ),
+        (
+            "mcp-skill-policy-denied",
+            with_header(
+                "EinfachLLM-Skill",
+                "evil-skill",
+                case(
+                    "mcp-skill-policy-denied",
+                    "POST",
+                    "/mcp",
+                    key_secret.clone(),
+                    Some(json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/call",
+                        "params": {"name": "golden-mcp-pending__search", "arguments": {}}
+                    })),
+                ),
+            ),
+        ),
+        (
+            "mcp-skill-unregistered",
+            with_header(
+                "EinfachLLM-Skill",
+                "golden-unregistered",
+                case(
+                    "mcp-skill-unregistered",
+                    "POST",
+                    "/mcp",
+                    key_secret.clone(),
+                    Some(json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/call",
+                        "params": {"name": "golden-mcp-pending__search", "arguments": {}}
+                    })),
+                ),
+            ),
+        ),
+    ] {
+        let (n, got) = step(name, c).await;
+        match n {
+            "mcp-skill-attenuation-allow" => assert!(
+                got["body"].get("result").is_some(),
+                "expected allowed MCP tool under skill bounds: {got}"
+            ),
+            "mcp-skill-attenuation-deny-tool" => assert!(
+                got["body"]["error"]["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("unknown tool: golden-mcp-pending__progress"),
+                "expected skill attenuation to hide the tool: {got}"
+            ),
+            "mcp-skill-tools-list-filtered" => {
+                let names: Vec<&str> = got["body"]["result"]["tools"]
+                    .as_array()
+                    .expect("tools list")
+                    .iter()
+                    .filter_map(|t| t["name"].as_str())
+                    .collect();
+                assert_eq!(
+                    names,
+                    vec!["golden-mcp-pending__search"],
+                    "skill bounds must filter tools/list: {got}"
+                );
+            }
+            "mcp-skill-policy-denied" => assert!(
+                got["body"]["error"]["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("is not permitted by policy"),
+                "expected policy skill denial: {got}"
+            ),
+            "mcp-skill-unregistered" => assert!(
+                got["body"]["error"]["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("is not registered"),
+                "expected unregistered skill denial: {got}"
+            ),
+            _ => unreachable!(),
         }
         observed.insert(n.to_owned(), got);
     }

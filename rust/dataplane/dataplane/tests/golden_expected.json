@@ -527,7 +527,7 @@
       "total": 2,
       "items": [
         {
-          "id": 595,
+          "id": 599,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -538,7 +538,7 @@
           "request_id": "golden-a2a-guard-tasks-get-egress-denied"
         },
         {
-          "id": 594,
+          "id": 598,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -564,7 +564,7 @@
       "total": 1,
       "items": [
         {
-          "id": 582,
+          "id": 586,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -628,7 +628,7 @@
       "total": 1,
       "items": [
         {
-          "id": 294,
+          "id": 295,
           "ts": "<instant>",
           "request_id": "golden-a2a-guard-result-block",
           "api_key_id": "<hex32>",
@@ -35356,6 +35356,111 @@
     "body": "",
     "upstream_calls": 0
   },
+  "mcp-skill-attenuation-allow": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "search: {}"
+          }
+        ],
+        "isError": false
+      }
+    },
+    "upstream_calls": 1
+  },
+  "mcp-skill-attenuation-deny-tool": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32602,
+        "message": "unknown tool: golden-mcp-pending__progress"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "mcp-skill-policy-denied": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32004,
+        "message": "skill 'evil-skill' is not permitted by policy"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "mcp-skill-tools-list-filtered": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "tools": [
+          {
+            "name": "golden-mcp-pending__search",
+            "description": "Search the fake index",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "q": {
+                  "type": "string"
+                },
+                "limit": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "upstream_calls": 0
+  },
+  "mcp-skill-unregistered": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32004,
+        "message": "skill 'golden-unregistered' is not registered"
+      }
+    },
+    "upstream_calls": 0
+  },
   "mcp-stdio-env-isolated": {
     "status": 200,
     "headers": {
@@ -60791,8 +60896,12 @@
       "content_hash": "sha256:golden-v1",
       "approved_hash": "sha256:golden-v1",
       "changed": false,
-      "allowed_servers": null,
-      "allowed_tools": null,
+      "allowed_servers": [
+        "golden-mcp-pending"
+      ],
+      "allowed_tools": [
+        "golden-mcp-pending__search"
+      ],
       "allowed_llm_tools": [
         "read_*"
       ],
@@ -60882,8 +60991,12 @@
           "content_hash": "sha256:golden-v1",
           "approved_hash": null,
           "changed": false,
-          "allowed_servers": null,
-          "allowed_tools": null,
+          "allowed_servers": [
+            "golden-mcp-pending"
+          ],
+          "allowed_tools": [
+            "golden-mcp-pending__search"
+          ],
           "allowed_llm_tools": [
             "read_*"
           ],
@@ -60913,8 +61026,12 @@
       "content_hash": "sha256:golden-v1",
       "approved_hash": null,
       "changed": false,
-      "allowed_servers": null,
-      "allowed_tools": null,
+      "allowed_servers": [
+        "golden-mcp-pending"
+      ],
+      "allowed_tools": [
+        "golden-mcp-pending__search"
+      ],
       "allowed_llm_tools": [
         "read_*"
       ],

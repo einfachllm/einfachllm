@@ -42,6 +42,7 @@ use einfachllm_core::config::snapshot::{McpOAuth, McpServer};
 use einfachllm_core::config::DpConfig;
 use einfachllm_core::mcp_catalog::{Catalog, ToolStatus};
 use einfachllm_core::region::RegionSet;
+use einfachllm_core::skills;
 use einfachllm_core::tool_outcomes::ToolOutcome;
 use futures_util::StreamExt as _;
 use tokio::io::AsyncBufReadExt as _;
@@ -79,6 +80,9 @@ const ARG_POLICY_ERROR: i64 = -32002;
 /// A guardrail of the key's team blocked the call's arguments (or, in a
 /// later phase, its result): in-band, like the argument policy.
 const GUARDRAIL_ERROR: i64 = -32003;
+/// A skill-policy or skill-registry refusal from the `EinfachLLM-Skill`
+/// header: pre-dispatch, like the argument and guardrail refusals.
+const SKILL_ERROR: i64 = -32004;
 
 /// Upper bound on paginated list pages fetched per upstream.
 const MAX_LIST_PAGES: usize = 16;
@@ -513,18 +517,24 @@ fn server_policy_denial(
 
 /// The servers this caller may reach through any MCP method: the key's
 /// effective set ([`effective_servers`]) narrowed by the tool-access
-/// policies' `servers` sections ([`server_policy_denial`]).
-fn reachable_servers<'a>(cfg: &'a DpConfig, p: &Principal) -> Vec<&'a McpServer> {
+/// policies' `servers` sections ([`server_policy_denial`]) and by the
+/// active skill's `allowed_servers` bounds.
+fn reachable_servers<'a>(
+    cfg: &'a DpConfig,
+    p: &Principal,
+    active_skill: Option<&skills::SkillRow>,
+) -> Vec<&'a McpServer> {
     effective_servers(&cfg.mcp_registry, p, cfg.open_region_set())
         .into_iter()
         .filter(|s| {
-            server_policy_denial(
-                &cfg.tool_access_policies,
-                cfg.default_tool_access_policy.as_deref(),
-                p,
-                &s.id,
-            )
-            .is_none()
+            active_skill.is_none_or(|skill| skill.permits_mcp_server(&s.id))
+                && server_policy_denial(
+                    &cfg.tool_access_policies,
+                    cfg.default_tool_access_policy.as_deref(),
+                    p,
+                    &s.id,
+                )
+                .is_none()
         })
         .collect()
 }
@@ -2193,6 +2203,26 @@ pub async fn endpoint(
         _ => json!({}),
     };
 
+    let active_skill = match crate::tool_gate::load_active_skill(
+        &state,
+        &config,
+        &principal,
+        &headers,
+        &request_id,
+    )
+    .await
+    {
+        Ok(skill) => skill,
+        Err(refusal) => {
+            let code = if refusal.status == StatusCode::SERVICE_UNAVAILABLE {
+                INTERNAL_ERROR
+            } else {
+                SKILL_ERROR
+            };
+            return rpc_error(rpc_id, code, &refusal.message, None);
+        }
+    };
+
     if method == "initialize" {
         return initialize_result(rpc_id, &params, &config.gateway_version);
     }
@@ -2200,7 +2230,7 @@ pub async fn endpoint(
         return rpc_result(rpc_id, json!({}));
     }
 
-    let servers: Vec<McpServer> = reachable_servers(&config, &principal)
+    let servers: Vec<McpServer> = reachable_servers(&config, &principal, active_skill.as_deref())
         .into_iter()
         .cloned()
         .collect();
@@ -2241,6 +2271,9 @@ pub async fn endpoint(
                             )
                             .is_none()
                                 && tool_allowed(&principal, n)
+                                && active_skill
+                                    .as_deref()
+                                    .is_none_or(|skill| skill.permits_mcp_tool(&server.id, n))
                         })
                     })),
                     Err(err) => {
@@ -2315,6 +2348,7 @@ pub async fn endpoint(
                 &config,
                 &principal,
                 &servers,
+                active_skill.as_deref(),
                 method,
                 "tool",
                 target,
@@ -2457,6 +2491,7 @@ pub async fn endpoint(
                 "name",
                 "tool",
                 &servers,
+                active_skill.as_deref(),
                 &request_id,
                 &meta,
                 Some(&spends),
@@ -2474,6 +2509,7 @@ pub async fn endpoint(
                 "uri",
                 "resource",
                 &servers,
+                active_skill.as_deref(),
                 &request_id,
                 &meta,
                 // Unpriced: no reservation to take.
@@ -2492,6 +2528,7 @@ pub async fn endpoint(
                 "name",
                 "prompt",
                 &servers,
+                active_skill.as_deref(),
                 &request_id,
                 &meta,
                 // Unpriced: no reservation to take.
@@ -2659,6 +2696,7 @@ async fn proxy_call(
     key: &str,
     noun: &str,
     servers: &[McpServer],
+    active_skill: Option<&skills::SkillRow>,
     request_id: &str,
     // The call's session/agent tags and its place in the client's trace.
     meta: &proxy::CallMeta,
@@ -2678,7 +2716,16 @@ async fn proxy_call(
         );
     };
     let (server, rest) = match resolve(
-        state, cfg, p, servers, method, noun, ident, &rpc_id, request_id,
+        state,
+        cfg,
+        p,
+        servers,
+        active_skill,
+        method,
+        noun,
+        ident,
+        &rpc_id,
+        request_id,
     ) {
         Ok(routed) => routed,
         Err(denied) => return denied,
@@ -2999,6 +3046,7 @@ fn resolve<'a>(
     cfg: &DpConfig,
     p: &Principal,
     servers: &'a [McpServer],
+    active_skill: Option<&skills::SkillRow>,
     method: &str,
     noun: &str,
     ident: &'a str,
@@ -3039,22 +3087,30 @@ fn resolve<'a>(
             return Err(unknown(None));
         };
         // Past the key's allowlist and region, the one remaining filter is
-        // the policies' `servers` sections: its layer is the audit reason.
-        let reason = match denial_reason(configured, p, cfg.open_region_set()) {
-            "reach" => server_policy_denial(
-                &cfg.tool_access_policies,
-                cfg.default_tool_access_policy.as_deref(),
-                p,
-                server_id,
-            )
-            .unwrap_or("reach"),
-            reason => reason,
+        // the active skill's server bounds and the policies' `servers`
+        // sections: its layer is the audit reason.
+        let reason = if active_skill.is_some_and(|skill| !skill.permits_mcp_server(server_id)) {
+            "skill"
+        } else {
+            match denial_reason(configured, p, cfg.open_region_set()) {
+                "reach" => server_policy_denial(
+                    &cfg.tool_access_policies,
+                    cfg.default_tool_access_policy.as_deref(),
+                    p,
+                    server_id,
+                )
+                .unwrap_or("reach"),
+                reason => reason,
+            }
         };
         return Err(unknown(Some(reason)));
     };
     if method == "tools/call" {
         if !server.allowed_tools.is_empty() && !server.allowed_tools.iter().any(|t| t == rest) {
             return Err(unknown(Some("tool")));
+        }
+        if active_skill.is_some_and(|skill| !skill.permits_mcp_tool(&server.id, ident)) {
+            return Err(unknown(Some("skill_attenuation")));
         }
         // The catalog gate, before the key's patterns: a pending or blocked
         // tool is unknown to the caller, exactly like a ceiling denial. The
@@ -3984,10 +4040,30 @@ pub async fn stream(
             &request_id,
         );
     }
-    let server_ids: HashSet<String> = reachable_servers(&config, &principal)
-        .into_iter()
-        .map(|s| s.id.clone())
-        .collect();
+    let active_skill = match crate::tool_gate::load_active_skill(
+        &state,
+        &config,
+        &principal,
+        &headers,
+        &request_id,
+    )
+    .await
+    {
+        Ok(skill) => skill,
+        Err(refusal) => {
+            return einfachllm_core::errors::error_response(
+                refusal.status,
+                refusal.kind,
+                &refusal.message,
+                &request_id,
+            );
+        }
+    };
+    let server_ids: HashSet<String> =
+        reachable_servers(&config, &principal, active_skill.as_deref())
+            .into_iter()
+            .map(|s| s.id.clone())
+            .collect();
     let (tx, mut rx) = tokio::sync::mpsc::channel(CLIENT_QUEUE_MAX);
     let id = {
         let mut clients = state.mcp_stream_clients.lock().expect("mcp clients lock");
