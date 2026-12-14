@@ -61086,6 +61086,23 @@
     },
     "upstream_calls": 0
   },
+  "skills-non-ascii-id-rejected": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-skills-non-ascii-id-rejected",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "skill id must be 1..=128 visible ASCII characters",
+        "type": "error",
+        "request_id": "golden-skills-non-ascii-id-rejected"
+      }
+    },
+    "upstream_calls": 0
+  },
   "skills-none-approve": {
     "status": 200,
     "headers": {

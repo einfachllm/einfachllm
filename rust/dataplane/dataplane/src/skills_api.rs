@@ -109,10 +109,10 @@ pub async fn put_skill(
         return invalid_body(&ctx);
     };
     let id = id.trim();
-    if id.is_empty() || id.len() > 128 || id.chars().any(char::is_whitespace) {
+    if id.is_empty() || id.len() > 128 || !id.chars().all(|c| c.is_ascii_graphic()) {
         return ctx.detail(
             StatusCode::UNPROCESSABLE_ENTITY,
-            "skill id must be 1..=128 non-whitespace characters",
+            "skill id must be 1..=128 visible ASCII characters",
         );
     }
     if !matches!(body.kind.as_str(), "agent_skill" | "a2a_skill") {

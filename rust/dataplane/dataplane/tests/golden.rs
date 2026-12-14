@@ -5437,6 +5437,16 @@ async fn observe_unified_tool_skill_policy(
                 "note": "initial registration"
             })),
         ),
+        (
+            "skills-non-ascii-id-rejected",
+            "PUT",
+            "/admin/api/skills/skill-%C3%A9",
+            Some(json!({
+                "kind": "agent_skill",
+                "version": "1.0",
+                "content_hash": "sha256:non-ascii"
+            })),
+        ),
         ("skills-list", "GET", "/admin/api/skills", None),
         (
             "skills-approve-stale-hash-conflict",
@@ -5462,6 +5472,9 @@ async fn observe_unified_tool_skill_policy(
         let (n, got) = step(name, case(name, method, path, master(), body)).await;
         if n == "skills-approve-stale-hash-conflict" {
             assert_eq!(got["status"], json!(409), "stale hash must 409: {got}");
+        }
+        if n == "skills-non-ascii-id-rejected" {
+            assert_eq!(got["status"], json!(422), "non-ASCII skill id: {got}");
         }
         observed.insert(n.to_owned(), got);
     }

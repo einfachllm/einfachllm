@@ -250,12 +250,37 @@ pub(crate) struct SkillRefusal {
     pub message: String,
 }
 
+#[derive(Debug, PartialEq)]
+enum DeclaredSkill<'a> {
+    Absent,
+    Invalid,
+    Present(&'a str),
+}
+
+/// Parse the optional `EinfachLLM-Skill` header without treating an
+/// unreadable or empty declared value as if no skill were supplied.
+fn declared_skill(headers: &HeaderMap) -> DeclaredSkill<'_> {
+    let Some(raw) = headers.get(SKILL_HEADER) else {
+        return DeclaredSkill::Absent;
+    };
+    let Ok(text) = raw.to_str() else {
+        return DeclaredSkill::Invalid;
+    };
+    let skill_id = text.trim();
+    if skill_id.is_empty() {
+        DeclaredSkill::Invalid
+    } else {
+        DeclaredSkill::Present(skill_id)
+    }
+}
+
 /// Resolve and authorize the optional `EinfachLLM-Skill` request header.
 /// Shared by `/v1` and `/mcp` so a skill's approval, hash, and attenuation
 /// cannot differ between the two surfaces. A declared skill must always be
-/// an approved registry row: an unregistered or inactive id gets the same
-/// caller-visible refusal (only the audit row distinguishes them), and the
-/// registry is not probeable through this header.
+/// a readable, approved registry row: invalid headers, inactive rows, and
+/// unregistered ids all get the same caller-visible refusal and the same
+/// `skill.not_approved` audit action, so the header cannot be used to probe
+/// registry state.
 pub(crate) async fn load_active_skill(
     state: &AppState,
     config: &DpConfig,
@@ -263,14 +288,23 @@ pub(crate) async fn load_active_skill(
     headers: &HeaderMap,
     request_id: &str,
 ) -> Result<Option<Arc<skills::SkillRow>>, SkillRefusal> {
-    let declared_skill = headers
-        .get(SKILL_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-
-    let Some(skill_id) = declared_skill else {
-        return Ok(None);
+    let skill_id = match declared_skill(headers) {
+        DeclaredSkill::Absent => return Ok(None),
+        DeclaredSkill::Invalid => {
+            proxy::audit_denial(
+                state,
+                principal,
+                "skill.not_approved",
+                "<invalid>",
+                request_id,
+            );
+            return Err(SkillRefusal {
+                status: StatusCode::FORBIDDEN,
+                kind: "skill_not_approved",
+                message: "skill is not approved".to_owned(),
+            });
+        }
+        DeclaredSkill::Present(skill_id) => skill_id,
     };
     if let Some(_reason) = skill_denial(config, principal, skill_id) {
         proxy::audit_denial(state, principal, "skill.denied", skill_id, request_id);
@@ -283,8 +317,8 @@ pub(crate) async fn load_active_skill(
             ),
         });
     }
-    let refusal = |audit_action: &'static str| {
-        proxy::audit_denial(state, principal, audit_action, skill_id, request_id);
+    let refusal = || {
+        proxy::audit_denial(state, principal, "skill.not_approved", skill_id, request_id);
         SkillRefusal {
             status: StatusCode::FORBIDDEN,
             kind: "skill_not_approved",
@@ -296,8 +330,9 @@ pub(crate) async fn load_active_skill(
     };
     match skills::get(&state.db, skill_id).await {
         Ok(Some(row)) if row.is_active_approved() => Ok(Some(Arc::new(row))),
-        Ok(Some(_)) => Err(refusal("skill.not_approved")),
-        Ok(None) => Err(refusal("skill.unregistered")),
+        // Keep missing and inactive rows on one public refusal and one audit
+        // action; the registry is administratively readable, not probeable.
+        Ok(Some(_)) | Ok(None) => Err(refusal()),
         Err(_) => Err(SkillRefusal {
             status: StatusCode::SERVICE_UNAVAILABLE,
             kind: "service_unavailable",
@@ -778,6 +813,31 @@ pub async fn authorize_tool(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn declared_skill_distinguishes_missing_from_unreadable_and_empty() {
+        let old_header = "einfachllm-skill";
+        let mut headers = HeaderMap::new();
+        assert_eq!(declared_skill(&headers), DeclaredSkill::Absent);
+        headers.insert(
+            axum::http::HeaderName::from_static(old_header),
+            axum::http::HeaderValue::from_static("golden-skill"),
+        );
+        assert_eq!(
+            declared_skill(&headers),
+            DeclaredSkill::Present("golden-skill")
+        );
+        headers.insert(
+            axum::http::HeaderName::from_static(old_header),
+            axum::http::HeaderValue::from_static("  "),
+        );
+        assert_eq!(declared_skill(&headers), DeclaredSkill::Invalid);
+        headers.insert(
+            axum::http::HeaderName::from_static(old_header),
+            axum::http::HeaderValue::from_bytes(b"golden-\xe9skill").expect("obs-text header"),
+        );
+        assert_eq!(declared_skill(&headers), DeclaredSkill::Invalid);
+    }
 
     #[test]
     fn extract_response_tool_calls_reads_chat_messages_and_responses() {
