@@ -447,6 +447,38 @@ pub(crate) fn password_login_disabled(
     ))
 }
 
+/// Debug-build synchronization point for the golden harness: a request whose
+/// id starts with `golden-race-` publishes `<point>.ready` inside the
+/// harness's race directory and waits for `<point>.go`, so the harness can
+/// change the credential row between the request's read and its freshness
+/// check. Release builds compile this to a no-op.
+async fn golden_race_point(request_id: &str, point: &str) {
+    #[cfg(debug_assertions)]
+    {
+        if !request_id.starts_with("golden-race-") {
+            return;
+        }
+        let Ok(dir) = std::env::var("EINFACHLLM_GOLDEN_RACE_DIR") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(dir);
+        if !dir.is_dir() {
+            return;
+        }
+        let ready = dir.join(format!("{point}.ready"));
+        let go = dir.join(format!("{point}.go"));
+        if std::fs::write(&ready, b"1").is_err() {
+            return;
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while !go.exists() && std::time::Instant::now() < deadline {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = (request_id, point);
+}
+
 /// Re-read the credential row after an off-runtime KDF: false when the hash
 /// changed or the account was disabled while the verification ran. The
 /// ordering matches the write side: a password reset commits the new hash
@@ -532,6 +564,7 @@ async fn login_password(
     };
     // Read-only from here: release the lock before the memory-hard verify.
     tx.rollback().await;
+    golden_race_point(request_id, "login").await;
     let password = login.password.clone().unwrap_or_default();
     // Unknown, disabled and password-less accounts still pay for one verify
     // against a fixed hash: the miss is decided after the work, never
@@ -1585,6 +1618,7 @@ pub async fn set_own_password(
     };
     // Read-only from here: release the lock before the memory-hard KDF.
     tx.rollback().await;
+    golden_race_point(&request_id, "password").await;
     // Changing an existing password requires the current one — a hijacked
     // session must not rotate the credential silently. A row without a hash
     // (TOTP-only) sets the first password freely, like the gateway.
@@ -2367,6 +2401,7 @@ pub async fn totp_disable(
             }
             Err(()) => return db_unavailable(&request_id),
         }
+        golden_race_point(&request_id, "totp").await;
         admission.succeed(&target);
         let expected_hash = expected_hash.unwrap_or_default();
         let mut tx = match dbx::begin(&state.db).await {
@@ -2648,6 +2683,7 @@ async fn passkey_reauth(
         }
     };
     tx.rollback().await;
+    golden_race_point(request_id, "reauth").await;
     let stored_hash = cred_row
         .as_ref()
         .and_then(|row| row.opt_string("password_hash"));
