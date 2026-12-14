@@ -53099,7 +53099,7 @@
     "upstream_calls": 0
   },
   "race-login": {
-    "status": 401,
+    "status": 409,
     "headers": {
       "content-type": "application/json",
       "x-request-id": "golden-race-login",
@@ -53108,15 +53108,15 @@
     },
     "body": {
       "error": {
-        "message": "invalid username or password",
-        "type": "authentication_error",
+        "message": "session_revoked",
+        "type": "error",
         "request_id": "golden-race-login"
       }
     },
     "upstream_calls": 0
   },
   "race-logout": {
-    "status": 401,
+    "status": 409,
     "headers": {
       "content-type": "application/json",
       "x-request-id": "golden-race-logout",
@@ -53126,7 +53126,7 @@
     "body": {
       "error": {
         "message": "session_revoked",
-        "type": "authentication_error",
+        "type": "error",
         "request_id": "golden-race-logout"
       }
     },
@@ -53150,7 +53150,7 @@
     "upstream_calls": 0
   },
   "race-reauth": {
-    "status": 403,
+    "status": 409,
     "headers": {
       "content-type": "application/json",
       "x-request-id": "golden-race-reauth",
@@ -53159,8 +53159,8 @@
     },
     "body": {
       "error": {
-        "message": "password is wrong",
-        "type": "permission_error",
+        "message": "session_revoked",
+        "type": "error",
         "request_id": "golden-race-reauth"
       }
     },

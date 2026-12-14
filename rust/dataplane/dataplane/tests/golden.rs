@@ -8683,7 +8683,7 @@ async fn observe_credential_races(
         "admin-reset-hash",
     )
     .await;
-    assert_eq!(got["status"], json!(401), "login freshness refusal: {got}");
+    assert_eq!(got["status"], json!(409), "login freshness refusal: {got}");
     observed.insert("race-login".into(), got);
 
     let logout = case(
@@ -8709,7 +8709,7 @@ async fn observe_credential_races(
     .await;
     assert_eq!(
         got["status"],
-        json!(401),
+        json!(409),
         "logout during login must refuse the session: {got}"
     );
     observed.insert("race-logout".into(), got);
@@ -8737,12 +8737,12 @@ async fn observe_credential_races(
     .await;
     assert_eq!(
         got["status"],
-        json!(403),
+        json!(409),
         "re-auth freshness refusal: {got}"
     );
     observed.insert("race-reauth".into(), got);
 
-    let password = case(
+    let self_change = case(
         "race-password",
         "POST",
         "/admin/security/password",
@@ -8759,7 +8759,7 @@ async fn observe_credential_races(
         config_dir,
         pool,
         race_dir,
-        &password,
+        &self_change,
         "password",
         "race-password",
         CREDENTIAL_MUTATION,

@@ -674,12 +674,12 @@ async fn login_password(
                 state,
                 "unknown",
                 "auth.login_invalid",
-                "password",
+                "session",
                 request_id,
             );
             return Err(detail_response(
-                StatusCode::UNAUTHORIZED,
-                "invalid username or password",
+                StatusCode::CONFLICT,
+                "session_revoked",
                 request_id,
             ));
         }
@@ -945,11 +945,7 @@ pub async fn login(
     if current_revoked != initial_revoked
         || current_revoked.is_some_and(|revoked| revoked >= issued_at_ms)
     {
-        if cleared.is_some() {
-            admission.fail();
-        } else {
-            drop(admission);
-        }
+        drop(admission);
         audit(
             &state,
             &subject,
@@ -957,7 +953,7 @@ pub async fn login(
             "session",
             &request_id,
         );
-        return detail_response(StatusCode::UNAUTHORIZED, "session_revoked", &request_id);
+        return detail_response(StatusCode::CONFLICT, "session_revoked", &request_id);
     }
     if let Some(cleared) = cleared {
         admission.succeed(&cleared);
@@ -2481,8 +2477,8 @@ pub async fn totp_disable(
         match password_still_matches(&state.db, &target, expected_hash.as_deref()).await {
             Ok(true) => {}
             Ok(false) => {
-                admission.fail();
-                return detail_response(StatusCode::FORBIDDEN, "password is wrong", &request_id);
+                drop(admission);
+                return detail_response(StatusCode::CONFLICT, "session_revoked", &request_id);
             }
             Err(()) => return db_unavailable(&request_id),
         }
@@ -2811,13 +2807,13 @@ async fn passkey_reauth(
                 state,
                 &subject,
                 "auth.reauth_invalid",
-                "password",
+                "session",
                 request_id,
             );
-            admission.fail();
+            drop(admission);
             return Err(detail_response(
-                StatusCode::FORBIDDEN,
-                "password is wrong",
+                StatusCode::CONFLICT,
+                "session_revoked",
                 request_id,
             ));
         }
