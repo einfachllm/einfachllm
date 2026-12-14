@@ -572,6 +572,15 @@ impl GoldenPool {
         }
     }
 
+    /// Placeholder for a `TIMESTAMP` column: Postgres `timestamptz` refuses a
+    /// bare text parameter too, while SQLite stores the same text.
+    fn timestamp_placeholder(&self) -> &'static str {
+        match self {
+            GoldenPool::Sqlite(_) => "?",
+            GoldenPool::Postgres(_) => "?::timestamptz",
+        }
+    }
+
     async fn exec(&self, sql: &str, binds: &[&str]) {
         match self {
             GoldenPool::Sqlite(pool) => {
@@ -639,6 +648,16 @@ impl GoldenPool {
     }
 }
 
+/// The debug-build credential race hook's directory, unique per database
+/// URL so concurrently running golden scenarios (SQLite vs Postgres) cannot
+/// consume each other's `ready`/`go` signals.
+fn golden_race_dir(database_url: &str) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    database_url.hash(&mut hasher);
+    std::env::temp_dir().join(format!("einfachllm-golden-race-{:016x}", hasher.finish()))
+}
+
 fn env_for(config_dir: &Path, database_url: &str, upstream: &str) -> Vec<(&'static str, String)> {
     vec![
         (
@@ -648,6 +667,10 @@ fn env_for(config_dir: &Path, database_url: &str, upstream: &str) -> Vec<(&'stat
         ("DATABASE_URL", database_url.to_owned()),
         ("EINFACHLLM_MASTER_KEY", MASTER_KEY.to_owned()),
         ("FAKE_UPSTREAM_URL", upstream.to_owned()),
+        (
+            "EINFACHLLM_GOLDEN_RACE_DIR",
+            golden_race_dir(database_url).to_string_lossy().into_owned(),
+        ),
         ("GOLDEN_ANTHROPIC_KEY", "bench-anthropic-key".to_owned()),
         ("GOLDEN_AWS_SECRET", "golden-secret".to_owned()),
         ("GOLDEN_AZURE_KEY", "golden-azure-key".to_owned()),
@@ -9053,6 +9076,237 @@ async fn observe_invites(
     );
 }
 
+/// One request whose credential row changes between its read and its
+/// freshness check: the debug-only `golden_race_point` in the binary signals
+/// `point.ready`, this helper runs the row mutation, then writes `go`.
+async fn observe_race(
+    client: &reqwest::Client,
+    base: &str,
+    upstream: &str,
+    config_dir: &str,
+    pool: &GoldenPool,
+    race_dir: &Path,
+    case: &Case,
+    point: &'static str,
+    user_id: &str,
+    mutation_sql: &str,
+    mutation_value: &'static str,
+) -> Value {
+    let ready = race_dir.join(format!("{point}.ready"));
+    let go = race_dir.join(format!("{point}.go"));
+    let _ = std::fs::remove_file(&ready);
+    let _ = std::fs::remove_file(&go);
+    let race = async {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !ready.exists() {
+            assert!(Instant::now() < deadline, "race hook {point} never reached");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        pool.exec(mutation_sql, &[mutation_value, user_id]).await;
+        std::fs::write(&go, b"1").expect("race go");
+    };
+    let (_, got) = tokio::join!(race, observe(client, base, upstream, config_dir, case));
+    got
+}
+
+/// Golden coverage for the credential-race fixes: login and re-auth detect a
+/// hash changed while the KDF ran, and the guarded self-service password and
+/// TOTP-disable writes answer 409 instead of overwriting the admin reset.
+async fn observe_credential_races(
+    observed: &mut BTreeMap<String, Value>,
+    client: &reqwest::Client,
+    base: &str,
+    upstream: &str,
+    config_dir: &str,
+    pool: &GoldenPool,
+    race_dir: &Path,
+) {
+    for user in [
+        "race-login",
+        "race-logout",
+        "race-reauth",
+        "race-password",
+        "race-totp",
+    ] {
+        let email = format!("{user}@golden.example");
+        // The medium-risk case leaves the published body cap at 64 bytes, so
+        // create the rows directly and keep every observed request below it.
+        pool.exec(
+            "INSERT INTO users (id, org_id, type, role, email, disabled) \
+             VALUES (?, 'golden', 'human', 'member', ?, false)",
+            &[user, &email],
+        )
+        .await;
+        let resp = client
+            .post(format!("{base}/admin/users/{user}/password"))
+            .bearer_auth(MASTER_KEY)
+            .json(&json!({"new_password": "race-pass-12"}))
+            .send()
+            .await
+            .expect("set race password");
+        assert_eq!(resp.status(), 200, "set race password {user}");
+    }
+    pool.exec(
+        "UPDATE admin_credentials SET totp_secret = 'JBSWY3DPEHPK3PXP', \
+         totp_confirmed = true WHERE user_id = ?",
+        &["race-totp"],
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(2)).await;
+    let cookie = |user: &str| {
+        Auth::Cookie(einfachllm_core::session::issue_session(
+            MASTER_KEY,
+            &format!("u:{user}"),
+            None,
+        ))
+    };
+
+    const CREDENTIAL_MUTATION: &str =
+        "UPDATE admin_credentials SET password_hash = ? WHERE user_id = ?";
+    let logout_mutation = format!(
+        "UPDATE users SET session_revoked_at = {} WHERE id = ?",
+        pool.timestamp_placeholder()
+    );
+    let login = case(
+        "race-login",
+        "POST",
+        "/admin/login",
+        Auth::None,
+        Some(json!({"username": "race-login", "password": "race-pass-12"})),
+    );
+    let got = observe_race(
+        client,
+        base,
+        upstream,
+        config_dir,
+        pool,
+        race_dir,
+        &login,
+        "login",
+        "race-login",
+        CREDENTIAL_MUTATION,
+        "admin-reset-hash",
+    )
+    .await;
+    assert_eq!(got["status"], json!(409), "login freshness refusal: {got}");
+    observed.insert("race-login".into(), got);
+
+    let logout = case(
+        "race-logout",
+        "POST",
+        "/admin/login",
+        Auth::None,
+        Some(json!({"username": "race-logout", "password": "race-pass-12"})),
+    );
+    let got = observe_race(
+        client,
+        base,
+        upstream,
+        config_dir,
+        pool,
+        race_dir,
+        &logout,
+        "logout",
+        "race-logout",
+        &logout_mutation,
+        "2030-01-01 00:00:00",
+    )
+    .await;
+    assert_eq!(
+        got["status"],
+        json!(409),
+        "logout during login must refuse the session: {got}"
+    );
+    observed.insert("race-logout".into(), got);
+
+    let reauth = case(
+        "race-reauth",
+        "POST",
+        "/admin/security/totp/setup",
+        cookie("race-reauth"),
+        Some(json!({"password": "race-pass-12"})),
+    );
+    let got = observe_race(
+        client,
+        base,
+        upstream,
+        config_dir,
+        pool,
+        race_dir,
+        &reauth,
+        "reauth",
+        "race-reauth",
+        CREDENTIAL_MUTATION,
+        "admin-reset-hash",
+    )
+    .await;
+    assert_eq!(
+        got["status"],
+        json!(409),
+        "re-auth freshness refusal: {got}"
+    );
+    observed.insert("race-reauth".into(), got);
+
+    let self_change = case(
+        "race-password",
+        "POST",
+        "/admin/security/password",
+        cookie("race-password"),
+        Some(json!({
+            "current_password": "race-pass-12",
+            "new_password": "race-pass-13",
+        })),
+    );
+    let got = observe_race(
+        client,
+        base,
+        upstream,
+        config_dir,
+        pool,
+        race_dir,
+        &self_change,
+        "password",
+        "race-password",
+        CREDENTIAL_MUTATION,
+        "admin-reset-hash",
+    )
+    .await;
+    assert_eq!(
+        got["status"],
+        json!(409),
+        "guarded self-service password write: {got}"
+    );
+    observed.insert("race-password".into(), got);
+
+    let totp = case(
+        "race-totp",
+        "DELETE",
+        "/admin/security/totp",
+        cookie("race-totp"),
+        Some(json!({"password": "race-pass-12"})),
+    );
+    let got = observe_race(
+        client,
+        base,
+        upstream,
+        config_dir,
+        pool,
+        race_dir,
+        &totp,
+        "totp",
+        "race-totp",
+        CREDENTIAL_MUTATION,
+        "admin-reset-hash",
+    )
+    .await;
+    assert_eq!(
+        got["status"],
+        json!(409),
+        "guarded TOTP-disable write: {got}"
+    );
+    observed.insert("race-totp".into(), got);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_binary_answers_as_recorded() {
     golden(false).await;
@@ -9084,6 +9338,9 @@ async fn golden(postgres: bool) {
         }
     };
     let database_url = db.url();
+    let race_dir = golden_race_dir(&database_url);
+    let _ = std::fs::remove_dir_all(&race_dir);
+    std::fs::create_dir_all(&race_dir).expect("race dir");
     // The key-allowlist import runs at boot: seed the legacy columns between
     // the schema and the first start, like an upgrade, so the import's work
     // is pinned by the migrated-key cases below.
@@ -16727,9 +16984,33 @@ async fn golden(postgres: bool) {
     .await;
     audit_pool.close().await;
     drop(medium_server);
+    // Fresh process on the same database for the credential-race cases: a
+    // clean LoginThrottle, and the debug-only synchronization hook that makes
+    // the mid-request credential rewrite deterministic.
+    let hits_before_race_boot = fake_upstream::hits();
+    let race_server = start_server(&config_dir, &database_url, &upstream);
+    wait_health(&client, &race_server.base).await;
+    let probe_deadline = Instant::now() + Duration::from_secs(5);
+    while fake_upstream::hits() < hits_before_race_boot + 5 && Instant::now() < probe_deadline {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let race_pool = db.pool().await;
+    observe_credential_races(
+        &mut observed,
+        &client,
+        &race_server.base,
+        &upstream,
+        &config_dir_text,
+        &race_pool,
+        &race_dir,
+    )
+    .await;
+    race_pool.close().await;
+    drop(race_server);
     db.remove().await;
     observe_guided_setup(&mut observed, &client, &upstream, &work).await;
     let _ = std::fs::remove_dir_all(&work);
+    let _ = std::fs::remove_dir_all(&race_dir);
     if postgres {
         // The one answer that names the backend: pinned here, then folded
         // into the shared recording.
