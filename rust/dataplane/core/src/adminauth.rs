@@ -554,7 +554,7 @@ async fn master_revoked_at(db: &Db, cache: &PrincipalCache) -> Result<Option<i64
 /// store UTC (`ts_value`): SQLite keeps `YYYY-MM-DD HH:MM:SS[.ffffff]`,
 /// Postgres is selected through `to_char` with `.US+00:00`. An unparseable
 /// value reads as never revoked — only this binary writes the column.
-fn parse_revoked_epoch(raw: &str) -> Option<i64> {
+pub fn parse_revoked_epoch(raw: &str) -> Option<i64> {
     let text = raw.trim();
     if text.is_empty() {
         return None;
