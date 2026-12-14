@@ -447,6 +447,29 @@ pub(crate) fn password_login_disabled(
     ))
 }
 
+/// Re-read the credential row after an off-runtime KDF: false when the hash
+/// changed or the account was disabled while the verification ran. The
+/// ordering matches the write side: a password reset commits the new hash
+/// before it returns, so a stale verification cannot mint a session or pass
+/// a re-authentication after the reset.
+async fn password_still_matches(
+    db: &einfachllm_core::auth::Db,
+    user_id: &str,
+    expected_hash: Option<&str>,
+) -> Result<bool, ()> {
+    let rows = dbx::all_rows_with(
+        db,
+        "SELECT c.password_hash, u.disabled FROM admin_credentials c \
+         JOIN users u ON u.id = c.user_id WHERE c.user_id = ?",
+        &[Val::str(user_id)],
+    )
+    .await
+    .map_err(|_| ())?;
+    Ok(rows.first().is_some_and(|row| {
+        !row.bool_("disabled") && row.opt_string("password_hash").as_deref() == expected_hash
+    }))
+}
+
 async fn login_password(
     state: &Arc<AppState>,
     login: &LoginRequest,
@@ -515,6 +538,7 @@ async fn login_password(
     // before it, so the answer's timing does not name the accounts that
     // exist. The result of that verify is discarded. The fixed hash is
     // minted on the blocking pool too — its first use is a full scrypt.
+    let expected_hash = stored_hash.clone();
     let stored = match (enabled, stored_hash) {
         (true, Some(hash)) => Some(hash),
         _ => None,
@@ -548,6 +572,26 @@ async fn login_password(
             "invalid username or password",
             request_id,
         ));
+    }
+    // A password reset or disable that landed while the KDF ran must not
+    // let this in-flight verification mint a post-reset session.
+    match password_still_matches(&state.db, &username, expected_hash.as_deref()).await {
+        Ok(true) => {}
+        Ok(false) => {
+            audit(
+                state,
+                "unknown",
+                "auth.login_invalid",
+                "password",
+                request_id,
+            );
+            return Err(detail_response(
+                StatusCode::UNAUTHORIZED,
+                "invalid username or password",
+                request_id,
+            ));
+        }
+        Err(()) => return Err(db_unavailable(request_id)),
     }
     let subject = format!("u:{username}");
     if let Some((secret, last)) = enrolled {
@@ -751,6 +795,11 @@ pub async fn login(
         Ok(admission) => admission,
         Err(throttled) => return throttled,
     };
+    // Sessions are dated from the start of this login, not its end: a logout
+    // or credential reset committed while the password KDF or TOTP check ran
+    // revokes the in-flight login too, instead of minting a cookie that is
+    // newer than the revocation.
+    let issued_at_ms = chrono::Utc::now().timestamp_millis();
     let subject = if login.master_key.is_some() {
         match login_master(&state, &login, &request_id).await {
             Ok(subject) => subject,
@@ -796,7 +845,7 @@ pub async fn login(
         drop(admission);
     }
 
-    let token = session::issue_session(&state.master_key, &subject, None);
+    let token = session::issue_session_ms(&state.master_key, &subject, Some(issued_at_ms));
     let secure = state.current_config().session_cookie_secure;
     audit(&state, &subject, "auth.login", &path, &request_id);
     let body = match status_body(&state, &subject).await {
@@ -1267,6 +1316,67 @@ pub(crate) fn check_new_password(password: &str, request_id: &str) -> Result<(),
     Ok(())
 }
 
+/// Write a user's own new password only if the stored credential is still
+/// the one the request verified: the `WHERE` compares the hash (or its
+/// absence) and the fresh-row insert uses `ON CONFLICT DO NOTHING`, so a
+/// concurrent admin reset cannot be overwritten even between the read and
+/// the write on Postgres. Returns `false` when the row moved underneath.
+async fn store_own_password_if_unchanged(
+    tx: &mut dbx::Tx,
+    user_id: &str,
+    hashed: &str,
+    has_row: bool,
+    expected_hash: Option<&str>,
+) -> Result<bool, ()> {
+    let now = tx.ts_value(chrono::Utc::now());
+    let ts = tx.ts_placeholder();
+    let result = if has_row {
+        match expected_hash {
+            Some(expected) => {
+                tx.execute(
+                    &format!(
+                        "UPDATE admin_credentials SET password_hash = ?, updated_at = {ts} \
+                         WHERE user_id = ? AND password_hash = ?"
+                    ),
+                    &[Val::str(hashed), now, Val::str(user_id), Val::str(expected)],
+                )
+                .await
+            }
+            None => {
+                tx.execute(
+                    &format!(
+                        "UPDATE admin_credentials SET password_hash = ?, updated_at = {ts} \
+                         WHERE user_id = ? AND password_hash IS NULL"
+                    ),
+                    &[Val::str(hashed), now, Val::str(user_id)],
+                )
+                .await
+            }
+        }
+    } else {
+        tx.execute(
+            &format!(
+                "INSERT INTO admin_credentials (user_id, password_hash, totp_secret, \
+                 totp_confirmed, totp_last_counter, updated_at) \
+                 VALUES (?, ?, NULL, ?, ?, {ts}) ON CONFLICT (user_id) DO NOTHING"
+            ),
+            &[
+                Val::str(user_id),
+                Val::str(hashed),
+                Val::Bool(false),
+                Val::OptI32(Some(0)),
+                now,
+            ],
+        )
+        .await
+    };
+    match result {
+        Ok(1) => Ok(true),
+        Ok(_) => Ok(false),
+        Err(_) => Err(()),
+    }
+}
+
 /// Insert or replace the user's password hash (the `_local_human` + length
 /// checks already passed). The caller rolls back and answers on `Err`.
 pub(crate) async fn store_password(
@@ -1459,14 +1569,15 @@ pub async fn set_own_password(
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
     };
-    let stored_hash = match tx
+    let (has_row, stored_hash) = match tx
         .fetch_optional(
             "SELECT password_hash FROM admin_credentials WHERE user_id = ?",
             &[Val::str(&user_id)],
         )
         .await
     {
-        Ok(row) => row.and_then(|row| row.opt_string("password_hash")),
+        Ok(Some(row)) => (true, row.opt_string("password_hash")),
+        Ok(None) => (false, None),
         Err(_) => {
             tx.rollback().await;
             return db_unavailable(&request_id);
@@ -1477,13 +1588,14 @@ pub async fn set_own_password(
     // Changing an existing password requires the current one — a hijacked
     // session must not rotate the credential silently. A row without a hash
     // (TOTP-only) sets the first password freely, like the gateway.
-    if let Some(hash) = stored_hash {
+    if let Some(hash) = stored_hash.as_deref() {
         let ip = crate::proxy::client_host(&state, peer, &parts.headers);
         let mut admission = match throttle_admit(&state, &ip, Some(&user_id), &path, &request_id) {
             Ok(admission) => admission,
             Err(throttled) => return throttled,
         };
         let current = payload.current_password.clone().unwrap_or_default();
+        let hash = hash.to_owned();
         let ok = match tokio::task::spawn_blocking(move || verify_password(&current, &hash)).await {
             Ok(ok) => ok,
             Err(_) => {
@@ -1524,27 +1636,30 @@ pub async fn set_own_password(
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
     };
-    // Re-read inside the write transaction: the hash may have changed while
-    // the KDF ran outside of it.
-    let has_row = match tx
-        .fetch_optional(
-            "SELECT password_hash FROM admin_credentials WHERE user_id = ?",
-            &[Val::str(&user_id)],
-        )
-        .await
+    // Conditional on the credential read before the KDF: an admin reset
+    // that committed while the KDF ran must not be overwritten.
+    match store_own_password_if_unchanged(
+        &mut tx,
+        &user_id,
+        &hashed,
+        has_row,
+        stored_hash.as_deref(),
+    )
+    .await
     {
-        Ok(row) => row.is_some(),
-        Err(_) => {
+        Ok(true) => {}
+        Ok(false) => {
+            tx.rollback().await;
+            return detail_response(
+                StatusCode::CONFLICT,
+                "password changed while this request was in flight; retry",
+                &request_id,
+            );
+        }
+        Err(()) => {
             tx.rollback().await;
             return db_unavailable(&request_id);
         }
-    };
-    if store_password(&mut tx, &user_id, &hashed, has_row)
-        .await
-        .is_err()
-    {
-        tx.rollback().await;
-        return db_unavailable(&request_id);
     }
     if stamp_session_revoked_in_tx(&mut tx, Some(&user_id))
         .await
@@ -2223,6 +2338,7 @@ pub async fn totp_disable(
         tx.rollback().await;
         // A missing hash fails like a wrong password — a TOTP-only row has
         // no first factor to re-check, like the gateway.
+        let expected_hash = stored_hash.clone();
         let password = payload.password.clone().unwrap_or_default();
         let password_ok = match stored_hash {
             Some(hash) => {
@@ -2243,9 +2359,16 @@ pub async fn totp_disable(
             admission.fail();
             return detail_response(StatusCode::FORBIDDEN, "password is wrong", &request_id);
         }
+        match password_still_matches(&state.db, &target, expected_hash.as_deref()).await {
+            Ok(true) => {}
+            Ok(false) => {
+                admission.fail();
+                return detail_response(StatusCode::FORBIDDEN, "password is wrong", &request_id);
+            }
+            Err(()) => return db_unavailable(&request_id),
+        }
         admission.succeed(&target);
-        // Re-read inside the write transaction: the row may have changed
-        // while the KDF ran outside of it.
+        let expected_hash = expected_hash.unwrap_or_default();
         let mut tx = match dbx::begin(&state.db).await {
             Ok(tx) => tx,
             Err(_) => return db_unavailable(&request_id),
@@ -2273,19 +2396,33 @@ pub async fn totp_disable(
             .execute(
                 &format!(
                     "UPDATE admin_credentials SET totp_secret = NULL, totp_confirmed = ?, \
-                     totp_last_counter = ?, updated_at = {ts} WHERE user_id = ?"
+                     totp_last_counter = ?, updated_at = {ts} \
+                     WHERE user_id = ? AND password_hash = ? AND totp_confirmed = ?"
                 ),
                 &[
                     Val::Bool(false),
                     Val::OptI32(Some(0)),
                     now,
                     Val::str(&target),
+                    Val::str(&expected_hash),
+                    Val::Bool(true),
                 ],
             )
             .await;
-        if wrote.is_err() {
-            tx.rollback().await;
-            return db_unavailable(&request_id);
+        match wrote {
+            Ok(0) => {
+                tx.rollback().await;
+                return detail_response(
+                    StatusCode::CONFLICT,
+                    "credentials changed while this request was in flight; retry",
+                    &request_id,
+                );
+            }
+            Ok(_) => {}
+            Err(_) => {
+                tx.rollback().await;
+                return db_unavailable(&request_id);
+            }
         }
         if stamp_session_revoked_in_tx(&mut tx, Some(&target))
             .await
@@ -2514,6 +2651,7 @@ async fn passkey_reauth(
     let stored_hash = cred_row
         .as_ref()
         .and_then(|row| row.opt_string("password_hash"));
+    let expected_hash = stored_hash.clone();
     let password = reauth.password.clone().unwrap_or_default();
     let password_ok = match stored_hash {
         Some(hash) => {
@@ -2544,6 +2682,25 @@ async fn passkey_reauth(
             "password is wrong",
             request_id,
         ));
+    }
+    match password_still_matches(&state.db, user_id, expected_hash.as_deref()).await {
+        Ok(true) => {}
+        Ok(false) => {
+            audit(
+                state,
+                &subject,
+                "auth.reauth_invalid",
+                "password",
+                request_id,
+            );
+            admission.fail();
+            return Err(detail_response(
+                StatusCode::FORBIDDEN,
+                "password is wrong",
+                request_id,
+            ));
+        }
+        Err(()) => return Err(db_unavailable(request_id)),
     }
     let enrolled: Option<(String, i64)> = match cred_row.as_deref() {
         Some(row) if row.bool_("totp_confirmed") => row
@@ -3702,5 +3859,165 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(&body[..], b"Internal Server Error");
+    }
+
+    async fn credential_test_db() -> einfachllm_core::auth::Db {
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        let db = einfachllm_core::auth::Db::Sqlite(pool);
+        einfachllm_core::schema::migrate(&db).await.unwrap();
+        let mut tx = dbx::begin(&db).await.unwrap();
+        tx.execute(
+            "INSERT INTO organizations (id, name, allow_non_eu, spend) \
+             VALUES ('org', 'Org', 1, 0)",
+            &[],
+        )
+        .await
+        .unwrap();
+        for user in ["u1", "u2", "u3"] {
+            tx.execute(
+                "INSERT INTO users (id, org_id, type, role, disabled) \
+                 VALUES (?, 'org', 'human', 'member', ?)",
+                &[Val::str(user), Val::Bool(false)],
+            )
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+        db
+    }
+
+    #[tokio::test]
+    async fn self_service_password_write_rejects_a_changed_credential() {
+        let db = credential_test_db().await;
+        let mut tx = dbx::begin(&db).await.unwrap();
+        tx.execute(
+            "INSERT INTO admin_credentials (user_id, password_hash, totp_secret, \
+             totp_confirmed, totp_last_counter, updated_at) \
+             VALUES ('u1', 'old-hash', NULL, ?, 0, '2026-01-01T00:00:00Z')",
+            &[Val::Bool(false)],
+        )
+        .await
+        .unwrap();
+        // An admin reset lands before the self-service write: the stale
+        // expected hash must touch zero rows and keep the reset hash.
+        tx.execute(
+            "UPDATE admin_credentials SET password_hash = 'admin-reset' WHERE user_id = 'u1'",
+            &[],
+        )
+        .await
+        .unwrap();
+        assert!(!store_own_password_if_unchanged(
+            &mut tx,
+            "u1",
+            "attacker-new",
+            true,
+            Some("old-hash")
+        )
+        .await
+        .unwrap());
+        let row = tx
+            .fetch_optional(
+                "SELECT password_hash FROM admin_credentials WHERE user_id = 'u1'",
+                &[],
+            )
+            .await
+            .unwrap()
+            .expect("credential row");
+        assert_eq!(
+            row.opt_string("password_hash").as_deref(),
+            Some("admin-reset")
+        );
+        // Only the current hash matches, once.
+        assert!(store_own_password_if_unchanged(
+            &mut tx,
+            "u1",
+            "self-new",
+            true,
+            Some("admin-reset")
+        )
+        .await
+        .unwrap());
+        assert!(!store_own_password_if_unchanged(
+            &mut tx,
+            "u1",
+            "replay",
+            true,
+            Some("admin-reset")
+        )
+        .await
+        .unwrap());
+        // A TOTP-only row matches only a missing hash, and an absent row
+        // inserts once (a concurrent insert is not overwritten).
+        tx.execute(
+            "INSERT INTO admin_credentials (user_id, password_hash, totp_secret, \
+             totp_confirmed, totp_last_counter, updated_at) \
+             VALUES ('u2', NULL, NULL, ?, 0, '2026-01-01T00:00:00Z')",
+            &[Val::Bool(false)],
+        )
+        .await
+        .unwrap();
+        assert!(
+            store_own_password_if_unchanged(&mut tx, "u2", "totp-first", true, None)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !store_own_password_if_unchanged(&mut tx, "u2", "totp-second", true, None)
+                .await
+                .unwrap()
+        );
+        assert!(
+            store_own_password_if_unchanged(&mut tx, "u3", "fresh-first", false, None)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !store_own_password_if_unchanged(&mut tx, "u3", "fresh-second", false, None)
+                .await
+                .unwrap()
+        );
+        tx.commit().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn in_flight_password_verification_detects_reset_or_disable() {
+        let db = credential_test_db().await;
+        let mut tx = dbx::begin(&db).await.unwrap();
+        tx.execute(
+            "INSERT INTO admin_credentials (user_id, password_hash, totp_secret, \
+             totp_confirmed, totp_last_counter, updated_at) \
+             VALUES ('u1', 'old-hash', NULL, ?, 0, '2026-01-01T00:00:00Z')",
+            &[Val::Bool(false)],
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        assert!(password_still_matches(&db, "u1", Some("old-hash"))
+            .await
+            .unwrap());
+
+        let mut tx = dbx::begin(&db).await.unwrap();
+        tx.execute(
+            "UPDATE admin_credentials SET password_hash = 'new-hash' WHERE user_id = 'u1'",
+            &[],
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        assert!(!password_still_matches(&db, "u1", Some("old-hash"))
+            .await
+            .unwrap());
+        assert!(password_still_matches(&db, "u1", Some("new-hash"))
+            .await
+            .unwrap());
+
+        let mut tx = dbx::begin(&db).await.unwrap();
+        tx.execute("UPDATE users SET disabled = 1 WHERE id = 'u1'", &[])
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert!(!password_still_matches(&db, "u1", Some("new-hash"))
+            .await
+            .unwrap());
     }
 }
