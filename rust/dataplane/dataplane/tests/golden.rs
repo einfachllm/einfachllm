@@ -5427,6 +5427,7 @@ async fn observe_unified_tool_skill_policy(
     base: &str,
     upstream: &str,
     config_dir: &str,
+    pool: &GoldenPool,
 ) {
     let master = || Auth::Bearer(MASTER_KEY.to_owned());
     let step = |name: &'static str, c: Case| async move {
@@ -5435,6 +5436,14 @@ async fn observe_unified_tool_skill_policy(
     };
 
     // 1. Register, list, and approve a fingerprinted skill with capability attenuation.
+    pool.exec(
+        "INSERT INTO skills (id, kind, version, status, content_hash, approved_hash, \
+         allowed_servers, allowed_tools, allowed_llm_tools, note, created_at, updated_at) \
+         VALUES (?, 'agent_skill', '1.0', 'pending', 'sha256:legacy', NULL, NULL, NULL, NULL, \
+         'grandfathered', '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+        &["skill-\u{e9}"],
+    )
+    .await;
     for (name, method, path, body) in [
         (
             "skills-upsert-pending",
@@ -5453,11 +5462,22 @@ async fn observe_unified_tool_skill_policy(
         (
             "skills-non-ascii-id-rejected",
             "PUT",
-            "/admin/api/skills/skill-%C3%A9",
+            "/admin/api/skills/skill-%C3%A8",
             Some(json!({
                 "kind": "agent_skill",
                 "version": "1.0",
                 "content_hash": "sha256:non-ascii"
+            })),
+        ),
+        (
+            "skills-legacy-non-ascii-update",
+            "PUT",
+            "/admin/api/skills/skill-%C3%A9",
+            Some(json!({
+                "kind": "agent_skill",
+                "version": "1.1",
+                "content_hash": "sha256:legacy-v2",
+                "note": "legacy row still editable"
             })),
         ),
         ("skills-list", "GET", "/admin/api/skills", None),
@@ -5488,6 +5508,12 @@ async fn observe_unified_tool_skill_policy(
         }
         if n == "skills-non-ascii-id-rejected" {
             assert_eq!(got["status"], json!(422), "non-ASCII skill id: {got}");
+        }
+        if n == "skills-legacy-non-ascii-update" {
+            assert!(
+                got["status"].as_u64().unwrap_or(500) < 300,
+                "legacy non-ASCII row must stay editable: {got}"
+            );
         }
         observed.insert(n.to_owned(), got);
     }
@@ -6177,6 +6203,12 @@ async fn observe_unified_tool_skill_policy(
             "skills-none-delete",
             "DELETE",
             "/admin/api/skills/golden-none-skill",
+            None,
+        ),
+        (
+            "skills-legacy-delete",
+            "DELETE",
+            "/admin/api/skills/skill-%C3%A9",
             None,
         ),
     ] {
@@ -16606,6 +16638,7 @@ async fn golden(postgres: bool) {
         &server.base,
         &upstream,
         &config_dir_text,
+        &pool,
     )
     .await;
     observe_a2a_guardrails(

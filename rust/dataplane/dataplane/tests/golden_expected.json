@@ -527,7 +527,7 @@
       "total": 2,
       "items": [
         {
-          "id": 612,
+          "id": 614,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -538,7 +538,7 @@
           "request_id": "golden-a2a-guard-tasks-get-egress-denied"
         },
         {
-          "id": 611,
+          "id": 613,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -564,7 +564,7 @@
       "total": 1,
       "items": [
         {
-          "id": 599,
+          "id": 601,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -61099,6 +61099,47 @@
     },
     "upstream_calls": 0
   },
+  "skills-legacy-delete": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-skills-legacy-delete",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "deleted": true,
+      "id": "skill-é"
+    },
+    "upstream_calls": 0
+  },
+  "skills-legacy-non-ascii-update": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-skills-legacy-non-ascii-update",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "skill-é",
+      "kind": "agent_skill",
+      "version": "1.1",
+      "status": "pending",
+      "content_hash": "sha256:legacy-v2",
+      "approved_hash": null,
+      "changed": false,
+      "allowed_servers": null,
+      "allowed_tools": null,
+      "allowed_llm_tools": null,
+      "decided_by": null,
+      "decided_at": "<volatile>",
+      "note": "legacy row still editable",
+      "created_at": "<instant>",
+      "updated_at": "<instant>"
+    },
+    "upstream_calls": 0
+  },
   "skills-list": {
     "status": 200,
     "headers": {
@@ -61129,6 +61170,23 @@
           "decided_by": null,
           "decided_at": "<volatile>",
           "note": "initial registration",
+          "created_at": "<instant>",
+          "updated_at": "<instant>"
+        },
+        {
+          "id": "skill-é",
+          "kind": "agent_skill",
+          "version": "1.1",
+          "status": "pending",
+          "content_hash": "sha256:legacy-v2",
+          "approved_hash": null,
+          "changed": false,
+          "allowed_servers": null,
+          "allowed_tools": null,
+          "allowed_llm_tools": null,
+          "decided_by": null,
+          "decided_at": "<volatile>",
+          "note": "legacy row still editable",
           "created_at": "<instant>",
           "updated_at": "<instant>"
         }
