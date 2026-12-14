@@ -286,11 +286,30 @@ fn success_account(subject: &str) -> Option<String> {
 
 /// The master-key branch: the shared key (→ the superadmin subject), gated by
 /// the optional TOTP second factor.
+/// Dialect-aware rendering of `session_revoked_at` into text, matching the
+/// existing readers in `core::adminauth`: Postgres `timestamptz` does not
+/// decode into `String`, so it is rendered with a UTC offset; SQLite stores
+/// the naive text already.
+fn session_revoked_expr(db: &einfachllm_core::auth::Db) -> &'static str {
+    match db {
+        einfachllm_core::auth::Db::Sqlite(_) => "session_revoked_at",
+        einfachllm_core::auth::Db::Postgres(_) => {
+            "to_char(session_revoked_at AT TIME ZONE 'UTC', \
+             'YYYY-MM-DD\"T\"HH24:MI:SS.US+00:00')"
+        }
+    }
+}
+
+fn parse_revoked(raw: Option<String>) -> Option<i64> {
+    raw.as_deref()
+        .and_then(einfachllm_core::adminauth::parse_revoked_epoch)
+}
+
 async fn login_master(
     state: &Arc<AppState>,
     login: &LoginRequest,
     request_id: &str,
-) -> Result<(String, Option<String>), Response> {
+) -> Result<(String, Option<i64>), Response> {
     let config = state.current_config();
     if !config.master_key_login {
         // Retired as a daily login — per-user credentials/SSO only.
@@ -327,24 +346,23 @@ async fn login_master(
     let mut tx = dbx::begin(&state.db)
         .await
         .map_err(|_| db_unavailable(request_id))?;
-    let row = match tx
-        .fetch_optional(
-            "SELECT totp_secret, totp_confirmed, \
-             CAST(totp_last_counter AS BIGINT) AS totp_last_counter, \
-             session_revoked_at FROM master_credential WHERE id = 1",
-            &[],
-        )
-        .await
-    {
+    let master_sql = format!(
+        "SELECT totp_secret, totp_confirmed, \
+         CAST(totp_last_counter AS BIGINT) AS totp_last_counter, \
+         {} AS session_revoked_at FROM master_credential WHERE id = 1",
+        session_revoked_expr(&state.db)
+    );
+    let row = match tx.fetch_optional(&master_sql, &[]).await {
         Ok(row) => row,
         Err(_) => {
             tx.rollback().await;
             return Err(db_unavailable(request_id));
         }
     };
-    let initial_revoked = row
-        .as_deref()
-        .and_then(|row| row.opt_string("session_revoked_at"));
+    let initial_revoked = parse_revoked(
+        row.as_deref()
+            .and_then(|row| row.opt_string("session_revoked_at")),
+    );
     let enrolled: Option<(String, i64)> = match row.as_deref() {
         Some(row) if row.bool_("totp_confirmed") => row
             .opt_string("totp_secret")
@@ -513,11 +531,12 @@ async fn password_still_matches(
 async fn session_revocation_stamp(
     db: &einfachllm_core::auth::Db,
     subject: &str,
-) -> Result<Option<String>, ()> {
+) -> Result<Option<i64>, ()> {
+    let expr = session_revoked_expr(db);
     let rows = if subject == MASTER_SUBJECT {
         dbx::all_rows_with(
             db,
-            "SELECT session_revoked_at FROM master_credential WHERE id = 1",
+            &format!("SELECT {expr} AS session_revoked_at FROM master_credential WHERE id = 1"),
             &[],
         )
         .await
@@ -525,7 +544,7 @@ async fn session_revocation_stamp(
     } else if let Some(user_id) = subject.strip_prefix("u:") {
         dbx::all_rows_with(
             db,
-            "SELECT session_revoked_at FROM users WHERE id = ?",
+            &format!("SELECT {expr} AS session_revoked_at FROM users WHERE id = ?"),
             &[Val::str(user_id)],
         )
         .await
@@ -533,16 +552,17 @@ async fn session_revocation_stamp(
     } else {
         Vec::new()
     };
-    Ok(rows
-        .first()
-        .and_then(|row| row.opt_string("session_revoked_at")))
+    Ok(parse_revoked(
+        rows.first()
+            .and_then(|row| row.opt_string("session_revoked_at")),
+    ))
 }
 
 async fn login_password(
     state: &Arc<AppState>,
     login: &LoginRequest,
     request_id: &str,
-) -> Result<(String, Option<String>), Response> {
+) -> Result<(String, Option<i64>), Response> {
     if let Some(resp) = password_login_disabled(state, "password", request_id) {
         return Err(resp);
     }
@@ -560,13 +580,11 @@ async fn login_password(
             return Err(db_unavailable(request_id));
         }
     };
-    let user = match tx
-        .fetch_optional(
-            "SELECT id, disabled, session_revoked_at FROM users WHERE id = ?",
-            &[Val::str(&username)],
-        )
-        .await
-    {
+    let user_sql = format!(
+        "SELECT id, disabled, {} AS session_revoked_at FROM users WHERE id = ?",
+        session_revoked_expr(&state.db)
+    );
+    let user = match tx.fetch_optional(&user_sql, &[Val::str(&username)]).await {
         Ok(row) => row,
         Err(_) => {
             tx.rollback().await;
@@ -589,9 +607,10 @@ async fn login_password(
         }
     };
     let enabled = user.as_ref().is_some_and(|user| !user.bool_("disabled"));
-    let initial_revoked = user
-        .as_ref()
-        .and_then(|user| user.opt_string("session_revoked_at"));
+    let initial_revoked = parse_revoked(
+        user.as_ref()
+            .and_then(|user| user.opt_string("session_revoked_at")),
+    );
     let stored_hash: Option<String> = credential
         .as_ref()
         .and_then(|row| row.opt_string("password_hash"));
@@ -923,7 +942,9 @@ pub async fn login(
         Ok(stamp) => stamp,
         Err(()) => return db_unavailable(&request_id),
     };
-    if current_revoked != initial_revoked {
+    if current_revoked != initial_revoked
+        || current_revoked.is_some_and(|revoked| revoked >= issued_at_ms)
+    {
         if cleared.is_some() {
             admission.fail();
         } else {

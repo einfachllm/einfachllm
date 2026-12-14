@@ -563,6 +563,15 @@ impl GoldenPool {
         }
     }
 
+    /// Placeholder for a `TIMESTAMP` column: Postgres `timestamptz` refuses a
+    /// bare text parameter too, while SQLite stores the same text.
+    fn timestamp_placeholder(&self) -> &'static str {
+        match self {
+            GoldenPool::Sqlite(_) => "?",
+            GoldenPool::Postgres(_) => "?::timestamptz",
+        }
+    }
+
     async fn exec(&self, sql: &str, binds: &[&str]) {
         match self {
             GoldenPool::Sqlite(pool) => {
@@ -8575,7 +8584,7 @@ async fn observe_race(
     case: &Case,
     point: &'static str,
     user_id: &str,
-    mutation_sql: &'static str,
+    mutation_sql: &str,
     mutation_value: &'static str,
 ) -> Value {
     let ready = race_dir.join(format!("{point}.ready"));
@@ -8607,11 +8616,6 @@ async fn observe_credential_races(
     pool: &GoldenPool,
     race_dir: &Path,
 ) {
-    // Built at runtime rather than embedded as a credential literal.
-    let race_text = format!("race-{}-password", std::process::id());
-    let race_new_text = format!("race-{}-new-password", std::process::id());
-    let password_hash =
-        einfachllm_core::passwords::hash_password(&race_text).expect("password hash");
     for user in [
         "race-login",
         "race-logout",
@@ -8620,23 +8624,30 @@ async fn observe_credential_races(
         "race-totp",
     ] {
         let email = format!("{user}@golden.example");
+        // The medium-risk case leaves the published body cap at 64 bytes, so
+        // create the rows directly and keep every observed request below it.
         pool.exec(
             "INSERT INTO users (id, org_id, type, role, email, disabled) \
              VALUES (?, 'golden', 'human', 'member', ?, false)",
             &[user, &email],
         )
         .await;
-        let confirmed = if user == "race-totp" { "true" } else { "false" };
-        pool.exec(
-            &format!(
-                "INSERT INTO admin_credentials (user_id, password_hash, totp_secret, \
-                 totp_confirmed, totp_last_counter, updated_at) \
-                 VALUES (?, ?, 'JBSWY3DPEHPK3PXP', {confirmed}, 0, '2026-01-01 00:00:00')"
-            ),
-            &[user, &password_hash],
-        )
-        .await;
+        let resp = client
+            .post(format!("{base}/admin/users/{user}/password"))
+            .bearer_auth(MASTER_KEY)
+            .json(&json!({"new_password": "race-pass-12"}))
+            .send()
+            .await
+            .expect("set race password");
+        assert_eq!(resp.status(), 200, "set race password {user}");
     }
+    pool.exec(
+        "UPDATE admin_credentials SET totp_secret = 'JBSWY3DPEHPK3PXP', \
+         totp_confirmed = true WHERE user_id = ?",
+        &["race-totp"],
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(2)).await;
     let cookie = |user: &str| {
         Auth::Cookie(einfachllm_core::session::issue_session(
             MASTER_KEY,
@@ -8647,12 +8658,16 @@ async fn observe_credential_races(
 
     const CREDENTIAL_MUTATION: &str =
         "UPDATE admin_credentials SET password_hash = ? WHERE user_id = ?";
+    let logout_mutation = format!(
+        "UPDATE users SET session_revoked_at = {} WHERE id = ?",
+        pool.timestamp_placeholder()
+    );
     let login = case(
         "race-login",
         "POST",
         "/admin/login",
         Auth::None,
-        Some(json!({"username": "race-login", "password": race_text})),
+        Some(json!({"username": "race-login", "password": "race-pass-12"})),
     );
     let got = observe_race(
         client,
@@ -8676,7 +8691,7 @@ async fn observe_credential_races(
         "POST",
         "/admin/login",
         Auth::None,
-        Some(json!({"username": "race-logout", "password": race_text})),
+        Some(json!({"username": "race-logout", "password": "race-pass-12"})),
     );
     let got = observe_race(
         client,
@@ -8688,7 +8703,7 @@ async fn observe_credential_races(
         &logout,
         "logout",
         "race-logout",
-        "UPDATE users SET session_revoked_at = ? WHERE id = ?",
+        &logout_mutation,
         "2030-01-01 00:00:00",
     )
     .await;
@@ -8704,7 +8719,7 @@ async fn observe_credential_races(
         "POST",
         "/admin/security/totp/setup",
         cookie("race-reauth"),
-        Some(json!({"password": race_text})),
+        Some(json!({"password": "race-pass-12"})),
     );
     let got = observe_race(
         client,
@@ -8733,8 +8748,8 @@ async fn observe_credential_races(
         "/admin/security/password",
         cookie("race-password"),
         Some(json!({
-            "current_password": race_text,
-            "new_password": race_new_text,
+            "current_password": "race-pass-12",
+            "new_password": "race-pass-13",
         })),
     );
     let got = observe_race(
@@ -8763,7 +8778,7 @@ async fn observe_credential_races(
         "DELETE",
         "/admin/security/totp",
         cookie("race-totp"),
-        Some(json!({"password": race_text})),
+        Some(json!({"password": "race-pass-12"})),
     );
     let got = observe_race(
         client,
