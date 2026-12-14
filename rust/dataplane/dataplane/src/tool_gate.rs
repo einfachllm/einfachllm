@@ -111,30 +111,6 @@ pub(crate) fn skill_denial(config: &DpConfig, p: &Principal, skill: &str) -> Opt
         })
 }
 
-/// Whether any layer in the principal ladder declares `skills` restrictions.
-pub(crate) fn has_skill_controls(config: &DpConfig, p: &Principal) -> bool {
-    let (org, team, personal) = resolve_layers(config, p);
-    if tool_access::has_skill_controls(org, team, personal) {
-        return true;
-    }
-    if let Some(d) = p.delegation.as_ref() {
-        let d_team =
-            tool_access::ceiling(d.team_tool_policy.as_deref(), &config.tool_access_policies);
-        let (_, d_personal) = tool_access::personal(
-            None,
-            d.user_tool_policy.as_deref(),
-            config.default_tool_access_policy.as_deref(),
-            &config.tool_access_policies,
-        );
-        if tool_access::has_skill_controls(org, d_team, d_personal) {
-            return true;
-        }
-    }
-    p.chain_ancestors
-        .iter()
-        .any(|ancestor| has_skill_controls(config, ancestor))
-}
-
 /// Whether any layer in the principal ladder declares `/v1` `llm_tools` or
 /// `llm_tool`-scoped `arg_rules`.
 pub(crate) fn has_llm_tool_controls(config: &DpConfig, p: &Principal) -> bool {
@@ -266,6 +242,105 @@ fn forced_tool_choice_name(payload: &Value) -> Option<&str> {
     tc.get("name").and_then(Value::as_str)
 }
 
+/// A skill-header refusal before dispatch, in the shape both HTTP error
+/// responses and MCP JSON-RPC errors can render.
+pub(crate) struct SkillRefusal {
+    pub status: StatusCode,
+    pub kind: &'static str,
+    pub message: String,
+}
+
+#[derive(Debug, PartialEq)]
+enum DeclaredSkill<'a> {
+    Absent,
+    Invalid,
+    Present(&'a str),
+}
+
+/// Parse the optional `EinfachLLM-Skill` header without treating an
+/// unreadable or empty declared value as if no skill were supplied.
+fn declared_skill(headers: &HeaderMap) -> DeclaredSkill<'_> {
+    let Some(raw) = headers.get(SKILL_HEADER) else {
+        return DeclaredSkill::Absent;
+    };
+    let Ok(text) = raw.to_str() else {
+        return DeclaredSkill::Invalid;
+    };
+    let skill_id = text.trim();
+    if skill_id.is_empty() {
+        DeclaredSkill::Invalid
+    } else {
+        DeclaredSkill::Present(skill_id)
+    }
+}
+
+/// Resolve and authorize the optional `EinfachLLM-Skill` request header.
+/// Shared by `/v1` and `/mcp` so a skill's approval, hash, and attenuation
+/// cannot differ between the two surfaces. A declared skill must always be
+/// a readable, approved registry row: invalid headers, inactive rows, and
+/// unregistered ids all get the same caller-visible refusal and the same
+/// `skill.not_approved` audit action, so the header cannot be used to probe
+/// registry state.
+pub(crate) async fn load_active_skill(
+    state: &AppState,
+    config: &DpConfig,
+    principal: &Principal,
+    headers: &HeaderMap,
+    request_id: &str,
+) -> Result<Option<Arc<skills::SkillRow>>, SkillRefusal> {
+    let skill_id = match declared_skill(headers) {
+        DeclaredSkill::Absent => return Ok(None),
+        DeclaredSkill::Invalid => {
+            proxy::audit_denial(
+                state,
+                principal,
+                "skill.not_approved",
+                "<invalid>",
+                request_id,
+            );
+            return Err(SkillRefusal {
+                status: StatusCode::FORBIDDEN,
+                kind: "skill_not_approved",
+                message: "skill is not approved".to_owned(),
+            });
+        }
+        DeclaredSkill::Present(skill_id) => skill_id,
+    };
+    if let Some(_reason) = skill_denial(config, principal, skill_id) {
+        proxy::audit_denial(state, principal, "skill.denied", skill_id, request_id);
+        return Err(SkillRefusal {
+            status: StatusCode::FORBIDDEN,
+            kind: "skill_access_denied",
+            message: format!(
+                "skill {} is not permitted by policy",
+                einfachllm_core::textfmt::quote(skill_id)
+            ),
+        });
+    }
+    let refusal = || {
+        proxy::audit_denial(state, principal, "skill.not_approved", skill_id, request_id);
+        SkillRefusal {
+            status: StatusCode::FORBIDDEN,
+            kind: "skill_not_approved",
+            message: format!(
+                "skill {} is not approved",
+                einfachllm_core::textfmt::quote(skill_id)
+            ),
+        }
+    };
+    match skills::get(&state.db, skill_id).await {
+        Ok(Some(row)) if row.is_active_approved() => Ok(Some(Arc::new(row))),
+        // Keep missing and inactive rows on one public refusal and one audit
+        // action; the registry is administratively readable, not probeable.
+        Ok(Some(_)) | Ok(None) => Err(refusal()),
+        Err(_) => Err(SkillRefusal {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            kind: "service_unavailable",
+            message: "skill registry unavailable".to_owned(),
+        }),
+    }
+}
+
 /// Gate `/v1` request `tools[]` definitions (and optional `EinfachLLM-Skill`
 /// header attenuation) before forwarding to the upstream provider.
 pub(crate) async fn gate_v1_request_tools(
@@ -276,66 +351,18 @@ pub(crate) async fn gate_v1_request_tools(
     mut payload: Value,
     request_id: &str,
 ) -> Result<(Value, Option<Arc<skills::SkillRow>>), Response> {
-    let declared_skill = headers
-        .get(SKILL_HEADER)
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-
-    let active_skill = if let Some(skill_id) = declared_skill {
-        if let Some(_reason) = skill_denial(config, principal, skill_id) {
-            proxy::audit_denial(state, principal, "skill.denied", skill_id, request_id);
+    let active_skill = match load_active_skill(state, config, principal, headers, request_id).await
+    {
+        Ok(skill) => skill,
+        Err(refusal) => {
             return Err(error_response(
-                StatusCode::FORBIDDEN,
-                "skill_access_denied",
-                &format!(
-                    "skill {} is not permitted by policy",
-                    einfachllm_core::textfmt::quote(skill_id)
-                ),
+                refusal.status,
+                refusal.kind,
+                &refusal.message,
                 request_id,
             ));
         }
-        match skills::get(&state.db, skill_id).await {
-            Ok(Some(row)) if row.is_active_approved() => Some(row),
-            Ok(Some(_)) => {
-                proxy::audit_denial(state, principal, "skill.not_approved", skill_id, request_id);
-                return Err(error_response(
-                    StatusCode::FORBIDDEN,
-                    "skill_not_approved",
-                    &format!(
-                        "skill {} is not approved",
-                        einfachllm_core::textfmt::quote(skill_id)
-                    ),
-                    request_id,
-                ));
-            }
-            Ok(None) if has_skill_controls(config, principal) => {
-                proxy::audit_denial(state, principal, "skill.unregistered", skill_id, request_id);
-                return Err(error_response(
-                    StatusCode::FORBIDDEN,
-                    "skill_not_approved",
-                    &format!(
-                        "skill {} is not registered",
-                        einfachllm_core::textfmt::quote(skill_id)
-                    ),
-                    request_id,
-                ));
-            }
-            Ok(None) => None,
-            Err(_) => {
-                return Err(error_response(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "service_unavailable",
-                    "skill registry unavailable",
-                    request_id,
-                ));
-            }
-        }
-    } else {
-        None
     };
-
-    let active_skill = active_skill.map(Arc::new);
 
     if active_skill.is_none() && !has_llm_tool_controls(config, principal) {
         return Ok((payload, None));
@@ -673,10 +700,9 @@ pub async fn authorize_tool(
                 }
                 active_skill = Some(row);
             }
-            Ok(None) if has_skill_controls(&config, &principal) => {
+            Ok(None) => {
                 return deny_json("skill_not_approved", Some("skill_registry"));
             }
-            Ok(None) => {}
             Err(_) => {
                 return error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
@@ -787,6 +813,31 @@ pub async fn authorize_tool(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn declared_skill_distinguishes_missing_from_unreadable_and_empty() {
+        let old_header = "einfachllm-skill";
+        let mut headers = HeaderMap::new();
+        assert_eq!(declared_skill(&headers), DeclaredSkill::Absent);
+        headers.insert(
+            axum::http::HeaderName::from_static(old_header),
+            axum::http::HeaderValue::from_static("golden-skill"),
+        );
+        assert_eq!(
+            declared_skill(&headers),
+            DeclaredSkill::Present("golden-skill")
+        );
+        headers.insert(
+            axum::http::HeaderName::from_static(old_header),
+            axum::http::HeaderValue::from_static("  "),
+        );
+        assert_eq!(declared_skill(&headers), DeclaredSkill::Invalid);
+        headers.insert(
+            axum::http::HeaderName::from_static(old_header),
+            axum::http::HeaderValue::from_bytes(b"golden-\xe9skill").expect("obs-text header"),
+        );
+        assert_eq!(declared_skill(&headers), DeclaredSkill::Invalid);
+    }
 
     #[test]
     fn extract_response_tool_calls_reads_chat_messages_and_responses() {

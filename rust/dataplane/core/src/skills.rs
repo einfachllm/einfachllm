@@ -82,17 +82,21 @@ impl SkillRow {
             .is_none_or(|list| list.iter().any(|p| tool_access::matches_pattern(p, tool)))
     }
 
+    /// Capability attenuation for MCP servers: `None` imposes no server
+    /// narrowing; `Some(list)` requires at least one matching pattern.
+    pub fn permits_mcp_server(&self, server: &str) -> bool {
+        self.allowed_servers
+            .as_ref()
+            .is_none_or(|list| list.iter().any(|p| crate::fnmatch::fnmatch(p, server)))
+    }
+
     /// Capability attenuation for MCP servers & namespaced tools.
     pub fn permits_mcp_tool(&self, server: &str, namespaced_tool: &str) -> bool {
-        let server_ok = self
-            .allowed_servers
-            .as_ref()
-            .is_none_or(|list| list.iter().any(|p| crate::fnmatch::fnmatch(p, server)));
         let tool_ok = self.allowed_tools.as_ref().is_none_or(|list| {
             list.iter()
                 .any(|p| tool_access::matches_pattern(p, namespaced_tool))
         });
-        server_ok && tool_ok
+        self.permits_mcp_server(server) && tool_ok
     }
 }
 
@@ -386,8 +390,11 @@ mod tests {
         assert!(approved.is_active_approved());
         assert!(approved.permits_llm_tool("read_file"));
         assert!(!approved.permits_llm_tool("bash"));
+        assert!(approved.permits_mcp_server("github"));
+        assert!(!approved.permits_mcp_server("gitlab"));
         assert!(approved.permits_mcp_tool("github", "github__get_pr"));
         assert!(!approved.permits_mcp_tool("github", "github__delete_repo"));
+        assert!(!approved.permits_mcp_tool("gitlab", "gitlab__get_pr"));
 
         // Approving with a stale expected_hash returns HashConflict.
         assert_eq!(
