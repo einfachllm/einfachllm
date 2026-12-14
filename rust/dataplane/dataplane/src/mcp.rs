@@ -2203,6 +2203,13 @@ pub async fn endpoint(
         _ => json!({}),
     };
 
+    if method == "initialize" {
+        return initialize_result(rpc_id, &params, &config.gateway_version);
+    }
+    if method == "ping" {
+        return rpc_result(rpc_id, json!({}));
+    }
+
     let active_skill = match crate::tool_gate::load_active_skill(
         &state,
         &config,
@@ -2222,13 +2229,6 @@ pub async fn endpoint(
             return rpc_error(rpc_id, code, &refusal.message, None);
         }
     };
-
-    if method == "initialize" {
-        return initialize_result(rpc_id, &params, &config.gateway_version);
-    }
-    if method == "ping" {
-        return rpc_result(rpc_id, json!({}));
-    }
 
     let servers: Vec<McpServer> = reachable_servers(&config, &principal, active_skill.as_deref())
         .into_iter()

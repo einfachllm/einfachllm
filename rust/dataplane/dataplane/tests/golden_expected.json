@@ -527,7 +527,7 @@
       "total": 2,
       "items": [
         {
-          "id": 605,
+          "id": 612,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -538,7 +538,7 @@
           "request_id": "golden-a2a-guard-tasks-get-egress-denied"
         },
         {
-          "id": 604,
+          "id": 611,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -564,7 +564,7 @@
       "total": 1,
       "items": [
         {
-          "id": 592,
+          "id": 599,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -35395,6 +35395,40 @@
     },
     "upstream_calls": 0
   },
+  "mcp-skill-empty-header": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32004,
+        "message": "skill is not approved"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "mcp-skill-non-utf8-header": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32004,
+        "message": "skill is not approved"
+      }
+    },
+    "upstream_calls": 0
+  },
   "mcp-skill-policy-denied": {
     "status": 200,
     "headers": {
@@ -47619,6 +47653,22 @@
       "reason": "skill_hash_mismatch",
       "layer": "skill_registry",
       "audit_id": "golden-pdp-skill-deny-hash-mismatch"
+    },
+    "upstream_calls": 0
+  },
+  "pdp-skill-unregistered-no-controls": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-pdp-skill-unregistered-no-controls",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "decision": "deny",
+      "reason": "skill_not_approved",
+      "layer": "skill_registry",
+      "audit_id": "golden-pdp-skill-unregistered-no-controls"
     },
     "upstream_calls": 0
   },
@@ -76178,6 +76228,57 @@
     },
     "body": "data: {\"id\":\"chatcmpl-bench\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"bench-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-bench\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"bench-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"running tool\"},\"finish_reason\":null}]}\n\ndata: {\"error\":{\"message\":\"tool call 'send_email' blocked by argument policy\",\"type\":\"tool_arg_denied\",\"code\":\"tool_arg_denied\",\"request_id\":\"golden-v1-resp-arg-rule-stream-block\"}}\n\n",
     "upstream_calls": 1
+  },
+  "v1-skill-empty-header": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-v1-skill-empty-header",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "skill is not approved",
+        "type": "skill_not_approved",
+        "request_id": "golden-v1-skill-empty-header"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "v1-skill-non-utf8-header": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-v1-skill-non-utf8-header",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "skill is not approved",
+        "type": "skill_not_approved",
+        "request_id": "golden-v1-skill-non-utf8-header"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "v1-skill-unregistered-no-controls": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-v1-skill-unregistered-no-controls",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "skill 'golden-unregistered' is not approved",
+        "type": "skill_not_approved",
+        "request_id": "golden-v1-skill-unregistered-no-controls"
+      }
+    },
+    "upstream_calls": 0
   },
   "v1-unknown-path": {
     "status": 404,

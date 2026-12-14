@@ -318,6 +318,9 @@ struct Case {
     /// Request headers beyond auth and the request id (a protocol version
     /// the gateway must pass through).
     headers: Vec<(&'static str, &'static str)>,
+    /// Raw-byte headers for values HTTP allows as bytes but UTF-8 strings
+    /// cannot carry (e.g. an unreadable skill declaration).
+    raw_headers: Vec<(&'static str, Vec<u8>)>,
     /// Sleep this long before the case (a breaker cooldown to wait out).
     sleep_before: Option<Duration>,
     /// The `Retry-After` header, or the `retry_after` in the gateway's own
@@ -353,6 +356,7 @@ fn case(
         until_eof: false,
         linger: None,
         headers: Vec::new(),
+        raw_headers: Vec::new(),
         sleep_before: None,
         elapsing_retry_after: false,
     }
@@ -406,6 +410,11 @@ fn then_silent(mut case: Case) -> Case {
 
 fn with_header(name: &'static str, value: &'static str, mut case: Case) -> Case {
     case.headers.push((name, value));
+    case
+}
+
+fn with_raw_header(name: &'static str, value: &'static [u8], mut case: Case) -> Case {
+    case.raw_headers.push((name, value.to_vec()));
     case
 }
 
@@ -897,6 +906,10 @@ async fn observe(
     }
     for (name, value) in &case.headers {
         req = req.header(*name, *value);
+    }
+    for (name, value) in &case.raw_headers {
+        let value = reqwest::header::HeaderValue::from_bytes(value).expect("raw header value");
+        req = req.header(*name, value);
     }
     if let Some(body) = &case.body {
         req = req.json(body);
@@ -5593,6 +5606,21 @@ async fn observe_unified_tool_skill_policy(
     let key_id = minted["id"].as_str().expect("key id").to_owned();
     let key_secret = Auth::Bearer(minted["key"].as_str().expect("key secret").to_owned());
 
+    // A key with no tool_access policy and no default controls: an
+    // unregistered skill declaration must still be refused on both the /v1
+    // gate and the local PDP (the old missing-row allowance is gone).
+    let plain = mint(
+        client,
+        base,
+        json!({
+            "name": "unified-plain-key",
+            "team_id": "golden-team",
+            "user_id": "golden-user"
+        }),
+    )
+    .await;
+    let no_skill_secret = Auth::Bearer(plain["key"].as_str().expect("key secret").to_owned());
+
     let attach = client
         .put(format!("{base}/admin/api/keys/{key_id}/tool-policy"))
         .bearer_auth(MASTER_KEY)
@@ -5981,6 +6009,144 @@ async fn observe_unified_tool_skill_policy(
                     "skill with no reachable server must stay silent: {got}"
                 );
                 assert_eq!(got["upstream_calls"], json!(0), "{got}");
+            }
+            _ => unreachable!(),
+        }
+        observed.insert(n.to_owned(), got);
+    }
+
+    // 4d. declared_skill enforcement: empty and non-UTF-8 headers on both
+    // surfaces, and an unregistered declaration on /v1 and the PDP under a
+    // principal with no skill controls (the case the old allowance let pass).
+    let chat_bench = Some(json!({
+        "model": "bench-model",
+        "messages": [{"role": "user", "content": "hi"}]
+    }));
+    let mcp_list = Some(rpc(json!(1), "tools/list", json!({})));
+    for (name, c) in [
+        (
+            "v1-skill-empty-header",
+            with_header(
+                "EinfachLLM-Skill",
+                "",
+                case(
+                    "v1-skill-empty-header",
+                    "POST",
+                    "/v1/chat/completions",
+                    key_secret.clone(),
+                    chat_bench.clone(),
+                ),
+            ),
+        ),
+        (
+            "v1-skill-non-utf8-header",
+            with_raw_header(
+                "EinfachLLM-Skill",
+                b"golden-\xe9skill",
+                case(
+                    "v1-skill-non-utf8-header",
+                    "POST",
+                    "/v1/chat/completions",
+                    key_secret.clone(),
+                    chat_bench.clone(),
+                ),
+            ),
+        ),
+        (
+            "mcp-skill-empty-header",
+            with_header(
+                "EinfachLLM-Skill",
+                "",
+                case(
+                    "mcp-skill-empty-header",
+                    "POST",
+                    "/mcp",
+                    key_secret.clone(),
+                    mcp_list.clone(),
+                ),
+            ),
+        ),
+        (
+            "mcp-skill-non-utf8-header",
+            with_raw_header(
+                "EinfachLLM-Skill",
+                b"golden-\xe9skill",
+                case(
+                    "mcp-skill-non-utf8-header",
+                    "POST",
+                    "/mcp",
+                    key_secret.clone(),
+                    mcp_list.clone(),
+                ),
+            ),
+        ),
+        (
+            "v1-skill-unregistered-no-controls",
+            with_header(
+                "EinfachLLM-Skill",
+                "golden-unregistered",
+                case(
+                    "v1-skill-unregistered-no-controls",
+                    "POST",
+                    "/v1/chat/completions",
+                    no_skill_secret.clone(),
+                    chat_bench.clone(),
+                ),
+            ),
+        ),
+        (
+            "pdp-skill-unregistered-no-controls",
+            case(
+                "pdp-skill-unregistered-no-controls",
+                "POST",
+                "/v1/policy/authorize-tool",
+                no_skill_secret.clone(),
+                Some(json!({
+                    "kind": "local_tool",
+                    "name": "read_file",
+                    "skill": "golden-unregistered"
+                })),
+            ),
+        ),
+    ] {
+        let (n, got) = step(name, c).await;
+        match n {
+            "v1-skill-empty-header" | "v1-skill-non-utf8-header" => {
+                assert_eq!(got["status"], json!(403), "invalid skill header: {got}");
+                assert_eq!(
+                    got["body"]["error"]["message"], "skill is not approved",
+                    "invalid skill header message: {got}"
+                );
+                assert_eq!(got["upstream_calls"], json!(0), "{got}");
+            }
+            "mcp-skill-empty-header" | "mcp-skill-non-utf8-header" => {
+                assert_eq!(
+                    got["body"]["error"]["code"],
+                    json!(-32004),
+                    "invalid MCP skill header: {got}"
+                );
+                assert_eq!(
+                    got["body"]["error"]["message"], "skill is not approved",
+                    "invalid MCP skill header message: {got}"
+                );
+            }
+            "v1-skill-unregistered-no-controls" => {
+                assert_eq!(got["status"], json!(403), "unregistered skill: {got}");
+                assert_eq!(
+                    got["body"]["error"]["message"], "skill 'golden-unregistered' is not approved",
+                    "unregistered skill message: {got}"
+                );
+                assert_eq!(got["upstream_calls"], json!(0), "{got}");
+            }
+            "pdp-skill-unregistered-no-controls" => {
+                assert_eq!(
+                    got["body"]["decision"], "deny",
+                    "PDP must deny unregistered skill: {got}"
+                );
+                assert_eq!(
+                    got["body"]["reason"], "skill_not_approved",
+                    "PDP unregistered reason: {got}"
+                );
             }
             _ => unreachable!(),
         }
