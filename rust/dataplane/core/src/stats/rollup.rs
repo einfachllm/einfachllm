@@ -313,27 +313,29 @@ fn raw_summary_sql(db: &Db, filters: &[String]) -> String {
     )
 }
 
-/// `_rollup_summary_sums`.
+/// `_rollup_summary_sums`. The integer aggregates are cast to `BIGINT`
+/// because Postgres `sum(bigint)` is `NUMERIC`, which `RowLike` cannot
+/// decode; SQLite reads `BIGINT` as its own integer.
 fn rollup_summary_sql(filters: &[String]) -> String {
     format!(
         "SELECT \
-         coalesce(sum(CASE WHEN r.status = 'success' THEN r.requests ELSE 0 END), 0) AS requests, \
-         coalesce(sum(r.tokens_in + r.tokens_out), 0) AS tokens, \
-         coalesce(sum(r.tokens_in), 0) AS tokens_in, \
-         coalesce(sum(r.tokens_out), 0) AS tokens_out, \
-         coalesce(sum(r.cached_tokens), 0) AS cached_tokens, \
-         coalesce(sum(r.cache_write_tokens), 0) AS cache_write_tokens, \
-         coalesce(sum(r.reasoning_tokens), 0) AS reasoning_tokens, \
+         CAST(coalesce(sum(CASE WHEN r.status = 'success' THEN r.requests ELSE 0 END), 0) AS BIGINT) AS requests, \
+         CAST(coalesce(sum(r.tokens_in + r.tokens_out), 0) AS BIGINT) AS tokens, \
+         CAST(coalesce(sum(r.tokens_in), 0) AS BIGINT) AS tokens_in, \
+         CAST(coalesce(sum(r.tokens_out), 0) AS BIGINT) AS tokens_out, \
+         CAST(coalesce(sum(r.cached_tokens), 0) AS BIGINT) AS cached_tokens, \
+         CAST(coalesce(sum(r.cache_write_tokens), 0) AS BIGINT) AS cache_write_tokens, \
+         CAST(coalesce(sum(r.reasoning_tokens), 0) AS BIGINT) AS reasoning_tokens, \
          coalesce(sum(r.cost), 0.0) AS cost, \
-         coalesce(sum(r.tool_calls), 0) AS tool_calls, \
+         CAST(coalesce(sum(r.tool_calls), 0) AS BIGINT) AS tool_calls, \
          coalesce(sum(CASE WHEN r.status = 'success' THEN r.latency_ms_sum ELSE 0.0 END), 0.0) \
            AS latency_sum, \
          coalesce(sum(r.ttft_ms_sum), 0.0) AS ttft_sum, \
-         coalesce(sum(r.ttft_count), 0) AS ttft_count, \
+         CAST(coalesce(sum(r.ttft_count), 0) AS BIGINT) AS ttft_count, \
          coalesce(sum(r.local_savings), 0.0) AS local_savings, \
-         coalesce(sum(r.tokens_local), 0) AS tokens_local, \
-         coalesce(sum(r.tokens_cloud), 0) AS tokens_cloud, \
-         coalesce(sum(CASE WHEN r.status = 'error' THEN r.requests ELSE 0 END), 0) AS errors, \
+         CAST(coalesce(sum(r.tokens_local), 0) AS BIGINT) AS tokens_local, \
+         CAST(coalesce(sum(r.tokens_cloud), 0) AS BIGINT) AS tokens_cloud, \
+         CAST(coalesce(sum(CASE WHEN r.status = 'error' THEN r.requests ELSE 0 END), 0) AS BIGINT) AS errors, \
          CAST(coalesce(sum(r.response_cache_hits), 0) AS BIGINT) AS response_cache_hits, \
          CAST(coalesce(sum(r.response_cache_saved_tokens), 0) AS BIGINT) \
            AS response_cache_saved_tokens, \
@@ -506,12 +508,12 @@ fn rollup_timeseries_sql(bucket: &str, filters: &[String]) -> String {
     let expr = rollup_bucket_expr(bucket);
     format!(
         "SELECT {expr} AS bucket, \
-         coalesce(sum(CASE WHEN r.status = 'success' THEN r.requests ELSE 0 END), 0) AS requests, \
-         coalesce(sum(r.tokens_in + r.tokens_out), 0) AS tokens, \
+         CAST(coalesce(sum(CASE WHEN r.status = 'success' THEN r.requests ELSE 0 END), 0) AS BIGINT) AS requests, \
+         CAST(coalesce(sum(r.tokens_in + r.tokens_out), 0) AS BIGINT) AS tokens, \
          coalesce(sum(r.cost), 0.0) AS cost, \
          coalesce(sum(CASE WHEN r.status = 'success' THEN r.latency_ms_sum ELSE 0.0 END), 0.0) \
            AS latency_sum, \
-         coalesce(sum(CASE WHEN r.status = 'error' THEN r.requests ELSE 0 END), 0) AS errors \
+         CAST(coalesce(sum(CASE WHEN r.status = 'error' THEN r.requests ELSE 0 END), 0) AS BIGINT) AS errors \
          FROM usage_rollup_hourly r WHERE {} GROUP BY {expr}",
         where_clause(filters)
     )
@@ -657,17 +659,18 @@ fn rollup_top_sql(column: &str, filters: &[String]) -> String {
     let mut parts = vec![format!("{column} != ''"), "r.status = 'success'".to_owned()];
     parts.extend(filters.iter().cloned());
     format!(
-        "SELECT {column} AS grp, coalesce(sum(r.requests), 0) AS requests, \
-         coalesce(sum(r.tokens_in + r.tokens_out), 0) AS tokens, \
-         coalesce(sum(r.tokens_in), 0) AS tokens_in, \
-         coalesce(sum(r.tokens_out), 0) AS tokens_out, \
-         coalesce(sum(r.cached_tokens), 0) AS cached_tokens, \
-         coalesce(sum(r.cache_write_tokens), 0) AS cache_write_tokens, \
-         coalesce(sum(r.reasoning_tokens), 0) AS reasoning_tokens, \
+        "SELECT {column} AS grp, \
+         CAST(coalesce(sum(r.requests), 0) AS BIGINT) AS requests, \
+         CAST(coalesce(sum(r.tokens_in + r.tokens_out), 0) AS BIGINT) AS tokens, \
+         CAST(coalesce(sum(r.tokens_in), 0) AS BIGINT) AS tokens_in, \
+         CAST(coalesce(sum(r.tokens_out), 0) AS BIGINT) AS tokens_out, \
+         CAST(coalesce(sum(r.cached_tokens), 0) AS BIGINT) AS cached_tokens, \
+         CAST(coalesce(sum(r.cache_write_tokens), 0) AS BIGINT) AS cache_write_tokens, \
+         CAST(coalesce(sum(r.reasoning_tokens), 0) AS BIGINT) AS reasoning_tokens, \
          coalesce(sum(r.cost), 0.0) AS cost, \
          coalesce(sum(r.latency_ms_sum), 0.0) AS latency_sum, \
          coalesce(sum(r.ttft_ms_sum), 0.0) AS ttft_sum, \
-         coalesce(sum(r.ttft_count), 0) AS ttft_count \
+         CAST(coalesce(sum(r.ttft_count), 0) AS BIGINT) AS ttft_count \
          FROM usage_rollup_hourly r WHERE {} GROUP BY {column}",
         where_clause(&parts)
     )
@@ -725,24 +728,33 @@ pub async fn top_usage(
 pub fn series_metric(metric: &str) -> Option<(&'static str, &'static str)> {
     Some(match metric {
         "requests" => (
-            "sum(CASE WHEN usage_logs.status = 'success' THEN 1 ELSE 0 END)",
-            "sum(CASE WHEN r.status = 'success' THEN r.requests ELSE 0 END)",
+            "CAST(sum(CASE WHEN usage_logs.status = 'success' THEN 1 ELSE 0 END) AS BIGINT)",
+            "CAST(sum(CASE WHEN r.status = 'success' THEN r.requests ELSE 0 END) AS BIGINT)",
         ),
         "tokens" => (
-            "sum(usage_logs.tokens_in + usage_logs.tokens_out)",
-            "sum(r.tokens_in + r.tokens_out)",
+            "CAST(sum(usage_logs.tokens_in + usage_logs.tokens_out) AS BIGINT)",
+            "CAST(sum(r.tokens_in + r.tokens_out) AS BIGINT)",
         ),
         "cost" => ("sum(usage_logs.cost)", "sum(r.cost)"),
-        "tokens_in" => ("sum(usage_logs.tokens_in)", "sum(r.tokens_in)"),
-        "tokens_out" => ("sum(usage_logs.tokens_out)", "sum(r.tokens_out)"),
-        "cached_tokens" => ("sum(usage_logs.cached_tokens)", "sum(r.cached_tokens)"),
+        "tokens_in" => (
+            "CAST(sum(usage_logs.tokens_in) AS BIGINT)",
+            "CAST(sum(r.tokens_in) AS BIGINT)",
+        ),
+        "tokens_out" => (
+            "CAST(sum(usage_logs.tokens_out) AS BIGINT)",
+            "CAST(sum(r.tokens_out) AS BIGINT)",
+        ),
+        "cached_tokens" => (
+            "CAST(sum(usage_logs.cached_tokens) AS BIGINT)",
+            "CAST(sum(r.cached_tokens) AS BIGINT)",
+        ),
         "cache_write_tokens" => (
-            "sum(usage_logs.cache_write_tokens)",
-            "sum(r.cache_write_tokens)",
+            "CAST(sum(usage_logs.cache_write_tokens) AS BIGINT)",
+            "CAST(sum(r.cache_write_tokens) AS BIGINT)",
         ),
         "reasoning_tokens" => (
-            "sum(usage_logs.reasoning_tokens)",
-            "sum(r.reasoning_tokens)",
+            "CAST(sum(usage_logs.reasoning_tokens) AS BIGINT)",
+            "CAST(sum(r.reasoning_tokens) AS BIGINT)",
         ),
         _ => return None,
     })
@@ -1107,5 +1119,76 @@ mod tests {
         // A day bucket is the key's first ten characters, so the format has
         // to be lexically sortable for `substr` to group correctly.
         assert_eq!(&fmt_bucket(at)[..10], "2026-03-02");
+    }
+
+    /// Postgres `sum(bigint)` is `NUMERIC`, which `RowLike` cannot decode.
+    /// Every rollup integer aggregate must therefore be cast to a type the
+    /// row mapping reads (SQLite treats the cast as its native integer).
+    #[test]
+    fn rollup_integer_aggregates_are_cast_for_postgres_sum_types() {
+        let summary = rollup_summary_sql(&[]);
+        for column in [
+            "requests",
+            "tokens",
+            "tokens_in",
+            "tokens_out",
+            "cached_tokens",
+            "cache_write_tokens",
+            "reasoning_tokens",
+            "tool_calls",
+            "ttft_count",
+            "tokens_local",
+            "tokens_cloud",
+            "errors",
+            "response_cache_hits",
+            "response_cache_saved_tokens",
+        ] {
+            assert!(
+                summary.contains(&format!("AS BIGINT) AS {column}")),
+                "summary.{column} is not cast to BIGINT: {summary}"
+            );
+        }
+
+        let timeseries = rollup_timeseries_sql("hour", &[]);
+        for column in ["requests", "tokens", "errors"] {
+            assert!(
+                timeseries.contains(&format!("AS BIGINT) AS {column}")),
+                "timeseries.{column} is not cast to BIGINT: {timeseries}"
+            );
+        }
+
+        let top = rollup_top_sql("r.model", &[]);
+        for column in [
+            "requests",
+            "tokens",
+            "tokens_in",
+            "tokens_out",
+            "cached_tokens",
+            "cache_write_tokens",
+            "reasoning_tokens",
+            "ttft_count",
+        ] {
+            assert!(
+                top.contains(&format!("AS BIGINT) AS {column}")),
+                "top.{column} is not cast to BIGINT: {top}"
+            );
+        }
+
+        for metric in [
+            "requests",
+            "tokens",
+            "tokens_in",
+            "tokens_out",
+            "cached_tokens",
+            "cache_write_tokens",
+            "reasoning_tokens",
+        ] {
+            let (raw, rollup) = series_metric(metric).expect("known metric");
+            assert!(raw.contains("AS BIGINT"), "series {metric} raw: {raw}");
+            assert!(
+                rollup.contains("AS BIGINT"),
+                "series {metric} rollup: {rollup}"
+            );
+        }
     }
 }
