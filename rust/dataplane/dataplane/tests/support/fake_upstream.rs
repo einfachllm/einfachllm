@@ -2035,10 +2035,20 @@ async fn mcp_with(route: &McpRoute, headers: HeaderMap, Json(body): Json<Value>)
 /// holds it (never ended, so the gateway never reconnects and the hit
 /// count stays deterministic).
 async fn mcp_stream(headers: HeaderMap) -> Response {
-    if let Some(refused) = refuse_unless_bearer(&headers, MCP_SECRET) {
-        return refused;
+    mcp_stream_for(&MCP_MAIN, headers).await
+}
+
+async fn mcp_pending_stream(headers: HeaderMap) -> Response {
+    mcp_stream_for(&MCP_PENDING, headers).await
+}
+
+async fn mcp_stream_for(route: &'static McpRoute, headers: HeaderMap) -> Response {
+    if let Some(secret) = route.secret {
+        if let Some(refused) = refuse_unless_bearer(&headers, secret) {
+            return refused;
+        }
     }
-    let expected = current_session(&MCP_MAIN).unwrap_or_default();
+    let expected = current_session(route).unwrap_or_default();
     if let Some(refused) = refuse_without_session(&headers, &expected) {
         return refused;
     }
@@ -2610,7 +2620,7 @@ pub async fn start() -> String {
         .route("/mcp", post(mcp).get(mcp_stream))
         .route("/mcp-capped", post(mcp_capped))
         .route("/mcp-args", post(mcp_args))
-        .route("/mcp-pending", post(mcp_pending))
+        .route("/mcp-pending", post(mcp_pending).get(mcp_pending_stream))
         .route(
             "/control/mcp-pending-schema",
             post(mcp_pending_schema_toggle),

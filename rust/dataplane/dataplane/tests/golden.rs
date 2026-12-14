@@ -5466,6 +5466,39 @@ async fn observe_unified_tool_skill_policy(
         observed.insert(n.to_owned(), got);
     }
 
+    // A second approved skill whose server bound excludes every server the
+    // key can reach, to check that the GET notification feed filters through
+    // the skill as well as the POST methods.
+    for (name, method, path, body) in [
+        (
+            "skills-none-upsert-pending",
+            "PUT",
+            "/admin/api/skills/golden-none-skill",
+            Some(json!({
+                "kind": "agent_skill",
+                "version": "1.0",
+                "content_hash": "sha256:none-v1",
+                "allowed_llm_tools": ["read_*"],
+                "allowed_servers": ["golden-mcp-other"],
+                "allowed_tools": ["golden-mcp-other__search"],
+                "note": "server bound excludes key servers"
+            })),
+        ),
+        (
+            "skills-none-approve",
+            "PATCH",
+            "/admin/api/skills/golden-none-skill/decision",
+            Some(json!({
+                "status": "approved",
+                "expected_hash": "sha256:none-v1",
+                "note": "reviewed"
+            })),
+        ),
+    ] {
+        let (n, got) = step(name, case(name, method, path, master(), body)).await;
+        observed.insert(n.to_owned(), got);
+    }
+
     // 2. Create and activate a unified tool_access policy, attach it to a key, and reload.
     let (n, created) = step(
         "unified-tool-policy-create",
@@ -5540,7 +5573,7 @@ async fn observe_unified_tool_skill_policy(
             "name": "unified-tool-key",
             "team_id": "golden-team",
             "user_id": "golden-user",
-            "allowed_mcp_servers": ["golden-mcp-pending"]
+            "allowed_mcp_servers": ["golden-mcp-pending", "golden-mcp"]
         }),
     )
     .await;
@@ -5689,8 +5722,10 @@ async fn observe_unified_tool_skill_policy(
     }
 
     // 4c. The same skill header, approval, and attenuation bounds are enforced
-    // on the MCP surface: list filtering, tool bounds, policy denial, and an
-    // unregistered skill refused when the policy controls skills.
+    // on the MCP surface: list filtering, server and tool bounds, policy
+    // denial, an unregistered skill refused the same way (with only the audit
+    // row distinguishing it), and the GET notification feed refusing/filtering
+    // through the header as well.
     let skill_call = |name: &'static str, target: &'static str| {
         with_header(
             "EinfachLLM-Skill",
@@ -5741,6 +5776,38 @@ async fn observe_unified_tool_skill_policy(
             ),
         ),
         (
+            "mcp-skill-server-bound-baseline",
+            case(
+                "mcp-skill-server-bound-baseline",
+                "POST",
+                "/mcp",
+                key_secret.clone(),
+                Some(rpc(
+                    json!(1),
+                    "resources/read",
+                    json!({"uri": "golden-mcp__fake://doc/1"}),
+                )),
+            ),
+        ),
+        (
+            "mcp-skill-server-bound-denied",
+            with_header(
+                "EinfachLLM-Skill",
+                "golden-skill",
+                case(
+                    "mcp-skill-server-bound-denied",
+                    "POST",
+                    "/mcp",
+                    key_secret.clone(),
+                    Some(rpc(
+                        json!(1),
+                        "resources/read",
+                        json!({"uri": "golden-mcp__fake://doc/1"}),
+                    )),
+                ),
+            ),
+        ),
+        (
             "mcp-skill-policy-denied",
             with_header(
                 "EinfachLLM-Skill",
@@ -5778,6 +5845,54 @@ async fn observe_unified_tool_skill_policy(
                 ),
             ),
         ),
+        (
+            "mcp-skill-stream-policy-denied",
+            with_header(
+                "EinfachLLM-Skill",
+                "evil-skill",
+                case(
+                    "mcp-skill-stream-policy-denied",
+                    "GET",
+                    "/mcp",
+                    key_secret.clone(),
+                    None,
+                ),
+            ),
+        ),
+        (
+            "mcp-skill-stream-allowed",
+            until(
+                "notifications/tools/list_changed",
+                with_header(
+                    "EinfachLLM-Skill",
+                    "golden-skill",
+                    case(
+                        "mcp-skill-stream-allowed",
+                        "GET",
+                        "/mcp",
+                        key_secret.clone(),
+                        None,
+                    ),
+                ),
+            ),
+        ),
+        (
+            "mcp-skill-stream-filtered-silent",
+            until(
+                ": connected",
+                then_silent(with_header(
+                    "EinfachLLM-Skill",
+                    "golden-none-skill",
+                    case(
+                        "mcp-skill-stream-filtered-silent",
+                        "GET",
+                        "/mcp",
+                        key_secret.clone(),
+                        None,
+                    ),
+                )),
+            ),
+        ),
     ] {
         let (n, got) = step(name, c).await;
         match n {
@@ -5805,6 +5920,17 @@ async fn observe_unified_tool_skill_policy(
                     "skill bounds must filter tools/list: {got}"
                 );
             }
+            "mcp-skill-server-bound-baseline" => assert!(
+                got["body"].get("result").is_some(),
+                "key reaches golden-mcp without a skill: {got}"
+            ),
+            "mcp-skill-server-bound-denied" => assert!(
+                got["body"]["error"]["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("unknown resource: golden-mcp__fake://doc/1"),
+                "skill server bound must exclude golden-mcp: {got}"
+            ),
             "mcp-skill-policy-denied" => assert!(
                 got["body"]["error"]["message"]
                     .as_str()
@@ -5816,15 +5942,39 @@ async fn observe_unified_tool_skill_policy(
                 got["body"]["error"]["message"]
                     .as_str()
                     .unwrap_or("")
-                    .contains("is not registered"),
-                "expected unregistered skill denial: {got}"
+                    .contains("is not approved"),
+                "expected unified unregistered skill denial: {got}"
             ),
+            "mcp-skill-stream-policy-denied" => {
+                assert_eq!(got["status"], json!(403), "GET skill refusal: {got}");
+                assert_eq!(
+                    got["body"]["error"]["type"], "skill_access_denied",
+                    "GET skill refusal type: {got}"
+                );
+            }
+            "mcp-skill-stream-allowed" => {
+                assert!(
+                    got["body"]
+                        .as_str()
+                        .unwrap_or("")
+                        .contains("notifications/tools/list_changed"),
+                    "allowed skill feed carries the server's notifications: {got}"
+                );
+                assert_eq!(got["upstream_calls"], json!(1), "{got}");
+            }
+            "mcp-skill-stream-filtered-silent" => {
+                assert_eq!(
+                    got["body"], ": connected\n\n",
+                    "skill with no reachable server must stay silent: {got}"
+                );
+                assert_eq!(got["upstream_calls"], json!(0), "{got}");
+            }
             _ => unreachable!(),
         }
         observed.insert(n.to_owned(), got);
     }
 
-    // 5. Updating content_hash on an approved skill reverts it to pending; then delete it.
+    // 5. Updating content_hash on an approved skill reverts it to pending; then delete both skills.
     for (name, method, path, body) in [
         (
             "skills-hash-drift-reverts-pending",
@@ -5842,6 +5992,12 @@ async fn observe_unified_tool_skill_policy(
             "skills-delete",
             "DELETE",
             "/admin/api/skills/golden-skill",
+            None,
+        ),
+        (
+            "skills-none-delete",
+            "DELETE",
+            "/admin/api/skills/golden-none-skill",
             None,
         ),
     ] {

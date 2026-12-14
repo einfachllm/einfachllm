@@ -111,30 +111,6 @@ pub(crate) fn skill_denial(config: &DpConfig, p: &Principal, skill: &str) -> Opt
         })
 }
 
-/// Whether any layer in the principal ladder declares `skills` restrictions.
-pub(crate) fn has_skill_controls(config: &DpConfig, p: &Principal) -> bool {
-    let (org, team, personal) = resolve_layers(config, p);
-    if tool_access::has_skill_controls(org, team, personal) {
-        return true;
-    }
-    if let Some(d) = p.delegation.as_ref() {
-        let d_team =
-            tool_access::ceiling(d.team_tool_policy.as_deref(), &config.tool_access_policies);
-        let (_, d_personal) = tool_access::personal(
-            None,
-            d.user_tool_policy.as_deref(),
-            config.default_tool_access_policy.as_deref(),
-            &config.tool_access_policies,
-        );
-        if tool_access::has_skill_controls(org, d_team, d_personal) {
-            return true;
-        }
-    }
-    p.chain_ancestors
-        .iter()
-        .any(|ancestor| has_skill_controls(config, ancestor))
-}
-
 /// Whether any layer in the principal ladder declares `/v1` `llm_tools` or
 /// `llm_tool`-scoped `arg_rules`.
 pub(crate) fn has_llm_tool_controls(config: &DpConfig, p: &Principal) -> bool {
@@ -276,7 +252,10 @@ pub(crate) struct SkillRefusal {
 
 /// Resolve and authorize the optional `EinfachLLM-Skill` request header.
 /// Shared by `/v1` and `/mcp` so a skill's approval, hash, and attenuation
-/// cannot differ between the two surfaces.
+/// cannot differ between the two surfaces. A declared skill must always be
+/// an approved registry row: an unregistered or inactive id gets the same
+/// caller-visible refusal (only the audit row distinguishes them), and the
+/// registry is not probeable through this header.
 pub(crate) async fn load_active_skill(
     state: &AppState,
     config: &DpConfig,
@@ -304,31 +283,21 @@ pub(crate) async fn load_active_skill(
             ),
         });
     }
+    let refusal = |audit_action: &'static str| {
+        proxy::audit_denial(state, principal, audit_action, skill_id, request_id);
+        SkillRefusal {
+            status: StatusCode::FORBIDDEN,
+            kind: "skill_not_approved",
+            message: format!(
+                "skill {} is not approved",
+                einfachllm_core::textfmt::quote(skill_id)
+            ),
+        }
+    };
     match skills::get(&state.db, skill_id).await {
         Ok(Some(row)) if row.is_active_approved() => Ok(Some(Arc::new(row))),
-        Ok(Some(_)) => {
-            proxy::audit_denial(state, principal, "skill.not_approved", skill_id, request_id);
-            Err(SkillRefusal {
-                status: StatusCode::FORBIDDEN,
-                kind: "skill_not_approved",
-                message: format!(
-                    "skill {} is not approved",
-                    einfachllm_core::textfmt::quote(skill_id)
-                ),
-            })
-        }
-        Ok(None) if has_skill_controls(config, principal) => {
-            proxy::audit_denial(state, principal, "skill.unregistered", skill_id, request_id);
-            Err(SkillRefusal {
-                status: StatusCode::FORBIDDEN,
-                kind: "skill_not_approved",
-                message: format!(
-                    "skill {} is not registered",
-                    einfachllm_core::textfmt::quote(skill_id)
-                ),
-            })
-        }
-        Ok(None) => Ok(None),
+        Ok(Some(_)) => Err(refusal("skill.not_approved")),
+        Ok(None) => Err(refusal("skill.unregistered")),
         Err(_) => Err(SkillRefusal {
             status: StatusCode::SERVICE_UNAVAILABLE,
             kind: "service_unavailable",
@@ -696,10 +665,9 @@ pub async fn authorize_tool(
                 }
                 active_skill = Some(row);
             }
-            Ok(None) if has_skill_controls(&config, &principal) => {
+            Ok(None) => {
                 return deny_json("skill_not_approved", Some("skill_registry"));
             }
-            Ok(None) => {}
             Err(_) => {
                 return error_response(
                     StatusCode::SERVICE_UNAVAILABLE,
