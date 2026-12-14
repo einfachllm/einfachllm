@@ -115,6 +115,20 @@ pub async fn put_skill(
             "skill id must be 1..=128 non-whitespace characters",
         );
     }
+    if !id.chars().all(|c| c.is_ascii_graphic()) {
+        // New IDs must be representable in the HTTP skill header, but an
+        // existing non-ASCII row (used through the JSON PDP) stays editable.
+        match skills::get(&state.db, id).await {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                return ctx.detail(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "skill id must be 1..=128 visible ASCII characters",
+                );
+            }
+            Err(_) => return ctx.db_error(),
+        }
+    }
     if !matches!(body.kind.as_str(), "agent_skill" | "a2a_skill") {
         return ctx.detail(
             StatusCode::UNPROCESSABLE_ENTITY,
