@@ -16,6 +16,7 @@
 
 use einfachllm_core::auth::Db;
 use einfachllm_core::schema::{self, Outcome};
+use einfachllm_core::stats::rollup::{self, Scope, SeriesQuery};
 
 #[path = "../../dataplane/tests/support/pg_url.rs"]
 mod pg_url;
@@ -363,6 +364,40 @@ async fn an_hour_summing_past_32_bits_rolls_up_on_postgres() {
     .await
     .expect("rollup row");
     assert_eq!((requests, tokens_in), (2, 3_000_000_000));
+
+    // Reading the widened rollup back through the row mapping must not turn
+    // Postgres `sum(bigint)` (`NUMERIC`) into zeros.
+    let scope = Scope::everything();
+    let sums = rollup::summary(&db, None, None, &scope)
+        .await
+        .expect("rollup summary");
+    assert_eq!(sums.requests, 2);
+    assert_eq!(sums.tokens, 3_000_000_000);
+    let cells = rollup::timeseries(&db, None, None, "hour", &scope)
+        .await
+        .expect("rollup timeseries");
+    assert_eq!(cells.len(), 1);
+    assert_eq!((cells[0].1.requests, cells[0].1.tokens), (2, 3_000_000_000));
+    let top = rollup::top_usage(&db, "model", "model", None, None, 5, &scope)
+        .await
+        .expect("rollup top");
+    assert_eq!(top.len(), 1);
+    assert_eq!((top[0].1.requests, top[0].1.tokens), (2, 3_000_000_000));
+    let series = rollup::grouped_series(
+        &db,
+        (None, None),
+        &SeriesQuery {
+            bucket: "hour",
+            group_by: "model",
+            metric: "requests",
+            limit: 5,
+        },
+        &scope,
+    )
+    .await
+    .expect("grouped series query")
+    .expect("valid grouped series");
+    assert_eq!(series["series"][0]["total"], serde_json::json!(2.0));
 
     // A WebAuthn signCount is unsigned 32-bit: the column must hold its
     // whole range.
