@@ -1109,10 +1109,14 @@ pub(crate) fn attachments(p: &Principal) -> Attachments<'_> {
     }
 }
 
-/// A route nothing mounts: the OpenAI 404 error envelope under `/v1`, a bare
-/// 404 elsewhere. No auth: the answer leaks nothing.
+/// A route nothing mounts: the Google 404 error envelope under `/v1beta`, the
+/// OpenAI 404 error envelope under `/v1`, a bare 404 elsewhere. No auth: the
+/// answer leaks nothing.
 pub async fn v1_fallback(headers: HeaderMap, uri: Uri) -> Response {
-    if uri.path().starts_with("/v1") {
+    let path = uri.path();
+    if path == "/v1beta" || path.starts_with("/v1beta/") {
+        crate::gemini::not_found(&request_id(&headers))
+    } else if path.starts_with("/v1") {
         einfachllm_core::errors::detail_response(
             StatusCode::NOT_FOUND,
             "Not Found",
@@ -3212,12 +3216,21 @@ pub(crate) struct Authenticated {
 /// run the soft budget check and reserve the in-flight hold. Order matches
 /// the gateway's, so a client sees the same denial for the same request on
 /// either plane.
+/// Body handed into `precheck`: either a raw HTTP body (bounded by
+/// `max_request_body_bytes` and parsed as JSON inside `precheck`) or a JSON
+/// object already bounded, parsed and translated by a surface ingress
+/// (`gemini.rs`).
+pub(crate) enum InboundBody {
+    Raw(Body),
+    Translated(serde_json::Value, usize),
+}
+
 #[allow(clippy::result_large_err)] // `Response` errors are the handler shape
 async fn precheck(
     state: &Arc<AppState>,
     peer: SocketAddr,
     headers: &HeaderMap,
-    body: Body,
+    body: InboundBody,
     endpoint: Endpoint,
     authenticated: Option<Authenticated>,
 ) -> Result<Precheck, Response> {
@@ -3273,24 +3286,34 @@ async fn precheck(
     // are deliberately not unified.
     let config = state.config.read().expect("config lock").clone();
     let phase = Instant::now();
-    let body = match read_request_body(body, config.max_request_body_bytes, &request_id).await {
-        Ok(body) => body,
-        Err(response) => return Err(response),
-    };
-    timeline.phase("read_body", phase);
-    let admission = Instant::now();
-
-    let mut payload: serde_json::Value = match serde_json::from_slice(&body) {
-        Ok(v) => v,
-        Err(_) => {
-            return Err(error_response(
-                StatusCode::BAD_REQUEST,
-                "invalid_request_error",
-                "invalid JSON request body",
-                &request_id,
-            ))
+    let (mut payload, body_len): (serde_json::Value, usize) = match body {
+        InboundBody::Raw(body) => {
+            let body =
+                match read_request_body(body, config.max_request_body_bytes, &request_id).await {
+                    Ok(body) => body,
+                    Err(response) => return Err(response),
+                };
+            timeline.phase("read_body", phase);
+            let len = body.len();
+            let parsed = match serde_json::from_slice(&body) {
+                Ok(v) => v,
+                Err(_) => {
+                    return Err(error_response(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_request_error",
+                        "invalid JSON request body",
+                        &request_id,
+                    ))
+                }
+            };
+            (parsed, len)
+        }
+        InboundBody::Translated(payload, len) => {
+            timeline.phase("read_body", phase);
+            (payload, len)
         }
     };
+    let admission = Instant::now();
     if !payload.is_object() {
         return Err(error_response(
             StatusCode::BAD_REQUEST,
@@ -3491,7 +3514,7 @@ async fn precheck(
     // request that reports none settles at the (zero) estimate like the
     // other feature endpoints.
     let tpm_reserve = match endpoint {
-        Endpoint::Rerank => estimate_rerank_tokens(&payload) as i64,
+        Endpoint::Rerank => estimate_rerank_tokens(&payload),
         Endpoint::Messages => routing::estimate_messages_tokens(&payload) as i64,
         Endpoint::Transcriptions | Endpoint::Images => 0,
         _ => {
@@ -3718,7 +3741,7 @@ async fn precheck(
             ctx.session_id.as_deref(),
         ),
         &budget,
-        routing::estimate_max_cost(&ordered, hold_tokens(body.len(), &ctx, &ordered)),
+        routing::estimate_max_cost(&ordered, hold_tokens(body_len, &ctx, &ordered)),
         config.budget_hold_secs,
     ) {
         Ok(hold) => hold,
@@ -3797,7 +3820,10 @@ async fn precheck(
 /// version's `/`), mapped to the agent tag it aggregates under — `kilo` and
 /// `Kilo-Code` are the two `User-Agent` shapes Kilo Code sends (its
 /// installation UA on Anthropic targets, its `DEFAULT_HEADERS` override
-/// elsewhere), so both land on one agent.
+/// elsewhere), so both land on one agent. Gemini CLI's own `User-Agent` is
+/// `GeminiCLI/<version>/<model> (…)` — `GeminiCLI-<client>` when an
+/// embedding surface names itself — so `geminicli` and its `geminicli-`
+/// variants land on the `gemini-cli` tag too.
 const KNOWN_AGENT_PRODUCTS: &[(&str, &str)] = &[
     ("claude-cli", "claude-cli"),
     ("codex_cli_rs", "codex_cli_rs"),
@@ -3808,6 +3834,7 @@ const KNOWN_AGENT_PRODUCTS: &[(&str, &str)] = &[
     ("cline", "cline"),
     ("aider", "aider"),
     ("gemini-cli", "gemini-cli"),
+    ("geminicli", "gemini-cli"),
     ("roo-code", "roo-code"),
     ("goose", "goose"),
     ("openhands", "openhands"),
@@ -3823,6 +3850,9 @@ fn infer_agent(headers: &HeaderMap) -> Option<String> {
     let ua = headers.get(header::USER_AGENT)?.to_str().ok()?;
     let product = ua.split_whitespace().next()?.split('/').next()?;
     let lowered = product.to_ascii_lowercase();
+    if lowered.starts_with("geminicli-") {
+        return Some("gemini-cli".to_owned());
+    }
     KNOWN_AGENT_PRODUCTS
         .iter()
         .find(|(product, _)| *product == lowered)
@@ -4345,7 +4375,23 @@ pub async fn chat_completions(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let mut pre = match precheck(&state, peer, &headers, body, Endpoint::Chat, None).await {
+    serve_chat(state, peer, headers, InboundBody::Raw(body), None).await
+}
+
+/// The chat pipeline behind `/v1/chat/completions`, also entered by a
+/// surface that translates its own wire format into a chat request
+/// (`gemini.rs`). Such a surface authenticates — and checks the IP
+/// allowlist — before it reads its body, and hands the principal in; the
+/// chat route itself passes `None` and the precheck authenticates.
+pub(crate) async fn serve_chat(
+    state: Arc<AppState>,
+    peer: SocketAddr,
+    headers: HeaderMap,
+    body: InboundBody,
+    authenticated: Option<Authenticated>,
+) -> Response {
+    let mut pre = match precheck(&state, peer, &headers, body, Endpoint::Chat, authenticated).await
+    {
         Ok(pre) => pre,
         Err(resp) => return resp,
     };
@@ -5228,7 +5274,16 @@ async fn feature_endpoint(
     body: Body,
     endpoint: Endpoint,
 ) -> Response {
-    let mut pre = match precheck(&state, peer, &headers, body, endpoint, None).await {
+    let mut pre = match precheck(
+        &state,
+        peer,
+        &headers,
+        InboundBody::Raw(body),
+        endpoint,
+        None,
+    )
+    .await
+    {
         Ok(pre) => pre,
         Err(resp) => return resp,
     };
@@ -5403,7 +5458,16 @@ pub async fn responses(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let mut pre = match precheck(&state, peer, &headers, body, Endpoint::Responses, None).await {
+    let mut pre = match precheck(
+        &state,
+        peer,
+        &headers,
+        InboundBody::Raw(body),
+        Endpoint::Responses,
+        None,
+    )
+    .await
+    {
         Ok(pre) => pre,
         Err(resp) => return resp,
     };
@@ -6605,7 +6669,7 @@ pub(crate) async fn serve_messages(
         &state,
         peer,
         headers,
-        body,
+        InboundBody::Raw(body),
         Endpoint::Messages,
         Some(authenticated),
     )
@@ -8598,6 +8662,16 @@ pub(crate) mod tests {
         // generic client stays untagged.
         let cline = headers_with(&[("user-agent", "Cline/3.0")]);
         assert_eq!(infer_agent(&cline).as_deref(), Some("cline"));
+        // Gemini CLI: `GeminiCLI/<version>/<model> (…)`, or
+        // `GeminiCLI-<client>/…` from an embedding surface.
+        let gemini = headers_with(&[(
+            "user-agent",
+            "GeminiCLI/0.73.0/gemini-2.5-pro (linux; x64; terminal)",
+        )]);
+        assert_eq!(infer_agent(&gemini).as_deref(), Some("gemini-cli"));
+        let gemini_client =
+            headers_with(&[("user-agent", "GeminiCLI-a2a-server/0.73.0/m (linux)")]);
+        assert_eq!(infer_agent(&gemini_client).as_deref(), Some("gemini-cli"));
         let curl = headers_with(&[("user-agent", "curl/8.4.0")]);
         assert_eq!(infer_agent(&curl), None);
         assert_eq!(infer_agent(&HeaderMap::new()), None);
