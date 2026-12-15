@@ -318,6 +318,9 @@ struct Case {
     /// Request headers beyond auth and the request id (a protocol version
     /// the gateway must pass through).
     headers: Vec<(&'static str, &'static str)>,
+    /// Raw-byte headers for values HTTP allows as bytes but UTF-8 strings
+    /// cannot carry (e.g. an unreadable skill declaration).
+    raw_headers: Vec<(&'static str, Vec<u8>)>,
     /// Sleep this long before the case (a breaker cooldown to wait out).
     sleep_before: Option<Duration>,
     /// The `Retry-After` header, or the `retry_after` in the gateway's own
@@ -353,6 +356,7 @@ fn case(
         until_eof: false,
         linger: None,
         headers: Vec::new(),
+        raw_headers: Vec::new(),
         sleep_before: None,
         elapsing_retry_after: false,
     }
@@ -406,6 +410,11 @@ fn then_silent(mut case: Case) -> Case {
 
 fn with_header(name: &'static str, value: &'static str, mut case: Case) -> Case {
     case.headers.push((name, value));
+    case
+}
+
+fn with_raw_header(name: &'static str, value: &'static [u8], mut case: Case) -> Case {
+    case.raw_headers.push((name, value.to_vec()));
     case
 }
 
@@ -563,6 +572,15 @@ impl GoldenPool {
         }
     }
 
+    /// Placeholder for a `TIMESTAMP` column: Postgres `timestamptz` refuses a
+    /// bare text parameter too, while SQLite stores the same text.
+    fn timestamp_placeholder(&self) -> &'static str {
+        match self {
+            GoldenPool::Sqlite(_) => "?",
+            GoldenPool::Postgres(_) => "?::timestamptz",
+        }
+    }
+
     async fn exec(&self, sql: &str, binds: &[&str]) {
         match self {
             GoldenPool::Sqlite(pool) => {
@@ -630,6 +648,16 @@ impl GoldenPool {
     }
 }
 
+/// The debug-build credential race hook's directory, unique per database
+/// URL so concurrently running golden scenarios (SQLite vs Postgres) cannot
+/// consume each other's `ready`/`go` signals.
+fn golden_race_dir(database_url: &str) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    database_url.hash(&mut hasher);
+    std::env::temp_dir().join(format!("einfachllm-golden-race-{:016x}", hasher.finish()))
+}
+
 fn env_for(config_dir: &Path, database_url: &str, upstream: &str) -> Vec<(&'static str, String)> {
     vec![
         (
@@ -639,6 +667,10 @@ fn env_for(config_dir: &Path, database_url: &str, upstream: &str) -> Vec<(&'stat
         ("DATABASE_URL", database_url.to_owned()),
         ("EINFACHLLM_MASTER_KEY", MASTER_KEY.to_owned()),
         ("FAKE_UPSTREAM_URL", upstream.to_owned()),
+        (
+            "EINFACHLLM_GOLDEN_RACE_DIR",
+            golden_race_dir(database_url).to_string_lossy().into_owned(),
+        ),
         ("GOLDEN_ANTHROPIC_KEY", "bench-anthropic-key".to_owned()),
         ("GOLDEN_AWS_SECRET", "golden-secret".to_owned()),
         ("GOLDEN_AZURE_KEY", "golden-azure-key".to_owned()),
@@ -897,6 +929,10 @@ async fn observe(
     }
     for (name, value) in &case.headers {
         req = req.header(*name, *value);
+    }
+    for (name, value) in &case.raw_headers {
+        let value = reqwest::header::HeaderValue::from_bytes(value).expect("raw header value");
+        req = req.header(*name, value);
     }
     if let Some(body) = &case.body {
         req = req.json(body);
@@ -5414,6 +5450,7 @@ async fn observe_unified_tool_skill_policy(
     base: &str,
     upstream: &str,
     config_dir: &str,
+    pool: &GoldenPool,
 ) {
     let master = || Auth::Bearer(MASTER_KEY.to_owned());
     let step = |name: &'static str, c: Case| async move {
@@ -5422,6 +5459,14 @@ async fn observe_unified_tool_skill_policy(
     };
 
     // 1. Register, list, and approve a fingerprinted skill with capability attenuation.
+    pool.exec(
+        "INSERT INTO skills (id, kind, version, status, content_hash, approved_hash, \
+         allowed_servers, allowed_tools, allowed_llm_tools, note, created_at, updated_at) \
+         VALUES (?, 'agent_skill', '1.0', 'pending', 'sha256:legacy', NULL, NULL, NULL, NULL, \
+         'grandfathered', '2026-01-01 00:00:00', '2026-01-01 00:00:00')",
+        &["skill-\u{e9}"],
+    )
+    .await;
     for (name, method, path, body) in [
         (
             "skills-upsert-pending",
@@ -5432,7 +5477,30 @@ async fn observe_unified_tool_skill_policy(
                 "version": "1.0",
                 "content_hash": "sha256:golden-v1",
                 "allowed_llm_tools": ["read_*"],
+                "allowed_servers": ["golden-mcp-pending"],
+                "allowed_tools": ["golden-mcp-pending__search"],
                 "note": "initial registration"
+            })),
+        ),
+        (
+            "skills-non-ascii-id-rejected",
+            "PUT",
+            "/admin/api/skills/skill-%C3%A8",
+            Some(json!({
+                "kind": "agent_skill",
+                "version": "1.0",
+                "content_hash": "sha256:non-ascii"
+            })),
+        ),
+        (
+            "skills-legacy-non-ascii-update",
+            "PUT",
+            "/admin/api/skills/skill-%C3%A9",
+            Some(json!({
+                "kind": "agent_skill",
+                "version": "1.1",
+                "content_hash": "sha256:legacy-v2",
+                "note": "legacy row still editable"
             })),
         ),
         ("skills-list", "GET", "/admin/api/skills", None),
@@ -5461,6 +5529,48 @@ async fn observe_unified_tool_skill_policy(
         if n == "skills-approve-stale-hash-conflict" {
             assert_eq!(got["status"], json!(409), "stale hash must 409: {got}");
         }
+        if n == "skills-non-ascii-id-rejected" {
+            assert_eq!(got["status"], json!(422), "non-ASCII skill id: {got}");
+        }
+        if n == "skills-legacy-non-ascii-update" {
+            assert!(
+                got["status"].as_u64().unwrap_or(500) < 300,
+                "legacy non-ASCII row must stay editable: {got}"
+            );
+        }
+        observed.insert(n.to_owned(), got);
+    }
+
+    // A second approved skill whose server bound excludes every server the
+    // key can reach, to check that the GET notification feed filters through
+    // the skill as well as the POST methods.
+    for (name, method, path, body) in [
+        (
+            "skills-none-upsert-pending",
+            "PUT",
+            "/admin/api/skills/golden-none-skill",
+            Some(json!({
+                "kind": "agent_skill",
+                "version": "1.0",
+                "content_hash": "sha256:none-v1",
+                "allowed_llm_tools": ["read_*"],
+                "allowed_servers": ["golden-mcp-other"],
+                "allowed_tools": ["golden-mcp-other__search"],
+                "note": "server bound excludes key servers"
+            })),
+        ),
+        (
+            "skills-none-approve",
+            "PATCH",
+            "/admin/api/skills/golden-none-skill/decision",
+            Some(json!({
+                "status": "approved",
+                "expected_hash": "sha256:none-v1",
+                "note": "reviewed"
+            })),
+        ),
+    ] {
+        let (n, got) = step(name, case(name, method, path, master(), body)).await;
         observed.insert(n.to_owned(), got);
     }
 
@@ -5538,12 +5648,27 @@ async fn observe_unified_tool_skill_policy(
             "name": "unified-tool-key",
             "team_id": "golden-team",
             "user_id": "golden-user",
-            "allowed_mcp_servers": ["golden-mcp-pending"]
+            "allowed_mcp_servers": ["golden-mcp-pending", "golden-mcp"]
         }),
     )
     .await;
     let key_id = minted["id"].as_str().expect("key id").to_owned();
     let key_secret = Auth::Bearer(minted["key"].as_str().expect("key secret").to_owned());
+
+    // A key with no tool_access policy and no default controls: an
+    // unregistered skill declaration must still be refused on both the /v1
+    // gate and the local PDP (the old missing-row allowance is gone).
+    let plain = mint(
+        client,
+        base,
+        json!({
+            "name": "unified-plain-key",
+            "team_id": "golden-team",
+            "user_id": "golden-user"
+        }),
+    )
+    .await;
+    let no_skill_secret = Auth::Bearer(plain["key"].as_str().expect("key secret").to_owned());
 
     let attach = client
         .put(format!("{base}/admin/api/keys/{key_id}/tool-policy"))
@@ -5686,7 +5811,398 @@ async fn observe_unified_tool_skill_policy(
         observed.insert(n.to_owned(), got);
     }
 
-    // 5. Updating content_hash on an approved skill reverts it to pending; then delete it.
+    // 4c. The same skill header, approval, and attenuation bounds are enforced
+    // on the MCP surface: list filtering, server and tool bounds, policy
+    // denial, an unregistered skill refused the same way (with only the audit
+    // row distinguishing it), and the GET notification feed refusing/filtering
+    // through the header as well.
+    let skill_call = |name: &'static str, target: &'static str| {
+        with_header(
+            "EinfachLLM-Skill",
+            "golden-skill",
+            case(
+                name,
+                "POST",
+                "/mcp",
+                key_secret.clone(),
+                Some(json!({
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/call",
+                    "params": {"name": target, "arguments": {}}
+                })),
+            ),
+        )
+    };
+    for (name, c) in [
+        (
+            "mcp-skill-attenuation-allow",
+            skill_call("mcp-skill-attenuation-allow", "golden-mcp-pending__search"),
+        ),
+        (
+            "mcp-skill-attenuation-deny-tool",
+            skill_call(
+                "mcp-skill-attenuation-deny-tool",
+                "golden-mcp-pending__progress",
+            ),
+        ),
+        (
+            "mcp-skill-tools-list-filtered",
+            with_header(
+                "EinfachLLM-Skill",
+                "golden-skill",
+                case(
+                    "mcp-skill-tools-list-filtered",
+                    "POST",
+                    "/mcp",
+                    key_secret.clone(),
+                    Some(json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/list",
+                        "params": {}
+                    })),
+                ),
+            ),
+        ),
+        (
+            "mcp-skill-server-bound-baseline",
+            case(
+                "mcp-skill-server-bound-baseline",
+                "POST",
+                "/mcp",
+                key_secret.clone(),
+                Some(rpc(
+                    json!(1),
+                    "resources/read",
+                    json!({"uri": "golden-mcp__fake://doc/1"}),
+                )),
+            ),
+        ),
+        (
+            "mcp-skill-server-bound-denied",
+            with_header(
+                "EinfachLLM-Skill",
+                "golden-skill",
+                case(
+                    "mcp-skill-server-bound-denied",
+                    "POST",
+                    "/mcp",
+                    key_secret.clone(),
+                    Some(rpc(
+                        json!(1),
+                        "resources/read",
+                        json!({"uri": "golden-mcp__fake://doc/1"}),
+                    )),
+                ),
+            ),
+        ),
+        (
+            "mcp-skill-policy-denied",
+            with_header(
+                "EinfachLLM-Skill",
+                "evil-skill",
+                case(
+                    "mcp-skill-policy-denied",
+                    "POST",
+                    "/mcp",
+                    key_secret.clone(),
+                    Some(json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/call",
+                        "params": {"name": "golden-mcp-pending__search", "arguments": {}}
+                    })),
+                ),
+            ),
+        ),
+        (
+            "mcp-skill-unregistered",
+            with_header(
+                "EinfachLLM-Skill",
+                "golden-unregistered",
+                case(
+                    "mcp-skill-unregistered",
+                    "POST",
+                    "/mcp",
+                    key_secret.clone(),
+                    Some(json!({
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/call",
+                        "params": {"name": "golden-mcp-pending__search", "arguments": {}}
+                    })),
+                ),
+            ),
+        ),
+        (
+            "mcp-skill-stream-policy-denied",
+            with_header(
+                "EinfachLLM-Skill",
+                "evil-skill",
+                case(
+                    "mcp-skill-stream-policy-denied",
+                    "GET",
+                    "/mcp",
+                    key_secret.clone(),
+                    None,
+                ),
+            ),
+        ),
+        (
+            "mcp-skill-stream-allowed",
+            until(
+                "notifications/tools/list_changed",
+                with_header(
+                    "EinfachLLM-Skill",
+                    "golden-skill",
+                    case(
+                        "mcp-skill-stream-allowed",
+                        "GET",
+                        "/mcp",
+                        key_secret.clone(),
+                        None,
+                    ),
+                ),
+            ),
+        ),
+        (
+            "mcp-skill-stream-filtered-silent",
+            until(
+                ": connected",
+                then_silent(with_header(
+                    "EinfachLLM-Skill",
+                    "golden-none-skill",
+                    case(
+                        "mcp-skill-stream-filtered-silent",
+                        "GET",
+                        "/mcp",
+                        key_secret.clone(),
+                        None,
+                    ),
+                )),
+            ),
+        ),
+    ] {
+        let (n, got) = step(name, c).await;
+        match n {
+            "mcp-skill-attenuation-allow" => assert!(
+                got["body"].get("result").is_some(),
+                "expected allowed MCP tool under skill bounds: {got}"
+            ),
+            "mcp-skill-attenuation-deny-tool" => assert!(
+                got["body"]["error"]["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("unknown tool: golden-mcp-pending__progress"),
+                "expected skill attenuation to hide the tool: {got}"
+            ),
+            "mcp-skill-tools-list-filtered" => {
+                let names: Vec<&str> = got["body"]["result"]["tools"]
+                    .as_array()
+                    .expect("tools list")
+                    .iter()
+                    .filter_map(|t| t["name"].as_str())
+                    .collect();
+                assert_eq!(
+                    names,
+                    vec!["golden-mcp-pending__search"],
+                    "skill bounds must filter tools/list: {got}"
+                );
+            }
+            "mcp-skill-server-bound-baseline" => assert!(
+                got["body"].get("result").is_some(),
+                "key reaches golden-mcp without a skill: {got}"
+            ),
+            "mcp-skill-server-bound-denied" => assert!(
+                got["body"]["error"]["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("unknown resource: golden-mcp__fake://doc/1"),
+                "skill server bound must exclude golden-mcp: {got}"
+            ),
+            "mcp-skill-policy-denied" => assert!(
+                got["body"]["error"]["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("is not permitted by policy"),
+                "expected policy skill denial: {got}"
+            ),
+            "mcp-skill-unregistered" => assert!(
+                got["body"]["error"]["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("is not approved"),
+                "expected unified unregistered skill denial: {got}"
+            ),
+            "mcp-skill-stream-policy-denied" => {
+                assert_eq!(got["status"], json!(403), "GET skill refusal: {got}");
+                assert_eq!(
+                    got["body"]["error"]["type"], "skill_access_denied",
+                    "GET skill refusal type: {got}"
+                );
+            }
+            "mcp-skill-stream-allowed" => {
+                assert!(
+                    got["body"]
+                        .as_str()
+                        .unwrap_or("")
+                        .contains("notifications/tools/list_changed"),
+                    "allowed skill feed carries the server's notifications: {got}"
+                );
+                assert_eq!(got["upstream_calls"], json!(1), "{got}");
+            }
+            "mcp-skill-stream-filtered-silent" => {
+                assert_eq!(
+                    got["body"], ": connected\n\n",
+                    "skill with no reachable server must stay silent: {got}"
+                );
+                assert_eq!(got["upstream_calls"], json!(0), "{got}");
+            }
+            _ => unreachable!(),
+        }
+        observed.insert(n.to_owned(), got);
+    }
+
+    // 4d. declared_skill enforcement: empty and non-UTF-8 headers on both
+    // surfaces, and an unregistered declaration on /v1 and the PDP under a
+    // principal with no skill controls (the case the old allowance let pass).
+    let chat_bench = Some(json!({
+        "model": "bench-model",
+        "messages": [{"role": "user", "content": "hi"}]
+    }));
+    let mcp_list = Some(rpc(json!(1), "tools/list", json!({})));
+    for (name, c) in [
+        (
+            "v1-skill-empty-header",
+            with_header(
+                "EinfachLLM-Skill",
+                "",
+                case(
+                    "v1-skill-empty-header",
+                    "POST",
+                    "/v1/chat/completions",
+                    key_secret.clone(),
+                    chat_bench.clone(),
+                ),
+            ),
+        ),
+        (
+            "v1-skill-non-utf8-header",
+            with_raw_header(
+                "EinfachLLM-Skill",
+                b"golden-\xe9skill",
+                case(
+                    "v1-skill-non-utf8-header",
+                    "POST",
+                    "/v1/chat/completions",
+                    key_secret.clone(),
+                    chat_bench.clone(),
+                ),
+            ),
+        ),
+        (
+            "mcp-skill-empty-header",
+            with_header(
+                "EinfachLLM-Skill",
+                "",
+                case(
+                    "mcp-skill-empty-header",
+                    "POST",
+                    "/mcp",
+                    key_secret.clone(),
+                    mcp_list.clone(),
+                ),
+            ),
+        ),
+        (
+            "mcp-skill-non-utf8-header",
+            with_raw_header(
+                "EinfachLLM-Skill",
+                b"golden-\xe9skill",
+                case(
+                    "mcp-skill-non-utf8-header",
+                    "POST",
+                    "/mcp",
+                    key_secret.clone(),
+                    mcp_list.clone(),
+                ),
+            ),
+        ),
+        (
+            "v1-skill-unregistered-no-controls",
+            with_header(
+                "EinfachLLM-Skill",
+                "golden-unregistered",
+                case(
+                    "v1-skill-unregistered-no-controls",
+                    "POST",
+                    "/v1/chat/completions",
+                    no_skill_secret.clone(),
+                    chat_bench.clone(),
+                ),
+            ),
+        ),
+        (
+            "pdp-skill-unregistered-no-controls",
+            case(
+                "pdp-skill-unregistered-no-controls",
+                "POST",
+                "/v1/policy/authorize-tool",
+                no_skill_secret.clone(),
+                Some(json!({
+                    "kind": "local_tool",
+                    "name": "read_file",
+                    "skill": "golden-unregistered"
+                })),
+            ),
+        ),
+    ] {
+        let (n, got) = step(name, c).await;
+        match n {
+            "v1-skill-empty-header" | "v1-skill-non-utf8-header" => {
+                assert_eq!(got["status"], json!(403), "invalid skill header: {got}");
+                assert_eq!(
+                    got["body"]["error"]["message"], "skill is not approved",
+                    "invalid skill header message: {got}"
+                );
+                assert_eq!(got["upstream_calls"], json!(0), "{got}");
+            }
+            "mcp-skill-empty-header" | "mcp-skill-non-utf8-header" => {
+                assert_eq!(
+                    got["body"]["error"]["code"],
+                    json!(-32004),
+                    "invalid MCP skill header: {got}"
+                );
+                assert_eq!(
+                    got["body"]["error"]["message"], "skill is not approved",
+                    "invalid MCP skill header message: {got}"
+                );
+            }
+            "v1-skill-unregistered-no-controls" => {
+                assert_eq!(got["status"], json!(403), "unregistered skill: {got}");
+                assert_eq!(
+                    got["body"]["error"]["message"], "skill 'golden-unregistered' is not approved",
+                    "unregistered skill message: {got}"
+                );
+                assert_eq!(got["upstream_calls"], json!(0), "{got}");
+            }
+            "pdp-skill-unregistered-no-controls" => {
+                assert_eq!(
+                    got["body"]["decision"], "deny",
+                    "PDP must deny unregistered skill: {got}"
+                );
+                assert_eq!(
+                    got["body"]["reason"], "skill_not_approved",
+                    "PDP unregistered reason: {got}"
+                );
+            }
+            _ => unreachable!(),
+        }
+        observed.insert(n.to_owned(), got);
+    }
+
+    // 5. Updating content_hash on an approved skill reverts it to pending; then delete both skills.
     for (name, method, path, body) in [
         (
             "skills-hash-drift-reverts-pending",
@@ -5704,6 +6220,18 @@ async fn observe_unified_tool_skill_policy(
             "skills-delete",
             "DELETE",
             "/admin/api/skills/golden-skill",
+            None,
+        ),
+        (
+            "skills-none-delete",
+            "DELETE",
+            "/admin/api/skills/golden-none-skill",
+            None,
+        ),
+        (
+            "skills-legacy-delete",
+            "DELETE",
+            "/admin/api/skills/skill-%C3%A9",
             None,
         ),
     ] {
@@ -8548,6 +9076,237 @@ async fn observe_invites(
     );
 }
 
+/// One request whose credential row changes between its read and its
+/// freshness check: the debug-only `golden_race_point` in the binary signals
+/// `point.ready`, this helper runs the row mutation, then writes `go`.
+async fn observe_race(
+    client: &reqwest::Client,
+    base: &str,
+    upstream: &str,
+    config_dir: &str,
+    pool: &GoldenPool,
+    race_dir: &Path,
+    case: &Case,
+    point: &'static str,
+    user_id: &str,
+    mutation_sql: &str,
+    mutation_value: &'static str,
+) -> Value {
+    let ready = race_dir.join(format!("{point}.ready"));
+    let go = race_dir.join(format!("{point}.go"));
+    let _ = std::fs::remove_file(&ready);
+    let _ = std::fs::remove_file(&go);
+    let race = async {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !ready.exists() {
+            assert!(Instant::now() < deadline, "race hook {point} never reached");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        pool.exec(mutation_sql, &[mutation_value, user_id]).await;
+        std::fs::write(&go, b"1").expect("race go");
+    };
+    let (_, got) = tokio::join!(race, observe(client, base, upstream, config_dir, case));
+    got
+}
+
+/// Golden coverage for the credential-race fixes: login and re-auth detect a
+/// hash changed while the KDF ran, and the guarded self-service password and
+/// TOTP-disable writes answer 409 instead of overwriting the admin reset.
+async fn observe_credential_races(
+    observed: &mut BTreeMap<String, Value>,
+    client: &reqwest::Client,
+    base: &str,
+    upstream: &str,
+    config_dir: &str,
+    pool: &GoldenPool,
+    race_dir: &Path,
+) {
+    for user in [
+        "race-login",
+        "race-logout",
+        "race-reauth",
+        "race-password",
+        "race-totp",
+    ] {
+        let email = format!("{user}@golden.example");
+        // The medium-risk case leaves the published body cap at 64 bytes, so
+        // create the rows directly and keep every observed request below it.
+        pool.exec(
+            "INSERT INTO users (id, org_id, type, role, email, disabled) \
+             VALUES (?, 'golden', 'human', 'member', ?, false)",
+            &[user, &email],
+        )
+        .await;
+        let resp = client
+            .post(format!("{base}/admin/users/{user}/password"))
+            .bearer_auth(MASTER_KEY)
+            .json(&json!({"new_password": "race-pass-12"}))
+            .send()
+            .await
+            .expect("set race password");
+        assert_eq!(resp.status(), 200, "set race password {user}");
+    }
+    pool.exec(
+        "UPDATE admin_credentials SET totp_secret = 'JBSWY3DPEHPK3PXP', \
+         totp_confirmed = true WHERE user_id = ?",
+        &["race-totp"],
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(2)).await;
+    let cookie = |user: &str| {
+        Auth::Cookie(einfachllm_core::session::issue_session(
+            MASTER_KEY,
+            &format!("u:{user}"),
+            None,
+        ))
+    };
+
+    const CREDENTIAL_MUTATION: &str =
+        "UPDATE admin_credentials SET password_hash = ? WHERE user_id = ?";
+    let logout_mutation = format!(
+        "UPDATE users SET session_revoked_at = {} WHERE id = ?",
+        pool.timestamp_placeholder()
+    );
+    let login = case(
+        "race-login",
+        "POST",
+        "/admin/login",
+        Auth::None,
+        Some(json!({"username": "race-login", "password": "race-pass-12"})),
+    );
+    let got = observe_race(
+        client,
+        base,
+        upstream,
+        config_dir,
+        pool,
+        race_dir,
+        &login,
+        "login",
+        "race-login",
+        CREDENTIAL_MUTATION,
+        "admin-reset-hash",
+    )
+    .await;
+    assert_eq!(got["status"], json!(409), "login freshness refusal: {got}");
+    observed.insert("race-login".into(), got);
+
+    let logout = case(
+        "race-logout",
+        "POST",
+        "/admin/login",
+        Auth::None,
+        Some(json!({"username": "race-logout", "password": "race-pass-12"})),
+    );
+    let got = observe_race(
+        client,
+        base,
+        upstream,
+        config_dir,
+        pool,
+        race_dir,
+        &logout,
+        "logout",
+        "race-logout",
+        &logout_mutation,
+        "2030-01-01 00:00:00",
+    )
+    .await;
+    assert_eq!(
+        got["status"],
+        json!(409),
+        "logout during login must refuse the session: {got}"
+    );
+    observed.insert("race-logout".into(), got);
+
+    let reauth = case(
+        "race-reauth",
+        "POST",
+        "/admin/security/totp/setup",
+        cookie("race-reauth"),
+        Some(json!({"password": "race-pass-12"})),
+    );
+    let got = observe_race(
+        client,
+        base,
+        upstream,
+        config_dir,
+        pool,
+        race_dir,
+        &reauth,
+        "reauth",
+        "race-reauth",
+        CREDENTIAL_MUTATION,
+        "admin-reset-hash",
+    )
+    .await;
+    assert_eq!(
+        got["status"],
+        json!(409),
+        "re-auth freshness refusal: {got}"
+    );
+    observed.insert("race-reauth".into(), got);
+
+    let self_change = case(
+        "race-password",
+        "POST",
+        "/admin/security/password",
+        cookie("race-password"),
+        Some(json!({
+            "current_password": "race-pass-12",
+            "new_password": "race-pass-13",
+        })),
+    );
+    let got = observe_race(
+        client,
+        base,
+        upstream,
+        config_dir,
+        pool,
+        race_dir,
+        &self_change,
+        "password",
+        "race-password",
+        CREDENTIAL_MUTATION,
+        "admin-reset-hash",
+    )
+    .await;
+    assert_eq!(
+        got["status"],
+        json!(409),
+        "guarded self-service password write: {got}"
+    );
+    observed.insert("race-password".into(), got);
+
+    let totp = case(
+        "race-totp",
+        "DELETE",
+        "/admin/security/totp",
+        cookie("race-totp"),
+        Some(json!({"password": "race-pass-12"})),
+    );
+    let got = observe_race(
+        client,
+        base,
+        upstream,
+        config_dir,
+        pool,
+        race_dir,
+        &totp,
+        "totp",
+        "race-totp",
+        CREDENTIAL_MUTATION,
+        "admin-reset-hash",
+    )
+    .await;
+    assert_eq!(
+        got["status"],
+        json!(409),
+        "guarded TOTP-disable write: {got}"
+    );
+    observed.insert("race-totp".into(), got);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_binary_answers_as_recorded() {
     golden(false).await;
@@ -8579,6 +9338,9 @@ async fn golden(postgres: bool) {
         }
     };
     let database_url = db.url();
+    let race_dir = golden_race_dir(&database_url);
+    let _ = std::fs::remove_dir_all(&race_dir);
+    std::fs::create_dir_all(&race_dir).expect("race dir");
     // The key-allowlist import runs at boot: seed the legacy columns between
     // the schema and the first start, like an upgrade, so the import's work
     // is pinned by the migrated-key cases below.
@@ -16357,6 +17119,7 @@ async fn golden(postgres: bool) {
         &server.base,
         &upstream,
         &config_dir_text,
+        &pool,
     )
     .await;
     observe_a2a_guardrails(
@@ -16445,9 +17208,33 @@ async fn golden(postgres: bool) {
     .await;
     audit_pool.close().await;
     drop(medium_server);
+    // Fresh process on the same database for the credential-race cases: a
+    // clean LoginThrottle, and the debug-only synchronization hook that makes
+    // the mid-request credential rewrite deterministic.
+    let hits_before_race_boot = fake_upstream::hits();
+    let race_server = start_server(&config_dir, &database_url, &upstream);
+    wait_health(&client, &race_server.base).await;
+    let probe_deadline = Instant::now() + Duration::from_secs(5);
+    while fake_upstream::hits() < hits_before_race_boot + 5 && Instant::now() < probe_deadline {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let race_pool = db.pool().await;
+    observe_credential_races(
+        &mut observed,
+        &client,
+        &race_server.base,
+        &upstream,
+        &config_dir_text,
+        &race_pool,
+        &race_dir,
+    )
+    .await;
+    race_pool.close().await;
+    drop(race_server);
     db.remove().await;
     observe_guided_setup(&mut observed, &client, &upstream, &work).await;
     let _ = std::fs::remove_dir_all(&work);
+    let _ = std::fs::remove_dir_all(&race_dir);
     if postgres {
         // The one answer that names the backend: pinned here, then folded
         // into the shared recording.

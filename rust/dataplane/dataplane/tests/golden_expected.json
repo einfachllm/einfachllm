@@ -527,7 +527,7 @@
       "total": 2,
       "items": [
         {
-          "id": 595,
+          "id": 614,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -538,7 +538,7 @@
           "request_id": "golden-a2a-guard-tasks-get-egress-denied"
         },
         {
-          "id": 594,
+          "id": 613,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -564,7 +564,7 @@
       "total": 1,
       "items": [
         {
-          "id": 582,
+          "id": 601,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -628,7 +628,7 @@
       "total": 1,
       "items": [
         {
-          "id": 301,
+          "id": 302,
           "ts": "<instant>",
           "request_id": "golden-a2a-guard-result-block",
           "api_key_id": "<hex32>",
@@ -36830,6 +36830,221 @@
     "body": "",
     "upstream_calls": 0
   },
+  "mcp-skill-attenuation-allow": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "search: {}"
+          }
+        ],
+        "isError": false
+      }
+    },
+    "upstream_calls": 1
+  },
+  "mcp-skill-attenuation-deny-tool": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32602,
+        "message": "unknown tool: golden-mcp-pending__progress"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "mcp-skill-empty-header": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32004,
+        "message": "skill is not approved"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "mcp-skill-non-utf8-header": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32004,
+        "message": "skill is not approved"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "mcp-skill-policy-denied": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32004,
+        "message": "skill 'evil-skill' is not permitted by policy"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "mcp-skill-server-bound-baseline": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "contents": [
+          {
+            "uri": "fake://doc/1",
+            "mimeType": "text/plain",
+            "text": "doc one"
+          }
+        ]
+      }
+    },
+    "upstream_calls": 1
+  },
+  "mcp-skill-server-bound-denied": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32602,
+        "message": "unknown resource: golden-mcp__fake://doc/1"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "mcp-skill-stream-allowed": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/event-stream",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": ": connected\n\nevent: message\ndata: {\"jsonrpc\": \"2.0\", \"method\": \"notifications/tools/list_changed\"}\n\n",
+    "upstream_calls": 1
+  },
+  "mcp-skill-stream-filtered-silent": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/event-stream",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": ": connected\n\n",
+    "upstream_calls": 0
+  },
+  "mcp-skill-stream-policy-denied": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-mcp-skill-stream-policy-denied",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "skill 'evil-skill' is not permitted by policy",
+        "type": "skill_access_denied",
+        "request_id": "golden-mcp-skill-stream-policy-denied"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "mcp-skill-tools-list-filtered": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "tools": [
+          {
+            "name": "golden-mcp-pending__search",
+            "description": "Search the fake index",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "q": {
+                  "type": "string"
+                },
+                "limit": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "upstream_calls": 0
+  },
+  "mcp-skill-unregistered": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "error": {
+        "code": -32004,
+        "message": "skill 'golden-unregistered' is not approved"
+      }
+    },
+    "upstream_calls": 0
+  },
   "mcp-stdio-env-isolated": {
     "status": 200,
     "headers": {
@@ -48915,6 +49130,22 @@
     },
     "upstream_calls": 0
   },
+  "pdp-skill-unregistered-no-controls": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-pdp-skill-unregistered-no-controls",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "decision": "deny",
+      "reason": "skill_not_approved",
+      "layer": "skill_registry",
+      "audit_id": "golden-pdp-skill-unregistered-no-controls"
+    },
+    "upstream_calls": 0
+  },
   "policy-activate": {
     "status": 200,
     "headers": {
@@ -54569,6 +54800,91 @@
           "latency_ms": "<volatile>"
         }
       ]
+    },
+    "upstream_calls": 0
+  },
+  "race-login": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-race-login",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "session_revoked",
+        "type": "error",
+        "request_id": "golden-race-login"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "race-logout": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-race-logout",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "session_revoked",
+        "type": "error",
+        "request_id": "golden-race-logout"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "race-password": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-race-password",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "password changed while this request was in flight; retry",
+        "type": "error",
+        "request_id": "golden-race-password"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "race-reauth": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-race-reauth",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "session_revoked",
+        "type": "error",
+        "request_id": "golden-race-reauth"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "race-totp": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-race-totp",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "credentials changed while this request was in flight; retry",
+        "type": "error",
+        "request_id": "golden-race-totp"
+      }
     },
     "upstream_calls": 0
   },
@@ -62309,8 +62625,12 @@
       "content_hash": "sha256:golden-v1",
       "approved_hash": "sha256:golden-v1",
       "changed": false,
-      "allowed_servers": null,
-      "allowed_tools": null,
+      "allowed_servers": [
+        "golden-mcp-pending"
+      ],
+      "allowed_tools": [
+        "golden-mcp-pending__search"
+      ],
       "allowed_llm_tools": [
         "read_*"
       ],
@@ -62382,6 +62702,47 @@
     },
     "upstream_calls": 0
   },
+  "skills-legacy-delete": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-skills-legacy-delete",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "deleted": true,
+      "id": "skill-é"
+    },
+    "upstream_calls": 0
+  },
+  "skills-legacy-non-ascii-update": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-skills-legacy-non-ascii-update",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "skill-é",
+      "kind": "agent_skill",
+      "version": "1.1",
+      "status": "pending",
+      "content_hash": "sha256:legacy-v2",
+      "approved_hash": null,
+      "changed": false,
+      "allowed_servers": null,
+      "allowed_tools": null,
+      "allowed_llm_tools": null,
+      "decided_by": null,
+      "decided_at": "<volatile>",
+      "note": "legacy row still editable",
+      "created_at": "<instant>",
+      "updated_at": "<instant>"
+    },
+    "upstream_calls": 0
+  },
   "skills-list": {
     "status": 200,
     "headers": {
@@ -62400,8 +62761,12 @@
           "content_hash": "sha256:golden-v1",
           "approved_hash": null,
           "changed": false,
-          "allowed_servers": null,
-          "allowed_tools": null,
+          "allowed_servers": [
+            "golden-mcp-pending"
+          ],
+          "allowed_tools": [
+            "golden-mcp-pending__search"
+          ],
           "allowed_llm_tools": [
             "read_*"
           ],
@@ -62410,8 +62775,122 @@
           "note": "initial registration",
           "created_at": "<instant>",
           "updated_at": "<instant>"
+        },
+        {
+          "id": "skill-é",
+          "kind": "agent_skill",
+          "version": "1.1",
+          "status": "pending",
+          "content_hash": "sha256:legacy-v2",
+          "approved_hash": null,
+          "changed": false,
+          "allowed_servers": null,
+          "allowed_tools": null,
+          "allowed_llm_tools": null,
+          "decided_by": null,
+          "decided_at": "<volatile>",
+          "note": "legacy row still editable",
+          "created_at": "<instant>",
+          "updated_at": "<instant>"
         }
       ]
+    },
+    "upstream_calls": 0
+  },
+  "skills-non-ascii-id-rejected": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-skills-non-ascii-id-rejected",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "skill id must be 1..=128 visible ASCII characters",
+        "type": "error",
+        "request_id": "golden-skills-non-ascii-id-rejected"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "skills-none-approve": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-skills-none-approve",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "golden-none-skill",
+      "kind": "agent_skill",
+      "version": "1.0",
+      "status": "approved",
+      "content_hash": "sha256:none-v1",
+      "approved_hash": "sha256:none-v1",
+      "changed": false,
+      "allowed_servers": [
+        "golden-mcp-other"
+      ],
+      "allowed_tools": [
+        "golden-mcp-other__search"
+      ],
+      "allowed_llm_tools": [
+        "read_*"
+      ],
+      "decided_by": "master",
+      "decided_at": "<instant>",
+      "note": "reviewed",
+      "created_at": "<instant>",
+      "updated_at": "<instant>"
+    },
+    "upstream_calls": 0
+  },
+  "skills-none-delete": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-skills-none-delete",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "deleted": true,
+      "id": "golden-none-skill"
+    },
+    "upstream_calls": 0
+  },
+  "skills-none-upsert-pending": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-skills-none-upsert-pending",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "golden-none-skill",
+      "kind": "agent_skill",
+      "version": "1.0",
+      "status": "pending",
+      "content_hash": "sha256:none-v1",
+      "approved_hash": null,
+      "changed": false,
+      "allowed_servers": [
+        "golden-mcp-other"
+      ],
+      "allowed_tools": [
+        "golden-mcp-other__search"
+      ],
+      "allowed_llm_tools": [
+        "read_*"
+      ],
+      "decided_by": null,
+      "decided_at": "<volatile>",
+      "note": "server bound excludes key servers",
+      "created_at": "<instant>",
+      "updated_at": "<instant>"
     },
     "upstream_calls": 0
   },
@@ -62431,8 +62910,12 @@
       "content_hash": "sha256:golden-v1",
       "approved_hash": null,
       "changed": false,
-      "allowed_servers": null,
-      "allowed_tools": null,
+      "allowed_servers": [
+        "golden-mcp-pending"
+      ],
+      "allowed_tools": [
+        "golden-mcp-pending__search"
+      ],
       "allowed_llm_tools": [
         "read_*"
       ],
@@ -77410,6 +77893,57 @@
     },
     "body": "data: {\"id\":\"chatcmpl-bench\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"bench-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-bench\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"bench-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"running tool\"},\"finish_reason\":null}]}\n\ndata: {\"error\":{\"message\":\"tool call 'send_email' blocked by argument policy\",\"type\":\"tool_arg_denied\",\"code\":\"tool_arg_denied\",\"request_id\":\"golden-v1-resp-arg-rule-stream-block\"}}\n\n",
     "upstream_calls": 1
+  },
+  "v1-skill-empty-header": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-v1-skill-empty-header",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "skill is not approved",
+        "type": "skill_not_approved",
+        "request_id": "golden-v1-skill-empty-header"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "v1-skill-non-utf8-header": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-v1-skill-non-utf8-header",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "skill is not approved",
+        "type": "skill_not_approved",
+        "request_id": "golden-v1-skill-non-utf8-header"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "v1-skill-unregistered-no-controls": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-v1-skill-unregistered-no-controls",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "skill 'golden-unregistered' is not approved",
+        "type": "skill_not_approved",
+        "request_id": "golden-v1-skill-unregistered-no-controls"
+      }
+    },
+    "upstream_calls": 0
   },
   "v1-unknown-path": {
     "status": 404,
