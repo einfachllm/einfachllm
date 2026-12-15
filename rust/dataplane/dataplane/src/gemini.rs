@@ -74,6 +74,11 @@ fn gemini_error(status: StatusCode, message: &str) -> Response {
     (status, axum::Json(error_object(status.as_u16(), message))).into_response()
 }
 
+/// Google-format 404 for unmounted `/v1beta` paths (called by `proxy::v1_fallback`).
+pub(crate) fn not_found(request_id: &str) -> Response {
+    with_request_id(gemini_error(StatusCode::NOT_FOUND, "Not Found"), request_id)
+}
+
 /// The pipeline's OpenAI-style error, re-wrapped in the Google envelope with
 /// the headers a client acts on kept: `Retry-After` (the SDKs back off on
 /// it), the request id (how a client report is joined to the logs) and
@@ -281,6 +286,12 @@ impl PendingCalls {
         let at = self.0.iter().position(|(n, _)| n == name)?;
         Some(self.0.remove(at).1)
     }
+
+    fn take_id(&mut self, id: &str) {
+        if let Some(at) = self.0.iter().position(|(_, existing)| existing == id) {
+            self.0.remove(at);
+        }
+    }
 }
 
 /// One `model` turn → a chat assistant message: its text, and its function
@@ -340,11 +351,15 @@ fn user_turn(
         }
         if let Some(response) = obj.get("functionResponse").and_then(Value::as_object) {
             let name = str_field(response, "name").unwrap_or("");
-            let id = str_field(response, "id")
-                .filter(|id| !id.is_empty())
-                .map(str::to_owned)
-                .or_else(|| pending.take(name))
-                .unwrap_or_else(|| format!("call_{turn}_{k}"));
+            let id = match str_field(response, "id").filter(|id| !id.is_empty()) {
+                Some(explicit) => {
+                    pending.take_id(explicit);
+                    explicit.to_owned()
+                }
+                None => pending
+                    .take(name)
+                    .unwrap_or_else(|| format!("call_{turn}_{k}")),
+            };
             let output = response.get("response").cloned().unwrap_or(json!({}));
             tool_messages.push(json!({
                 "role": "tool",
@@ -416,28 +431,36 @@ fn tools_to_chat(tools: Option<&Value>) -> Vec<Value> {
         .collect()
 }
 
-/// `toolConfig.functionCallingConfig` → chat `tool_choice`. `ANY` restricted
-/// to exactly one function names it; `ANY` otherwise is `required` (chat has
-/// no "one of these" choice, so a longer allow-list is not narrowed).
-fn tool_choice_to_chat(config: Option<&Value>) -> Option<Value> {
-    let calling = config?.get("functionCallingConfig")?.as_object()?;
-    match str_field(calling, "mode")? {
-        "AUTO" | "VALIDATED" => Some(json!("auto")),
-        "NONE" => Some(json!("none")),
-        "ANY" => {
-            let allowed = calling
+/// `toolConfig.functionCallingConfig` → chat `tool_choice` and any `ANY`-mode
+/// `allowedFunctionNames` subset that must narrow the offered `tools`.
+fn tool_choice_to_chat(config: Option<&Value>) -> (Option<Value>, Option<Vec<String>>) {
+    let Some(calling) = config
+        .and_then(|c| c.get("functionCallingConfig"))
+        .and_then(Value::as_object)
+    else {
+        return (None, None);
+    };
+    match str_field(calling, "mode") {
+        Some("AUTO" | "VALIDATED") => (Some(json!("auto")), None),
+        Some("NONE") => (Some(json!("none")), None),
+        Some("ANY") => {
+            let allowed: Vec<String> = calling
                 .get("allowedFunctionNames")
                 .and_then(Value::as_array)
-                .map(Vec::as_slice)
-                .unwrap_or_default();
-            match allowed {
-                [only] if only.is_string() => {
-                    Some(json!({"type": "function", "function": {"name": only}}))
-                }
-                _ => Some(json!("required")),
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect();
+            match allowed.as_slice() {
+                [only] => (
+                    Some(json!({"type": "function", "function": {"name": only}})),
+                    Some(allowed),
+                ),
+                [] => (Some(json!("required")), None),
+                _ => (Some(json!("required")), Some(allowed)),
             }
         }
-        _ => None,
+        _ => (None, None),
     }
 }
 
@@ -518,10 +541,27 @@ pub fn generate_request_to_chat(body: &Value, model: &str, stream: bool) -> Resu
             out["response_format"] = format;
         }
     }
-    let tools = tools_to_chat(request.get("tools"));
+    let mut tools = tools_to_chat(request.get("tools"));
     if !tools.is_empty() {
+        let (choice, allowed_names) = tool_choice_to_chat(request.get("toolConfig"));
+        if let Some(allowed) = allowed_names {
+            let matches_allowed = |tool: &Value| {
+                tool.get("function")
+                    .and_then(|f| f.get("name"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|name| allowed.iter().any(|a| a == name))
+            };
+            if allowed.len() > 1 {
+                tools.retain(matches_allowed);
+                if tools.is_empty() {
+                    return Err("allowedFunctionNames matched no declared function".to_owned());
+                }
+            } else if !tools.iter().any(matches_allowed) {
+                return Err("allowedFunctionNames matched no declared function".to_owned());
+            }
+        }
         out["tools"] = Value::Array(tools);
-        if let Some(choice) = tool_choice_to_chat(request.get("toolConfig")) {
+        if let Some(choice) = choice {
             out["tool_choice"] = choice;
         }
     }
@@ -579,18 +619,18 @@ fn usage_metadata(usage: &Value) -> Value {
     out
 }
 
-/// A chat tool call → a `functionCall` part. Unparseable arguments become an
-/// empty object (Gemini's `args` is always an object).
-fn function_call_part(id: Option<&str>, name: &str, arguments: &str) -> Value {
+/// A chat tool call → a `functionCall` part. Gemini's `args` must be a JSON
+/// object; returns `None` if `arguments` does not parse as one (e.g. a
+/// truncated or malformed upstream payload).
+fn function_call_part(id: Option<&str>, name: &str, arguments: &str) -> Option<Value> {
     let args = serde_json::from_str::<Value>(arguments)
         .ok()
-        .filter(Value::is_object)
-        .unwrap_or_else(|| json!({}));
+        .filter(Value::is_object)?;
     let mut call = json!({"name": name, "args": args});
     if let Some(id) = id.filter(|id| !id.is_empty()) {
         call["id"] = json!(id);
     }
-    json!({"functionCall": call})
+    Some(json!({"functionCall": call}))
 }
 
 /// Reasoning text an OpenAI-compatible upstream reports beside the answer
@@ -602,13 +642,37 @@ fn reasoning_of(message: &Value) -> Option<&str> {
         .filter(|r| !r.is_empty())
 }
 
+/// Map a chat-compatible upstream's error object to a Google-appropriate HTTP
+/// status and message.
+fn upstream_error_status(error: &Value) -> (StatusCode, String) {
+    let (error_type, message) = crate::responses_translate::error_parts(error);
+    let status = match error_type.as_str() {
+        "rate_limit" | "rate_limit_error" => StatusCode::TOO_MANY_REQUESTS,
+        "overloaded_error" => StatusCode::SERVICE_UNAVAILABLE,
+        _ => StatusCode::BAD_GATEWAY,
+    };
+    (status, message)
+}
+
 /// Convert a buffered chat completion to a `GenerateContentResponse`.
-pub fn chat_response_to_generate(chat: &Value, model: &str) -> Value {
-    let choice = chat
+/// Rejects HTTP-200 error objects, missing/empty `choices`, and unparseable
+/// tool-call arguments on non-truncated responses.
+pub fn chat_response_to_generate(chat: &Value, model: &str) -> Result<Value, (StatusCode, String)> {
+    if let Some(error) = chat.get("error").filter(|e| !e.is_null()) {
+        return Err(upstream_error_status(error));
+    }
+    let Some(choice) = chat
         .get("choices")
-        .and_then(|c| c.get(0))
-        .cloned()
-        .unwrap_or_else(|| json!({}));
+        .and_then(Value::as_array)
+        .and_then(|c| c.first())
+    else {
+        return Err((
+            StatusCode::BAD_GATEWAY,
+            "upstream returned an unexpected completion payload".to_owned(),
+        ));
+    };
+    let finish = choice.get("finish_reason").and_then(Value::as_str);
+    let truncated = finish == Some("length");
     let message = choice.get("message").cloned().unwrap_or_else(|| json!({}));
     let mut parts = Vec::new();
     if let Some(reasoning) = reasoning_of(&message) {
@@ -626,19 +690,29 @@ pub fn chat_response_to_generate(chat: &Value, model: &str) -> Value {
         .flatten()
     {
         let function = call.get("function").cloned().unwrap_or_else(|| json!({}));
-        parts.push(function_call_part(
+        let parsed = function_call_part(
             call.get("id").and_then(Value::as_str),
             function.get("name").and_then(Value::as_str).unwrap_or(""),
             function
                 .get("arguments")
                 .and_then(Value::as_str)
                 .unwrap_or(""),
-        ));
+        );
+        match parsed {
+            Some(part) => parts.push(part),
+            None if truncated => {}
+            None => {
+                return Err((
+                    StatusCode::BAD_GATEWAY,
+                    "upstream returned invalid tool call arguments".to_owned(),
+                ));
+            }
+        }
     }
     let mut out = json!({
         "candidates": [{
             "content": {"role": "model", "parts": parts},
-            "finishReason": finish_reason(choice.get("finish_reason").and_then(Value::as_str)),
+            "finishReason": finish_reason(finish),
             "index": 0,
         }],
         "modelVersion": model,
@@ -646,7 +720,7 @@ pub fn chat_response_to_generate(chat: &Value, model: &str) -> Value {
     if let Some(usage) = chat.get("usage").filter(|u| u.is_object()) {
         out["usageMetadata"] = usage_metadata(usage);
     }
-    out
+    Ok(out)
 }
 
 /// A tool call whose argument fragments are still arriving.
@@ -667,11 +741,24 @@ pub struct GeminiStreamTranslator {
     model: String,
     sse: bool,
     buf: Vec<u8>,
-    done: bool,
+    /// True once the closing chunk or a terminal error has been emitted:
+    /// subsequent bytes (including anything after `[DONE]`) are ignored.
+    closed: bool,
+    /// True only on a failure/cap-exceeded abort: `StreamRewriter::finished()`
+    /// returns this so `translate_stream` drops the inner relay on failure,
+    /// while on a normal `[DONE]` it drains the inner relay to EOF so the chat
+    /// relay settles `successful_rpm` and half-open health trials as complete.
+    aborted: bool,
+    /// Whether `[DONE]` was observed from the upstream.
+    saw_done: bool,
     /// Whether an array element went out (the next one needs a comma).
     emitted: bool,
     /// Chat tool index → the call being assembled, in index order.
     calls: std::collections::BTreeMap<i64, OpenCall>,
+    /// Total argument bytes buffered across all open tool calls.
+    tool_arg_bytes: usize,
+    /// Per-stream ceiling on buffered tool-call argument bytes.
+    max_tool_bytes: usize,
     finish: Option<String>,
     usage: Option<Value>,
 }
@@ -686,11 +773,11 @@ impl crate::sse::StreamRewriter for GeminiStreamTranslator {
     }
 
     fn finished(&self) -> bool {
-        self.done
+        self.aborted
     }
 
     fn abort(&mut self, message: &str) -> Vec<u8> {
-        if self.done {
+        if self.closed {
             return Vec::new();
         }
         self.fail(500, message)
@@ -698,14 +785,23 @@ impl crate::sse::StreamRewriter for GeminiStreamTranslator {
 }
 
 impl GeminiStreamTranslator {
+    #[cfg(test)]
     pub fn new(model: &str, sse: bool) -> Self {
+        Self::with_max_tool_bytes(model, sse, crate::sse::MAX_EVENT_BYTES)
+    }
+
+    pub fn with_max_tool_bytes(model: &str, sse: bool, max_tool_bytes: usize) -> Self {
         Self {
             model: model.to_owned(),
             sse,
             buf: Vec::new(),
-            done: false,
+            closed: false,
+            aborted: false,
+            saw_done: false,
             emitted: false,
             calls: std::collections::BTreeMap::new(),
+            tool_arg_bytes: 0,
+            max_tool_bytes,
             finish: None,
             usage: None,
         }
@@ -742,7 +838,10 @@ impl GeminiStreamTranslator {
     /// raises it as an API error rather than reading it as a response. On
     /// an array stream it is the last element. Nothing follows it.
     fn fail(&mut self, code: u16, message: &str) -> Vec<u8> {
-        self.done = true;
+        self.closed = true;
+        self.aborted = true;
+        self.calls.clear();
+        self.buf.clear();
         let error = error_object(code, message);
         if self.sse {
             return error.to_string().into_bytes();
@@ -754,7 +853,8 @@ impl GeminiStreamTranslator {
 
     fn handle(&mut self, data: &str) -> Vec<u8> {
         if data.trim() == "[DONE]" {
-            return self.finalize();
+            self.saw_done = true;
+            return self.finish_stream();
         }
         let Ok(chunk) = serde_json::from_str::<Value>(data) else {
             return Vec::new();
@@ -813,6 +913,17 @@ impl GeminiStreamTranslator {
                 }
             }
             if let Some(fragment) = function.get("arguments").and_then(Value::as_str) {
+                let next_total = self.tool_arg_bytes.saturating_add(fragment.len());
+                if next_total > self.max_tool_bytes {
+                    return self.fail(
+                        502,
+                        &format!(
+                            "upstream tool call arguments exceeded the relay cap of {} bytes",
+                            self.max_tool_bytes
+                        ),
+                    );
+                }
+                self.tool_arg_bytes = next_total;
                 open.arguments.push_str(fragment);
             }
         }
@@ -826,27 +937,25 @@ impl GeminiStreamTranslator {
         self.emit(&chunk)
     }
 
-    /// The closing chunk for a stream that ended: the assembled function
-    /// calls, the finish reason and the usage.
-    pub fn finalize(&mut self) -> Vec<u8> {
-        if self.done {
+    /// Emit the closing chunk (assembled function calls, finish reason, usage)
+    /// once the stream reached completion (`[DONE]` or EOF with a finish reason).
+    fn finish_stream(&mut self) -> Vec<u8> {
+        if self.closed {
             return Vec::new();
         }
-        let mut out = Vec::new();
-        // A final event the upstream closed on without its blank-line
-        // delimiter is still in the buffer: read it now.
-        let tail = std::mem::take(&mut self.buf);
-        if !tail.iter().all(u8::is_ascii_whitespace) {
-            out.extend(self.handle_block(&tail));
-            if self.done {
-                return out;
+        self.closed = true;
+        self.buf.clear();
+        let truncated = self.finish.as_deref() == Some("length");
+        let mut parts = Vec::new();
+        for call in std::mem::take(&mut self.calls).into_values() {
+            match function_call_part(call.id.as_deref(), &call.name, &call.arguments) {
+                Some(part) => parts.push(part),
+                None if truncated => {}
+                None => {
+                    return self.fail(502, "upstream returned invalid tool call arguments");
+                }
             }
         }
-        self.done = true;
-        let parts: Vec<Value> = std::mem::take(&mut self.calls)
-            .into_values()
-            .map(|call| function_call_part(call.id.as_deref(), &call.name, &call.arguments))
-            .collect();
         let mut last = json!({
             "candidates": [{
                 "content": {"role": "model", "parts": parts},
@@ -858,15 +967,41 @@ impl GeminiStreamTranslator {
         if let Some(usage) = &self.usage {
             last["usageMetadata"] = usage_metadata(usage);
         }
-        out.extend(self.emit(&last));
+        let mut out = self.emit(&last);
         out.extend(self.close());
+        out
+    }
+
+    /// The closing chunk for a stream that ended at EOF: parse any residual
+    /// unterminated event, then close if the upstream signalled completion
+    /// (`[DONE]` or a `finish_reason`) or fail if the stream truncated without
+    /// completion evidence.
+    pub fn finalize(&mut self) -> Vec<u8> {
+        if self.closed {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        // A final event the upstream closed on without its blank-line
+        // delimiter is still in the buffer: read it now.
+        let tail = std::mem::take(&mut self.buf);
+        if !tail.iter().all(u8::is_ascii_whitespace) {
+            out.extend(self.handle_block(&tail));
+            if self.closed {
+                return out;
+            }
+        }
+        if !self.saw_done && self.finish.is_none() {
+            out.extend(self.fail(502, "upstream closed the stream before completion"));
+            return out;
+        }
+        out.extend(self.finish_stream());
         out
     }
 
     /// Feed raw relayed bytes as they arrive; returns the chunks that became
     /// complete.
     pub fn feed(&mut self, raw: &[u8]) -> Vec<u8> {
-        if self.done {
+        if self.closed {
             return Vec::new();
         }
         let mut out = Vec::new();
@@ -875,7 +1010,7 @@ impl GeminiStreamTranslator {
         while let Some(pos) = self.buf.windows(2).position(|w| w == b"\n\n") {
             let block: Vec<u8> = self.buf.drain(..pos + 2).collect();
             out.extend(self.handle_block(&block[..block.len() - 2]));
-            if self.done {
+            if self.closed {
                 self.buf.clear();
                 return out;
             }
@@ -942,21 +1077,35 @@ fn wants_sse(query: Option<&str>) -> bool {
 pub async fn model_action(
     State(state): State<Arc<AppState>>,
     axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
-    Path(model_action): Path<String>,
+    model_action: Result<Path<String>, axum::extract::rejection::PathRejection>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
     body: Body,
 ) -> Response {
     const PATH: &str = "/v1beta/models";
     let arrived = std::time::Instant::now();
-    let auth_headers = with_bearer(&headers);
+    let mut auth_headers = with_bearer(&headers);
+    let request_id = proxy::request_id(&auth_headers);
+    if auth_headers.get("x-request-id").is_none() {
+        if let Ok(value) = HeaderValue::from_str(&request_id) {
+            auth_headers.insert("x-request-id", value);
+        }
+    }
     let principal = match messages::authenticate_surface(&state, peer, &auth_headers, PATH).await {
         Ok(principal) => principal,
         Err(response) => {
             return missing_key_hint(&headers, gemini_envelope(&state, response).await)
         }
     };
-    let request_id = proxy::request_id(&auth_headers);
+    let Path(model_action) = match model_action {
+        Ok(path) => path,
+        Err(rejection) => {
+            return with_request_id(
+                gemini_error(rejection.status(), &rejection.body_text()),
+                &request_id,
+            );
+        }
+    };
     let Some((model, action)) = split_action(&model_action) else {
         return with_request_id(
             gemini_error(
@@ -993,13 +1142,12 @@ pub async fn model_action(
             return with_request_id(gemini_error(StatusCode::BAD_REQUEST, &message), &request_id)
         }
     };
-    let chat_body = serde_json::to_vec(&chat).expect("serializable");
     let authenticated = proxy::Authenticated { principal, arrived };
     let inner = proxy::serve_chat(
         state.clone(),
         peer,
         auth_headers,
-        Body::from(chat_body),
+        proxy::InboundBody::Translated(chat, body.len()),
         Some(authenticated),
     )
     .await;
@@ -1008,7 +1156,15 @@ pub async fn model_action(
     }
     if stream {
         let sse = wants_sse(query.as_deref());
-        let mut resp = messages::translate_stream(inner, GeminiStreamTranslator::new(&model, sse));
+        let max_tool_bytes = if config.max_request_body_bytes > 0 {
+            config.max_request_body_bytes
+        } else {
+            crate::sse::MAX_EVENT_BYTES
+        };
+        let mut resp = messages::translate_stream(
+            inner,
+            GeminiStreamTranslator::with_max_tool_bytes(&model, sse, max_tool_bytes),
+        );
         if !sse {
             resp.headers_mut().insert(
                 header::CONTENT_TYPE,
@@ -1018,19 +1174,36 @@ pub async fn model_action(
         return resp;
     }
     let (mut parts, inner_body) = inner.into_parts();
-    let bytes = axum::body::to_bytes(inner_body, state.max_response_bytes)
-        .await
-        .unwrap_or_default();
+    let inner_request_id = parts
+        .headers
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or(&request_id)
+        .to_owned();
+    let Ok(bytes) = axum::body::to_bytes(inner_body, state.max_response_bytes).await else {
+        return with_request_id(
+            gemini_error(
+                StatusCode::BAD_GATEWAY,
+                "upstream response exceeded the response size limit",
+            ),
+            &inner_request_id,
+        );
+    };
     let Some(chat) = serde_json::from_slice::<Value>(&bytes)
         .ok()
         .filter(Value::is_object)
     else {
         return with_request_id(
             gemini_error(StatusCode::BAD_GATEWAY, "upstream returned a non-JSON body"),
-            &request_id,
+            &inner_request_id,
         );
     };
-    let translated = chat_response_to_generate(&chat, &model);
+    let translated = match chat_response_to_generate(&chat, &model) {
+        Ok(translated) => translated,
+        Err((status, message)) => {
+            return with_request_id(gemini_error(status, &message), &inner_request_id);
+        }
+    };
     parts.headers.remove(header::CONTENT_LENGTH);
     parts.headers.insert(
         header::CONTENT_TYPE,
@@ -1081,7 +1254,9 @@ async fn count_tokens(
             Ok(chat) => chat,
             Err(response) => return gemini_envelope(state, response).await,
         };
-    let estimate = crate::routing::estimate_messages_tokens(&chat);
+    // Post-guardrail estimate using the chat prompt estimator, matching chat
+    // admission (including assistant tool_calls function names and arguments).
+    let estimate = crate::routing::estimate_prompt_tokens(&chat);
     with_request_id(
         axum::Json(json!({"totalTokens": estimate})).into_response(),
         request_id,
@@ -1123,10 +1298,34 @@ async fn translate_catalog(
         return gemini_envelope(state, inner).await;
     }
     let (mut parts, body) = inner.into_parts();
-    let bytes = axum::body::to_bytes(body, state.max_response_bytes)
-        .await
-        .unwrap_or_default();
-    let parsed = serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null);
+    let inner_request_id = parts
+        .headers
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let Ok(bytes) = axum::body::to_bytes(body, state.max_response_bytes).await else {
+        let err = gemini_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "failed to read model catalog response",
+        );
+        return match inner_request_id {
+            Some(id) => with_request_id(err, &id),
+            None => err,
+        };
+    };
+    let Some(parsed) = serde_json::from_slice::<Value>(&bytes)
+        .ok()
+        .filter(Value::is_object)
+    else {
+        let err = gemini_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "failed to decode model catalog response",
+        );
+        return match inner_request_id {
+            Some(id) => with_request_id(err, &id),
+            None => err,
+        };
+    };
     parts.headers.remove(header::CONTENT_LENGTH);
     Response::from_parts(
         parts,
@@ -1160,17 +1359,29 @@ pub async fn list_models(
 pub async fn get_model(
     State(state): State<Arc<AppState>>,
     connect: axum::extract::ConnectInfo<std::net::SocketAddr>,
-    Path(model): Path<String>,
+    model: Result<Path<String>, axum::extract::rejection::PathRejection>,
     headers: HeaderMap,
 ) -> Response {
+    let auth_headers = with_bearer(&headers);
+    let Path(model) = match model {
+        Ok(path) => path,
+        Err(rejection) => {
+            if let Err(response) =
+                messages::authenticate_surface(&state, connect.0, &auth_headers, "/v1beta/models")
+                    .await
+            {
+                return missing_key_hint(&headers, gemini_envelope(&state, response).await);
+            }
+            let request_id = proxy::request_id(&auth_headers);
+            return with_request_id(
+                gemini_error(rejection.status(), &rejection.body_text()),
+                &request_id,
+            );
+        }
+    };
     let model = model.strip_prefix("models/").unwrap_or(&model).to_owned();
-    let inner = proxy::retrieve_model(
-        State(state.clone()),
-        connect,
-        Path(model),
-        with_bearer(&headers),
-    )
-    .await;
+    let inner =
+        proxy::retrieve_model(State(state.clone()), connect, Path(model), auth_headers).await;
     let resp = translate_catalog(&state, inner, model_from_card).await;
     missing_key_hint(&headers, resp)
 }
@@ -1305,14 +1516,73 @@ mod tests {
     fn tool_choice_modes() {
         let choice =
             |mode: Value| tool_choice_to_chat(Some(&json!({"functionCallingConfig": mode})));
-        assert_eq!(choice(json!({"mode": "AUTO"})), Some(json!("auto")));
-        assert_eq!(choice(json!({"mode": "NONE"})), Some(json!("none")));
-        assert_eq!(choice(json!({"mode": "ANY"})), Some(json!("required")));
+        assert_eq!(choice(json!({"mode": "AUTO"})), (Some(json!("auto")), None));
+        assert_eq!(choice(json!({"mode": "NONE"})), (Some(json!("none")), None));
+        assert_eq!(
+            choice(json!({"mode": "ANY"})),
+            (Some(json!("required")), None)
+        );
         assert_eq!(
             choice(json!({"mode": "ANY", "allowedFunctionNames": ["a", "b"]})),
-            Some(json!("required"))
+            (
+                Some(json!("required")),
+                Some(vec!["a".to_owned(), "b".to_owned()])
+            )
         );
-        assert_eq!(choice(json!({"mode": "MODE_UNSPECIFIED"})), None);
+        assert_eq!(choice(json!({"mode": "MODE_UNSPECIFIED"})), (None, None));
+
+        // ANY with multiple allowedFunctionNames narrows the offered tools so
+        // excluded functions cannot be selected.
+        let req = json!({
+            "contents": [{"role": "user", "parts": [{"text": "go"}]}],
+            "tools": [{"functionDeclarations": [
+                {"name": "a"}, {"name": "b"}, {"name": "c"}
+            ]}],
+            "toolConfig": {"functionCallingConfig": {
+                "mode": "ANY",
+                "allowedFunctionNames": ["a", "b"],
+            }},
+        });
+        let chat = generate_request_to_chat(&req, "m", false).expect("narrowed");
+        let offered: Vec<&str> = chat["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["function"]["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(offered, vec!["a", "b"]);
+        assert_eq!(chat["tool_choice"], json!("required"));
+
+        // An allowlist matching no declared function is refused.
+        let empty = json!({
+            "contents": [{"role": "user", "parts": [{"text": "go"}]}],
+            "tools": [{"functionDeclarations": [{"name": "a"}]}],
+            "toolConfig": {"functionCallingConfig": {
+                "mode": "ANY",
+                "allowedFunctionNames": ["missing"],
+            }},
+        });
+        assert!(generate_request_to_chat(&empty, "m", false).is_err());
+    }
+
+    #[test]
+    fn explicit_id_tool_response_consumes_pending_call() {
+        let req = json!({
+            "contents": [
+                {"role": "model", "parts": [
+                    {"functionCall": {"id": "A", "name": "lookup", "args": {"q": "1"}}},
+                    {"functionCall": {"id": "B", "name": "lookup", "args": {"q": "2"}}},
+                ]},
+                {"role": "user", "parts": [
+                    {"functionResponse": {"id": "A", "name": "lookup", "response": {"r": 1}}},
+                    {"functionResponse": {"name": "lookup", "response": {"r": 2}}},
+                ]},
+            ]
+        });
+        let chat = generate_request_to_chat(&req, "m", false).expect("valid");
+        let msgs = chat["messages"].as_array().unwrap();
+        assert_eq!(msgs[1]["tool_call_id"], json!("A"));
+        assert_eq!(msgs[2]["tool_call_id"], json!("B"));
     }
 
     #[test]
@@ -1326,7 +1596,7 @@ mod tests {
                     "tool_calls": [{"id": "call_1", "type": "function",
                                     "function": {"name": "ls", "arguments": "{\"path\":\"/\"}"}},
                                    {"type": "function",
-                                    "function": {"name": "pwd", "arguments": "not json"}}],
+                                    "function": {"name": "pwd", "arguments": "{}"}}],
                 },
                 "finish_reason": "tool_calls",
             }],
@@ -1335,7 +1605,7 @@ mod tests {
                       "prompt_tokens_details": {"cached_tokens": 4}},
         });
         assert_eq!(
-            chat_response_to_generate(&chat, "gemini-pro"),
+            chat_response_to_generate(&chat, "gemini-pro").expect("valid"),
             json!({
                 "candidates": [{
                     "content": {"role": "model", "parts": [
@@ -1355,9 +1625,51 @@ mod tests {
         );
         let length =
             json!({"choices": [{"message": {"content": "cut"}, "finish_reason": "length"}]});
-        let out = chat_response_to_generate(&length, "m");
+        let out = chat_response_to_generate(&length, "m").expect("length");
         assert_eq!(out["candidates"][0]["finishReason"], json!("MAX_TOKENS"));
         assert!(out.get("usageMetadata").is_none());
+
+        // Truncated tool-call arguments are omitted on `length`, not turned into `{}`.
+        let truncated_tool = json!({
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "tool_calls": [{"id": "c1", "type": "function",
+                                    "function": {"name": "lookup", "arguments": "{\"q\": \"cut"}}],
+                },
+                "finish_reason": "length",
+            }]
+        });
+        let out = chat_response_to_generate(&truncated_tool, "m").expect("truncated");
+        assert_eq!(out["candidates"][0]["finishReason"], json!("MAX_TOKENS"));
+        assert_eq!(out["candidates"][0]["content"]["parts"], json!([]));
+
+        // Malformed tool-call arguments on a non-truncated completion fail.
+        let bad_tool = json!({
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "tool_calls": [{"type": "function",
+                                    "function": {"name": "pwd", "arguments": "not json"}}],
+                },
+                "finish_reason": "tool_calls",
+            }]
+        });
+        assert_eq!(
+            chat_response_to_generate(&bad_tool, "m").unwrap_err().0,
+            StatusCode::BAD_GATEWAY
+        );
+
+        // HTTP-200 error objects and missing choices are rejected.
+        let err_obj = json!({"error": {"message": "unavailable", "type": "overloaded_error"}});
+        assert_eq!(
+            chat_response_to_generate(&err_obj, "m").unwrap_err().0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            chat_response_to_generate(&json!({}), "m").unwrap_err().0,
+            StatusCode::BAD_GATEWAY
+        );
     }
 
     fn chunk(delta: Value, finish: Option<&str>) -> String {
@@ -1402,7 +1714,9 @@ mod tests {
         ));
         assert!(!t.finished());
         out.extend(t.feed(b"data: [DONE]\n\n"));
-        assert!(t.finished());
+        // Normal `[DONE]` keeps `finished()` false so `translate_stream`
+        // drains the inner chat relay to EOF and settles `successful_rpm`.
+        assert!(!t.finished());
         let text = String::from_utf8(out).expect("utf8");
         let events: Vec<Value> = text
             .split("\r\n\r\n")
@@ -1445,10 +1759,75 @@ mod tests {
             json!("MAX_TOKENS")
         );
 
+        // Clean EOF with neither `[DONE]` nor `finish_reason` fails instead of
+        // fabricating `STOP`.
         let mut empty = GeminiStreamTranslator::new("m", false);
         let closed = empty.finalize();
         let parsed: Value = serde_json::from_slice(&closed).expect("array");
-        assert_eq!(parsed[0]["candidates"][0]["finishReason"], json!("STOP"));
+        assert_eq!(parsed[0]["error"]["code"], json!(502));
+        assert_eq!(parsed[0]["error"]["status"], json!("INTERNAL"));
+    }
+
+    #[test]
+    fn stream_ignores_bytes_after_done_in_same_read() {
+        let mut t = GeminiStreamTranslator::new("m", true);
+        let mut combined = chunk(json!({"content": "hi"}), Some("stop"));
+        combined.push_str("data: [DONE]\n\n");
+        combined.push_str(&chunk(json!({"content": "trailing"}), None));
+        let out = t.feed(combined.as_bytes());
+        let text = String::from_utf8(out).expect("utf8");
+        assert!(
+            !text.contains("trailing"),
+            "bytes after [DONE] leaked: {text}"
+        );
+        assert!(t.finalize().is_empty());
+    }
+
+    #[test]
+    fn stream_enforces_tool_argument_cap_and_handles_truncated_calls() {
+        let mut capped = GeminiStreamTranslator::with_max_tool_bytes("m", true, 8);
+        let out = capped.feed(
+            chunk(
+                json!({"tool_calls": [{"index": 0, "id": "c1", "type": "function",
+                                       "function": {"name": "ls", "arguments": "{\"path\":\"/too-long\"}"}}]}),
+                None,
+            )
+            .as_bytes(),
+        );
+        assert!(capped.finished());
+        let err: Value = serde_json::from_slice(&out).expect("error JSON");
+        assert_eq!(err["error"]["code"], json!(502));
+
+        // Truncated tool arguments on `length` are omitted instead of `{}`.
+        let mut trunc = GeminiStreamTranslator::new("m", false);
+        let mut out = trunc.feed(
+            chunk(
+                json!({"tool_calls": [{"index": 0, "id": "c1", "type": "function",
+                                       "function": {"name": "lookup", "arguments": "{\"q\":\"cut"}}]}),
+                None,
+            )
+            .as_bytes(),
+        );
+        out.extend(trunc.feed(chunk(json!({}), Some("length")).as_bytes()));
+        out.extend(trunc.feed(b"data: [DONE]\n\n"));
+        let parsed: Value = serde_json::from_slice(&out).expect("array");
+        assert_eq!(
+            parsed[0]["candidates"][0]["finishReason"],
+            json!("MAX_TOKENS")
+        );
+        assert_eq!(parsed[0]["candidates"][0]["content"]["parts"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn v1beta_fallback_returns_google_not_found() {
+        let resp = proxy::v1_fallback(HeaderMap::new(), "/v1beta/unknown".parse().unwrap()).await;
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        let body = axum::body::to_bytes(resp.into_body(), 4096)
+            .await
+            .expect("body");
+        let parsed: Value = serde_json::from_slice(&body).expect("json");
+        assert_eq!(parsed["error"]["code"], json!(404));
+        assert_eq!(parsed["error"]["status"], json!("NOT_FOUND"));
     }
 
     #[test]

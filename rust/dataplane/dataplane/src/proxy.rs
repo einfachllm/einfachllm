@@ -1109,10 +1109,14 @@ pub(crate) fn attachments(p: &Principal) -> Attachments<'_> {
     }
 }
 
-/// A route nothing mounts: the OpenAI 404 error envelope under `/v1`, a bare
-/// 404 elsewhere. No auth: the answer leaks nothing.
+/// A route nothing mounts: the Google 404 error envelope under `/v1beta`, the
+/// OpenAI 404 error envelope under `/v1`, a bare 404 elsewhere. No auth: the
+/// answer leaks nothing.
 pub async fn v1_fallback(headers: HeaderMap, uri: Uri) -> Response {
-    if uri.path().starts_with("/v1") {
+    let path = uri.path();
+    if path == "/v1beta" || path.starts_with("/v1beta/") {
+        crate::gemini::not_found(&request_id(&headers))
+    } else if path.starts_with("/v1") {
         einfachllm_core::errors::detail_response(
             StatusCode::NOT_FOUND,
             "Not Found",
@@ -3212,12 +3216,21 @@ pub(crate) struct Authenticated {
 /// run the soft budget check and reserve the in-flight hold. Order matches
 /// the gateway's, so a client sees the same denial for the same request on
 /// either plane.
+/// Body handed into `precheck`: either a raw HTTP body (bounded by
+/// `max_request_body_bytes` and parsed as JSON inside `precheck`) or a JSON
+/// object already bounded, parsed and translated by a surface ingress
+/// (`gemini.rs`).
+pub(crate) enum InboundBody {
+    Raw(Body),
+    Translated(serde_json::Value, usize),
+}
+
 #[allow(clippy::result_large_err)] // `Response` errors are the handler shape
 async fn precheck(
     state: &Arc<AppState>,
     peer: SocketAddr,
     headers: &HeaderMap,
-    body: Body,
+    body: InboundBody,
     endpoint: Endpoint,
     authenticated: Option<Authenticated>,
 ) -> Result<Precheck, Response> {
@@ -3273,24 +3286,34 @@ async fn precheck(
     // are deliberately not unified.
     let config = state.config.read().expect("config lock").clone();
     let phase = Instant::now();
-    let body = match read_request_body(body, config.max_request_body_bytes, &request_id).await {
-        Ok(body) => body,
-        Err(response) => return Err(response),
-    };
-    timeline.phase("read_body", phase);
-    let admission = Instant::now();
-
-    let mut payload: serde_json::Value = match serde_json::from_slice(&body) {
-        Ok(v) => v,
-        Err(_) => {
-            return Err(error_response(
-                StatusCode::BAD_REQUEST,
-                "invalid_request_error",
-                "invalid JSON request body",
-                &request_id,
-            ))
+    let (mut payload, body_len): (serde_json::Value, usize) = match body {
+        InboundBody::Raw(body) => {
+            let body =
+                match read_request_body(body, config.max_request_body_bytes, &request_id).await {
+                    Ok(body) => body,
+                    Err(response) => return Err(response),
+                };
+            timeline.phase("read_body", phase);
+            let len = body.len();
+            let parsed = match serde_json::from_slice(&body) {
+                Ok(v) => v,
+                Err(_) => {
+                    return Err(error_response(
+                        StatusCode::BAD_REQUEST,
+                        "invalid_request_error",
+                        "invalid JSON request body",
+                        &request_id,
+                    ))
+                }
+            };
+            (parsed, len)
+        }
+        InboundBody::Translated(payload, len) => {
+            timeline.phase("read_body", phase);
+            (payload, len)
         }
     };
+    let admission = Instant::now();
     if !payload.is_object() {
         return Err(error_response(
             StatusCode::BAD_REQUEST,
@@ -3491,7 +3514,7 @@ async fn precheck(
     // request that reports none settles at the (zero) estimate like the
     // other feature endpoints.
     let tpm_reserve = match endpoint {
-        Endpoint::Rerank => estimate_rerank_tokens(&payload) as i64,
+        Endpoint::Rerank => estimate_rerank_tokens(&payload),
         Endpoint::Messages => routing::estimate_messages_tokens(&payload) as i64,
         Endpoint::Transcriptions | Endpoint::Images => 0,
         _ => {
@@ -3718,7 +3741,7 @@ async fn precheck(
             ctx.session_id.as_deref(),
         ),
         &budget,
-        routing::estimate_max_cost(&ordered, hold_tokens(body.len(), &ctx, &ordered)),
+        routing::estimate_max_cost(&ordered, hold_tokens(body_len, &ctx, &ordered)),
         config.budget_hold_secs,
     ) {
         Ok(hold) => hold,
@@ -4352,7 +4375,7 @@ pub async fn chat_completions(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    serve_chat(state, peer, headers, body, None).await
+    serve_chat(state, peer, headers, InboundBody::Raw(body), None).await
 }
 
 /// The chat pipeline behind `/v1/chat/completions`, also entered by a
@@ -4364,7 +4387,7 @@ pub(crate) async fn serve_chat(
     state: Arc<AppState>,
     peer: SocketAddr,
     headers: HeaderMap,
-    body: Body,
+    body: InboundBody,
     authenticated: Option<Authenticated>,
 ) -> Response {
     let mut pre = match precheck(&state, peer, &headers, body, Endpoint::Chat, authenticated).await
@@ -5251,7 +5274,16 @@ async fn feature_endpoint(
     body: Body,
     endpoint: Endpoint,
 ) -> Response {
-    let mut pre = match precheck(&state, peer, &headers, body, endpoint, None).await {
+    let mut pre = match precheck(
+        &state,
+        peer,
+        &headers,
+        InboundBody::Raw(body),
+        endpoint,
+        None,
+    )
+    .await
+    {
         Ok(pre) => pre,
         Err(resp) => return resp,
     };
@@ -5426,7 +5458,16 @@ pub async fn responses(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let mut pre = match precheck(&state, peer, &headers, body, Endpoint::Responses, None).await {
+    let mut pre = match precheck(
+        &state,
+        peer,
+        &headers,
+        InboundBody::Raw(body),
+        Endpoint::Responses,
+        None,
+    )
+    .await
+    {
         Ok(pre) => pre,
         Err(resp) => return resp,
     };
@@ -6628,7 +6669,7 @@ pub(crate) async fn serve_messages(
         &state,
         peer,
         headers,
-        body,
+        InboundBody::Raw(body),
         Endpoint::Messages,
         Some(authenticated),
     )

@@ -355,9 +355,13 @@ nothing is stored for anyone who did not opt in. Capture covers
 prompt plus `messages`, with `thinking`/`redacted_thinking` blocks dropped) and
 `/v1/responses` (`input` / `output_text`) and the Gemini surface (captured as
 the chat request it is translated into), streaming and not;
-`/v1/messages/count_tokens` is not captured, and `/v1/embeddings` and
+`/v1/messages/count_tokens` and Gemini `:countTokens` are not captured, and
+`/v1/embeddings` and
 `/v1/rerank` also send an `input` field but are vectors rather than
-conversation content and stay uncaptured. Each row carries the prompt,
+conversation content and stay uncaptured. For buffered `/v1/chat/completions`
+and Gemini responses, the response recorder captures text content only, so a
+response containing only function calls stores no output text (the client still
+receives the calls). Each row carries the prompt,
 response, model/upstream/protocol, timestamp, token counts, and the team's
 `risk_class`/`use_case` (authored with the team, see the
 [tenancy API](api.md)) for attribution.

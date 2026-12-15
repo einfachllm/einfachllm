@@ -277,8 +277,9 @@ gemini -m <model>   # a model or alias name from GET /v1/models
 and choose **Use Gemini API key** as the auth method (in
 `~/.gemini/settings.json`: `{"security": {"auth": {"selectedType":
 "gemini-api-key"}}}`). Gemini CLI also calls a few models by their Google names
-for internal steps (routing, checks); create aliases with those names, or pin
-the model with `-m`/`model.name`, if your catalog has none.
+for internal steps (routing, checks); create aliases with those names if your
+catalog has none. Pinning the model with `-m`/`model.name` changes only the
+main session model and does not change those internal utility calls.
 
 - `POST /v1beta/models/{model}:generateContent` and
   `POST /v1beta/models/{model}:streamGenerateContent` (`?alt=sse` for
