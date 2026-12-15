@@ -4,7 +4,7 @@
 # docker-compose.yml).
 
 # Build the admin SPA (Vite) — it ships in the image so /admin/app works.
-FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS frontend
+FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS frontend
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
@@ -14,7 +14,7 @@ RUN npm run build   # outputs to /frontend/dist via vite.config.ts
 
 # Build the documentation site (VitePress) — it ships in the image so /docs
 # works. The base path must match the mount, or every asset link 404s.
-FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS site
+FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS site
 WORKDIR /site
 COPY site/package.json site/package-lock.json ./
 RUN npm ci
