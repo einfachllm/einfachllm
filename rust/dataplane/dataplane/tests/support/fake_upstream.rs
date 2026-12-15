@@ -235,6 +235,10 @@ pub const A2A_CHAIN_TEXT: &str = "chain-";
 /// tool call carrying an email address and a name ("Max"), so response-side
 /// `/v1` tool-call guardrails have something to block or redact.
 pub const TOOL_CALL_LEAK_PROMPT: &str = "trigger-tool-call-leak";
+/// A prompt that asks the fake's chat route to answer, buffered, with the
+/// request body it was sent as the message text: a case on a translating
+/// surface records the chat request the gateway built.
+pub const ECHO_CHAT_REQUEST_PROMPT: &str = "echo-chat-request";
 /// An A2A message text whose result carries what the outgoing message did not:
 /// an email address and a name ("Max") in an artifact / status message, so a
 /// result-stage guardrail has something to find.
@@ -513,6 +517,25 @@ pub fn langfuse_generations(trace_id: &str) -> Vec<Value> {
 
 async fn chat_completions(Json(body): Json<Value>) -> Response {
     let model = model_of(&body, "bench-model");
+    if !wants_stream(&body)
+        && body
+            .get("messages")
+            .is_some_and(|m| m.to_string().contains(ECHO_CHAT_REQUEST_PROMPT))
+    {
+        return Json(json!({
+            "id": "chatcmpl-echo",
+            "object": "chat.completion",
+            "created": 1_700_000_000,
+            "model": model,
+            "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": body.to_string()},
+                "finish_reason": "stop",
+            }],
+            "usage": usage_for(&model),
+        }))
+        .into_response();
+    }
     if model == THROTTLED_MODEL {
         return throttled();
     }

@@ -9667,6 +9667,8 @@ async fn golden(postgres: bool) {
     let cookie = login(&client, &server.base).await;
 
     let key = Auth::Bearer(plain_key.clone());
+    // The Gemini surface reads the key from the Gen AI SDKs' own header.
+    let goog_key: &'static str = Box::leak(plain_key.clone().into_boxed_str());
     let master = Auth::Bearer(MASTER_KEY.to_owned());
     let session = Auth::Cookie(cookie);
     let cases = vec![
@@ -10959,6 +10961,228 @@ async fn golden(postgres: bool) {
                         "messages": [{"role": "user", "content": "hello"}]}),
             ),
         )),
+        // --- the Gemini-native surface (Gemini CLI, the Gen AI SDKs) -------
+        // The key arrives in `x-goog-api-key`; the request is translated to
+        // a chat completion and served by the chat pipeline, the answer
+        // translated back into `GenerateContentResponse` objects. The echo
+        // prompt makes the fake answer with the chat body it was sent, so the
+        // recorded text pins the request translation: system instruction,
+        // turns, function call/response pairing, tools with their Gemini
+        // schema lowered, tool choice and generation config.
+        with_header(
+            "x-goog-api-key",
+            goog_key,
+            case(
+                "gemini-generate-translated-request",
+                "POST",
+                "/v1beta/models/bench-model:generateContent",
+                Auth::None,
+                Some(json!({
+                    "systemInstruction": {"parts": [{"text": "be brief"}]},
+                    "contents": [
+                        {"role": "user", "parts": [{"text": "list files"}]},
+                        {"role": "model", "parts": [
+                            {"text": "pondering", "thought": true},
+                            {"functionCall": {"name": "ls", "args": {"path": "/tmp"}}},
+                        ]},
+                        {"role": "user", "parts": [
+                            {"functionResponse": {"name": "ls", "response": {"output": "a.txt"}}},
+                            {"text": fake_upstream::ECHO_CHAT_REQUEST_PROMPT},
+                        ]},
+                    ],
+                    "tools": [
+                        {"functionDeclarations": [{"name": "ls", "description": "list",
+                            "parameters": {"type": "OBJECT",
+                                           "properties": {"path": {"type": "STRING"}}}}]},
+                        {"googleSearch": {}},
+                    ],
+                    "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}},
+                    "generationConfig": {"temperature": 0, "topP": 1, "topK": 64,
+                                         "maxOutputTokens": 64,
+                                         "thinkingConfig": {"thinkingBudget": 0}},
+                })),
+            ),
+        ),
+        with_header(
+            "x-goog-api-key",
+            goog_key,
+            case(
+                "gemini-generate-buffered",
+                "POST",
+                "/v1beta/models/bench-model:generateContent",
+                Auth::None,
+                Some(json!({"contents": [{"role": "user", "parts": [{"text": "hello"}]}]})),
+            ),
+        ),
+        with_header(
+            "x-goog-api-key",
+            goog_key,
+            case(
+                "gemini-stream-sse",
+                "POST",
+                "/v1beta/models/bench-model:streamGenerateContent?alt=sse",
+                Auth::None,
+                Some(json!({"contents": [{"role": "user", "parts": [{"text": "hello"}]}]})),
+            ),
+        ),
+        // Without `alt=sse` the stream is one JSON array, element by element.
+        with_header(
+            "x-goog-api-key",
+            goog_key,
+            case(
+                "gemini-stream-array",
+                "POST",
+                "/v1beta/models/bench-model:streamGenerateContent",
+                Auth::None,
+                Some(json!({"contents": [{"role": "user", "parts": [{"text": "hello"}]}]})),
+            ),
+        ),
+        // A function call streams in argument fragments; it reaches the
+        // client whole, in the closing chunk with the finish reason.
+        with_header(
+            "x-goog-api-key",
+            goog_key,
+            case(
+                "gemini-stream-function-call",
+                "POST",
+                "/v1beta/models/bench-model:streamGenerateContent?alt=sse",
+                Auth::None,
+                Some(json!({"contents": [{"role": "user", "parts": [
+                    {"text": fake_upstream::TOOL_CALL_LEAK_PROMPT}]}]})),
+            ),
+        ),
+        // An Anthropic-protocol target: the chat pipeline's own translation
+        // serves it, so every target protocol is reachable from Gemini CLI.
+        with_header(
+            "x-goog-api-key",
+            goog_key,
+            case(
+                "gemini-generate-anthropic-target",
+                "POST",
+                "/v1beta/models/anthropic-model:generateContent",
+                Auth::None,
+                Some(json!({"contents": [{"role": "user", "parts": [{"text": "hello"}]}],
+                            "generationConfig": {"maxOutputTokens": 16}})),
+            ),
+        ),
+        // An in-band error after the 200: the bare Google error object the
+        // SDK raises, and nothing after it.
+        with_header(
+            "x-goog-api-key",
+            goog_key,
+            until_eof(case(
+                "gemini-stream-inband-error",
+                "POST",
+                "/v1beta/models/inband-error-model:streamGenerateContent?alt=sse",
+                Auth::None,
+                Some(json!({"contents": [{"role": "user", "parts": [{"text": "hello"}]}]})),
+            )),
+        ),
+        with_header(
+            "x-goog-api-key",
+            goog_key,
+            case(
+                "gemini-count-tokens",
+                "POST",
+                "/v1beta/models/bench-model:countTokens",
+                Auth::None,
+                Some(json!({"contents": [{"role": "user", "parts": [{"text": "hello there"}]}]})),
+            ),
+        ),
+        with_header(
+            "x-goog-api-key",
+            goog_key,
+            case(
+                "gemini-count-tokens-wrapped-request",
+                "POST",
+                "/v1beta/models/bench-model:countTokens",
+                Auth::None,
+                Some(json!({"generateContentRequest": {
+                    "model": "models/bench-model",
+                    "systemInstruction": {"parts": [{"text": "be brief"}]},
+                    "contents": [{"role": "user", "parts": [{"text": "hello there"}]}],
+                }})),
+            ),
+        ),
+        with_header(
+            "x-goog-api-key",
+            goog_key,
+            case("gemini-models", "GET", "/v1beta/models", Auth::None, None),
+        ),
+        with_header(
+            "x-goog-api-key",
+            goog_key,
+            case(
+                "gemini-model-get",
+                "GET",
+                "/v1beta/models/bench-model",
+                Auth::None,
+                None,
+            ),
+        ),
+        // The Bearer form works too (`GEMINI_API_KEY_AUTH_MECHANISM=bearer`).
+        case(
+            "gemini-model-get-bearer-unknown",
+            "GET",
+            "/v1beta/models/no-such-model",
+            key.clone(),
+            None,
+        ),
+        // Refusals wear the Google envelope: no key, an unknown model, a
+        // body without contents, a state reference this side does not keep,
+        // a method the surface does not serve.
+        case(
+            "gemini-generate-without-key",
+            "POST",
+            "/v1beta/models/bench-model:generateContent",
+            Auth::None,
+            Some(json!({"contents": [{"role": "user", "parts": [{"text": "hello"}]}]})),
+        ),
+        with_header(
+            "x-goog-api-key",
+            goog_key,
+            case(
+                "gemini-generate-unknown-model",
+                "POST",
+                "/v1beta/models/no-such-model:generateContent",
+                Auth::None,
+                Some(json!({"contents": [{"role": "user", "parts": [{"text": "hello"}]}]})),
+            ),
+        ),
+        with_header(
+            "x-goog-api-key",
+            goog_key,
+            case(
+                "gemini-generate-without-contents",
+                "POST",
+                "/v1beta/models/bench-model:generateContent",
+                Auth::None,
+                Some(json!({"generationConfig": {"temperature": 0}})),
+            ),
+        ),
+        with_header(
+            "x-goog-api-key",
+            goog_key,
+            case(
+                "gemini-generate-cached-content",
+                "POST",
+                "/v1beta/models/bench-model:generateContent",
+                Auth::None,
+                Some(json!({"cachedContent": "cachedContents/abc",
+                            "contents": [{"role": "user", "parts": [{"text": "hello"}]}]})),
+            ),
+        ),
+        with_header(
+            "x-goog-api-key",
+            goog_key,
+            case(
+                "gemini-unknown-method",
+                "POST",
+                "/v1beta/models/bench-model:embedContent",
+                Auth::None,
+                Some(json!({"content": {"parts": [{"text": "hello"}]}})),
+            ),
+        ),
         // A body no protocol could serve is refused before any dispatch:
         // without a conversation, or without the ceiling Anthropic requires
         // (an OpenAI target would otherwise serve the same body under its

@@ -628,7 +628,7 @@
       "total": 1,
       "items": [
         {
-          "id": 295,
+          "id": 302,
           "ts": "<instant>",
           "request_id": "golden-a2a-guard-result-block",
           "api_key_id": "<hex32>",
@@ -6319,22 +6319,22 @@
       "created_at": "<instant>",
       "last_used": "<instant>",
       "usage": {
-        "requests": 163,
-        "tokens": 1092412,
-        "tokens_in": 7091,
-        "tokens_out": 1085321,
+        "requests": 169,
+        "tokens": 1094590,
+        "tokens_in": 7477,
+        "tokens_out": 1087113,
         "cached_tokens": 120,
         "cache_write_tokens": 8,
         "reasoning_tokens": 100,
         "cost": 1.1946572,
-        "tool_calls": 28,
+        "tool_calls": 29,
         "avg_latency_ms": "<volatile>",
         "avg_ttft_ms": "<volatile>",
         "local_savings": 0.0,
         "tokens_local": 384,
-        "tokens_cloud": 1092028,
-        "errors": 26,
-        "error_rate": 0.13756613756613756,
+        "tokens_cloud": 1094206,
+        "errors": 27,
+        "error_rate": 0.1377551020408163,
         "response_cache_hits": 0,
         "response_cache_saved_tokens": 0,
         "response_cache_saved_cost": 0.0
@@ -22427,22 +22427,22 @@
       "scope": "all",
       "window": "all",
       "summary": {
-        "requests": 201,
-        "tokens": 1097032,
-        "tokens_in": 8639,
-        "tokens_out": 1088393,
+        "requests": 207,
+        "tokens": 1099210,
+        "tokens_in": 9025,
+        "tokens_out": 1090185,
         "cached_tokens": 136,
         "cache_write_tokens": 8,
         "reasoning_tokens": 108,
         "cost": 1.2428492,
-        "tool_calls": 40,
+        "tool_calls": 41,
         "avg_latency_ms": "<volatile>",
         "avg_ttft_ms": "<volatile>",
         "local_savings": 0.0,
         "tokens_local": 384,
-        "tokens_cloud": 1096648,
-        "errors": 27,
-        "error_rate": 0.11842105263157894,
+        "tokens_cloud": 1098826,
+        "errors": 28,
+        "error_rate": 0.11914893617021276,
         "response_cache_hits": 0,
         "response_cache_saved_tokens": 0,
         "response_cache_saved_cost": 0.0
@@ -25208,7 +25208,7 @@
       "total": 6,
       "items": [
         {
-          "id": 258,
+          "id": 265,
           "ts": "<instant>",
           "request_id": "golden-cache-chat-other-question",
           "api_key_id": "<hex32>",
@@ -25256,7 +25256,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 253,
+          "id": 260,
           "ts": "<instant>",
           "request_id": "golden-cache-chat-no-cache",
           "api_key_id": "<hex32>",
@@ -25304,7 +25304,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 252,
+          "id": 259,
           "ts": "<instant>",
           "request_id": "golden-cache-chat-hit-stream",
           "api_key_id": "<hex32>",
@@ -25352,7 +25352,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 251,
+          "id": 258,
           "ts": "<instant>",
           "request_id": "golden-cache-chat-case-differs",
           "api_key_id": "<hex32>",
@@ -25400,7 +25400,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 250,
+          "id": 257,
           "ts": "<instant>",
           "request_id": "golden-cache-chat-hit",
           "api_key_id": "<hex32>",
@@ -25448,7 +25448,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 249,
+          "id": 256,
           "ts": "<instant>",
           "request_id": "golden-cache-chat-miss",
           "api_key_id": "<hex32>",
@@ -25790,7 +25790,7 @@
       "total": 1,
       "items": [
         {
-          "id": 271,
+          "id": 278,
           "ts": "<instant>",
           "request_id": "golden-ch-b-chat",
           "api_key_id": "<hex32>",
@@ -25854,7 +25854,7 @@
       "total": 1,
       "items": [
         {
-          "id": 272,
+          "id": 279,
           "ts": "<instant>",
           "request_id": "golden-ch-b-send-next-hop",
           "api_key_id": "<hex32>",
@@ -28853,7 +28853,7 @@
       "total": 1,
       "items": [
         {
-          "id": 276,
+          "id": 283,
           "ts": "<instant>",
           "request_id": "golden-chat-tool-resp-guard-block",
           "api_key_id": "<hex32>",
@@ -30383,7 +30383,7 @@
       "total": 1,
       "items": [
         {
-          "id": 266,
+          "id": 273,
           "ts": "<instant>",
           "request_id": "golden-dg-chat-delegated",
           "api_key_id": "<hex32>",
@@ -30673,6 +30673,1480 @@
         "data": {
           "retry_after": "<elapsing>"
         }
+      }
+    },
+    "upstream_calls": 0
+  },
+  "gemini-count-tokens": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-gemini-count-tokens",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "totalTokens": 3
+    },
+    "upstream_calls": 0
+  },
+  "gemini-count-tokens-wrapped-request": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-gemini-count-tokens-wrapped-request",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "totalTokens": 5
+    },
+    "upstream_calls": 0
+  },
+  "gemini-generate-anthropic-target": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-gemini-generate-anthropic-target",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "candidates": [
+        {
+          "content": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "ok"
+              }
+            ]
+          },
+          "finishReason": "STOP",
+          "index": 0
+        }
+      ],
+      "modelVersion": "anthropic-model",
+      "usageMetadata": {
+        "promptTokenCount": 64,
+        "candidatesTokenCount": 128,
+        "totalTokenCount": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "gemini-generate-buffered": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-gemini-generate-buffered",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "candidates": [
+        {
+          "content": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "ok"
+              }
+            ]
+          },
+          "finishReason": "STOP",
+          "index": 0
+        }
+      ],
+      "modelVersion": "bench-model",
+      "usageMetadata": {
+        "promptTokenCount": 64,
+        "candidatesTokenCount": 128,
+        "totalTokenCount": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "gemini-generate-cached-content": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-gemini-generate-cached-content",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "code": 400,
+        "message": "cachedContent is not supported: send the full contents",
+        "status": "INVALID_ARGUMENT"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "gemini-generate-translated-request": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-gemini-generate-translated-request",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "candidates": [
+        {
+          "content": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "{\"model\":\"bench-model\",\"messages\":[{\"role\":\"system\",\"content\":\"be brief\"},{\"role\":\"user\",\"content\":\"list files\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_1_0\",\"type\":\"function\",\"function\":{\"name\":\"ls\",\"arguments\":\"{\\\"path\\\":\\\"/tmp\\\"}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_1_0\",\"content\":\"{\\\"output\\\":\\\"a.txt\\\"}\"},{\"role\":\"user\",\"content\":\"echo-chat-request\"}],\"temperature\":0,\"top_p\":1,\"max_tokens\":64,\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"ls\",\"description\":\"list\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}}],\"tool_choice\":\"auto\"}"
+              }
+            ]
+          },
+          "finishReason": "STOP",
+          "index": 0
+        }
+      ],
+      "modelVersion": "bench-model",
+      "usageMetadata": {
+        "promptTokenCount": 64,
+        "candidatesTokenCount": 128,
+        "totalTokenCount": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "gemini-generate-unknown-model": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-gemini-generate-unknown-model",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "unknown model 'no-such-model'",
+        "status": "NOT_FOUND"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "gemini-generate-without-contents": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-gemini-generate-without-contents",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "code": 400,
+        "message": "contents is not specified",
+        "status": "INVALID_ARGUMENT"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "gemini-generate-without-key": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-gemini-generate-without-key",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "code": 401,
+        "message": "missing API key: send the einfachllm key in the x-goog-api-key header",
+        "status": "UNAUTHENTICATED"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "gemini-model-get": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-gemini-model-get",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "name": "models/bench-model",
+      "baseModelId": "bench-model",
+      "version": "",
+      "displayName": "bench-model",
+      "supportedGenerationMethods": [
+        "generateContent",
+        "streamGenerateContent",
+        "countTokens"
+      ]
+    },
+    "upstream_calls": 0
+  },
+  "gemini-model-get-bearer-unknown": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-gemini-model-get-bearer-unknown",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "model 'no-such-model' not found",
+        "status": "NOT_FOUND"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "gemini-models": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-gemini-models",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "models": [
+        {
+          "name": "models/bench-model",
+          "baseModelId": "bench-model",
+          "version": "",
+          "displayName": "bench-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/gateway-only-model",
+          "baseModelId": "gateway-only-model",
+          "version": "",
+          "displayName": "gateway-only-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/capped-model",
+          "baseModelId": "capped-model",
+          "version": "",
+          "displayName": "capped-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/soft-capped-model",
+          "baseModelId": "soft-capped-model",
+          "version": "",
+          "displayName": "soft-capped-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/policy-model",
+          "baseModelId": "policy-model",
+          "version": "",
+          "displayName": "policy-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/anthropic-model",
+          "baseModelId": "anthropic-model",
+          "version": "",
+          "displayName": "anthropic-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/bedrock-model",
+          "baseModelId": "bedrock-model",
+          "version": "",
+          "displayName": "bedrock-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/converse-model",
+          "baseModelId": "converse-model",
+          "version": "",
+          "displayName": "converse-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/azure-model",
+          "baseModelId": "azure-model",
+          "version": "",
+          "displayName": "azure-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/azure-entra-model",
+          "baseModelId": "azure-entra-model",
+          "version": "",
+          "displayName": "azure-entra-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/azure-embed-model",
+          "baseModelId": "azure-embed-model",
+          "version": "",
+          "displayName": "azure-embed-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/vertex-model",
+          "baseModelId": "vertex-model",
+          "version": "",
+          "displayName": "vertex-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/vertex-embed-model",
+          "baseModelId": "vertex-embed-model",
+          "version": "",
+          "displayName": "vertex-embed-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/responses-error-anthropic-model",
+          "baseModelId": "responses-error-anthropic-model",
+          "version": "",
+          "displayName": "responses-error-anthropic-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/responses-error-bedrock-model",
+          "baseModelId": "responses-error-bedrock-model",
+          "version": "",
+          "displayName": "responses-error-bedrock-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/throttled-model",
+          "baseModelId": "throttled-model",
+          "version": "",
+          "displayName": "throttled-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/hold-model",
+          "baseModelId": "hold-model",
+          "version": "",
+          "displayName": "hold-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/tuned-model",
+          "baseModelId": "tuned-model",
+          "version": "",
+          "displayName": "tuned-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/local-model",
+          "baseModelId": "local-model",
+          "version": "",
+          "displayName": "local-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ],
+          "inputTokenLimit": 4000
+        },
+        {
+          "name": "models/alt-model",
+          "baseModelId": "alt-model",
+          "version": "",
+          "displayName": "alt-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/dear-model",
+          "baseModelId": "dear-model",
+          "version": "",
+          "displayName": "dear-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/cheap-model",
+          "baseModelId": "cheap-model",
+          "version": "",
+          "displayName": "cheap-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/half-priced-model",
+          "baseModelId": "half-priced-model",
+          "version": "",
+          "displayName": "half-priced-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/small-ctx-model",
+          "baseModelId": "small-ctx-model",
+          "version": "",
+          "displayName": "small-ctx-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ],
+          "inputTokenLimit": 4000
+        },
+        {
+          "name": "models/embed-model",
+          "baseModelId": "embed-model",
+          "version": "",
+          "displayName": "embed-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/chat-only-model",
+          "baseModelId": "chat-only-model",
+          "version": "",
+          "displayName": "chat-only-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/length-declared-model",
+          "baseModelId": "length-declared-model",
+          "version": "",
+          "displayName": "length-declared-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/filter-declared-model",
+          "baseModelId": "filter-declared-model",
+          "version": "",
+          "displayName": "filter-declared-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/tool-length-declared-model",
+          "baseModelId": "tool-length-declared-model",
+          "version": "",
+          "displayName": "tool-length-declared-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/tail-model",
+          "baseModelId": "tail-model",
+          "version": "",
+          "displayName": "tail-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/tail-declared-model",
+          "baseModelId": "tail-declared-model",
+          "version": "",
+          "displayName": "tail-declared-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/empty-model-preface-model",
+          "baseModelId": "empty-model-preface-model",
+          "version": "",
+          "displayName": "empty-model-preface-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/empty-model-preface-declared-model",
+          "baseModelId": "empty-model-preface-declared-model",
+          "version": "",
+          "displayName": "empty-model-preface-declared-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/empty-model-preface-native-model",
+          "baseModelId": "empty-model-preface-native-model",
+          "version": "",
+          "displayName": "empty-model-preface-native-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/empty-model-preface-diverge-model",
+          "baseModelId": "empty-model-preface-diverge-model",
+          "version": "",
+          "displayName": "empty-model-preface-diverge-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/inband-error-model",
+          "baseModelId": "inband-error-model",
+          "version": "",
+          "displayName": "inband-error-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/inband-error-declared-model",
+          "baseModelId": "inband-error-declared-model",
+          "version": "",
+          "displayName": "inband-error-declared-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/count-shaped-anthropic-model",
+          "baseModelId": "count-shaped-anthropic-model",
+          "version": "",
+          "displayName": "count-shaped-anthropic-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/count-shaped-model",
+          "baseModelId": "count-shaped-model",
+          "version": "",
+          "displayName": "count-shaped-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/rerank-model",
+          "baseModelId": "rerank-model",
+          "version": "",
+          "displayName": "rerank-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/transcribe-model",
+          "baseModelId": "transcribe-model",
+          "version": "",
+          "displayName": "transcribe-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/unmetered-transcribe-model",
+          "baseModelId": "unmetered-transcribe-model",
+          "version": "",
+          "displayName": "unmetered-transcribe-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/no-transcribe-cap-model",
+          "baseModelId": "no-transcribe-cap-model",
+          "version": "",
+          "displayName": "no-transcribe-cap-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/speech-model",
+          "baseModelId": "speech-model",
+          "version": "",
+          "displayName": "speech-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/no-speech-cap-model",
+          "baseModelId": "no-speech-cap-model",
+          "version": "",
+          "displayName": "no-speech-cap-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/image-model",
+          "baseModelId": "image-model",
+          "version": "",
+          "displayName": "image-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/unmetered-image-model",
+          "baseModelId": "unmetered-image-model",
+          "version": "",
+          "displayName": "unmetered-image-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/no-image-cap-model",
+          "baseModelId": "no-image-cap-model",
+          "version": "",
+          "displayName": "no-image-cap-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/responses-model",
+          "baseModelId": "responses-model",
+          "version": "",
+          "displayName": "responses-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/responses-declared-native-model",
+          "baseModelId": "responses-declared-native-model",
+          "version": "",
+          "displayName": "responses-declared-native-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/redirect-model",
+          "baseModelId": "redirect-model",
+          "version": "",
+          "displayName": "redirect-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/broken-model",
+          "baseModelId": "broken-model",
+          "version": "",
+          "displayName": "broken-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/broken-provider-ok-model",
+          "baseModelId": "broken-provider-ok-model",
+          "version": "",
+          "displayName": "broken-provider-ok-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/down-model",
+          "baseModelId": "down-model",
+          "version": "",
+          "displayName": "down-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/flaky-model",
+          "baseModelId": "flaky-model",
+          "version": "",
+          "displayName": "flaky-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/unmetered-model",
+          "baseModelId": "unmetered-model",
+          "version": "",
+          "displayName": "unmetered-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/unmetered-embed-model",
+          "baseModelId": "unmetered-embed-model",
+          "version": "",
+          "displayName": "unmetered-embed-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/unmetered-responses-model",
+          "baseModelId": "unmetered-responses-model",
+          "version": "",
+          "displayName": "unmetered-responses-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/unmetered-anthropic-model",
+          "baseModelId": "unmetered-anthropic-model",
+          "version": "",
+          "displayName": "unmetered-anthropic-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/kinds-model",
+          "baseModelId": "kinds-model",
+          "version": "",
+          "displayName": "kinds-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ],
+          "description": "Every token kind priced on its own; the fully described card.",
+          "inputTokenLimit": 128000,
+          "outputTokenLimit": 2048
+        },
+        {
+          "name": "models/kinds-anthropic-model",
+          "baseModelId": "kinds-anthropic-model",
+          "version": "",
+          "displayName": "kinds-anthropic-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/empty-usage-model",
+          "baseModelId": "empty-usage-model",
+          "version": "",
+          "displayName": "empty-usage-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/negative-usage-model",
+          "baseModelId": "negative-usage-model",
+          "version": "",
+          "displayName": "negative-usage-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/negative-usage-anthropic-model",
+          "baseModelId": "negative-usage-anthropic-model",
+          "version": "",
+          "displayName": "negative-usage-anthropic-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/dropped-ceiling-model",
+          "baseModelId": "dropped-ceiling-model",
+          "version": "",
+          "displayName": "dropped-ceiling-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/dropped-first-ceiling-model",
+          "baseModelId": "dropped-first-ceiling-model",
+          "version": "",
+          "displayName": "dropped-first-ceiling-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/forced-ceiling-model",
+          "baseModelId": "forced-ceiling-model",
+          "version": "",
+          "displayName": "forced-ceiling-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/forced-ceiling-anthropic-model",
+          "baseModelId": "forced-ceiling-anthropic-model",
+          "version": "",
+          "displayName": "forced-ceiling-anthropic-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/unmetered-broken-model",
+          "baseModelId": "unmetered-broken-model",
+          "version": "",
+          "displayName": "unmetered-broken-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/unmetered-broken-responses-model",
+          "baseModelId": "unmetered-broken-responses-model",
+          "version": "",
+          "displayName": "unmetered-broken-responses-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/unmetered-broken-anthropic-model",
+          "baseModelId": "unmetered-broken-anthropic-model",
+          "version": "",
+          "displayName": "unmetered-broken-anthropic-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/stream-error-anthropic-model",
+          "baseModelId": "stream-error-anthropic-model",
+          "version": "",
+          "displayName": "stream-error-anthropic-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/stream-error-capped-anthropic-model",
+          "baseModelId": "stream-error-capped-anthropic-model",
+          "version": "",
+          "displayName": "stream-error-capped-anthropic-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/stream-error-eof-anthropic-model",
+          "baseModelId": "stream-error-eof-anthropic-model",
+          "version": "",
+          "displayName": "stream-error-eof-anthropic-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/unmetered-dead-model",
+          "baseModelId": "unmetered-dead-model",
+          "version": "",
+          "displayName": "unmetered-dead-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/crlf-responses-model",
+          "baseModelId": "crlf-responses-model",
+          "version": "",
+          "displayName": "crlf-responses-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/non-json-model",
+          "baseModelId": "non-json-model",
+          "version": "",
+          "displayName": "non-json-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/trace-echo-model",
+          "baseModelId": "trace-echo-model",
+          "version": "",
+          "displayName": "trace-echo-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/provider-rpm-denied-model",
+          "baseModelId": "provider-rpm-denied-model",
+          "version": "",
+          "displayName": "provider-rpm-denied-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/provider-cost-denied-model",
+          "baseModelId": "provider-cost-denied-model",
+          "version": "",
+          "displayName": "provider-cost-denied-model",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/broken-fallback-alias",
+          "baseModelId": "broken-fallback-alias",
+          "version": "",
+          "displayName": "broken-fallback-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/embed-mixed-alias",
+          "baseModelId": "embed-mixed-alias",
+          "version": "",
+          "displayName": "embed-mixed-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/embed-nofallback-alias",
+          "baseModelId": "embed-nofallback-alias",
+          "version": "",
+          "displayName": "embed-nofallback-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/weighted-alias",
+          "baseModelId": "weighted-alias",
+          "version": "",
+          "displayName": "weighted-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/fallback-alias",
+          "baseModelId": "fallback-alias",
+          "version": "",
+          "displayName": "fallback-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/redirect-fallback-alias",
+          "baseModelId": "redirect-fallback-alias",
+          "version": "",
+          "displayName": "redirect-fallback-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/least-busy-alias",
+          "baseModelId": "least-busy-alias",
+          "version": "",
+          "displayName": "least-busy-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/latency-alias",
+          "baseModelId": "latency-alias",
+          "version": "",
+          "displayName": "latency-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/cost-alias",
+          "baseModelId": "cost-alias",
+          "version": "",
+          "displayName": "cost-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/local-first-alias",
+          "baseModelId": "local-first-alias",
+          "version": "",
+          "displayName": "local-first-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ],
+          "inputTokenLimit": 4000
+        },
+        {
+          "name": "models/affinity-alias",
+          "baseModelId": "affinity-alias",
+          "version": "",
+          "displayName": "affinity-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/affinity-mixed-alias",
+          "baseModelId": "affinity-mixed-alias",
+          "version": "",
+          "displayName": "affinity-mixed-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/responses-demotion-alias",
+          "baseModelId": "responses-demotion-alias",
+          "version": "",
+          "displayName": "responses-demotion-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ],
+          "inputTokenLimit": 4000
+        },
+        {
+          "name": "models/demotion-alias",
+          "baseModelId": "demotion-alias",
+          "version": "",
+          "displayName": "demotion-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ],
+          "inputTokenLimit": 4000
+        },
+        {
+          "name": "models/provider-rpm-fallback-alias",
+          "baseModelId": "provider-rpm-fallback-alias",
+          "version": "",
+          "displayName": "provider-rpm-fallback-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/provider-rpm-denied-alias",
+          "baseModelId": "provider-rpm-denied-alias",
+          "version": "",
+          "displayName": "provider-rpm-denied-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/provider-cost-fallback-alias",
+          "baseModelId": "provider-cost-fallback-alias",
+          "version": "",
+          "displayName": "provider-cost-fallback-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/provider-cost-denied-alias",
+          "baseModelId": "provider-cost-denied-alias",
+          "version": "",
+          "displayName": "provider-cost-denied-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        },
+        {
+          "name": "models/provider-denied-then-throttled-alias",
+          "baseModelId": "provider-denied-then-throttled-alias",
+          "version": "",
+          "displayName": "provider-denied-then-throttled-alias",
+          "supportedGenerationMethods": [
+            "generateContent",
+            "streamGenerateContent",
+            "countTokens"
+          ]
+        }
+      ]
+    },
+    "upstream_calls": 0
+  },
+  "gemini-stream-array": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-gemini-stream-array",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": [
+      {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "ok"
+                }
+              ]
+            },
+            "index": 0
+          }
+        ],
+        "modelVersion": "bench-model"
+      },
+      {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "ok"
+                }
+              ]
+            },
+            "index": 0
+          }
+        ],
+        "modelVersion": "bench-model"
+      },
+      {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "ok"
+                }
+              ]
+            },
+            "index": 0
+          }
+        ],
+        "modelVersion": "bench-model"
+      },
+      {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": []
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "modelVersion": "bench-model",
+        "usageMetadata": {
+          "promptTokenCount": 64,
+          "candidatesTokenCount": 128,
+          "totalTokenCount": 192
+        }
+      }
+    ],
+    "upstream_calls": 1
+  },
+  "gemini-stream-function-call": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/event-stream",
+      "x-request-id": "golden-gemini-stream-function-call",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"running tool\"}]},\"index\":0}],\"modelVersion\":\"bench-model\"}\r\n\r\ndata: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"send_email\",\"args\":{\"to\":\"a@example.com\",\"who\":\"Max\"},\"id\":\"call_leak\"}}]},\"finishReason\":\"STOP\",\"index\":0}],\"modelVersion\":\"bench-model\",\"usageMetadata\":{\"promptTokenCount\":64,\"candidatesTokenCount\":128,\"totalTokenCount\":192}}\r\n\r\n",
+    "upstream_calls": 1
+  },
+  "gemini-stream-inband-error": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/event-stream",
+      "x-request-id": "golden-gemini-stream-inband-error",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"ok\"}]},\"index\":0}],\"modelVersion\":\"inband-error-model\"}\r\n\r\n{\"error\":{\"code\":500,\"message\":\"upstream exploded\",\"status\":\"INTERNAL\"}}",
+    "upstream_calls": 1
+  },
+  "gemini-stream-sse": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/event-stream",
+      "x-request-id": "golden-gemini-stream-sse",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"ok\"}]},\"index\":0}],\"modelVersion\":\"bench-model\"}\r\n\r\ndata: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"ok\"}]},\"index\":0}],\"modelVersion\":\"bench-model\"}\r\n\r\ndata: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"ok\"}]},\"index\":0}],\"modelVersion\":\"bench-model\"}\r\n\r\ndata: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[]},\"finishReason\":\"STOP\",\"index\":0}],\"modelVersion\":\"bench-model\",\"usageMetadata\":{\"promptTokenCount\":64,\"candidatesTokenCount\":128,\"totalTokenCount\":192}}\r\n\r\n",
+    "upstream_calls": 1
+  },
+  "gemini-unknown-method": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-gemini-unknown-method",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "code": 404,
+        "message": "unknown method: expected {model}:generateContent, {model}:streamGenerateContent or {model}:countTokens",
+        "status": "NOT_FOUND"
       }
     },
     "upstream_calls": 0
@@ -34692,7 +36166,7 @@
       "total": 1,
       "items": [
         {
-          "id": 231,
+          "id": 238,
           "ts": "<instant>",
           "request_id": "golden-mcp-guard-result-block",
           "api_key_id": "<hex32>",
@@ -57245,9 +58719,9 @@
           "avg_session_requests": 1.2222222222222223,
           "avg_session_duration_ms": "<measured>",
           "tool_calls": 3,
-          "tool_results": 26,
+          "tool_results": 27,
           "tool_errors": 4,
-          "tool_error_rate": 0.15384615384615383,
+          "tool_error_rate": 0.14814814814814814,
           "top_tools": [
             {
               "tool_name": "golden-mcp__search",
@@ -57498,9 +58972,9 @@
           "avg_session_requests": 1.2222222222222223,
           "avg_session_duration_ms": "<measured>",
           "tool_calls": 3,
-          "tool_results": 18,
+          "tool_results": 19,
           "tool_errors": 4,
-          "tool_error_rate": 0.2222222222222222,
+          "tool_error_rate": 0.21052631578947367,
           "top_tools": [
             {
               "tool_name": "golden-mcp__search",
@@ -59981,10 +61455,10 @@
       "scope": "all",
       "window": "all",
       "totals": {
-        "requested": 40,
-        "results": 31,
+        "requested": 41,
+        "results": 32,
         "errors": 6,
-        "error_rate": 0.1935483870967742
+        "error_rate": 0.1875
       },
       "items": [
         {
@@ -60164,10 +61638,32 @@
           "max_duration_ms": null
         },
         {
+          "tool_name": "ls",
+          "source": "llm",
+          "requested": 0,
+          "results": 1,
+          "errors": 0,
+          "error_rate": 0.0,
+          "timed": 0,
+          "avg_duration_ms": null,
+          "max_duration_ms": null
+        },
+        {
           "tool_name": "read_file",
           "source": "llm",
           "requested": 0,
           "results": 1,
+          "errors": 0,
+          "error_rate": 0.0,
+          "timed": 0,
+          "avg_duration_ms": null,
+          "max_duration_ms": null
+        },
+        {
+          "tool_name": "send_email",
+          "source": null,
+          "requested": 1,
+          "results": 0,
           "errors": 0,
           "error_rate": 0.0,
           "timed": 0,
@@ -60245,10 +61741,10 @@
       "scope": "all",
       "window": "all",
       "totals": {
-        "requested": 29,
-        "results": 23,
+        "requested": 30,
+        "results": 24,
         "errors": 6,
-        "error_rate": 0.2608695652173913
+        "error_rate": 0.25
       },
       "items": [
         {
@@ -60428,10 +61924,32 @@
           "max_duration_ms": null
         },
         {
+          "tool_name": "ls",
+          "source": "llm",
+          "requested": 0,
+          "results": 1,
+          "errors": 0,
+          "error_rate": 0.0,
+          "timed": 0,
+          "avg_duration_ms": null,
+          "max_duration_ms": null
+        },
+        {
           "tool_name": "read_file",
           "source": "llm",
           "requested": 0,
           "results": 1,
+          "errors": 0,
+          "error_rate": 0.0,
+          "timed": 0,
+          "avg_duration_ms": null,
+          "max_duration_ms": null
+        },
+        {
+          "tool_name": "send_email",
+          "source": null,
+          "requested": 1,
+          "results": 0,
           "errors": 0,
           "error_rate": 0.0,
           "timed": 0,
@@ -61898,22 +63416,22 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
-      "requests": 199,
-      "tokens": 1096648,
-      "tokens_in": 8511,
-      "tokens_out": 1088137,
+      "requests": 205,
+      "tokens": 1098826,
+      "tokens_in": 8897,
+      "tokens_out": 1089929,
       "cached_tokens": 136,
       "cache_write_tokens": 8,
       "reasoning_tokens": 108,
       "cost": 1.2428492,
-      "tool_calls": 40,
+      "tool_calls": 41,
       "avg_latency_ms": "<volatile>",
       "avg_ttft_ms": "<volatile>",
       "local_savings": 0.0,
       "tokens_local": 384,
-      "tokens_cloud": 1096264,
-      "errors": 27,
-      "error_rate": 0.11946902654867256,
+      "tokens_cloud": 1098442,
+      "errors": 28,
+      "error_rate": 0.12017167381974247,
       "response_cache_hits": 0,
       "response_cache_saved_tokens": 0,
       "response_cache_saved_cost": 0.0
@@ -61929,22 +63447,22 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
-      "requests": 199,
-      "tokens": 1096648,
-      "tokens_in": 8511,
-      "tokens_out": 1088137,
+      "requests": 205,
+      "tokens": 1098826,
+      "tokens_in": 8897,
+      "tokens_out": 1089929,
       "cached_tokens": 136,
       "cache_write_tokens": 8,
       "reasoning_tokens": 108,
       "cost": 1.2428492,
-      "tool_calls": 40,
+      "tool_calls": 41,
       "avg_latency_ms": "<volatile>",
       "avg_ttft_ms": "<volatile>",
       "local_savings": 0.0,
       "tokens_local": 384,
-      "tokens_cloud": 1096264,
-      "errors": 27,
-      "error_rate": 0.11946902654867256,
+      "tokens_cloud": 1098442,
+      "errors": 28,
+      "error_rate": 0.12017167381974247,
       "response_cache_hits": 0,
       "response_cache_saved_tokens": 0,
       "response_cache_saved_cost": 0.0
@@ -61960,22 +63478,22 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
-      "requests": 165,
-      "tokens": 1092604,
-      "tokens_in": 7155,
-      "tokens_out": 1085449,
+      "requests": 171,
+      "tokens": 1094782,
+      "tokens_in": 7541,
+      "tokens_out": 1087241,
       "cached_tokens": 120,
       "cache_write_tokens": 8,
       "reasoning_tokens": 100,
       "cost": 1.1966572,
-      "tool_calls": 29,
+      "tool_calls": 30,
       "avg_latency_ms": "<volatile>",
       "avg_ttft_ms": "<volatile>",
       "local_savings": 0.0,
       "tokens_local": 384,
-      "tokens_cloud": 1092220,
-      "errors": 26,
-      "error_rate": 0.13612565445026178,
+      "tokens_cloud": 1094398,
+      "errors": 27,
+      "error_rate": 0.13636363636363635,
       "response_cache_hits": 0,
       "response_cache_saved_tokens": 0,
       "response_cache_saved_cost": 0.0
@@ -62164,10 +63682,10 @@
       "items": [
         {
           "model": "bench-model",
-          "requests": 33,
-          "tokens": 6336,
-          "tokens_in": 2112,
-          "tokens_out": 4224,
+          "requests": 38,
+          "tokens": 7296,
+          "tokens_in": 2432,
+          "tokens_out": 4864,
           "cached_tokens": 8,
           "cache_write_tokens": 0,
           "reasoning_tokens": 4,
@@ -62202,11 +63720,11 @@
           "avg_ttft_ms": "<volatile>"
         },
         {
-          "model": "",
-          "requests": 11,
-          "tokens": 0,
-          "tokens_in": 0,
-          "tokens_out": 0,
+          "model": "anthropic-model",
+          "requests": 12,
+          "tokens": 2304,
+          "tokens_in": 768,
+          "tokens_out": 1536,
           "cached_tokens": 0,
           "cache_write_tokens": 0,
           "reasoning_tokens": 0,
@@ -62215,11 +63733,11 @@
           "avg_ttft_ms": "<volatile>"
         },
         {
-          "model": "anthropic-model",
+          "model": "",
           "requests": 11,
-          "tokens": 2112,
-          "tokens_in": 704,
-          "tokens_out": 1408,
+          "tokens": 0,
+          "tokens_in": 0,
+          "tokens_out": 0,
           "cached_tokens": 0,
           "cache_write_tokens": 0,
           "reasoning_tokens": 0,
@@ -63116,10 +64634,10 @@
       "items": [
         {
           "model": "bench-model",
-          "requests": 19,
-          "tokens": 3648,
-          "tokens_in": 1216,
-          "tokens_out": 2432,
+          "requests": 24,
+          "tokens": 4608,
+          "tokens_in": 1536,
+          "tokens_out": 3072,
           "cached_tokens": 0,
           "cache_write_tokens": 0,
           "reasoning_tokens": 0,
@@ -63154,11 +64672,11 @@
           "avg_ttft_ms": "<volatile>"
         },
         {
-          "model": "",
-          "requests": 11,
-          "tokens": 0,
-          "tokens_in": 0,
-          "tokens_out": 0,
+          "model": "anthropic-model",
+          "requests": 12,
+          "tokens": 2304,
+          "tokens_in": 768,
+          "tokens_out": 1536,
           "cached_tokens": 0,
           "cache_write_tokens": 0,
           "reasoning_tokens": 0,
@@ -63167,11 +64685,11 @@
           "avg_ttft_ms": "<volatile>"
         },
         {
-          "model": "anthropic-model",
+          "model": "",
           "requests": 11,
-          "tokens": 2112,
-          "tokens_in": 704,
-          "tokens_out": 1408,
+          "tokens": 0,
+          "tokens_in": 0,
+          "tokens_out": 0,
           "cached_tokens": 0,
           "cache_write_tokens": 0,
           "reasoning_tokens": 0,
@@ -64016,10 +65534,10 @@
       "items": [
         {
           "provider_id": "fake",
-          "requests": 99,
-          "tokens": 1074040,
-          "tokens_in": 4799,
-          "tokens_out": 1069241,
+          "requests": 104,
+          "tokens": 1075000,
+          "tokens_in": 5119,
+          "tokens_out": 1069881,
           "cached_tokens": 112,
           "cache_write_tokens": 0,
           "reasoning_tokens": 104,
@@ -64029,10 +65547,10 @@
         },
         {
           "provider_id": "fake-anthropic",
-          "requests": 22,
-          "tokens": 11778,
-          "tokens_in": 850,
-          "tokens_out": 10928,
+          "requests": 23,
+          "tokens": 11970,
+          "tokens_in": 914,
+          "tokens_out": 11056,
           "cached_tokens": 16,
           "cache_write_tokens": 8,
           "reasoning_tokens": 0,
@@ -64529,10 +66047,10 @@
       "items": [
         {
           "team_id": "golden-team",
-          "requests": 165,
-          "tokens": 1089106,
-          "tokens_in": 6761,
-          "tokens_out": 1082345,
+          "requests": 171,
+          "tokens": 1090258,
+          "tokens_in": 7145,
+          "tokens_out": 1083113,
           "cached_tokens": 120,
           "cache_write_tokens": 8,
           "reasoning_tokens": 100,
@@ -64902,6 +66420,10 @@
         {
           "tool_name": "lookup",
           "calls": 1
+        },
+        {
+          "tool_name": "send_email",
+          "calls": 1
         }
       ]
     },
@@ -65226,10 +66748,10 @@
     },
     "body": {
       "scope": "all",
-      "total": 226,
+      "total": 233,
       "items": [
         {
-          "id": 226,
+          "id": 233,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-agent-policy-first",
           "api_key_id": "<hex32>",
@@ -65277,7 +66799,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 225,
+          "id": 232,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-own-reference",
           "api_key_id": "<hex32>",
@@ -65325,7 +66847,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 224,
+          "id": 231,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-own-task",
           "api_key_id": "<hex32>",
@@ -65373,7 +66895,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 223,
+          "id": 230,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-new-context",
           "api_key_id": "<hex32>",
@@ -65421,7 +66943,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 222,
+          "id": 229,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-trace-echo",
           "api_key_id": "<hex32>",
@@ -65469,7 +66991,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 221,
+          "id": 228,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-own-context",
           "api_key_id": "<hex32>",
@@ -65517,7 +67039,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 220,
+          "id": 227,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-cost-policy-first",
           "api_key_id": "<hex32>",
@@ -65565,7 +67087,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 219,
+          "id": 226,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-budget-first",
           "api_key_id": "<hex32>",
@@ -65613,7 +67135,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 218,
+          "id": 225,
           "ts": "<instant>",
           "request_id": "golden-a2a-v1-send",
           "api_key_id": "<hex32>",
@@ -65661,7 +67183,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 217,
+          "id": 224,
           "ts": "<instant>",
           "request_id": "golden-a2a-v1-send-streaming",
           "api_key_id": "<hex32>",
@@ -65709,7 +67231,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 216,
+          "id": 223,
           "ts": "<instant>",
           "request_id": "golden-a2a-message-stream",
           "api_key_id": "<hex32>",
@@ -65757,7 +67279,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 215,
+          "id": 222,
           "ts": "<instant>",
           "request_id": "golden-a2a-message-stream-plain",
           "api_key_id": "<hex32>",
@@ -65805,7 +67327,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 214,
+          "id": 221,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-extensions-v03",
           "api_key_id": "<hex32>",
@@ -65853,7 +67375,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 213,
+          "id": 220,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-extensions",
           "api_key_id": "<hex32>",
@@ -65901,7 +67423,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 212,
+          "id": 219,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-agent-b",
           "api_key_id": "<hex32>",
@@ -65949,7 +67471,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 211,
+          "id": 218,
           "ts": "<instant>",
           "request_id": "golden-a2a-foreign-send",
           "api_key_id": "<hex32>",
@@ -65997,7 +67519,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 210,
+          "id": 217,
           "ts": "<instant>",
           "request_id": "golden-a2a-message-send",
           "api_key_id": "<hex32>",
@@ -66045,7 +67567,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 209,
+          "id": 216,
           "ts": "<instant>",
           "request_id": "golden-mcp-stdio-env-isolated",
           "api_key_id": "<hex32>",
@@ -66093,7 +67615,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 208,
+          "id": 215,
           "ts": "<instant>",
           "request_id": "golden-mcp-stdio-tool-call",
           "api_key_id": "<hex32>",
@@ -66141,7 +67663,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 207,
+          "id": 214,
           "ts": "<instant>",
           "request_id": "golden-mcp-oauth-user-call",
           "api_key_id": "<hex32>",
@@ -66189,7 +67711,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 206,
+          "id": 213,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-tight-first",
           "api_key_id": "<hex32>",
@@ -66237,7 +67759,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 205,
+          "id": 212,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-team-first",
           "api_key_id": "<hex32>",
@@ -66285,7 +67807,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 204,
+          "id": 211,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-server-policy-first",
           "api_key_id": "<hex32>",
@@ -66333,7 +67855,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 203,
+          "id": 210,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-member-policy-other-user",
           "api_key_id": "<hex32>",
@@ -66381,7 +67903,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 202,
+          "id": 209,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-member-policy-first",
           "api_key_id": "<hex32>",
@@ -66429,7 +67951,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 201,
+          "id": 208,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-team-policy-first",
           "api_key_id": "<hex32>",
@@ -66477,7 +67999,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 200,
+          "id": 207,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-policy-first",
           "api_key_id": "<hex32>",
@@ -66525,7 +68047,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 199,
+          "id": 206,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-cost-policy-first",
           "api_key_id": "<hex32>",
@@ -66573,7 +68095,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 198,
+          "id": 205,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-budget-first",
           "api_key_id": "<hex32>",
@@ -66621,7 +68143,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 197,
+          "id": 204,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-stream",
           "api_key_id": "<hex32>",
@@ -66669,7 +68191,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 196,
+          "id": 203,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-tool-wide",
           "api_key_id": "<hex32>",
@@ -66717,7 +68239,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 195,
+          "id": 202,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-trace-echo",
           "api_key_id": "<hex32>",
@@ -66765,7 +68287,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 194,
+          "id": 201,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-arg-log",
           "api_key_id": "<hex32>",
@@ -66813,7 +68335,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 193,
+          "id": 200,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-arg-clean",
           "api_key_id": "<hex32>",
@@ -66861,7 +68383,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 192,
+          "id": 199,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call",
           "api_key_id": "<hex32>",
@@ -66909,7 +68431,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 191,
+          "id": 198,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-oauth-cached",
           "api_key_id": "<hex32>",
@@ -66957,7 +68479,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 190,
+          "id": 197,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-oauth-first",
           "api_key_id": "<hex32>",
@@ -67005,7 +68527,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 189,
+          "id": 196,
           "ts": "<instant>",
           "request_id": "golden-chat-throttled",
           "api_key_id": "<hex32>",
@@ -67064,7 +68586,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 188,
+          "id": 195,
           "ts": "<instant>",
           "request_id": "golden-embeddings-provider-cost-fallback",
           "api_key_id": "<hex32>",
@@ -67118,7 +68640,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 187,
+          "id": 194,
           "ts": "<instant>",
           "request_id": "golden-chat-provider-rpm-fallback",
           "api_key_id": "<hex32>",
@@ -67172,7 +68694,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 186,
+          "id": 193,
           "ts": "<instant>",
           "request_id": "golden-chat-unmetered-dead-stream",
           "api_key_id": "<hex32>",
@@ -67220,7 +68742,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 185,
+          "id": 192,
           "ts": "<instant>",
           "request_id": "golden-responses-crlf-usage",
           "api_key_id": "<hex32>",
@@ -67268,7 +68790,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 184,
+          "id": 191,
           "ts": "<instant>",
           "request_id": "golden-messages-non-json-body",
           "api_key_id": "<hex32>",
@@ -67316,7 +68838,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 183,
+          "id": 190,
           "ts": "<instant>",
           "request_id": "golden-chat-non-json-body",
           "api_key_id": "<hex32>",
@@ -67364,7 +68886,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 182,
+          "id": 189,
           "ts": "<instant>",
           "request_id": "golden-chat-dropped-first-ceiling-unmetered",
           "api_key_id": "<hex32>",
@@ -67412,7 +68934,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 181,
+          "id": 188,
           "ts": "<instant>",
           "request_id": "golden-chat-anthropic-unread-ceiling-unmetered",
           "api_key_id": "<hex32>",
@@ -67460,7 +68982,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 180,
+          "id": 187,
           "ts": "<instant>",
           "request_id": "golden-messages-unmetered-broken-stream",
           "api_key_id": "<hex32>",
@@ -67508,7 +69030,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 179,
+          "id": 186,
           "ts": "<instant>",
           "request_id": "golden-chat-anthropic-stream-error-capped-again",
           "api_key_id": "<hex32>",
@@ -67556,7 +69078,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 178,
+          "id": 185,
           "ts": "<instant>",
           "request_id": "golden-chat-anthropic-stream-error-capped",
           "api_key_id": "<hex32>",
@@ -67604,7 +69126,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 177,
+          "id": 184,
           "ts": "<instant>",
           "request_id": "golden-chat-anthropic-stream-error-eof",
           "api_key_id": "<hex32>",
@@ -67652,7 +69174,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 176,
+          "id": 183,
           "ts": "<instant>",
           "request_id": "golden-chat-anthropic-stream-error",
           "api_key_id": "<hex32>",
@@ -67700,7 +69222,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 175,
+          "id": 182,
           "ts": "<instant>",
           "request_id": "golden-responses-unmetered-broken-stream",
           "api_key_id": "<hex32>",
@@ -67748,7 +69270,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 174,
+          "id": 181,
           "ts": "<instant>",
           "request_id": "golden-chat-unmetered-broken-stream",
           "api_key_id": "<hex32>",
@@ -67796,7 +69318,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 173,
+          "id": 180,
           "ts": "<instant>",
           "request_id": "golden-messages-unmetered-stream",
           "api_key_id": "<hex32>",
@@ -67844,7 +69366,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 172,
+          "id": 179,
           "ts": "<instant>",
           "request_id": "golden-messages-unmetered-buffered",
           "api_key_id": "<hex32>",
@@ -67892,7 +69414,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 171,
+          "id": 178,
           "ts": "<instant>",
           "request_id": "golden-chat-unmetered-anthropic-stream",
           "api_key_id": "<hex32>",
@@ -67940,7 +69462,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 170,
+          "id": 177,
           "ts": "<instant>",
           "request_id": "golden-chat-unmetered-anthropic-buffered",
           "api_key_id": "<hex32>",
@@ -67988,7 +69510,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 169,
+          "id": 176,
           "ts": "<instant>",
           "request_id": "golden-chat-huge-ceiling-unmetered",
           "api_key_id": "<hex32>",
@@ -68036,7 +69558,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 168,
+          "id": 175,
           "ts": "<instant>",
           "request_id": "golden-chat-dropped-ceiling-unmetered",
           "api_key_id": "<hex32>",
@@ -68084,7 +69606,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 167,
+          "id": 174,
           "ts": "<instant>",
           "request_id": "golden-chat-forced-ceiling-unmetered",
           "api_key_id": "<hex32>",
@@ -68132,7 +69654,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 166,
+          "id": 173,
           "ts": "<instant>",
           "request_id": "golden-chat-negative-usage-anthropic-buffered",
           "api_key_id": "<hex32>",
@@ -68180,7 +69702,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 165,
+          "id": 172,
           "ts": "<instant>",
           "request_id": "golden-chat-negative-usage-anthropic-stream",
           "api_key_id": "<hex32>",
@@ -68228,7 +69750,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 164,
+          "id": 171,
           "ts": "<instant>",
           "request_id": "golden-chat-negative-usage",
           "api_key_id": "<hex32>",
@@ -68276,7 +69798,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 163,
+          "id": 170,
           "ts": "<instant>",
           "request_id": "golden-chat-empty-usage-stream",
           "api_key_id": "<hex32>",
@@ -68324,7 +69846,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 162,
+          "id": 169,
           "ts": "<instant>",
           "request_id": "golden-chat-empty-model-preface-diverged",
           "api_key_id": "<hex32>",
@@ -68372,7 +69894,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 161,
+          "id": 168,
           "ts": "<instant>",
           "request_id": "golden-responses-native-empty-model-preface-stream",
           "api_key_id": "<hex32>",
@@ -68420,7 +69942,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 160,
+          "id": 167,
           "ts": "<instant>",
           "request_id": "golden-responses-empty-model-preface-stream",
           "api_key_id": "<hex32>",
@@ -68468,7 +69990,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 159,
+          "id": 166,
           "ts": "<instant>",
           "request_id": "golden-chat-empty-model-preface-stream",
           "api_key_id": "<hex32>",
@@ -68516,7 +70038,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 158,
+          "id": 165,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-previous-response-id",
           "api_key_id": "<hex32>",
@@ -68564,7 +70086,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 157,
+          "id": 164,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-forced-ceiling",
           "api_key_id": "<hex32>",
@@ -68612,7 +70134,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 156,
+          "id": 163,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-unmetered-ceiling",
           "api_key_id": "<hex32>",
@@ -68660,7 +70182,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 155,
+          "id": 162,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-declared-openai-stream",
           "api_key_id": "<hex32>",
@@ -68708,7 +70230,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 154,
+          "id": 161,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-content-filter-buffered",
           "api_key_id": "<hex32>",
@@ -68756,7 +70278,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 153,
+          "id": 160,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-content-filter-stream",
           "api_key_id": "<hex32>",
@@ -68804,7 +70326,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 152,
+          "id": 159,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-bedrock-stream-error",
           "api_key_id": "<hex32>",
@@ -68852,7 +70374,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 151,
+          "id": 158,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-anthropic-stream-error",
           "api_key_id": "<hex32>",
@@ -68900,7 +70422,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 150,
+          "id": 157,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-inband-error-stream",
           "api_key_id": "<hex32>",
@@ -68948,7 +70470,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 149,
+          "id": 156,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-tail-stream",
           "api_key_id": "<hex32>",
@@ -68996,7 +70518,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 148,
+          "id": 155,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-length-cutoff-tools-stream",
           "api_key_id": "<hex32>",
@@ -69044,7 +70566,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 147,
+          "id": 154,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-length-cutoff-buffered",
           "api_key_id": "<hex32>",
@@ -69092,7 +70614,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 146,
+          "id": 153,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-length-cutoff-stream",
           "api_key_id": "<hex32>",
@@ -69140,7 +70662,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 145,
+          "id": 152,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-bedrock-converse-stream",
           "api_key_id": "<hex32>",
@@ -69188,7 +70710,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 144,
+          "id": 151,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-bedrock-converse-buffered",
           "api_key_id": "<hex32>",
@@ -69236,7 +70758,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 143,
+          "id": 150,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-bedrock-buffered",
           "api_key_id": "<hex32>",
@@ -69284,7 +70806,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 142,
+          "id": 149,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-anthropic-stream",
           "api_key_id": "<hex32>",
@@ -69332,7 +70854,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 141,
+          "id": 148,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-anthropic-buffered",
           "api_key_id": "<hex32>",
@@ -69380,7 +70902,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 140,
+          "id": 147,
           "ts": "<instant>",
           "request_id": "golden-responses-unmetered-stream",
           "api_key_id": "<hex32>",
@@ -69428,7 +70950,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 139,
+          "id": 146,
           "ts": "<instant>",
           "request_id": "golden-responses-unmetered-buffered",
           "api_key_id": "<hex32>",
@@ -69476,7 +70998,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 138,
+          "id": 145,
           "ts": "<instant>",
           "request_id": "golden-embeddings-unmetered",
           "api_key_id": "<hex32>",
@@ -69524,7 +71046,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 137,
+          "id": 144,
           "ts": "<instant>",
           "request_id": "golden-chat-unmetered-stream",
           "api_key_id": "<hex32>",
@@ -69572,7 +71094,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 136,
+          "id": 143,
           "ts": "<instant>",
           "request_id": "golden-chat-unmetered-buffered",
           "api_key_id": "<hex32>",
@@ -69620,7 +71142,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 135,
+          "id": 142,
           "ts": "<instant>",
           "request_id": "golden-chat-priced-kinds-anthropic",
           "api_key_id": "<hex32>",
@@ -69668,7 +71190,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 134,
+          "id": 141,
           "ts": "<instant>",
           "request_id": "golden-chat-priced-kinds-stream",
           "api_key_id": "<hex32>",
@@ -69716,7 +71238,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 133,
+          "id": 140,
           "ts": "<instant>",
           "request_id": "golden-chat-priced-kinds",
           "api_key_id": "<hex32>",
@@ -69764,7 +71286,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 132,
+          "id": 139,
           "ts": "<instant>",
           "request_id": "golden-chat-probe-flaky-restored",
           "api_key_id": "<hex32>",
@@ -69812,7 +71334,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 131,
+          "id": 138,
           "ts": "<instant>",
           "request_id": "golden-chat-probe-flaky-skipped",
           "api_key_id": "<hex32>",
@@ -69866,7 +71388,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 130,
+          "id": 137,
           "ts": "<instant>",
           "request_id": "golden-chat-probe-flaky-served",
           "api_key_id": "<hex32>",
@@ -69914,7 +71436,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 129,
+          "id": 136,
           "ts": "<instant>",
           "request_id": "golden-chat-probe-down",
           "api_key_id": "<hex32>",
@@ -69968,7 +71490,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 128,
+          "id": 135,
           "ts": "<instant>",
           "request_id": "golden-chat-breaker-closed",
           "api_key_id": "<hex32>",
@@ -70022,7 +71544,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 127,
+          "id": 134,
           "ts": "<instant>",
           "request_id": "golden-chat-breaker-trial",
           "api_key_id": "<hex32>",
@@ -70070,7 +71592,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 126,
+          "id": 133,
           "ts": "<instant>",
           "request_id": "golden-chat-breaker-open-fallback",
           "api_key_id": "<hex32>",
@@ -70124,7 +71646,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 125,
+          "id": 132,
           "ts": "<instant>",
           "request_id": "golden-chat-breaker-open-sibling",
           "api_key_id": "<hex32>",
@@ -70178,7 +71700,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 124,
+          "id": 131,
           "ts": "<instant>",
           "request_id": "golden-chat-breaker-open",
           "api_key_id": "<hex32>",
@@ -70232,7 +71754,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 123,
+          "id": 130,
           "ts": "<instant>",
           "request_id": "golden-chat-breaker-failure-second",
           "api_key_id": "<hex32>",
@@ -70286,7 +71808,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 122,
+          "id": 129,
           "ts": "<instant>",
           "request_id": "golden-chat-breaker-failure-first",
           "api_key_id": "<hex32>",
@@ -70340,7 +71862,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 121,
+          "id": 128,
           "ts": "<instant>",
           "request_id": "golden-chat-model-policy-second",
           "api_key_id": "<hex32>",
@@ -70388,7 +71910,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 120,
+          "id": 127,
           "ts": "<instant>",
           "request_id": "golden-chat-model-policy-first",
           "api_key_id": "<hex32>",
@@ -70436,7 +71958,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 119,
+          "id": 126,
           "ts": "<instant>",
           "request_id": "golden-chat-model-successful-first",
           "api_key_id": "<hex32>",
@@ -70484,7 +72006,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 118,
+          "id": 125,
           "ts": "<instant>",
           "request_id": "golden-chat-model-successful-failed",
           "api_key_id": "<hex32>",
@@ -70538,7 +72060,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 117,
+          "id": 124,
           "ts": "<instant>",
           "request_id": "golden-chat-model-total-second",
           "api_key_id": "<hex32>",
@@ -70586,7 +72108,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 116,
+          "id": 123,
           "ts": "<instant>",
           "request_id": "golden-chat-model-total-first",
           "api_key_id": "<hex32>",
@@ -70634,7 +72156,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 115,
+          "id": 122,
           "ts": "<instant>",
           "request_id": "golden-chat-tpm-non-json",
           "api_key_id": "<hex32>",
@@ -70682,7 +72204,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 114,
+          "id": 121,
           "ts": "<instant>",
           "request_id": "golden-responses-tpm-first",
           "api_key_id": "<hex32>",
@@ -70730,7 +72252,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 113,
+          "id": 120,
           "ts": "<instant>",
           "request_id": "golden-chat-tpm-first",
           "api_key_id": "<hex32>",
@@ -70778,7 +72300,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 112,
+          "id": 119,
           "ts": "<instant>",
           "request_id": "golden-chat-key-rpm-first",
           "api_key_id": "<hex32>",
@@ -70826,7 +72348,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 111,
+          "id": 118,
           "ts": "<instant>",
           "request_id": "golden-chat-team-rpm-third",
           "api_key_id": "<hex32>",
@@ -70874,7 +72396,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 110,
+          "id": 117,
           "ts": "<instant>",
           "request_id": "golden-chat-team-rpm-second",
           "api_key_id": "<hex32>",
@@ -70922,7 +72444,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 109,
+          "id": 116,
           "ts": "<instant>",
           "request_id": "golden-chat-team-rpm-first",
           "api_key_id": "<hex32>",
@@ -70970,7 +72492,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 108,
+          "id": 115,
           "ts": "<instant>",
           "request_id": "golden-chat-blank-agent-header-falls-back-to-inferred",
           "api_key_id": "<hex32>",
@@ -71018,7 +72540,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 107,
+          "id": 114,
           "ts": "<instant>",
           "request_id": "golden-chat-explicit-agent-over-inferred",
           "api_key_id": "<hex32>",
@@ -71066,7 +72588,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 106,
+          "id": 113,
           "ts": "<instant>",
           "request_id": "golden-chat-explicit-session-over-inferred",
           "api_key_id": "<hex32>",
@@ -71114,7 +72636,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 105,
+          "id": 112,
           "ts": "<instant>",
           "request_id": "golden-responses-tools-session-results",
           "api_key_id": "<hex32>",
@@ -71162,7 +72684,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 104,
+          "id": 111,
           "ts": "<instant>",
           "request_id": "golden-messages-tools-session-results",
           "api_key_id": "<hex32>",
@@ -71210,7 +72732,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 103,
+          "id": 110,
           "ts": "<instant>",
           "request_id": "golden-chat-tools-session-results",
           "api_key_id": "<hex32>",
@@ -71258,7 +72780,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 102,
+          "id": 109,
           "ts": "<instant>",
           "request_id": "golden-chat-tools-session-first-turn",
           "api_key_id": "<hex32>",
@@ -71306,7 +72828,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 101,
+          "id": 108,
           "ts": "<instant>",
           "request_id": "golden-chat-prompt-cache-key-session",
           "api_key_id": "<hex32>",
@@ -71354,7 +72876,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 100,
+          "id": 107,
           "ts": "<instant>",
           "request_id": "golden-chat-opencode-tagged",
           "api_key_id": "<hex32>",
@@ -71402,7 +72924,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 99,
+          "id": 106,
           "ts": "<instant>",
           "request_id": "golden-chat-kilo-code-tagged",
           "api_key_id": "<hex32>",
@@ -71450,7 +72972,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 98,
+          "id": 105,
           "ts": "<instant>",
           "request_id": "golden-messages-kilo-untagged",
           "api_key_id": "<hex32>",
@@ -71498,7 +73020,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 97,
+          "id": 104,
           "ts": "<instant>",
           "request_id": "golden-chat-dsh-tagged",
           "api_key_id": "<hex32>",
@@ -71546,7 +73068,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 96,
+          "id": 103,
           "ts": "<instant>",
           "request_id": "golden-chat-dsh-untagged",
           "api_key_id": "<hex32>",
@@ -71594,7 +73116,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 95,
+          "id": 102,
           "ts": "<instant>",
           "request_id": "golden-chat-kilo-session-tag",
           "api_key_id": "<hex32>",
@@ -71642,7 +73164,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 94,
+          "id": 101,
           "ts": "<instant>",
           "request_id": "golden-chat-opencode-session-tag",
           "api_key_id": "<hex32>",
@@ -71690,7 +73212,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 93,
+          "id": 100,
           "ts": "<instant>",
           "request_id": "golden-chat-codex-tags",
           "api_key_id": "<hex32>",
@@ -71738,7 +73260,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 92,
+          "id": 99,
           "ts": "<instant>",
           "request_id": "golden-messages-claude-code-tags",
           "api_key_id": "<hex32>",
@@ -71779,6 +73301,342 @@
           "delegator": null,
           "agent": "claude-cli",
           "session_id": "golden-claude-session",
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 98,
+          "ts": "<instant>",
+          "request_id": "golden-gemini-stream-inband-error",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "inband-error-model",
+          "provider_id": "fake",
+          "upstream_model": "inband-error-model",
+          "protocol": "openai",
+          "provider_type": "cloud",
+          "status": "error",
+          "status_code": null,
+          "stream": true,
+          "tokens_in": 2,
+          "tokens_out": 1024,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": true,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": 1.0,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": "<measured>",
+          "upstream_ttfb_ms": "<measured>",
+          "finish_reason": null,
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 97,
+          "ts": "<instant>",
+          "request_id": "golden-gemini-generate-anthropic-target",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "anthropic-model",
+          "provider_id": "fake-anthropic",
+          "upstream_model": "anthropic-model",
+          "protocol": "anthropic",
+          "provider_type": "cloud",
+          "status": "success",
+          "status_code": null,
+          "stream": false,
+          "tokens_in": 64,
+          "tokens_out": 128,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": false,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": 1.0,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": "<measured>",
+          "upstream_ttfb_ms": "<measured>",
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 96,
+          "ts": "<instant>",
+          "request_id": "golden-gemini-stream-function-call",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "bench-model",
+          "provider_id": "fake",
+          "upstream_model": "bench-model",
+          "protocol": "openai",
+          "provider_type": "cloud",
+          "status": "success",
+          "status_code": null,
+          "stream": true,
+          "tokens_in": 64,
+          "tokens_out": 128,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": false,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": 1.0,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": "<measured>",
+          "upstream_ttfb_ms": "<measured>",
+          "finish_reason": "tool_calls",
+          "tool_call_count": 1,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 95,
+          "ts": "<instant>",
+          "request_id": "golden-gemini-stream-array",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "bench-model",
+          "provider_id": "fake",
+          "upstream_model": "bench-model",
+          "protocol": "openai",
+          "provider_type": "cloud",
+          "status": "success",
+          "status_code": null,
+          "stream": true,
+          "tokens_in": 64,
+          "tokens_out": 128,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": false,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": 1.0,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": "<measured>",
+          "upstream_ttfb_ms": "<measured>",
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 94,
+          "ts": "<instant>",
+          "request_id": "golden-gemini-stream-sse",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "bench-model",
+          "provider_id": "fake",
+          "upstream_model": "bench-model",
+          "protocol": "openai",
+          "provider_type": "cloud",
+          "status": "success",
+          "status_code": null,
+          "stream": true,
+          "tokens_in": 64,
+          "tokens_out": 128,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": false,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": 1.0,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": "<measured>",
+          "upstream_ttfb_ms": "<measured>",
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 93,
+          "ts": "<instant>",
+          "request_id": "golden-gemini-generate-buffered",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "bench-model",
+          "provider_id": "fake",
+          "upstream_model": "bench-model",
+          "protocol": "openai",
+          "provider_type": "cloud",
+          "status": "success",
+          "status_code": null,
+          "stream": false,
+          "tokens_in": 64,
+          "tokens_out": 128,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": false,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": 1.0,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": "<measured>",
+          "upstream_ttfb_ms": "<measured>",
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 92,
+          "ts": "<instant>",
+          "request_id": "golden-gemini-generate-translated-request",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "bench-model",
+          "provider_id": "fake",
+          "upstream_model": "bench-model",
+          "protocol": "openai",
+          "provider_type": "cloud",
+          "status": "success",
+          "status_code": null,
+          "stream": false,
+          "tokens_in": 64,
+          "tokens_out": 128,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": false,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": 1.0,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": "<measured>",
+          "upstream_ttfb_ms": "<measured>",
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
           "chain_id": null,
           "chain_depth": null,
           "response_cache_hit": false,
@@ -74580,342 +76438,6 @@
           "response_cache_hit": false,
           "response_cache_saved_tokens": 0,
           "response_cache_saved_cost": 0.0
-        },
-        {
-          "id": 33,
-          "ts": "<instant>",
-          "request_id": "golden-chat-tuned",
-          "api_key_id": "<hex32>",
-          "team_id": "golden-team",
-          "org_id": "golden",
-          "user_id": "golden-user",
-          "model": "tuned-model",
-          "provider_id": "fake",
-          "upstream_model": "bench-model",
-          "protocol": "openai",
-          "provider_type": "cloud",
-          "status": "success",
-          "status_code": null,
-          "stream": false,
-          "tokens_in": 64,
-          "tokens_out": 128,
-          "cached_tokens": 0,
-          "cache_write_tokens": 0,
-          "reasoning_tokens": 0,
-          "cost": 0.0,
-          "estimated": false,
-          "price_input": null,
-          "price_output": null,
-          "price_cache_ratio": 1.0,
-          "price_cached_input": null,
-          "price_cache_write": null,
-          "price_reasoning_output": null,
-          "currency": "EUR",
-          "config_hash": "<hex64>",
-          "tried_targets": null,
-          "latency_ms": "<volatile>",
-          "ttft_ms": "<volatile>",
-          "gateway_overhead_ms": "<measured>",
-          "upstream_ttfb_ms": "<measured>",
-          "finish_reason": "stop",
-          "tool_call_count": 0,
-          "end_user": null,
-          "delegator": null,
-          "agent": null,
-          "session_id": null,
-          "chain_id": null,
-          "chain_depth": null,
-          "response_cache_hit": false,
-          "response_cache_saved_tokens": 0,
-          "response_cache_saved_cost": 0.0
-        },
-        {
-          "id": 32,
-          "ts": "<instant>",
-          "request_id": "golden-messages-translated-vertex",
-          "api_key_id": "<hex32>",
-          "team_id": "golden-team",
-          "org_id": "golden",
-          "user_id": "golden-user",
-          "model": "vertex-model",
-          "provider_id": "fake-vertex",
-          "upstream_model": "google/gemini-2.5-pro",
-          "protocol": "vertex",
-          "provider_type": "cloud",
-          "status": "success",
-          "status_code": null,
-          "stream": false,
-          "tokens_in": 64,
-          "tokens_out": 128,
-          "cached_tokens": 0,
-          "cache_write_tokens": 0,
-          "reasoning_tokens": 0,
-          "cost": 0.0,
-          "estimated": false,
-          "price_input": null,
-          "price_output": null,
-          "price_cache_ratio": 1.0,
-          "price_cached_input": null,
-          "price_cache_write": null,
-          "price_reasoning_output": null,
-          "currency": "EUR",
-          "config_hash": "<hex64>",
-          "tried_targets": null,
-          "latency_ms": "<volatile>",
-          "ttft_ms": "<volatile>",
-          "gateway_overhead_ms": "<measured>",
-          "upstream_ttfb_ms": "<measured>",
-          "finish_reason": "stop",
-          "tool_call_count": 0,
-          "end_user": null,
-          "delegator": null,
-          "agent": null,
-          "session_id": null,
-          "chain_id": null,
-          "chain_depth": null,
-          "response_cache_hit": false,
-          "response_cache_saved_tokens": 0,
-          "response_cache_saved_cost": 0.0
-        },
-        {
-          "id": 31,
-          "ts": "<instant>",
-          "request_id": "golden-responses-translated-vertex",
-          "api_key_id": "<hex32>",
-          "team_id": "golden-team",
-          "org_id": "golden",
-          "user_id": "golden-user",
-          "model": "vertex-model",
-          "provider_id": "fake-vertex",
-          "upstream_model": "google/gemini-2.5-pro",
-          "protocol": "vertex",
-          "provider_type": "cloud",
-          "status": "success",
-          "status_code": null,
-          "stream": false,
-          "tokens_in": 64,
-          "tokens_out": 128,
-          "cached_tokens": 0,
-          "cache_write_tokens": 0,
-          "reasoning_tokens": 0,
-          "cost": 0.0,
-          "estimated": false,
-          "price_input": null,
-          "price_output": null,
-          "price_cache_ratio": 1.0,
-          "price_cached_input": null,
-          "price_cache_write": null,
-          "price_reasoning_output": null,
-          "currency": "EUR",
-          "config_hash": "<hex64>",
-          "tried_targets": null,
-          "latency_ms": "<volatile>",
-          "ttft_ms": "<volatile>",
-          "gateway_overhead_ms": "<measured>",
-          "upstream_ttfb_ms": "<measured>",
-          "finish_reason": "stop",
-          "tool_call_count": 0,
-          "end_user": null,
-          "delegator": null,
-          "agent": null,
-          "session_id": null,
-          "chain_id": null,
-          "chain_depth": null,
-          "response_cache_hit": false,
-          "response_cache_saved_tokens": 0,
-          "response_cache_saved_cost": 0.0
-        },
-        {
-          "id": 30,
-          "ts": "<instant>",
-          "request_id": "golden-embeddings-vertex",
-          "api_key_id": "<hex32>",
-          "team_id": "golden-team",
-          "org_id": "golden",
-          "user_id": "golden-user",
-          "model": "vertex-embed-model",
-          "provider_id": "fake-vertex",
-          "upstream_model": "google/text-embedding-005",
-          "protocol": "vertex",
-          "provider_type": "cloud",
-          "status": "success",
-          "status_code": null,
-          "stream": false,
-          "tokens_in": 12,
-          "tokens_out": 0,
-          "cached_tokens": 0,
-          "cache_write_tokens": 0,
-          "reasoning_tokens": 0,
-          "cost": 0.0,
-          "estimated": false,
-          "price_input": null,
-          "price_output": null,
-          "price_cache_ratio": 1.0,
-          "price_cached_input": null,
-          "price_cache_write": null,
-          "price_reasoning_output": null,
-          "currency": "EUR",
-          "config_hash": "<hex64>",
-          "tried_targets": null,
-          "latency_ms": "<volatile>",
-          "ttft_ms": "<volatile>",
-          "gateway_overhead_ms": "<measured>",
-          "upstream_ttfb_ms": "<measured>",
-          "finish_reason": null,
-          "tool_call_count": 0,
-          "end_user": null,
-          "delegator": null,
-          "agent": null,
-          "session_id": null,
-          "chain_id": null,
-          "chain_depth": null,
-          "response_cache_hit": false,
-          "response_cache_saved_tokens": 0,
-          "response_cache_saved_cost": 0.0
-        },
-        {
-          "id": 29,
-          "ts": "<instant>",
-          "request_id": "golden-chat-vertex-stream",
-          "api_key_id": "<hex32>",
-          "team_id": "golden-team",
-          "org_id": "golden",
-          "user_id": "golden-user",
-          "model": "vertex-model",
-          "provider_id": "fake-vertex",
-          "upstream_model": "google/gemini-2.5-pro",
-          "protocol": "vertex",
-          "provider_type": "cloud",
-          "status": "success",
-          "status_code": null,
-          "stream": true,
-          "tokens_in": 64,
-          "tokens_out": 128,
-          "cached_tokens": 0,
-          "cache_write_tokens": 0,
-          "reasoning_tokens": 0,
-          "cost": 0.0,
-          "estimated": false,
-          "price_input": null,
-          "price_output": null,
-          "price_cache_ratio": 1.0,
-          "price_cached_input": null,
-          "price_cache_write": null,
-          "price_reasoning_output": null,
-          "currency": "EUR",
-          "config_hash": "<hex64>",
-          "tried_targets": null,
-          "latency_ms": "<volatile>",
-          "ttft_ms": "<volatile>",
-          "gateway_overhead_ms": "<measured>",
-          "upstream_ttfb_ms": "<measured>",
-          "finish_reason": "stop",
-          "tool_call_count": 0,
-          "end_user": null,
-          "delegator": null,
-          "agent": null,
-          "session_id": null,
-          "chain_id": null,
-          "chain_depth": null,
-          "response_cache_hit": false,
-          "response_cache_saved_tokens": 0,
-          "response_cache_saved_cost": 0.0
-        },
-        {
-          "id": 28,
-          "ts": "<instant>",
-          "request_id": "golden-chat-vertex",
-          "api_key_id": "<hex32>",
-          "team_id": "golden-team",
-          "org_id": "golden",
-          "user_id": "golden-user",
-          "model": "vertex-model",
-          "provider_id": "fake-vertex",
-          "upstream_model": "google/gemini-2.5-pro",
-          "protocol": "vertex",
-          "provider_type": "cloud",
-          "status": "success",
-          "status_code": null,
-          "stream": false,
-          "tokens_in": 64,
-          "tokens_out": 128,
-          "cached_tokens": 0,
-          "cache_write_tokens": 0,
-          "reasoning_tokens": 0,
-          "cost": 0.0,
-          "estimated": false,
-          "price_input": null,
-          "price_output": null,
-          "price_cache_ratio": 1.0,
-          "price_cached_input": null,
-          "price_cache_write": null,
-          "price_reasoning_output": null,
-          "currency": "EUR",
-          "config_hash": "<hex64>",
-          "tried_targets": null,
-          "latency_ms": "<volatile>",
-          "ttft_ms": "<volatile>",
-          "gateway_overhead_ms": "<measured>",
-          "upstream_ttfb_ms": "<measured>",
-          "finish_reason": "stop",
-          "tool_call_count": 0,
-          "end_user": null,
-          "delegator": null,
-          "agent": null,
-          "session_id": null,
-          "chain_id": null,
-          "chain_depth": null,
-          "response_cache_hit": false,
-          "response_cache_saved_tokens": 0,
-          "response_cache_saved_cost": 0.0
-        },
-        {
-          "id": 27,
-          "ts": "<instant>",
-          "request_id": "golden-messages-translated-azure",
-          "api_key_id": "<hex32>",
-          "team_id": "golden-team",
-          "org_id": "golden",
-          "user_id": "golden-user",
-          "model": "azure-entra-model",
-          "provider_id": "fake-azure-entra",
-          "upstream_model": "bench-model",
-          "protocol": "azure",
-          "provider_type": "cloud",
-          "status": "success",
-          "status_code": null,
-          "stream": false,
-          "tokens_in": 64,
-          "tokens_out": 128,
-          "cached_tokens": 0,
-          "cache_write_tokens": 0,
-          "reasoning_tokens": 0,
-          "cost": 0.0,
-          "estimated": false,
-          "price_input": null,
-          "price_output": null,
-          "price_cache_ratio": 1.0,
-          "price_cached_input": null,
-          "price_cache_write": null,
-          "price_reasoning_output": null,
-          "currency": "EUR",
-          "config_hash": "<hex64>",
-          "tried_targets": null,
-          "latency_ms": "<volatile>",
-          "ttft_ms": "<volatile>",
-          "gateway_overhead_ms": "<measured>",
-          "upstream_ttfb_ms": "<measured>",
-          "finish_reason": "stop",
-          "tool_call_count": 0,
-          "end_user": null,
-          "delegator": null,
-          "agent": null,
-          "session_id": null,
-          "chain_id": null,
-          "chain_depth": null,
-          "response_cache_hit": false,
-          "response_cache_saved_tokens": 0,
-          "response_cache_saved_cost": 0.0
         }
       ]
     },
@@ -74934,10 +76456,10 @@
       "items": [
         {
           "model": "bench-model",
-          "requests": 33,
-          "tokens": 6336,
-          "tokens_in": 2112,
-          "tokens_out": 4224,
+          "requests": 38,
+          "tokens": 7296,
+          "tokens_in": 2432,
+          "tokens_out": 4864,
           "cached_tokens": 8,
           "cache_write_tokens": 0,
           "reasoning_tokens": 4,
@@ -74972,11 +76494,11 @@
           "avg_ttft_ms": "<volatile>"
         },
         {
-          "model": "",
-          "requests": 11,
-          "tokens": 0,
-          "tokens_in": 0,
-          "tokens_out": 0,
+          "model": "anthropic-model",
+          "requests": 12,
+          "tokens": 2304,
+          "tokens_in": 768,
+          "tokens_out": 1536,
           "cached_tokens": 0,
           "cache_write_tokens": 0,
           "reasoning_tokens": 0,
@@ -74985,11 +76507,11 @@
           "avg_ttft_ms": "<volatile>"
         },
         {
-          "model": "anthropic-model",
+          "model": "",
           "requests": 11,
-          "tokens": 2112,
-          "tokens_in": 704,
-          "tokens_out": 1408,
+          "tokens": 0,
+          "tokens_in": 0,
+          "tokens_out": 0,
           "cached_tokens": 0,
           "cache_write_tokens": 0,
           "reasoning_tokens": 0,
@@ -76183,22 +77705,22 @@
       "scope": "all",
       "window": "all",
       "summary": {
-        "requests": 199,
-        "tokens": 1096648,
-        "tokens_in": 8511,
-        "tokens_out": 1088137,
+        "requests": 205,
+        "tokens": 1098826,
+        "tokens_in": 8897,
+        "tokens_out": 1089929,
         "cached_tokens": 136,
         "cache_write_tokens": 8,
         "reasoning_tokens": 108,
         "cost": 1.2428492,
-        "tool_calls": 40,
+        "tool_calls": 41,
         "avg_latency_ms": "<volatile>",
         "avg_ttft_ms": "<volatile>",
         "local_savings": 0.0,
         "tokens_local": 384,
-        "tokens_cloud": 1096264,
-        "errors": 27,
-        "error_rate": 0.11946902654867256,
+        "tokens_cloud": 1098442,
+        "errors": 28,
+        "error_rate": 0.12017167381974247,
         "response_cache_hits": 0,
         "response_cache_saved_tokens": 0,
         "response_cache_saved_cost": 0.0
