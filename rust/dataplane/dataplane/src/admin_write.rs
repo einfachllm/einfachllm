@@ -1693,6 +1693,27 @@ pub async fn revoke_key(
     {
         return abort(tx, ctx.db_error()).await;
     }
+    // Purge gateway-held Responses transcripts once this lineage has no live
+    // key left (rotation leaves the new key live, so its state survives).
+    let lineage = key.lineage_id.clone().unwrap_or_else(|| key.id.clone());
+    let live_key = match tx
+        .fetch_optional(
+            "SELECT id FROM api_keys WHERE team_id = ? AND revoked = ? \
+             AND COALESCE(lineage_id, id) = ? LIMIT 1",
+            &[Val::str(&key.team_id), Val::Bool(false), Val::str(&lineage)],
+        )
+        .await
+    {
+        Ok(row) => row,
+        Err(_) => return abort(tx, ctx.db_error()).await,
+    };
+    if live_key.is_none()
+        && einfachllm_core::response_state::purge_key(&mut tx, &key.team_id, &lineage)
+            .await
+            .is_err()
+    {
+        return abort(tx, ctx.db_error()).await;
+    }
     // Queued inside this transaction: delivered to peers exactly when the
     // revoke commits. After the commit it would run in a fresh transaction
     // the session close rolls back, and the notification would never be sent.

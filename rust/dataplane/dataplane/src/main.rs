@@ -96,6 +96,7 @@ mod policies_api;
 mod proxy;
 mod reload;
 mod response_guard;
+mod responses_state;
 mod responses_translate;
 mod routes;
 mod routing;
@@ -999,6 +1000,8 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
     einfachllm_core::retention::spawn(db.clone(), audit.clone(), retention_policies(&dp_config));
     // Expired response-cache rows (`einfachllm_core::response_cache`).
     einfachllm_core::response_cache::spawn_sweeper(db.clone());
+    // Expired gateway-held Responses transcripts (`response_state`).
+    einfachllm_core::response_state::spawn_sweeper(db.clone());
     // The usage rollup aggregator: closed hours of usage_logs folded
     // into usage_rollup_hourly, so the dashboard aggregates read hours, not
     // rows.
@@ -1237,6 +1240,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         } else {
             einfachllm_core::response_cache::ResponseCacheL1::default()
         }),
+        response_state: einfachllm_core::response_state::Cipher::from_env().map(Arc::new),
         siem,
         langfuse,
         trusted_hosts: einfachllm_core::clientip::TrustedHosts::new(&args.trusted_proxies),

@@ -228,6 +228,11 @@ pub struct AppState {
     /// `response_cache` table (`ResponseCacheL1`): every lookup and write
     /// passes through it, and purges reach it on every pod.
     pub response_cache_l1: Arc<einfachllm_core::response_cache::ResponseCacheL1>,
+    /// The gateway-held Responses transcript cipher
+    /// (`einfachllm_core::response_state`): `None` without a master key, and
+    /// then stateful translated Responses fail closed rather than storing
+    /// conversation content in the clear.
+    pub response_state: Option<Arc<einfachllm_core::response_state::Cipher>>,
     /// The SIEM forwarder, when configured — owned here alongside the audit
     /// sink that feeds it, so `/metrics` and `/health/ready` can report it.
     pub siem: Option<Arc<einfachllm_core::siem::Siem>>,
@@ -1608,6 +1613,7 @@ fn model_card(
     open: RegionSet,
     currency: &str,
     created: u64,
+    responses_state_enabled: bool,
 ) -> serde_json::Value {
     let targets: Vec<&Target> = cfg
         .targets
@@ -1633,6 +1639,7 @@ fn model_card(
         "context_length": context_length,
         "max_output_tokens": max_output_tokens,
         "capabilities": capabilities,
+        "response_state": crate::responses_state::state_owner(&targets, responses_state_enabled),
         "input_price": serde_json::Value::Null,
         "output_price": serde_json::Value::Null,
         "cached_input_price": serde_json::Value::Null,
@@ -3193,6 +3200,10 @@ struct Precheck {
     /// reload landing between admission and dispatch cannot police targets
     /// from one snapshot with the settings of another.
     config: Arc<DpConfig>,
+    /// Responses only: the gateway-held transcript plan for a translated
+    /// target when `responses_state_enabled` is on (resolved previous id +
+    /// reconstructed input, and whether the answer is persisted).
+    responses_state: Option<crate::responses_state::ResponsesStatePlan>,
     /// Messages only: the client's `anthropic-beta` header, forwarded to an
     /// Anthropic-protocol target so the features a client negotiates (a
     /// larger context, fine-grained tool streaming, interleaved thinking)
@@ -3409,6 +3420,11 @@ async fn precheck(
         .or_else(|| infer_session(headers, &payload))
         .or_else(|| principal.chain.as_ref().and_then(|c| c.session_id.clone()));
     let pin = model_cfg.session_affinity && session_id.is_some();
+    let state_targets: Vec<&Target> = if endpoint == Endpoint::Responses {
+        eligible.clone()
+    } else {
+        Vec::new()
+    };
     let narrowed: Vec<&Target> = {
         let health = state.health.lock().expect("health lock");
         let latency = |id: &str| health.latency_for(id);
@@ -3472,6 +3488,26 @@ async fn precheck(
             ));
         }
     }
+
+    // Gateway-held Responses state: resolve a translated `previous_response_id`
+    // (and assemble the full transcript) before guardrails, token estimates,
+    // budgets and context routing, so the reconstructed history is checked
+    // and billed like any other input. Native-only targets keep the provider
+    // passthrough; a mixed model refuses `previous_response_id` here.
+    let mut responses_state = if endpoint == Endpoint::Responses {
+        crate::responses_state::prepare(
+            state,
+            &config,
+            &principal,
+            &model,
+            &state_targets,
+            &mut payload,
+            &request_id,
+        )
+        .await?
+    } else {
+        None
+    };
 
     // Two token figures, both computed here so the checks below can spend
     // one of them. Computing them here puts them before guardrail redaction
@@ -3647,6 +3683,9 @@ async fn precheck(
         payload = gated_payload;
         active_skill = skill;
     }
+    if let Some(plan) = responses_state.as_mut() {
+        crate::responses_state::refresh_input(plan, &payload);
+    }
     timeline.phase("guardrails", phase);
     let route = Instant::now();
 
@@ -3809,6 +3848,7 @@ async fn precheck(
         hold,
         config,
         beta,
+        responses_state,
     })
 }
 
@@ -5478,6 +5518,29 @@ pub async fn responses(
     let hold = pre.hold.take();
     let candidates = std::mem::take(&mut pre.candidates);
     let stream = pre.stream;
+    let state_plan = pre.responses_state;
+    let show_state_header = config.responses_state_enabled || state_plan.is_some();
+    let state_owner = if let Some(plan) = state_plan.as_ref() {
+        if plan.persist {
+            "gateway"
+        } else {
+            "none"
+        }
+    } else {
+        let eligible: Vec<&Target> = config
+            .models
+            .get(&model)
+            .map(|cfg| {
+                cfg.targets
+                    .iter()
+                    .filter(|t| {
+                        region_eligible(&ctx.principal, config.open_region_set(), &t.region)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        crate::responses_state::state_owner(&eligible, config.responses_state_enabled)
+    };
     let (picked, hold) = match walk_candidates(
         &state,
         &config,
@@ -5507,7 +5570,12 @@ pub async fn responses(
             let principal = Arc::clone(&ctx.principal);
             let active_skill = ctx.active_skill.clone();
             let request_id = ctx.request_id.clone();
-            let resp = if !responses_native(target) {
+            let translated = !responses_native(target);
+            let plan = state_plan;
+            let persist_stream = plan.as_ref().is_some_and(|plan| plan.persist);
+            let stream_state = Arc::clone(&state);
+            let stream_config = Arc::clone(&config);
+            let resp = if translated {
                 // A chat stream on the wire (translated from an Anthropic
                 // or Bedrock target, or an OpenAI-compatible one that does
                 // not serve Responses): the chat relays meter it, usage
@@ -5535,10 +5603,14 @@ pub async fn responses(
                         false,
                     ),
                 };
-                crate::messages::translate_stream(
-                    inner,
-                    crate::responses_translate::ResponsesStreamTranslator::new(&model),
-                )
+                let translator = crate::responses_translate::ResponsesStreamTranslator::new(&model);
+                let translator = match plan.as_ref() {
+                    Some(plan) => {
+                        translator.with_state(plan.persist, plan.previous_response_id.as_deref())
+                    }
+                    None => translator,
+                };
+                crate::messages::translate_stream(inner, translator)
             } else {
                 responses_stream_response(
                     state.clone(),
@@ -5550,7 +5622,7 @@ pub async fn responses(
                     hold,
                 )
             };
-            crate::response_guard::guard_stream(
+            let resp = crate::response_guard::guard_stream(
                 resp,
                 crate::response_guard::StreamWire::Responses,
                 state,
@@ -5559,7 +5631,32 @@ pub async fn responses(
                 active_skill,
                 model,
                 request_id,
-            )
+            );
+            let resp = if persist_stream {
+                match plan {
+                    Some(plan) => crate::responses_state::persist_stream(
+                        resp,
+                        stream_state,
+                        stream_config,
+                        plan,
+                    ),
+                    None => resp,
+                }
+            } else {
+                resp
+            };
+            if show_state_header {
+                crate::responses_state::with_state_header(
+                    resp,
+                    if persist_stream {
+                        "gateway"
+                    } else {
+                        state_owner
+                    },
+                )
+            } else {
+                resp
+            }
         }
         Picked::Buffered(target, status, content_type, bytes) if !responses_native(target) => {
             // A chat completion (an Anthropic or Bedrock answer arrives
@@ -5584,7 +5681,12 @@ pub async fn responses(
                     &ctx.request_id,
                 );
             };
-            let translated = crate::responses_translate::chat_response_to_responses(&chat, &model);
+            let mut translated =
+                crate::responses_translate::chat_response_to_responses(&chat, &model);
+            let plan = state_plan;
+            if let Some(plan) = plan.as_ref() {
+                crate::responses_state::apply_response_fields(plan, &mut translated);
+            }
             let guarded = match crate::response_guard::guard_buffered(
                 &state,
                 &config,
@@ -5600,6 +5702,9 @@ pub async fn responses(
                 Ok(guarded) => guarded,
                 Err(refusal) => return refusal,
             };
+            if let Some(plan) = plan.as_ref() {
+                crate::responses_state::store_from_response(&state, &config, plan, &guarded).await;
+            }
             let body = serde_json::to_vec(&guarded).expect("serializable");
             let _ = content_type;
             let resp = passthrough(
@@ -5610,7 +5715,7 @@ pub async fn responses(
                 ctx.server_timing(),
                 Body::from(body),
             );
-            with_cost_headers(
+            let resp = with_cost_headers(
                 resp,
                 &state,
                 &config,
@@ -5619,7 +5724,19 @@ pub async fn responses(
                 Some(cost),
                 target_pricing_status(target),
             )
-            .await
+            .await;
+            if show_state_header {
+                crate::responses_state::with_state_header(
+                    resp,
+                    if plan.as_ref().is_some_and(|plan| plan.persist) {
+                        "gateway"
+                    } else {
+                        "none"
+                    },
+                )
+            } else {
+                resp
+            }
         }
         Picked::Buffered(target, status, content_type, bytes) => {
             // Buffered: the response object carries everything the tap needs.
@@ -5663,7 +5780,7 @@ pub async fn responses(
                 ctx.server_timing(),
                 body,
             );
-            with_cost_headers(
+            let resp = with_cost_headers(
                 resp,
                 &state,
                 &config,
@@ -5672,7 +5789,12 @@ pub async fn responses(
                 Some(cost),
                 target_pricing_status(target),
             )
-            .await
+            .await;
+            if show_state_header {
+                crate::responses_state::with_state_header(resp, state_owner)
+            } else {
+                resp
+            }
         }
     }
 }
@@ -5685,7 +5807,7 @@ pub async fn responses(
 /// Chat Completions, not Responses) — is reached through the Responses ↔
 /// Chat translation, so a coding agent speaking Responses (Codex) gets every
 /// configured model.
-fn responses_native(target: &Target) -> bool {
+pub(crate) fn responses_native(target: &Target) -> bool {
     target.protocol.openai_wire()
         && target.protocol != Protocol::Vertex
         && (target.capabilities.is_empty() || target.capabilities.iter().any(|c| c == "responses"))
@@ -6045,6 +6167,7 @@ pub async fn retrieve_model(
         config.open_region_set(),
         &config.currency,
         state.started_at_secs,
+        config.responses_state_enabled,
     );
     let mut resp = axum::Json(card).into_response();
     if let Ok(value) = HeaderValue::from_str(&request_id) {
@@ -7220,6 +7343,7 @@ pub async fn list_models(
                 config.open_region_set(),
                 &config.currency,
                 created,
+                config.responses_state_enabled,
             )
         })
         .collect();

@@ -535,6 +535,10 @@ fn default_budget_spend_cache_ttl() -> f64 {
     5.0
 }
 
+fn default_responses_state_ttl() -> i64 {
+    86_400
+}
+
 fn default_redis_timeout() -> f64 {
     0.25
 }
@@ -876,6 +880,11 @@ pub struct DpConfig {
     /// provider ids behind each model. Read live, like the catalog itself.
     #[serde(default)]
     pub login_show_providers: bool,
+    /// Gateway-side response state for translated `/v1/responses` targets.
+    #[serde(default)]
+    pub responses_state_enabled: bool,
+    #[serde(default = "default_responses_state_ttl")]
+    pub responses_state_ttl_secs: i64,
     /// Whether an SSO block is configured (`settings.sso is not None`): the
     /// session's `sso` flag needs this plus an IdP-sourced user row.
     #[serde(default)]
@@ -1015,6 +1024,9 @@ impl DpConfig {
         }
         if self.max_request_body_bytes == 0 {
             return Err("max_request_body_bytes must be positive".to_owned());
+        }
+        if self.responses_state_ttl_secs <= 0 {
+            return Err("responses_state_ttl_secs must be positive".to_owned());
         }
         for (secs, name) in [
             (

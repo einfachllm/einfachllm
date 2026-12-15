@@ -1,0 +1,376 @@
+#![allow(dead_code)]
+//! End-to-end gateway-held `/v1/responses` state on translated targets.
+
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+#[path = "support/fake_upstream.rs"]
+mod fake_upstream;
+
+const MASTER_KEY: &str = "response-state-test-master-key-0123456789";
+
+struct Server {
+    child: Child,
+    base: String,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("bind")
+        .local_addr()
+        .expect("addr")
+        .port()
+}
+
+fn run(cmd: &mut Command, what: &str) -> String {
+    let out = cmd.output().expect(what);
+    assert!(
+        out.status.success(),
+        "{what} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn env_for(
+    config_dir: &PathBuf,
+    database_url: &str,
+    upstream: &str,
+) -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "EINFACHLLM_CONFIG_DIR",
+            config_dir.to_string_lossy().into_owned(),
+        ),
+        ("DATABASE_URL", database_url.to_owned()),
+        ("EINFACHLLM_MASTER_KEY", MASTER_KEY.to_owned()),
+        ("FAKE_UPSTREAM_URL", upstream.to_owned()),
+    ]
+}
+
+fn start_server(config_dir: &PathBuf, database_url: &str, upstream: &str) -> Server {
+    let env = env_for(config_dir, database_url, upstream);
+    let _ = run(
+        Command::new(env!("CARGO_BIN_EXE_einfachllm"))
+            .arg("migrate")
+            .envs(env.iter().cloned()),
+        "migrate",
+    );
+    let port = free_port();
+    let child = Command::new(env!("CARGO_BIN_EXE_einfachllm"))
+        .arg("--listen")
+        .arg(format!("127.0.0.1:{port}"))
+        .envs(env.iter().cloned())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("start gateway");
+    Server {
+        child,
+        base: format!("http://127.0.0.1:{port}"),
+    }
+}
+
+async fn wait_health(client: &reqwest::Client, base: &str) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Ok(resp) = client.get(format!("{base}/health")).send().await {
+            if resp.status().is_success() {
+                return;
+            }
+        }
+        assert!(Instant::now() < deadline, "gateway did not become healthy");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+async fn mint(client: &reqwest::Client, base: &str, name: &str) -> Value {
+    let resp = client
+        .post(format!("{base}/admin/keys"))
+        .bearer_auth(MASTER_KEY)
+        .json(&json!({"team_id": "team-a", "user_id": "user-a", "name": name}))
+        .send()
+        .await
+        .expect("mint");
+    assert!(resp.status().is_success(), "mint: {}", resp.status());
+    resp.json().await.expect("mint json")
+}
+
+fn sse_terminal(text: &str) -> Value {
+    for event in text.split("\n\n") {
+        let data = event
+            .lines()
+            .filter_map(|line| line.strip_prefix("data:"))
+            .map(str::trim)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let Ok(parsed) = serde_json::from_str::<Value>(&data) else {
+            continue;
+        };
+        if matches!(
+            parsed.get("type").and_then(Value::as_str),
+            Some("response.completed" | "response.incomplete")
+        ) {
+            return parsed["response"].clone();
+        }
+    }
+    panic!("no terminal Responses event in stream: {text}");
+}
+
+#[tokio::test]
+async fn translated_previous_response_id_round_trip_owner_and_purge() {
+    let upstream = fake_upstream::start().await;
+    let dir = std::env::temp_dir().join(format!(
+        "einfachllm-response-state-{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("providers.yaml"),
+        "providers:\n  - id: fake\n    type: cloud\n    region: local\n    base_url: ${FAKE_UPSTREAM_URL}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("models.yaml"),
+        "models:\n  \
+         - name: chat-model\n    provider: fake\n    upstream_model: bench-model\n    capabilities: [tools]\n  \
+         - name: native-model\n    provider: fake\n    upstream_model: responses-model\n    capabilities: [responses]\n\
+         aliases:\n  \
+         - name: translated\n    targets: [chat-model]\n  \
+         - name: mixed\n    targets: [chat-model, native-model]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("settings.yaml"),
+        "responses_state_enabled: true\nresponses_state_ttl_seconds: 3600\nopen_regions: [local, eu]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("tenancy.yaml"),
+        "organizations:\n  - id: org-a\n    name: Org A\nteams:\n  - id: team-a\n    org: org-a\n    name: Team A\nusers:\n  - id: user-a\n    org: org-a\n    type: service\n    role: member\n    teams:\n      - team-a\n",
+    )
+    .unwrap();
+    let database_url = format!("sqlite://{}", dir.join("state.db").display());
+    let server = start_server(&dir, &database_url, &upstream);
+    let client = reqwest::Client::new();
+    wait_health(&client, &server.base).await;
+
+    let first = mint(&client, &server.base, "first").await;
+    let first_key = first["key"].as_str().expect("key").to_owned();
+    let second = mint(&client, &server.base, "second").await;
+    let second_key = second["key"].as_str().expect("key").to_owned();
+
+    // Turn 1: translated target, store true/default → gateway owns the state.
+    let resp = client
+        .post(format!("{}/v1/responses", server.base))
+        .bearer_auth(&first_key)
+        .json(&json!({
+            "model": "translated",
+            "input": fake_upstream::ECHO_CHAT_REQUEST_PROMPT,
+            "store": true
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    assert_eq!(
+        resp.headers()
+            .get("x-einfachllm-response-state")
+            .and_then(|v| v.to_str().ok()),
+        Some("gateway")
+    );
+    let turn1: Value = resp.json().await.unwrap();
+    let id = turn1["id"].as_str().expect("id").to_owned();
+    assert!(id.starts_with("resp_"), "{id}");
+    assert_eq!(turn1["store"], json!(true));
+
+    // Stored content is ciphertext, not the prompt.
+    let pool = sqlx::SqlitePool::connect(&database_url).await.unwrap();
+    let body: String = sqlx::query_scalar("SELECT body FROM response_state WHERE response_id = ?")
+        .bind(&id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(body.starts_with("v1."), "{body}");
+    assert!(!body.contains(fake_upstream::ECHO_CHAT_REQUEST_PROMPT));
+
+    // Turn 2: the reconstructed input carries prior user + assistant output +
+    // the new user turn to the translated upstream (the fake echoes the chat
+    // request body when it sees the marker).
+    let turn2: Value = client
+        .post(format!("{}/v1/responses", server.base))
+        .bearer_auth(&first_key)
+        .json(&json!({
+            "model": "translated",
+            "input": "second turn",
+            "previous_response_id": id
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(turn2["previous_response_id"], json!(id));
+    assert_eq!(turn2["store"], json!(true));
+    let text = turn2["output"][0]["content"][0]["text"]
+        .as_str()
+        .expect("echoed request");
+    assert!(
+        text.contains(fake_upstream::ECHO_CHAT_REQUEST_PROMPT),
+        "{text}"
+    );
+    assert!(
+        text.contains("\"role\":\"assistant\""),
+        "prior assistant output missing: {text}"
+    );
+    assert!(text.contains("second turn"), "{text}");
+
+    // Foreign owner (another key lineage in the same team) gets 403.
+    let foreign = client
+        .post(format!("{}/v1/responses", server.base))
+        .bearer_auth(&second_key)
+        .json(&json!({
+            "model": "translated",
+            "input": "steal",
+            "previous_response_id": id
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(foreign.status(), 403);
+
+    // Mixed native/translated alias refuses previous_response_id explicitly.
+    let mixed = client
+        .post(format!("{}/v1/responses", server.base))
+        .bearer_auth(&first_key)
+        .json(&json!({
+            "model": "mixed",
+            "input": "hello",
+            "previous_response_id": id
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(mixed.status(), 400);
+    let mixed_body: Value = mixed.json().await.unwrap();
+    assert!(
+        mixed_body["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("mixes native Responses and translated targets"),
+        "{mixed_body}"
+    );
+
+    // store:false keeps nothing; the follow-up is a clear unknown/expired 400.
+    let no_store_resp = client
+        .post(format!("{}/v1/responses", server.base))
+        .bearer_auth(&first_key)
+        .json(&json!({"model": "translated", "input": "ephemeral", "store": false}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        no_store_resp
+            .headers()
+            .get("x-einfachllm-response-state")
+            .and_then(|v| v.to_str().ok()),
+        Some("none")
+    );
+    let no_store: Value = no_store_resp.json().await.unwrap();
+    assert_eq!(no_store["store"], json!(false));
+    let no_store_follow = client
+        .post(format!("{}/v1/responses", server.base))
+        .bearer_auth(&first_key)
+        .json(&json!({
+            "model": "translated",
+            "input": "again",
+            "previous_response_id": no_store["id"]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(no_store_follow.status(), 400);
+
+    // Streaming persists the terminal guarded response before the client sees it.
+    let stream_resp = client
+        .post(format!("{}/v1/responses", server.base))
+        .bearer_auth(&first_key)
+        .json(&json!({"model": "translated", "input": "stream me", "stream": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stream_resp.status(), 200);
+    assert_eq!(
+        stream_resp
+            .headers()
+            .get("x-einfachllm-response-state")
+            .and_then(|v| v.to_str().ok()),
+        Some("gateway")
+    );
+    let stream_text = stream_resp.text().await.unwrap();
+    let terminal = sse_terminal(&stream_text);
+    let stream_id = terminal["id"].as_str().expect("stream id").to_owned();
+    assert_eq!(terminal["store"], json!(true));
+    let stream_follow = client
+        .post(format!("{}/v1/responses", server.base))
+        .bearer_auth(&first_key)
+        .json(&json!({
+            "model": "translated",
+            "input": "after stream",
+            "previous_response_id": stream_id
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stream_follow.status(), 200);
+
+    // Native-only targets keep the provider passthrough and report provider.
+    let native = client
+        .post(format!("{}/v1/responses", server.base))
+        .bearer_auth(&first_key)
+        .json(&json!({"model": "native-model", "input": "hello",
+                      "previous_response_id": "resp_provider"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(native.status(), 200);
+    assert_eq!(
+        native
+            .headers()
+            .get("x-einfachllm-response-state")
+            .and_then(|v| v.to_str().ok()),
+        Some("provider")
+    );
+
+    // Revoking the only live key of the lineage purges its stored transcripts.
+    let key_id = first["id"].as_str().expect("key id");
+    let revoked = client
+        .post(format!("{}/admin/keys/{key_id}/revoke", server.base))
+        .bearer_auth(MASTER_KEY)
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        revoked.status().is_success(),
+        "revoke: {}",
+        revoked.status()
+    );
+    let remaining: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM response_state WHERE team_id = 'team-a'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(remaining, 0, "key revocation must purge lineage state");
+    let _ = std::fs::remove_dir_all(&dir);
+}

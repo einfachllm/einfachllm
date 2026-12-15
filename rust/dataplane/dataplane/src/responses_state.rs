@@ -1,0 +1,376 @@
+//! Gateway-side state for `/v1/responses` on translated Chat-Completions
+//! targets (`previous_response_id`).
+//!
+//! The rejection in `responses_translate` is bypassed only when the model's
+//! eligible targets are all translated and `settings.responses_state_enabled`
+//! is on. A model mixing native-Responses and translated targets refuses
+//! `previous_response_id`: one state owner per model. Native-only targets
+//! keep the provider-owned passthrough untouched.
+//!
+//! For a translated model the plan resolves the previous id before
+//! guardrails/limits/context routing, reconstructs the raw `input` array from
+//! the stored transcript, and records the final guarded output after the
+//! response is served. The response object carries `store` (and the echoed
+//! `previous_response_id`), and the HTTP response gets
+//! `X-EinfachLLM-Response-State: gateway|none`.
+
+use std::sync::Arc;
+
+use axum::body::{Body, Bytes};
+use axum::http::{HeaderName, HeaderValue, StatusCode};
+use axum::response::Response;
+use futures_util::StreamExt;
+use serde_json::{json, Value};
+
+use einfachllm_core::auth::Principal;
+use einfachllm_core::config::DpConfig;
+use einfachllm_core::errors::error_response;
+use einfachllm_core::response_state::{self, Lookup, Scope, StoreError, Transcript};
+
+use crate::proxy::AppState;
+
+pub(crate) const RESPONSE_STATE_HEADER: &str = "x-einfachllm-response-state";
+
+const MIXED_PREVIOUS_UNSUPPORTED: &str = "previous_response_id is not supported for a model that \
+mixes native Responses and translated targets: send the full conversation in input or use a \
+dedicated model";
+
+/// A resolved gateway-state plan for one translated `/v1/responses` request.
+pub(crate) struct ResponsesStatePlan {
+    pub(crate) scope: Scope,
+    pub(crate) model: String,
+    pub(crate) input: Vec<Value>,
+    pub(crate) persist: bool,
+    pub(crate) previous_response_id: Option<String>,
+}
+
+/// Raw Responses `input` as an item array. A string becomes a user message
+/// item; arrays are cloned; null/empty is empty.
+pub(crate) fn input_items(input: Option<&Value>) -> Vec<Value> {
+    match input {
+        Some(Value::Array(items)) => items.clone(),
+        Some(Value::String(text)) if !text.is_empty() => {
+            vec![json!({"type": "message", "role": "user", "content": text})]
+        }
+        Some(Value::Null) | None => Vec::new(),
+        Some(other) => vec![other.clone()],
+    }
+}
+
+/// Resolve `previous_response_id` and/or capture the input to store for a
+/// translated Responses request. Returns `None` for native-only models, for
+/// the feature being disabled, and for mixed models without a previous id.
+pub(crate) async fn prepare(
+    state: &Arc<AppState>,
+    config: &DpConfig,
+    principal: &Principal,
+    model: &str,
+    targets: &[&einfachllm_core::config::Target],
+    payload: &mut Value,
+    request_id: &str,
+) -> Result<Option<ResponsesStatePlan>, Response> {
+    if targets.is_empty() {
+        return Ok(None);
+    }
+    let previous = payload
+        .get("previous_response_id")
+        .filter(|v| !v.is_null())
+        .cloned();
+    let native = targets
+        .iter()
+        .filter(|t| crate::proxy::responses_native(t))
+        .count();
+    let translated = targets.len() - native;
+    if previous.is_some() && native > 0 && translated > 0 {
+        return Err(error_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            MIXED_PREVIOUS_UNSUPPORTED,
+            request_id,
+        ));
+    }
+    if !config.responses_state_enabled || translated == 0 || native > 0 {
+        return Ok(None);
+    }
+
+    let previous_id = match previous {
+        None => None,
+        Some(Value::String(id)) if !id.is_empty() => Some(id),
+        Some(Value::String(_)) => {
+            return Err(error_response(
+                StatusCode::BAD_REQUEST,
+                "invalid_request_error",
+                "previous_response_id must be a non-empty string",
+                request_id,
+            ));
+        }
+        Some(_) => {
+            return Err(error_response(
+                StatusCode::BAD_REQUEST,
+                "invalid_request_error",
+                "previous_response_id must be a string",
+                request_id,
+            ));
+        }
+    };
+    let store_requested = payload
+        .get("store")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let needs_cipher = previous_id.is_some() || store_requested;
+    let cipher = state.response_state.as_ref();
+    if needs_cipher && cipher.is_none() {
+        return Err(error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "service_unavailable",
+            "stateful responses are enabled but no master key is configured",
+            request_id,
+        ));
+    }
+
+    let scope = response_state::scope_for(principal);
+    let combined = if let Some(prev) = &previous_id {
+        let cipher = cipher.expect("checked above");
+        match response_state::lookup(
+            &state.db,
+            cipher,
+            &scope,
+            prev,
+            chrono::Utc::now().timestamp(),
+        )
+        .await
+        {
+            Ok(Lookup::Owned(transcript)) => {
+                let mut combined = transcript.input;
+                combined.extend(transcript.output);
+                combined.extend(input_items(payload.get("input")));
+                combined
+            }
+            Ok(Lookup::Foreign) => {
+                return Err(error_response(
+                    StatusCode::FORBIDDEN,
+                    "permission_error",
+                    "previous_response_id is not available to this key",
+                    request_id,
+                ));
+            }
+            Ok(Lookup::Missing) => {
+                return Err(error_response(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_request_error",
+                    "previous_response_id not found or expired: send the full conversation in input",
+                    request_id,
+                ));
+            }
+            Err(err) => {
+                eprintln!("response state lookup failed: {err}");
+                return Err(error_response(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "service_unavailable",
+                    "could not load response state",
+                    request_id,
+                ));
+            }
+        }
+    } else {
+        input_items(payload.get("input"))
+    };
+
+    if let Some(object) = payload.as_object_mut() {
+        object.remove("previous_response_id");
+    }
+    payload["input"] = Value::Array(combined.clone());
+    // Guardrails run after this; the stored input is refreshed from the
+    // redacted payload before dispatch.
+    Ok(Some(ResponsesStatePlan {
+        scope,
+        model: model.to_owned(),
+        input: combined,
+        persist: store_requested,
+        previous_response_id: previous_id,
+    }))
+}
+
+/// Refresh the stored input from the final (post-guardrail) payload.
+pub(crate) fn refresh_input(plan: &mut ResponsesStatePlan, payload: &Value) {
+    plan.input = input_items(payload.get("input"));
+}
+
+/// Store one completed guarded response under its id. Best effort: the client
+/// already has (or is receiving) the answer; a storage failure is logged and
+/// the response still succeeds, while a follow-up will get the explicit
+/// unknown/expired 400.
+pub(crate) async fn store_from_response(
+    state: &Arc<AppState>,
+    config: &DpConfig,
+    plan: &ResponsesStatePlan,
+    response: &Value,
+) {
+    if !plan.persist {
+        return;
+    }
+    let Some(response_id) = response
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+    else {
+        return;
+    };
+    let output = response
+        .get("output")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let Some(cipher) = state.response_state.as_ref() else {
+        return;
+    };
+    let transcript = Transcript {
+        model: plan.model.clone(),
+        input: plan.input.clone(),
+        output,
+    };
+    match response_state::store(
+        &state.db,
+        cipher,
+        &plan.scope,
+        response_id,
+        &transcript,
+        config.responses_state_ttl_secs,
+        chrono::Utc::now().timestamp(),
+    )
+    .await
+    {
+        Ok(()) => {}
+        Err(StoreError::TooLarge) => {
+            eprintln!("response state for {response_id} exceeded the storage cap; not stored")
+        }
+        Err(StoreError::Db(err)) => {
+            eprintln!("response state store failed for {response_id}: {err}")
+        }
+    }
+}
+
+/// Apply `store` / `previous_response_id` to a buffered Responses object.
+pub(crate) fn apply_response_fields(plan: &ResponsesStatePlan, response: &mut Value) {
+    response["store"] = json!(plan.persist);
+    if let Some(prev) = &plan.previous_response_id {
+        response["previous_response_id"] = json!(prev);
+    }
+}
+
+/// Attach the state-owner header when the feature is in play.
+pub(crate) fn with_state_header(mut response: Response, owner: &str) -> Response {
+    if let Ok(value) = HeaderValue::from_str(owner) {
+        response
+            .headers_mut()
+            .insert(HeaderName::from_static(RESPONSE_STATE_HEADER), value);
+    }
+    response
+}
+
+/// Parse one complete SSE frame (with delimiter) for a terminal Responses
+/// event and return its `response` object.
+fn terminal_response_object(raw: &[u8]) -> Option<Value> {
+    let text = String::from_utf8_lossy(raw);
+    let data = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("data:"))
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let parsed = serde_json::from_str::<Value>(&data).ok()?;
+    let kind = parsed.get("type").and_then(Value::as_str)?;
+    if !matches!(kind, "response.completed" | "response.incomplete") {
+        return None;
+    }
+    parsed.get("response").filter(|r| r.is_object()).cloned()
+}
+
+/// Find the next SSE frame delimiter, returning `(start_of_delimiter,
+/// delimiter_len)` while preserving the bytes.
+fn find_delimiter(buf: &[u8]) -> Option<(usize, usize)> {
+    let mut i = 0;
+    while i < buf.len() {
+        if buf[i] == b'\r'
+            && buf.get(i + 1) == Some(&b'\n')
+            && buf.get(i + 2) == Some(&b'\r')
+            && buf.get(i + 3) == Some(&b'\n')
+        {
+            return Some((i, 4));
+        }
+        if buf[i] == b'\n' && buf.get(i + 1) == Some(&b'\n') {
+            return Some((i, 2));
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Wrap a guarded Responses stream so the terminal guarded object is stored
+/// before the terminal frame reaches the client. The stream's framing and
+/// bytes are otherwise untouched.
+pub(crate) fn persist_stream(
+    response: Response,
+    state: Arc<AppState>,
+    config: Arc<DpConfig>,
+    plan: ResponsesStatePlan,
+) -> Response {
+    let (parts, body) = response.into_parts();
+    let mut upstream = body.into_data_stream();
+    let output = async_stream::stream! {
+        let mut buf: Vec<u8> = Vec::new();
+        let mut stored = false;
+        loop {
+            match upstream.next().await {
+                Some(Ok(chunk)) => {
+                    buf.extend_from_slice(&chunk);
+                    while let Some((at, len)) = find_delimiter(&buf) {
+                        let raw: Vec<u8> = buf.drain(..at + len).collect();
+                        if !stored {
+                            if let Some(object) = terminal_response_object(&raw) {
+                                store_from_response(&state, &config, &plan, &object).await;
+                                stored = true;
+                            }
+                        }
+                        yield Ok::<Bytes, axum::Error>(Bytes::from(raw));
+                    }
+                }
+                Some(Err(err)) => {
+                    if !buf.is_empty() {
+                        yield Ok(Bytes::from(std::mem::take(&mut buf)));
+                    }
+                    yield Err(err);
+                    break;
+                }
+                None => {
+                    if !buf.is_empty() {
+                        yield Ok(Bytes::from(std::mem::take(&mut buf)));
+                    }
+                    break;
+                }
+            }
+        }
+    };
+    Response::from_parts(parts, Body::from_stream(output))
+}
+
+/// What `/v1/models` reports for a model over its caller-eligible targets.
+pub(crate) fn state_owner(
+    targets: &[&einfachllm_core::config::Target],
+    enabled: bool,
+) -> &'static str {
+    if targets.is_empty() {
+        return "none";
+    }
+    let native = targets
+        .iter()
+        .filter(|t| crate::proxy::responses_native(t))
+        .count();
+    if native == targets.len() {
+        "provider"
+    } else if native == 0 && enabled {
+        "gateway"
+    } else {
+        "none"
+    }
+}

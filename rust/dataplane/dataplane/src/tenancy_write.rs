@@ -95,6 +95,7 @@ pub(crate) struct RevokedKey {
     pub(crate) id: String,
     pub(crate) team_id: String,
     pub(crate) hashed_key: String,
+    pub(crate) lineage_id: String,
 }
 
 /// What the write ordering has to do after the rows are mutated: the
@@ -657,8 +658,9 @@ async fn revoke_keys(
     user_id: &str,
     teams: Option<&[String]>,
 ) -> Result<Vec<RevokedKey>, sqlx::Error> {
-    let mut sql =
-        "SELECT id, team_id, hashed_key FROM api_keys WHERE user_id = ? AND revoked = ?".to_owned();
+    let mut sql = "SELECT id, team_id, hashed_key, COALESCE(lineage_id, id) AS lineage_id \
+         FROM api_keys WHERE user_id = ? AND revoked = ?"
+        .to_owned();
     let mut params = vec![Val::str(user_id), Val::Bool(false)];
     if let Some(teams) = teams {
         // An empty team list matches nothing, which is what `IN ()` means.
@@ -675,6 +677,7 @@ async fn revoke_keys(
             id: row.string_("id"),
             team_id: row.string_("team_id"),
             hashed_key: row.string_("hashed_key"),
+            lineage_id: row.string_("lineage_id"),
         })
         .collect();
     for key in &revoked {
@@ -685,10 +688,34 @@ async fn revoke_keys(
         .await?;
         events::notify(tx, events::KEY_REVOKE, Some(&key.hashed_key)).await?;
     }
+    for key in &revoked {
+        purge_response_state_if_lineage_dead(tx, &key.team_id, &key.lineage_id).await?;
+    }
     // The user's OAuth grants in the same teams go with the keys: a
     // membership restored later must not revive them.
     einfachllm_core::oauth::revoke_for_identity(tx, Some(user_id), teams).await?;
     Ok(revoked)
+}
+
+/// Delete the gateway-held Responses transcripts of a key lineage once it has
+/// no live key left. Rotation keeps the new key live, so its conversation
+/// state survives; a real revoke/membership loss purges it.
+async fn purge_response_state_if_lineage_dead(
+    tx: &mut Tx,
+    team_id: &str,
+    lineage_id: &str,
+) -> Result<(), sqlx::Error> {
+    let live = tx
+        .fetch_optional(
+            "SELECT id FROM api_keys WHERE team_id = ? AND revoked = ? \
+             AND COALESCE(lineage_id, id) = ? LIMIT 1",
+            &[Val::str(team_id), Val::Bool(false), Val::str(lineage_id)],
+        )
+        .await?;
+    if live.is_none() {
+        einfachllm_core::response_state::purge_key(tx, team_id, lineage_id).await?;
+    }
+    Ok(())
 }
 
 /// Revoke every non-revoked key of
@@ -1790,7 +1817,8 @@ pub async fn delete_team(
     };
     let live: Vec<RevokedKey> = match tx
         .fetch_all(
-            "SELECT id, team_id, hashed_key FROM api_keys WHERE team_id = ? AND revoked = ?",
+            "SELECT id, team_id, hashed_key, COALESCE(lineage_id, id) AS lineage_id \
+             FROM api_keys WHERE team_id = ? AND revoked = ?",
             &[Val::str(&team_id), Val::Bool(false)],
         )
         .await
@@ -1801,6 +1829,7 @@ pub async fn delete_team(
                 id: row.string_("id"),
                 team_id: row.string_("team_id"),
                 hashed_key: row.string_("hashed_key"),
+                lineage_id: row.string_("lineage_id"),
             })
             .collect(),
         Err(_) => {
@@ -1922,6 +1951,11 @@ pub async fn delete_team(
         // Stored answers go with the team: a team id can be reused, and a
         // new team of that id must never be served the old team's answers.
         && einfachllm_core::response_cache::purge_team(&mut tx, &team_id)
+            .await
+            .is_ok()
+        // Gateway-held Responses transcripts go with the team too: a reused
+        // team id must never expose another team's conversation state.
+        && einfachllm_core::response_state::purge_team(&mut tx, &team_id)
             .await
             .is_ok()
         && tx
