@@ -79,6 +79,7 @@ mod docs_check;
 mod docs_index;
 mod docs_site;
 mod export_api;
+mod gemini;
 mod hardware_api;
 mod invite_api;
 mod keys_api;
