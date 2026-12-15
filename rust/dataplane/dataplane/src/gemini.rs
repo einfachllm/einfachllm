@@ -431,8 +431,9 @@ fn tools_to_chat(tools: Option<&Value>) -> Vec<Value> {
         .collect()
 }
 
-/// `toolConfig.functionCallingConfig` → chat `tool_choice` and any `ANY`-mode
-/// `allowedFunctionNames` subset that must narrow the offered `tools`.
+/// `toolConfig.functionCallingConfig` → chat `tool_choice` and any `ANY`- or
+/// `VALIDATED`-mode `allowedFunctionNames` subset that must narrow the offered
+/// `tools`.
 fn tool_choice_to_chat(config: Option<&Value>) -> (Option<Value>, Option<Vec<String>>) {
     let Some(calling) = config
         .and_then(|c| c.get("functionCallingConfig"))
@@ -440,24 +441,31 @@ fn tool_choice_to_chat(config: Option<&Value>) -> (Option<Value>, Option<Vec<Str
     else {
         return (None, None);
     };
+    let allowed = || -> Vec<String> {
+        calling
+            .get("allowedFunctionNames")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect()
+    };
     match str_field(calling, "mode") {
-        Some("AUTO" | "VALIDATED") => (Some(json!("auto")), None),
+        Some("AUTO") => (Some(json!("auto")), None),
+        Some("VALIDATED") => {
+            let names = allowed();
+            (Some(json!("auto")), (!names.is_empty()).then_some(names))
+        }
         Some("NONE") => (Some(json!("none")), None),
         Some("ANY") => {
-            let allowed: Vec<String> = calling
-                .get("allowedFunctionNames")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect();
-            match allowed.as_slice() {
+            let names = allowed();
+            match names.as_slice() {
                 [only] => (
                     Some(json!({"type": "function", "function": {"name": only}})),
-                    Some(allowed),
+                    Some(names),
                 ),
                 [] => (Some(json!("required")), None),
-                _ => (Some(json!("required")), Some(allowed)),
+                _ => (Some(json!("required")), Some(names)),
             }
         }
         _ => (None, None),
@@ -551,7 +559,8 @@ pub fn generate_request_to_chat(body: &Value, model: &str, stream: bool) -> Resu
                     .and_then(Value::as_str)
                     .is_some_and(|name| allowed.iter().any(|a| a == name))
             };
-            if allowed.len() > 1 {
+            let named_choice = choice.as_ref().is_some_and(Value::is_object);
+            if !named_choice {
                 tools.retain(matches_allowed);
                 if tools.is_empty() {
                     return Err("allowedFunctionNames matched no declared function".to_owned());
@@ -1563,6 +1572,39 @@ mod tests {
             }},
         });
         assert!(generate_request_to_chat(&empty, "m", false).is_err());
+
+        // VALIDATED mode with allowedFunctionNames narrows tools (both multi
+        // and single name) while keeping tool_choice: "auto".
+        for allowed in [vec!["a", "b"], vec!["b"]] {
+            let req = json!({
+                "contents": [{"role": "user", "parts": [{"text": "go"}]}],
+                "tools": [{"functionDeclarations": [
+                    {"name": "a"}, {"name": "b"}, {"name": "c"}
+                ]}],
+                "toolConfig": {"functionCallingConfig": {
+                    "mode": "VALIDATED",
+                    "allowedFunctionNames": allowed,
+                }},
+            });
+            let chat = generate_request_to_chat(&req, "m", false).expect("validated");
+            let offered: Vec<&str> = chat["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["function"]["name"].as_str().unwrap())
+                .collect();
+            assert_eq!(offered, allowed);
+            assert_eq!(chat["tool_choice"], json!("auto"));
+        }
+        let missing_validated = json!({
+            "contents": [{"role": "user", "parts": [{"text": "go"}]}],
+            "tools": [{"functionDeclarations": [{"name": "a"}]}],
+            "toolConfig": {"functionCallingConfig": {
+                "mode": "VALIDATED",
+                "allowedFunctionNames": ["missing"],
+            }},
+        });
+        assert!(generate_request_to_chat(&missing_validated, "m", false).is_err());
     }
 
     #[test]
