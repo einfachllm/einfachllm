@@ -16,8 +16,9 @@ runtime:
 
 Enabling requires `EINFACHLLM_MASTER_KEY`; without a cipher the feature fails
 closed with `503 service_unavailable` instead of storing content in the clear.
-Both fields live in the protected settings section and are picked up by
-`POST /admin/reload`.
+Both fields are ordinary reloadable runtime settings (the `runtime` section,
+not one of the protected `access`/`governance` sections): a change is picked up
+by `POST /admin/reload` without a restart.
 
 ## Scope and behaviour
 
