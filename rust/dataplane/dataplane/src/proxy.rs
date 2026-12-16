@@ -5687,7 +5687,7 @@ pub async fn responses(
             if let Some(plan) = plan.as_ref() {
                 crate::responses_state::apply_response_fields(plan, &mut translated);
             }
-            let guarded = match crate::response_guard::guard_buffered(
+            let mut guarded = match crate::response_guard::guard_buffered(
                 &state,
                 &config,
                 &ctx.principal,
@@ -5702,9 +5702,22 @@ pub async fn responses(
                 Ok(guarded) => guarded,
                 Err(refusal) => return refusal,
             };
-            if let Some(plan) = plan.as_ref() {
-                crate::responses_state::store_from_response(&state, &config, plan, &guarded).await;
-            }
+            // Whether the snapshot is actually held: a store that failed (the
+            // database, the size cap, an owner revoked meanwhile) answers
+            // `store: false` and `none`, not a promise a follow-up would break.
+            let stored = match plan.as_ref() {
+                Some(plan) if plan.persist => {
+                    let stored = crate::responses_state::store_from_response(
+                        &state, &config, plan, &guarded,
+                    )
+                    .await;
+                    if !stored {
+                        guarded["store"] = serde_json::json!(false);
+                    }
+                    stored
+                }
+                _ => false,
+            };
             let body = serde_json::to_vec(&guarded).expect("serializable");
             let _ = content_type;
             let resp = passthrough(
@@ -5728,11 +5741,7 @@ pub async fn responses(
             if show_state_header {
                 crate::responses_state::with_state_header(
                     resp,
-                    if plan.as_ref().is_some_and(|plan| plan.persist) {
-                        "gateway"
-                    } else {
-                        "none"
-                    },
+                    if stored { "gateway" } else { "none" },
                 )
             } else {
                 resp

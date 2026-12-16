@@ -469,3 +469,76 @@ async fn an_expired_predecessor_does_not_keep_a_lineage_alive() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A snapshot that cannot be stored is not reported as stored: a buffered
+/// answer says `store: false` with `X-EinfachLLM-Response-State: none`; a
+/// stream, whose header and lifecycle events are already sent, says
+/// `store: false` on its terminal event. A follow-up gets the unknown-id 400.
+#[tokio::test]
+async fn a_failed_store_is_reported_as_not_stored() {
+    let (dir, server, database_url) = start_gateway().await;
+    let client = reqwest::Client::new();
+    wait_health(&client, &server.base).await;
+    let pool = sqlx::SqlitePool::connect(&database_url).await.unwrap();
+    let minted = mint(&client, &server.base, "unstored").await;
+    let key = minted["key"].as_str().expect("key").to_owned();
+
+    // Every store now fails at the database.
+    sqlx::query("ALTER TABLE response_state RENAME TO response_state_off")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let buffered = turn(
+        &client,
+        &server.base,
+        &key,
+        json!({"model": "translated", "input": "hello"}),
+    )
+    .await;
+    assert_eq!(buffered.status(), 200);
+    assert_eq!(
+        buffered
+            .headers()
+            .get("x-einfachllm-response-state")
+            .and_then(|v| v.to_str().ok()),
+        Some("none")
+    );
+    let buffered: Value = buffered.json().await.unwrap();
+    assert_eq!(buffered["store"], json!(false));
+
+    let stream = turn(
+        &client,
+        &server.base,
+        &key,
+        json!({"model": "translated", "input": "hello", "stream": true}),
+    )
+    .await;
+    assert_eq!(stream.status(), 200);
+    assert_eq!(
+        stream
+            .headers()
+            .get("x-einfachllm-response-state")
+            .and_then(|v| v.to_str().ok()),
+        Some("gateway"),
+        "the stream's header is sent before the store runs"
+    );
+    let terminal = sse_terminal(&stream.text().await.unwrap());
+    assert_eq!(terminal["store"], json!(false));
+
+    sqlx::query("ALTER TABLE response_state_off RENAME TO response_state")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for id in [&buffered["id"], &terminal["id"]] {
+        let follow = turn(
+            &client,
+            &server.base,
+            &key,
+            json!({"model": "translated", "input": "again", "previous_response_id": id}),
+        )
+        .await;
+        assert_eq!(follow.status(), 400, "{id} was never stored");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -196,25 +196,26 @@ pub(crate) fn refresh_input(plan: &mut ResponsesStatePlan, payload: &Value) {
     plan.input = input_items(payload.get("input"));
 }
 
-/// Store one completed guarded response under its id. Best effort: the client
-/// already has (or is receiving) the answer; a storage failure is logged and
-/// the response still succeeds, while a follow-up will get the explicit
-/// unknown/expired 400.
+/// Store one completed guarded response under its id. Best effort: the
+/// answer is served either way, and a follow-up naming an unstored id gets
+/// the explicit unknown/expired 400. Returns whether the snapshot was stored,
+/// so the caller can report `store: false` instead of a promise it did not
+/// keep; `false` also when the plan does not persist.
 pub(crate) async fn store_from_response(
     state: &Arc<AppState>,
     config: &DpConfig,
     plan: &ResponsesStatePlan,
     response: &Value,
-) {
+) -> bool {
     if !plan.persist {
-        return;
+        return false;
     }
     let Some(response_id) = response
         .get("id")
         .and_then(Value::as_str)
         .filter(|id| !id.is_empty())
     else {
-        return;
+        return false;
     };
     let output = response
         .get("output")
@@ -222,7 +223,7 @@ pub(crate) async fn store_from_response(
         .cloned()
         .unwrap_or_default();
     let Some(cipher) = state.response_state.as_ref() else {
-        return;
+        return false;
     };
     let transcript = Transcript {
         model: plan.model.clone(),
@@ -240,7 +241,7 @@ pub(crate) async fn store_from_response(
     )
     .await
     {
-        Ok(()) => {}
+        Ok(()) => return true,
         Err(StoreError::TooLarge) => {
             eprintln!("response state for {response_id} exceeded the storage cap; not stored")
         }
@@ -252,6 +253,7 @@ pub(crate) async fn store_from_response(
             eprintln!("response state store failed for {response_id}: {err}")
         }
     }
+    false
 }
 
 /// Apply `store` / `previous_response_id` to a buffered Responses object.
@@ -290,6 +292,48 @@ fn terminal_response_object(raw: &[u8]) -> Option<Value> {
     parsed.get("response").filter(|r| r.is_object()).cloned()
 }
 
+/// Rewrite one complete terminal SSE frame (with its delimiter) so its
+/// `response.store` reads `false`: the snapshot it promised could not be
+/// stored. The event's other fields and the frame's other lines are kept;
+/// `None` if the frame is not a terminal event.
+fn mark_not_stored(raw: &[u8]) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(raw).ok()?;
+    let body = text.trim_end_matches(['\r', '\n']);
+    let delimiter = &text[body.len()..];
+    let newline = if delimiter.starts_with('\r') {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let data = body
+        .lines()
+        .filter_map(|line| line.strip_prefix("data:"))
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut event = serde_json::from_str::<Value>(&data).ok()?;
+    let kind = event.get("type").and_then(Value::as_str)?;
+    if !matches!(kind, "response.completed" | "response.incomplete") {
+        return None;
+    }
+    event.get_mut("response").filter(|r| r.is_object())?["store"] = json!(false);
+    let mut lines: Vec<String> = Vec::new();
+    let mut wrote_data = false;
+    for line in body.lines() {
+        if line.starts_with("data:") {
+            if !wrote_data {
+                lines.push(format!("data: {event}"));
+                wrote_data = true;
+            }
+        } else {
+            lines.push(line.to_owned());
+        }
+    }
+    let mut out = lines.join(newline);
+    out.push_str(delimiter);
+    Some(out.into_bytes())
+}
+
 /// Find the next SSE frame delimiter, returning `(start_of_delimiter,
 /// delimiter_len)` while preserving the bytes.
 fn find_delimiter(buf: &[u8]) -> Option<(usize, usize)> {
@@ -311,8 +355,10 @@ fn find_delimiter(buf: &[u8]) -> Option<(usize, usize)> {
 }
 
 /// Wrap a guarded Responses stream so the terminal guarded object is stored
-/// before the terminal frame reaches the client. The stream's framing and
-/// bytes are otherwise untouched.
+/// before the terminal frame reaches the client. When the store fails, the
+/// terminal frame reports `store: false` (the header and the earlier
+/// lifecycle events are already on the wire and cannot be taken back). The
+/// stream's framing and bytes are otherwise untouched.
 pub(crate) fn persist_stream(
     response: Response,
     state: Arc<AppState>,
@@ -329,10 +375,14 @@ pub(crate) fn persist_stream(
                 Some(Ok(chunk)) => {
                     buf.extend_from_slice(&chunk);
                     while let Some((at, len)) = find_delimiter(&buf) {
-                        let raw: Vec<u8> = buf.drain(..at + len).collect();
+                        let mut raw: Vec<u8> = buf.drain(..at + len).collect();
                         if !stored {
                             if let Some(object) = terminal_response_object(&raw) {
-                                store_from_response(&state, &config, &plan, &object).await;
+                                if !store_from_response(&state, &config, &plan, &object).await {
+                                    if let Some(rewritten) = mark_not_stored(&raw) {
+                                        raw = rewritten;
+                                    }
+                                }
                                 stored = true;
                             }
                         }
@@ -376,5 +426,38 @@ pub(crate) fn state_owner(
         "gateway"
     } else {
         "none"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A terminal frame whose snapshot was not stored reads `store: false`;
+    /// its event line, other fields, field order and delimiter are kept, and
+    /// a non-terminal frame is left alone.
+    #[test]
+    fn an_unstored_terminal_frame_reports_store_false() {
+        let frame = "event: response.completed\ndata: {\"type\":\"response.completed\",\
+                     \"sequence_number\":7,\"response\":{\"id\":\"resp_1\",\"status\":\
+                     \"completed\",\"store\":true,\"previous_response_id\":\"resp_0\"}}\n\n";
+        let out = String::from_utf8(mark_not_stored(frame.as_bytes()).expect("terminal")).unwrap();
+        assert_eq!(
+            out,
+            "event: response.completed\ndata: {\"type\":\"response.completed\",\
+             \"sequence_number\":7,\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\
+             \"store\":false,\"previous_response_id\":\"resp_0\"}}\n\n"
+        );
+        let crlf = "event: response.incomplete\r\ndata: {\"type\":\"response.incomplete\",\
+                    \"response\":{\"store\":true}}\r\n\r\n";
+        let out = String::from_utf8(mark_not_stored(crlf.as_bytes()).expect("terminal")).unwrap();
+        assert_eq!(
+            out,
+            "event: response.incomplete\r\ndata: {\"type\":\"response.incomplete\",\
+             \"response\":{\"store\":false}}\r\n\r\n"
+        );
+        let delta = "event: response.output_text.delta\ndata: {\"type\":\
+                     \"response.output_text.delta\",\"delta\":\"x\"}\n\n";
+        assert!(mark_not_stored(delta.as_bytes()).is_none());
     }
 }

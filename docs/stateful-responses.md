@@ -31,6 +31,14 @@ by `POST /admin/reload` without a restart.
 - A translated response carries `"store"`, echoes `"previous_response_id"`, and
   the HTTP response has `X-EinfachLLM-Response-State: gateway|none`. Native
   targets report `provider` when the feature is enabled.
+- Storing is best effort: if the snapshot cannot be stored (database error,
+  the size cap, or the key/team revoked while the request ran) the answer is
+  still served but does not claim storage. A buffered response then reports
+  `"store": false` and `X-EinfachLLM-Response-State: none`. A stream reports
+  `"store": false` on its terminal `response.completed`/`response.incomplete`
+  event; its header and earlier lifecycle events are already sent and still
+  say `gateway`/`true`, so a streaming client should read the terminal event.
+  A follow-up naming that id gets the unknown/expired `400`.
 - `/v1/models` (and `/v1/models/{model}`) expose `"response_state":
   "gateway" | "provider" | "none"` per model over the caller-eligible targets.
 - The gateway stores the raw `input` items and guarded `output` items as one
