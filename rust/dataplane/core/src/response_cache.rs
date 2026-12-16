@@ -1416,11 +1416,43 @@ mod tests {
     #[test]
     fn each_purge_reaches_exactly_its_scope() {
         let l1 = ResponseCacheL1::default();
-        let key_scope = scope(Share::Key, "lineage-1");
-        let other_key = scope(Share::Key, "lineage-2");
+        // Epoch stripes are hashed with a random seed per instance; pick ids
+        // on distinct stripes so an unrelated team or lineage never shares an
+        // epoch with the purged scope.
         let team_scope = scope(Share::Team, "team-a");
-        let mut foreign = scope(Share::Key, "lineage-1");
-        foreign.team_id = "team-b".to_owned();
+        let team_scope_stripe = l1.scope_stripe(
+            &team_scope.team_id,
+            team_scope.share.as_str(),
+            &team_scope.scope_id,
+        );
+        let key_lineage = (1..)
+            .map(|i| format!("lineage-{i}"))
+            .find(|id| !std::ptr::eq(l1.scope_stripe("team-a", "key", id), team_scope_stripe))
+            .unwrap();
+        let key_scope = scope(Share::Key, &key_lineage);
+        let key_scope_stripe = l1.scope_stripe(
+            &key_scope.team_id,
+            key_scope.share.as_str(),
+            &key_scope.scope_id,
+        );
+        let other_lineage = (2..)
+            .map(|i| format!("lineage-{i}"))
+            .find(|id| {
+                id != &key_lineage
+                    && !std::ptr::eq(l1.scope_stripe("team-a", "key", id), key_scope_stripe)
+            })
+            .unwrap();
+        let other_key = scope(Share::Key, &other_lineage);
+        let team_a_stripe = l1.team_stripe("team-a");
+        let foreign_team = (1..)
+            .map(|i| format!("team-b-{i}"))
+            .find(|team| {
+                !std::ptr::eq(l1.team_stripe(team), team_a_stripe)
+                    && !std::ptr::eq(l1.scope_stripe(team, "key", &key_lineage), key_scope_stripe)
+            })
+            .unwrap();
+        let mut foreign = scope(Share::Key, &key_lineage);
+        foreign.team_id = foreign_team;
         for (s, key) in [
             (&key_scope, "a"),
             (&other_key, "b"),
@@ -1432,7 +1464,7 @@ mod tests {
         // A key purge drops one lineage and leaves the team's other answers.
         L1Purge::Key {
             team_id: "team-a".into(),
-            lineage_id: "lineage-1".into(),
+            lineage_id: key_lineage,
         }
         .apply(&l1);
         assert!(hit(&l1, &key_scope, "a").is_none());
