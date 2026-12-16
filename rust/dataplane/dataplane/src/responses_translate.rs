@@ -929,6 +929,11 @@ impl ResponsesStreamTranslator {
             self.usage.as_ref().map(usage_to_responses),
             None,
         );
+        apply_state_fields(
+            &mut response,
+            self.store,
+            self.previous_response_id.as_deref(),
+        );
         response["error"] = json!({"code": code, "message": message});
         out.extend(self.emit("response.failed", json!({"response": response})));
         out.extend(self.emit(
@@ -1732,6 +1737,30 @@ mod tests {
             error_parts(&json!({"code": "c", "type": "t", "message": "m"})),
             ("c".to_owned(), "m".to_owned())
         );
+    }
+
+    /// A gateway-stateful stream reports `store` / `previous_response_id` on
+    /// `response.failed` like on every other response object; a stateless
+    /// one leaves both absent.
+    #[test]
+    fn a_failed_stateful_stream_reports_its_state_fields() {
+        let failed = |t: &mut ResponsesStreamTranslator| {
+            let out = t.feed(&data_event(r#"{"error":{"message":"boom"}}"#));
+            events(&out)
+                .into_iter()
+                .find(|(e, _)| e == "response.failed")
+                .expect("response.failed")
+                .1["response"]
+                .clone()
+        };
+        let mut stateful = ResponsesStreamTranslator::new("m").with_state(true, Some("resp_prev"));
+        let response = failed(&mut stateful);
+        assert_eq!(response["store"], json!(true));
+        assert_eq!(response["previous_response_id"], json!("resp_prev"));
+        let mut stateless = ResponsesStreamTranslator::new("m");
+        let response = failed(&mut stateless);
+        assert!(response.get("store").is_none(), "{response}");
+        assert!(response.get("previous_response_id").is_none(), "{response}");
     }
 
     /// A failure the inner relay only reports when it ends (a Bedrock `error`
