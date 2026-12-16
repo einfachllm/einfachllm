@@ -14787,6 +14787,18 @@ async fn golden(postgres: bool) {
                 doc.to_string()
             })})),
         ),
+        // A finite duration past the one-year ceiling: refused at save, not
+        // accepted and then panicking `Duration::from_secs_f64` on every
+        // proxied request once published.
+        case(
+            "admin-config-values-duration-past-ceiling",
+            "PATCH",
+            "/admin/api/config/values",
+            master.clone(),
+            Some(json!({"values": {
+                "routing.resilience.circuit_breaker.cooldown_seconds": 1e300
+            }})),
+        ),
         // Switched on through the settings form; the reload below applies it.
         case(
             "admin-config-values-model-catalog",

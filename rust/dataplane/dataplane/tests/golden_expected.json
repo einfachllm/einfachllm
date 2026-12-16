@@ -6238,6 +6238,23 @@
     },
     "upstream_calls": 0
   },
+  "admin-config-values-duration-past-ceiling": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-admin-config-values-duration-past-ceiling",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "invalid configuration: circuit_breaker_cooldown_seconds: must be at most 31536000 (got 1e+300)",
+        "type": "error",
+        "request_id": "golden-admin-config-values-duration-past-ceiling"
+      }
+    },
+    "upstream_calls": 0
+  },
   "admin-config-values-model-catalog": {
     "status": 200,
     "headers": {

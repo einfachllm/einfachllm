@@ -46,6 +46,12 @@ const REFRESH_MARGIN: Duration = Duration::from_secs(300);
 /// Entra answers `expires_in` on every grant; a body without it is read as
 /// the shortest lifetime Entra issues.
 const DEFAULT_TTL: Duration = Duration::from_secs(3600);
+/// The longest lifetime a minted token is trusted for, whatever `expires_in`
+/// says: Entra issues none longer. An absurd figure from the token endpoint
+/// (or a proxy in front of it) is clamped, not trusted: past ~1.8e19 s it
+/// would panic `Duration::from_secs_f64` on every mint, with no failure
+/// backoff recorded, and a merely huge one would cache a token for good.
+const MAX_TTL: Duration = Duration::from_secs(86_400);
 /// After a failed mint, requests fail fast for this long instead of each
 /// one hitting the token endpoint again.
 const FAILURE_BACKOFF: Duration = Duration::from_secs(5);
@@ -287,7 +293,9 @@ fn ttl_of(body: &Value) -> Duration {
     };
     seconds
         .filter(|s| s.is_finite() && *s > 0.0)
-        .map_or(DEFAULT_TTL, Duration::from_secs_f64)
+        .map_or(DEFAULT_TTL, |s| {
+            Duration::from_secs_f64(s.min(MAX_TTL.as_secs_f64()))
+        })
 }
 
 /// The credential header for one request to an Azure target: `api-key`
@@ -490,5 +498,12 @@ mod tests {
         );
         assert_eq!(ttl_of(&serde_json::json!({})), DEFAULT_TTL);
         assert_eq!(ttl_of(&serde_json::json!({"expires_in": -5})), DEFAULT_TTL);
+        for absurd in [
+            serde_json::json!(1e300),
+            serde_json::json!("1e20"),
+            serde_json::json!(1e10),
+        ] {
+            assert_eq!(ttl_of(&serde_json::json!({"expires_in": absurd})), MAX_TTL);
+        }
     }
 }
