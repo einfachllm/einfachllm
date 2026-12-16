@@ -21,6 +21,14 @@
 //!   most [`MAX_ENTRIES_PER_SCOPE`] rows (oldest evicted first) and a single
 //!   snapshot is capped at [`MAX_STORED_BYTES`]. Expired rows are deleted by
 //!   the periodic sweep, on write to their scope, and by team/key purges.
+//! - **Owner liveness.** A request admitted before its team was deleted or
+//!   its key lineage lost its last live key must not write a transcript after
+//!   that purge committed. A store re-checks, inside its own transaction, that
+//!   the team exists and (for a key lineage) that a live key remains; the
+//!   purges and key rotation take the same locks ([`lock_team`],
+//!   [`lock_lineages`]), so a check and a purge never interleave. On SQLite
+//!   every write transaction is `BEGIN IMMEDIATE`, which already serializes
+//!   them; the advisory locks are Postgres-only.
 
 use std::sync::Arc;
 
@@ -46,6 +54,15 @@ pub const MAX_ENTRIES_PER_SCOPE: i64 = 1000;
 pub const SWEEP_INTERVAL_SECS: u64 = 600;
 
 pub const SCOPE_KIND: &str = "key";
+
+/// The lineage prefix of an OAuth-token principal (`oauth:<user>:<team>`,
+/// built by the auth queries). It has no `api_keys` row to check.
+const OAUTH_LINEAGE_PREFIX: &str = "oauth:";
+
+/// Advisory-lock namespaces (the first key of Postgres' two-`int4` form,
+/// which never overlaps the single-`bigint` keys used elsewhere).
+const TEAM_LOCK_SPACE: i32 = 0x7253_7401;
+const LINEAGE_LOCK_SPACE: i32 = 0x7253_7402;
 
 const CIPHER_VERSION: &str = "v1";
 const SALT: &[u8] = b"einfachllm response state";
@@ -188,6 +205,9 @@ impl Cipher {
 #[derive(Debug)]
 pub enum StoreError {
     TooLarge,
+    /// The team is gone, or the key lineage has no live key left: a purge
+    /// already ran (or is about to), so nothing is written.
+    OwnerGone,
     Db(sqlx::Error),
 }
 
@@ -195,6 +215,119 @@ impl From<sqlx::Error> for StoreError {
     fn from(err: sqlx::Error) -> Self {
         StoreError::Db(err)
     }
+}
+
+/// The second advisory-lock key for `text`: the first four bytes of its
+/// SHA-256. Computed here (not with `hashtext`) so a transaction taking
+/// several locks can order them by the key the database actually locks.
+fn lock_key(text: &str) -> i32 {
+    let digest = Sha256::digest(text.as_bytes());
+    i32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]])
+}
+
+fn lineage_lock_key(team_id: &str, lineage_id: &str) -> i32 {
+    lock_key(&format!("{team_id}\n{lineage_id}"))
+}
+
+/// Take the exclusive per-team lock (team deletion). A store holds the
+/// shared form for its whole transaction, so a deletion waits for in-flight
+/// stores and every later store sees the team gone. No-op on SQLite.
+pub async fn lock_team(tx: &mut dbx::Tx, team_id: &str) -> Result<(), sqlx::Error> {
+    if tx.is_postgres() {
+        tx.execute(
+            "SELECT pg_advisory_xact_lock(?, ?)",
+            &[
+                Val::OptI32(Some(TEAM_LOCK_SPACE)),
+                Val::OptI32(Some(lock_key(team_id))),
+            ],
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Take the exclusive per-lineage locks of `(team_id, lineage_id)` pairs, in
+/// one global order so two transactions locking overlapping sets cannot
+/// deadlock. Every path that revokes or rotates a key, or stores a
+/// transcript, takes its lineage's lock before it reads which keys are live.
+/// No-op on SQLite.
+pub async fn lock_lineages(tx: &mut dbx::Tx, lineages: &[(&str, &str)]) -> Result<(), sqlx::Error> {
+    if !tx.is_postgres() {
+        return Ok(());
+    }
+    let mut keys: Vec<i32> = lineages
+        .iter()
+        .map(|(team, lineage)| lineage_lock_key(team, lineage))
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    for key in keys {
+        tx.execute(
+            "SELECT pg_advisory_xact_lock(?, ?)",
+            &[
+                Val::OptI32(Some(LINEAGE_LOCK_SPACE)),
+                Val::OptI32(Some(key)),
+            ],
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Whether a key lineage still has a key that authenticates: not revoked,
+/// and no `expires_at` or one not yet passed — the same boundary as
+/// authentication (`auth.rs`: a key is expired once `expires_at < now`).
+pub async fn lineage_has_live_key(
+    tx: &mut dbx::Tx,
+    team_id: &str,
+    lineage_id: &str,
+) -> Result<bool, sqlx::Error> {
+    let unexpired = if tx.is_postgres() {
+        "(expires_at IS NULL OR expires_at >= now())"
+    } else {
+        "(expires_at IS NULL OR julianday(expires_at) >= julianday('now'))"
+    };
+    tx.exists(
+        &format!(
+            "SELECT id FROM api_keys WHERE team_id = ? AND revoked = ? \
+             AND COALESCE(lineage_id, id) = ? AND {unexpired} LIMIT 1"
+        ),
+        &[Val::str(team_id), Val::Bool(false), Val::str(lineage_id)],
+    )
+    .await
+}
+
+/// Purge a key lineage's transcripts if it has no live key left. The caller
+/// holds the lineage's lock ([`lock_lineages`]) and has already applied its
+/// own key mutations. Returns whether the lineage was purged.
+pub async fn purge_key_if_lineage_dead(
+    tx: &mut dbx::Tx,
+    team_id: &str,
+    lineage_id: &str,
+) -> Result<bool, sqlx::Error> {
+    if lineage_has_live_key(tx, team_id, lineage_id).await? {
+        return Ok(false);
+    }
+    purge_key(tx, team_id, lineage_id).await?;
+    Ok(true)
+}
+
+/// Whether the owner of `scope` can still hold state: its team exists and,
+/// for a key lineage, a live key remains. Run under the store's locks.
+async fn owner_live(tx: &mut dbx::Tx, scope: &Scope) -> Result<bool, sqlx::Error> {
+    if !tx
+        .exists(
+            "SELECT id FROM teams WHERE id = ?",
+            &[Val::str(&scope.team_id)],
+        )
+        .await?
+    {
+        return Ok(false);
+    }
+    if scope.scope_id.starts_with(OAUTH_LINEAGE_PREFIX) {
+        return Ok(true);
+    }
+    lineage_has_live_key(tx, &scope.team_id, &scope.scope_id).await
 }
 
 /// Resolve one stored transcript by response id, checking ownership first.
@@ -276,6 +409,24 @@ async fn store_with_cap(
     let sealed = cipher.seal(&aad(scope, response_id), &plain);
     let expires_at = now.saturating_add(ttl_seconds.max(1));
     let mut tx = dbx::begin(db).await?;
+    // Serialize with team deletion (shared: stores of one team stay
+    // concurrent), then with this lineage's other stores, revocations and
+    // rotations, before checking the owner is still live.
+    if tx.is_postgres() {
+        tx.execute(
+            "SELECT pg_advisory_xact_lock_shared(?, ?)",
+            &[
+                Val::OptI32(Some(TEAM_LOCK_SPACE)),
+                Val::OptI32(Some(lock_key(&scope.team_id))),
+            ],
+        )
+        .await?;
+    }
+    lock_lineages(&mut tx, &[(&scope.team_id, &scope.scope_id)]).await?;
+    if !owner_live(&mut tx, scope).await? {
+        tx.rollback().await;
+        return Err(StoreError::OwnerGone);
+    }
     tx.execute(
         "INSERT INTO response_state (response_id, team_id, scope_kind, scope_id, model, body, \
          created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
@@ -610,5 +761,95 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(rows_in(&db, &a).await, vec!["resp_c"]);
+    }
+
+    /// A store re-checks its owner: a deleted team, a lineage whose keys are
+    /// all revoked or expired writes nothing; a live rotated successor or an
+    /// unexpired key keeps the lineage live.
+    #[tokio::test]
+    async fn a_store_for_a_dead_owner_writes_nothing() {
+        let db = sqlite().await;
+        let cipher = Cipher::from_master("response-state-test-master").unwrap();
+        let gone = |r: Result<(), StoreError>| matches!(r, Err(StoreError::OwnerGone));
+
+        // Unknown team.
+        let ghost = scope("team-ghost", "key-a");
+        assert!(gone(
+            store(&db, &cipher, &ghost, "resp_g", &transcript("g"), 3600, 10).await
+        ));
+        // Revoked-only lineage.
+        seed_key(&db, "team-a", "key-revoked", None, true).await;
+        let revoked = scope("team-a", "key-revoked");
+        assert!(gone(
+            store(&db, &cipher, &revoked, "resp_r", &transcript("r"), 3600, 10).await
+        ));
+        // Expired-only lineage (same boundary as authentication).
+        seed_key(
+            &db,
+            "team-a",
+            "key-expired",
+            Some("2000-01-01 00:00:00.000000"),
+            false,
+        )
+        .await;
+        let expired = scope("team-a", "key-expired");
+        assert!(gone(
+            store(&db, &cipher, &expired, "resp_e", &transcript("e"), 3600, 10).await
+        ));
+        // A future expiry is live.
+        seed_key(
+            &db,
+            "team-a",
+            "key-future",
+            Some("2999-01-01 00:00:00.000000"),
+            false,
+        )
+        .await;
+        let future = scope("team-a", "key-future");
+        store(&db, &cipher, &future, "resp_f", &transcript("f"), 3600, 10)
+            .await
+            .unwrap();
+        // OAuth lineages have no key row: the team is what must exist.
+        let oauth = scope("team-a", "oauth:u:team-a");
+        store(&db, &cipher, &oauth, "resp_o", &transcript("o"), 3600, 10)
+            .await
+            .unwrap();
+        assert!(gone(
+            store(
+                &db,
+                &cipher,
+                &scope("team-ghost", "oauth:u:team-ghost"),
+                "resp_o2",
+                &transcript("o"),
+                3600,
+                10
+            )
+            .await
+        ));
+        let all: i64 = match &db {
+            Db::Sqlite(pool) => sqlx::query_scalar("SELECT COUNT(*) FROM response_state")
+                .fetch_one(pool)
+                .await
+                .unwrap(),
+            Db::Postgres(_) => unreachable!(),
+        };
+        assert_eq!(all, 2, "only the live owners' rows are stored");
+
+        // purge_key_if_lineage_dead keeps a live lineage and purges a dead one.
+        let mut tx = dbx::begin(&db).await.unwrap();
+        assert!(!purge_key_if_lineage_dead(&mut tx, "team-a", "key-future")
+            .await
+            .unwrap());
+        tx.execute(
+            "UPDATE api_keys SET expires_at = '2000-01-01 00:00:00.000000' WHERE id = ?",
+            &[Val::str("key-future")],
+        )
+        .await
+        .unwrap();
+        assert!(purge_key_if_lineage_dead(&mut tx, "team-a", "key-future")
+            .await
+            .unwrap());
+        tx.commit().await.unwrap();
+        assert!(rows_in(&db, &future).await.is_empty());
     }
 }

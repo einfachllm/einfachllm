@@ -244,6 +244,10 @@ pub(crate) async fn store_from_response(
         Err(StoreError::TooLarge) => {
             eprintln!("response state for {response_id} exceeded the storage cap; not stored")
         }
+        Err(StoreError::OwnerGone) => eprintln!(
+            "response state for {response_id} not stored: the key lineage or team was \
+             revoked or deleted while the request ran"
+        ),
         Err(StoreError::Db(err)) => {
             eprintln!("response state store failed for {response_id}: {err}")
         }

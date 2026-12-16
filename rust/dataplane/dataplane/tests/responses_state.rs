@@ -127,8 +127,10 @@ fn sse_terminal(text: &str) -> Value {
     panic!("no terminal Responses event in stream: {text}");
 }
 
-#[tokio::test]
-async fn translated_previous_response_id_round_trip_owner_and_purge() {
+/// A gateway on a fresh SQLite database with a translated alias, a mixed
+/// alias and a native model, gateway state on; returns the config/data dir,
+/// the server and the database URL.
+async fn start_gateway() -> (PathBuf, Server, String) {
     let upstream = fake_upstream::start().await;
     let dir = std::env::temp_dir().join(format!(
         "einfachllm-response-state-{}",
@@ -162,6 +164,29 @@ async fn translated_previous_response_id_round_trip_owner_and_purge() {
     .unwrap();
     let database_url = format!("sqlite://{}", dir.join("state.db").display());
     let server = start_server(&dir, &database_url, &upstream);
+    (dir, server, database_url)
+}
+
+async fn turn(client: &reqwest::Client, base: &str, key: &str, body: Value) -> reqwest::Response {
+    client
+        .post(format!("{base}/v1/responses"))
+        .bearer_auth(key)
+        .json(&body)
+        .send()
+        .await
+        .expect("responses request")
+}
+
+async fn stored_rows(pool: &sqlx::SqlitePool) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM response_state WHERE team_id = 'team-a'")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn translated_previous_response_id_round_trip_owner_and_purge() {
+    let (dir, server, database_url) = start_gateway().await;
     let client = reqwest::Client::new();
     wait_health(&client, &server.base).await;
 
@@ -372,5 +397,75 @@ async fn translated_previous_response_id_round_trip_owner_and_purge() {
             .await
             .unwrap();
     assert_eq!(remaining, 0, "key revocation must purge lineage state");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Rotation keeps a lineage's conversation; a predecessor whose grace
+/// expiry has passed does not count as live, so revoking the successor
+/// purges the lineage (the same expiry boundary as authentication).
+#[tokio::test]
+async fn an_expired_predecessor_does_not_keep_a_lineage_alive() {
+    let (dir, server, database_url) = start_gateway().await;
+    let client = reqwest::Client::new();
+    wait_health(&client, &server.base).await;
+    let pool = sqlx::SqlitePool::connect(&database_url).await.unwrap();
+
+    let old = mint(&client, &server.base, "rotating").await;
+    let old_id = old["id"].as_str().expect("key id").to_owned();
+    let first = turn(
+        &client,
+        &server.base,
+        old["key"].as_str().expect("key"),
+        json!({"model": "translated", "input": "hello"}),
+    )
+    .await;
+    assert_eq!(first.status(), 200);
+    let first: Value = first.json().await.unwrap();
+
+    let rotated: Value = client
+        .post(format!("{}/admin/keys/{old_id}/rotate", server.base))
+        .bearer_auth(MASTER_KEY)
+        .json(&json!({"grace_seconds": 600}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let new_key = rotated["key"].as_str().expect("rotated key").to_owned();
+    let new_id = rotated["id"].as_str().expect("rotated id").to_owned();
+    // The successor continues the predecessor's conversation.
+    let follow = turn(
+        &client,
+        &server.base,
+        &new_key,
+        json!({"model": "translated", "input": "again", "previous_response_id": first["id"]}),
+    )
+    .await;
+    assert_eq!(follow.status(), 200);
+    assert_eq!(stored_rows(&pool).await, 2);
+
+    // The predecessor's grace window has passed: it is no longer live.
+    sqlx::query("UPDATE api_keys SET expires_at = '2000-01-01 00:00:00.000000' WHERE id = ?")
+        .bind(&old_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let revoked = client
+        .post(format!("{}/admin/keys/{new_id}/revoke", server.base))
+        .bearer_auth(MASTER_KEY)
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        revoked.status().is_success(),
+        "revoke: {}",
+        revoked.status()
+    );
+    assert_eq!(
+        stored_rows(&pool).await,
+        0,
+        "an expired predecessor must not keep the lineage's state"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

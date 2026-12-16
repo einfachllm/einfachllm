@@ -42,6 +42,14 @@ by `POST /admin/reload` without a restart.
   from the master key, AAD binds id + owner), expire after the TTL, are capped
   at 1000 per scope (oldest evicted) and 16 MiB per snapshot. A periodic sweep,
   team deletion, and revocation of the last live key in a lineage purge them.
+  A key counts as live while it is not revoked and not expired (the same
+  expiry boundary as authentication), so an expired rotation predecessor does
+  not keep a lineage's state.
+- A store, a key revocation or rotation and a team deletion are serialized per
+  key lineage and per team (Postgres advisory locks; SQLite write transactions
+  are already serial). A store re-checks inside its transaction that the team
+  exists and the lineage still has a live key, so a request admitted before a
+  revocation or team deletion cannot write a transcript after that purge.
 
 ## Storage
 

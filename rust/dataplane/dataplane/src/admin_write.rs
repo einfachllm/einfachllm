@@ -1683,6 +1683,18 @@ pub async fn revoke_key(
         Err(Ok(resp)) => return abort(tx, resp).await,
         Err(Err(())) => return abort(tx, ctx.db_error()).await,
     };
+    // The lineage lock serializes this revoke with the lineage's other
+    // revokes, its rotations and its transcript stores, so the live-key check
+    // below sees every one of them committed: two concurrent revokes of the
+    // last two keys cannot each count the other as live, and a store admitted
+    // before the revoke cannot land after its purge.
+    let lineage = key.lineage_id.clone().unwrap_or_else(|| key.id.clone());
+    if einfachllm_core::response_state::lock_lineages(&mut tx, &[(&key.team_id, &lineage)])
+        .await
+        .is_err()
+    {
+        return abort(tx, ctx.db_error()).await;
+    }
     if tx
         .execute(
             "UPDATE api_keys SET revoked = ? WHERE id = ?",
@@ -1695,22 +1707,9 @@ pub async fn revoke_key(
     }
     // Purge gateway-held Responses transcripts once this lineage has no live
     // key left (rotation leaves the new key live, so its state survives).
-    let lineage = key.lineage_id.clone().unwrap_or_else(|| key.id.clone());
-    let live_key = match tx
-        .fetch_optional(
-            "SELECT id FROM api_keys WHERE team_id = ? AND revoked = ? \
-             AND COALESCE(lineage_id, id) = ? LIMIT 1",
-            &[Val::str(&key.team_id), Val::Bool(false), Val::str(&lineage)],
-        )
+    if einfachllm_core::response_state::purge_key_if_lineage_dead(&mut tx, &key.team_id, &lineage)
         .await
-    {
-        Ok(row) => row,
-        Err(_) => return abort(tx, ctx.db_error()).await,
-    };
-    if live_key.is_none()
-        && einfachllm_core::response_state::purge_key(&mut tx, &key.team_id, &lineage)
-            .await
-            .is_err()
+        .is_err()
     {
         return abort(tx, ctx.db_error()).await;
     }
@@ -1870,7 +1869,31 @@ pub async fn rotate_key(
         Err(Ok(resp)) => return abort(tx, resp).await,
         Err(Err(())) => return abort(tx, ctx.db_error()).await,
     };
-    if old.revoked {
+    // Under the lineage lock a concurrent revoke has either committed (and
+    // the re-read below sees it) or waits for this rotation: a revoked key is
+    // never rotated into a live successor, and the revoke's live-key check
+    // counts the successor.
+    let lineage = old.lineage_id.clone().unwrap_or_else(|| old.id.clone());
+    if einfachllm_core::response_state::lock_lineages(&mut tx, &[(&old.team_id, &lineage)])
+        .await
+        .is_err()
+    {
+        return abort(tx, ctx.db_error()).await;
+    }
+    // Re-read under the lock (`old` was read before it); a key deleted
+    // meanwhile was revoked first.
+    let revoked = match tx
+        .fetch_optional(
+            "SELECT revoked FROM api_keys WHERE id = ?",
+            &[Val::str(&old.id)],
+        )
+        .await
+    {
+        Ok(Some(row)) => row.bool_("revoked"),
+        Ok(None) => true,
+        Err(_) => return abort(tx, ctx.db_error()).await,
+    };
+    if revoked {
         return abort(
             tx,
             ctx.detail(
@@ -1904,7 +1927,6 @@ pub async fn rotate_key(
 
     let secret = keys::generate_api_key();
     let new_id = uuid::Uuid::new_v4().simple().to_string();
-    let lineage = old.lineage_id.clone().unwrap_or_else(|| old.id.clone());
     let ts = tx.ts_placeholder();
     // Every setting rides along, the spend included: a rotation must not hand
     // back a fresh budget, and the chain root keeps the windowed cost
