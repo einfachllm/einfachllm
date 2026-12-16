@@ -456,7 +456,18 @@ async fn rollup_command(args: cli::RollupArgs) -> Result<u64, String> {
         Some(seconds) => seconds,
         None => configured_rollup_lag(&db).await,
     };
-    einfachllm_core::stats::aggregator::run_once(&db, Duration::from_secs_f64(lag))
+    // The flag is not validated by the config schema: a negative, NaN or
+    // absurd value must be an error, not a `from_secs_f64` panic.
+    let lag = Duration::try_from_secs_f64(lag)
+        .ok()
+        .filter(|lag| lag.as_secs_f64() <= einfachllm_core::config::schema::MAX_DURATION_SECONDS)
+        .ok_or_else(|| {
+            format!(
+                "rollup: lag_seconds must be between 0 and {} seconds",
+                einfachllm_core::config::schema::MAX_DURATION_SECONDS
+            )
+        })?;
+    einfachllm_core::stats::aggregator::run_once(&db, lag)
         .await
         .map_err(|err| format!("rollup: {err}"))
 }

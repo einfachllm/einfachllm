@@ -263,6 +263,14 @@ const U32_MAX: i64 = u32::MAX as i64;
 /// run the sweep, so an absurd value is refused at validation instead.
 const MAX_TIMEOUT_SECONDS: f64 = 3600.0;
 const MAX_SWEEP_SECONDS: f64 = 30.0 * 86_400.0;
+/// Ceiling on every other setting that becomes a timer, timeout or cache
+/// lifetime: one year, the bound `budget_spend_cache_ttl_seconds` already
+/// had. `Duration::from_secs_f64` panics on a value past ~1.8e19 seconds, and
+/// these are read on the request path (a breaker cooldown, a deadline), at
+/// boot (the keepalive expiry) or under a lock (a target's read timeout), so
+/// a finite but absurd value would fail every request or every start.
+/// `DpConfig::validate` re-checks the snapshot's copies against it.
+pub const MAX_DURATION_SECONDS: f64 = 31_536_000.0;
 /// An invite link is a password-setting credential: at most 30 days.
 pub const MAX_INVITE_TTL_HOURS: i64 = 30 * 24;
 
@@ -904,6 +912,7 @@ pub fn validate_provider(input: &Value) -> Result<Provider, VErrs> {
         "first_byte_timeout_seconds",
         Bounds {
             gt: Some(0.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     );
@@ -913,6 +922,7 @@ pub fn validate_provider(input: &Value) -> Result<Provider, VErrs> {
         "read_timeout_seconds",
         Bounds {
             gt: Some(0.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     );
@@ -3729,6 +3739,7 @@ fn validate_s3_export(model: &'static str, input: &Value) -> Result<S3ExportConf
         "interval_seconds",
         Bounds {
             ge: Some(60.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     )
@@ -3739,6 +3750,7 @@ fn validate_s3_export(model: &'static str, input: &Value) -> Result<S3ExportConf
         "lag_seconds",
         Bounds {
             ge: Some(0.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     )
@@ -3802,6 +3814,7 @@ fn validate_rollup(input: &Value) -> Result<RollupConfig, VErrs> {
         "interval_seconds",
         Bounds {
             ge: Some(10.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     )
@@ -3812,6 +3825,7 @@ fn validate_rollup(input: &Value) -> Result<RollupConfig, VErrs> {
         "lag_seconds",
         Bounds {
             ge: Some(0.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     )
@@ -5390,6 +5404,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         "key_cache_ttl_seconds",
         Bounds {
             ge: Some(0.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     )
@@ -5410,6 +5425,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         "admin_principal_cache_ttl_seconds",
         Bounds {
             ge: Some(0.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     )
@@ -5441,6 +5457,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         "first_byte_timeout_seconds",
         Bounds {
             gt: Some(0.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     );
@@ -5468,6 +5485,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         "upstream_keepalive_expiry_seconds",
         Bounds {
             ge: Some(0.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     )
@@ -5508,6 +5526,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         "request_deadline_seconds",
         Bounds {
             gt: Some(0.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     );
@@ -5535,6 +5554,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         "circuit_breaker_cooldown_seconds",
         Bounds {
             ge: Some(0.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     )
@@ -5556,6 +5576,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         "circuit_breaker_window_seconds",
         Bounds {
             gt: Some(0.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     )
@@ -5566,6 +5587,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         "provider_cooldown_seconds",
         Bounds {
             ge: Some(0.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     )
@@ -5576,6 +5598,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         "provider_cooldown_sync_seconds",
         Bounds {
             gt: Some(0.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     )
@@ -5586,6 +5609,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         "health_check_interval_seconds",
         Bounds {
             gt: Some(0.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     );
@@ -5596,6 +5620,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         "rate_limit_redis_timeout_seconds",
         Bounds {
             gt: Some(0.0),
+            le: Some(MAX_DURATION_SECONDS),
             ..Bounds::default()
         },
     )
@@ -6951,6 +6976,65 @@ mod bounds {
         .expect_err("partial inline relay")
         .render();
         assert!(err.contains("host"), "{err}");
+    }
+
+    /// Every float setting that becomes a `Duration` is capped at
+    /// `MAX_DURATION_SECONDS`: `from_secs_f64` panics on `inf` and on finite
+    /// values past ~1.8e19 s, and these are read on the request path, at
+    /// boot or under a lock. The ceiling itself is accepted, and a value
+    /// under the lower bound is still refused (the field is really read).
+    #[test]
+    fn duration_settings_are_capped_below_what_a_duration_can_hold() {
+        let errors = |validate: &dyn Fn(&Value) -> Result<(), String>, field: &str, value: &str| {
+            let doc = parse(&format!("{field}: {value}\n")).expect("yaml");
+            validate(&doc).err().unwrap_or_default()
+        };
+        let settings = |doc: &Value| validate_settings(doc).map(drop).map_err(|e| e.render());
+        let provider = |doc: &Value| validate_provider(doc).map(drop).map_err(|e| e.render());
+        let rollup = |doc: &Value| validate_rollup(doc).map(drop).map_err(|e| e.render());
+        let s3 = |doc: &Value| {
+            validate_s3_export("S3ExportConfig", doc)
+                .map(drop)
+                .map_err(|e| e.render())
+        };
+        let cases: [(&dyn Fn(&Value) -> Result<(), String>, &str); 17] = [
+            (&settings, "key_cache_ttl_seconds"),
+            (&settings, "admin_principal_cache_ttl_seconds"),
+            (&settings, "first_byte_timeout_seconds"),
+            (&settings, "upstream_keepalive_expiry_seconds"),
+            (&settings, "request_deadline_seconds"),
+            (&settings, "circuit_breaker_cooldown_seconds"),
+            (&settings, "circuit_breaker_window_seconds"),
+            (&settings, "provider_cooldown_seconds"),
+            (&settings, "provider_cooldown_sync_seconds"),
+            (&settings, "health_check_interval_seconds"),
+            (&settings, "rate_limit_redis_timeout_seconds"),
+            (&provider, "first_byte_timeout_seconds"),
+            (&provider, "read_timeout_seconds"),
+            (&rollup, "interval_seconds"),
+            (&rollup, "lag_seconds"),
+            (&s3, "interval_seconds"),
+            (&s3, "lag_seconds"),
+        ];
+        for (validate, field) in cases {
+            for absurd in ["1e300", "\"inf\"", "31536001"] {
+                let err = errors(validate, field, absurd);
+                assert!(
+                    err.contains(field) && err.contains("31536000"),
+                    "{field}: {absurd} must be refused, got {err:?}"
+                );
+            }
+            let err = errors(validate, field, "31536000");
+            assert!(
+                !err.contains(field),
+                "{field}: the ceiling is allowed, got {err}"
+            );
+            let err = errors(validate, field, "-1");
+            assert!(
+                err.contains(field),
+                "{field}: -1 must be refused, got {err:?}"
+            );
+        }
     }
 
     #[test]
