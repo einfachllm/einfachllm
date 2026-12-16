@@ -16,13 +16,10 @@ or a local model. In that one place you decide who may use which model, how
 much they may spend, and whether data may leave the EU — and you can see what
 everything costs.
 
-```text
-  your apps, scripts,          ┌──────────────┐          OpenAI, Anthropic,
-  Claude Code, agents  ──────▶ │  einfachllm  │ ──────▶  Mistral, Azure, Bedrock,
-  (each with an ein_… key)     │ your server  │          Vertex, Ollama, vLLM, …
-                               └──────────────┘
-                     keys · budgets · limits · audit · EU rules
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/gateway-flow-dark.svg">
+  <img src="docs/gateway-flow-light.svg" width="880" alt="Teams' apps, agents and tools such as Claude Code send their AI requests to einfachllm on your server. It checks keys, budgets, limits and EU rules, writes the audit log, and routes each request to a local LLM (Ollama, vLLM) or a cloud LLM (Mistral, Azure OpenAI, Anthropic); a request over budget is blocked.">
+</picture>
 
 Your developers change two settings — the base URL and the key — and keep
 using the OpenAI or Anthropic SDKs they already have. Open source (AGPL-3.0),
