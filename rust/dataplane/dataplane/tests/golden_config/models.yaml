@@ -265,7 +265,8 @@ models:
   # natively rather than through the chat translation. Proved by the
   # `responses-declared-*-previous-id` golden pair: `previous_response_id` is
   # forwarded and answered here (200), where `chat-only-model`, declaring
-  # `[tools]` only, gets the translation's 400.
+  # `[tools]` only, resolves ids through gateway state and refuses an unknown
+  # id (400).
   - name: responses-declared-native-model
     provider: fake
     upstream_model: responses-model
@@ -584,3 +585,8 @@ aliases:
     targets: [provider-rpm-denied-model, throttled-model]
     policy:
       fallback: true
+  # Mixes a translated Chat target and a native Responses target: `previous_response_id`
+  # must be refused rather than randomly breaking across the 50/50 shape.
+  - name: mixed-responses-alias
+    routing: priority
+    targets: [chat-only-model, responses-declared-native-model]

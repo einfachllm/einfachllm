@@ -1,5 +1,10 @@
 end_user_header: X-EinfachLLM-End-User
 key_cache_ttl_seconds: 30
+# Gateway-held Responses state for translated targets (`previous_response_id`):
+# enabled for the golden suite so the translated chain, mixed-target refusal,
+# response `store`/header fields and `/v1/models` `response_state` are pinned.
+responses_state_enabled: true
+responses_state_ttl_seconds: 3600
 # Pin a restricted deployment default so the golden suite exercises
 # region_blocked refusals alongside org-level overrides.
 open_regions: [local, eu]

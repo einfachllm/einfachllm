@@ -1762,6 +1762,7 @@ mod tests {
             inference_audit: einfachllm_core::inference_audit::start(db.clone(), &[]),
             response_cache: None,
             response_cache_l1: Arc::new(einfachllm_core::response_cache::ResponseCacheL1::default()),
+            response_state: None,
             siem: None,
             langfuse: None,
             trusted_hosts: einfachllm_core::clientip::TrustedHosts::new(&[]),

@@ -10786,9 +10786,10 @@ async fn golden(postgres: bool) {
         ),
         // Declaring `responses` alongside another capability keeps the
         // native passthrough: `previous_response_id` is forwarded as sent
-        // and answered, where the chat translation refuses it (400). The
-        // scaffold case below is the same request on a model that declares
-        // capabilities *without* `responses`, so the pair pins the choice.
+        // and answered. The case below is the same request on a model that
+        // declares capabilities *without* `responses`: with gateway state
+        // enabled it reaches the store and refuses the unknown id (400),
+        // and without the feature the translation refuses it (400) too.
         case(
             "responses-declared-native-previous-id",
             "POST",
@@ -10805,6 +10806,25 @@ async fn golden(postgres: bool) {
             "/v1/responses",
             key.clone(),
             Some(json!({"model": "chat-only-model", "input": "hello",
+                        "previous_response_id": "resp_earlier"})),
+        ),
+        // Gateway-held state enabled: a translated request may opt out of
+        // storage, and a model mixing native and translated targets refuses
+        // `previous_response_id` instead of routing by chance.
+        case(
+            "responses-state-store-false",
+            "POST",
+            "/v1/responses",
+            key.clone(),
+            Some(json!({"model": "chat-only-model", "input": "hello",
+                        "store": false})),
+        ),
+        case(
+            "responses-mixed-previous-id",
+            "POST",
+            "/v1/responses",
+            key.clone(),
+            Some(json!({"model": "mixed-responses-alias", "input": "hello",
                         "previous_response_id": "resp_earlier"})),
         ),
         case(
@@ -12227,8 +12247,9 @@ async fn golden(postgres: bool) {
             key.clone(),
             Some(json!({"model": "chat-only-model", "input": "hello", "stream": true})),
         ),
-        // The one Responses feature the translation cannot serve: a
-        // conversation continued by id, which this side keeps no state for.
+        // A translated conversation continued by an id this key has never
+        // stored (gateway state is enabled in the golden settings): the
+        // store refuses it as unknown/expired with a 400.
         // The client's `max_output_tokens` reaches a translated target as
         // its `max_tokens`, so an answer without usage bills that ceiling
         // (16), not the translator's 1024 default.

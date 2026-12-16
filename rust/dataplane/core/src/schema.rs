@@ -1090,6 +1090,30 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                    CREATE INDEX ix_oauth_tokens_expires ON oauth_tokens (expires_at); \
                    CREATE INDEX ix_oauth_tokens_grant ON oauth_tokens (grant_id)",
     },
+    Migration {
+        // Gateway-held `/v1/responses` transcript state (`previous_response_id`
+        // for translated Chat-Completions targets): one encrypted transcript
+        // snapshot per response id, owned by a key scope and expired by TTL
+        // (plus a per-scope entry cap in `response_state.rs`). `body` holds
+        // only ciphertext bound to the id and owner; instants are epoch
+        // seconds, compared as integers on both dialects.
+        id: "c7e4a9d2b615",
+        sqlite: "CREATE TABLE response_state ( \
+                 response_id VARCHAR NOT NULL PRIMARY KEY, team_id VARCHAR NOT NULL, \
+                 scope_kind VARCHAR NOT NULL, scope_id VARCHAR NOT NULL, model VARCHAR NOT NULL, \
+                 body TEXT NOT NULL, created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL); \
+                 CREATE INDEX ix_response_state_scope ON response_state (team_id, scope_kind, scope_id, created_at); \
+                 CREATE INDEX ix_response_state_team_id ON response_state (team_id); \
+                 CREATE INDEX ix_response_state_expires_at ON response_state (expires_at)",
+        postgres: "CREATE TABLE response_state ( \
+                   response_id character varying NOT NULL PRIMARY KEY, \
+                   team_id character varying NOT NULL, scope_kind character varying NOT NULL, \
+                   scope_id character varying NOT NULL, model character varying NOT NULL, \
+                   body text NOT NULL, created_at bigint NOT NULL, expires_at bigint NOT NULL); \
+                   CREATE INDEX ix_response_state_scope ON response_state (team_id, scope_kind, scope_id, created_at); \
+                   CREATE INDEX ix_response_state_team_id ON response_state (team_id); \
+                   CREATE INDEX ix_response_state_expires_at ON response_state (expires_at)",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]
