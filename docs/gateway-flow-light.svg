@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 340" width="880" height="340" role="img" aria-labelledby="t d">
+<title id="t">einfachllm: one front door for all AI traffic</title>
+<desc id="d">Requests from teams' apps, agents and tools pass through einfachllm, which applies keys, budgets, limits, audit and EU rules and routes them to local or cloud LLMs; one request is blocked by its budget.</desc>
+<style>
+text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+@keyframes in{0%{offset-distance:0%;opacity:0}6%{opacity:1}40%{offset-distance:100%;opacity:1}44%,100%{offset-distance:100%;opacity:0}}
+@keyframes out{0%,42%{offset-distance:0%;opacity:0}46%{opacity:1}84%{offset-distance:100%;opacity:1}90%,100%{offset-distance:100%;opacity:0}}
+@keyframes glow{0%,36%{stroke-width:2;stroke:#0088b0}42%{stroke-width:5;stroke:#62c5ee}55%,100%{stroke-width:2;stroke:#0088b0}}
+@keyframes block{0%,38%{opacity:0;transform:translateY(6px)}44%,70%{opacity:1;transform:none}78%,100%{opacity:0}}
+@keyframes pill{0%,100%{fill:#ffffff;stroke:#d5e6ee}8%,20%{fill:#e3f4fb;stroke:#0088b0}}
+.in{animation:in 4s linear infinite both}
+.out{animation:out 4s linear infinite both}
+.box{animation:glow 2s ease-out infinite}
+.blk{animation:block 8s ease-out 3s infinite both}
+.pill{animation:pill 5s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.in,.out,.box,.blk,.pill{animation:none}.in,.out,.blk{opacity:0}}
+</style>
+<rect x="0.5" y="0.5" width="879" height="339" rx="14" fill="#ffffff" stroke="#e4e1dc"/>
+<g fill="none" stroke="#cfe3ec" stroke-width="2">
+<path d="M210 72 C 290 72, 290 160, 360 160"/>
+<path d="M210 160 C 290 160, 290 160, 360 160"/>
+<path d="M210 248 C 290 248, 290 160, 360 160"/>
+<path d="M520 160 C 600 160, 600 72, 676 72"/>
+<path d="M520 160 C 600 160, 600 110, 676 110"/>
+<path d="M520 160 C 600 160, 600 204, 676 204"/>
+<path d="M520 160 C 600 160, 600 242, 676 242"/>
+<path d="M520 160 C 600 160, 600 280, 676 280"/>
+</g>
+<rect x="20" y="40" width="190" height="64" rx="12" fill="#ffffff" stroke="#d5e6ee" stroke-width="1.5"/>
+<text x="36" y="66" font-size="14.5" font-weight="700" fill="#201e1d">Team Sales</text>
+<text x="36" y="88" font-size="12" fill="#57524e">chat app · CRM assistant</text>
+<rect x="20" y="128" width="190" height="64" rx="12" fill="#ffffff" stroke="#d5e6ee" stroke-width="1.5"/>
+<text x="36" y="154" font-size="14.5" font-weight="700" fill="#201e1d">Team Engineering</text>
+<text x="36" y="176" font-size="12" fill="#57524e">Claude Code · agents · CI</text>
+<rect x="20" y="216" width="190" height="64" rx="12" fill="#ffffff" stroke="#d5e6ee" stroke-width="1.5"/>
+<text x="36" y="242" font-size="14.5" font-weight="700" fill="#201e1d">Team Support</text>
+<text x="36" y="264" font-size="12" fill="#57524e">helpdesk agent · MCP</text>
+<rect x="660" y="24" width="200" height="112" rx="14" fill="#f3f9fc" stroke="#cfe3ec" stroke-width="1.5"/>
+<text x="676" y="47" font-size="11.5" font-weight="700" letter-spacing="0.6" fill="#006786">LOCAL LLM · ON-PREM</text>
+<rect x="676" y="58" width="168" height="28" rx="14" fill="#ffffff" stroke="#d5e6ee" stroke-width="1.5"/>
+<text x="692" y="77" font-size="13" font-weight="500" fill="#201e1d">Ollama</text>
+<rect x="676" y="96" width="168" height="28" rx="14" fill="#ffffff" stroke="#d5e6ee" stroke-width="1.5"/>
+<text x="692" y="115" font-size="13" font-weight="500" fill="#201e1d">vLLM · GPU server</text>
+<rect x="660" y="156" width="200" height="160" rx="14" fill="#f3f9fc" stroke="#cfe3ec" stroke-width="1.5"/>
+<text x="676" y="179" font-size="11.5" font-weight="700" letter-spacing="0.6" fill="#006786">CLOUD LLM</text>
+<rect x="676" y="190" width="168" height="28" rx="14" fill="#ffffff" stroke="#d5e6ee" stroke-width="1.5"/>
+<text x="692" y="209" font-size="13" font-weight="500" fill="#201e1d">Mistral (EU)</text>
+<rect x="676" y="228" width="168" height="28" rx="14" fill="#ffffff" stroke="#d5e6ee" stroke-width="1.5"/>
+<text x="692" y="247" font-size="13" font-weight="500" fill="#201e1d">Azure OpenAI (EU)</text>
+<rect x="676" y="266" width="168" height="28" rx="14" fill="#ffffff" stroke="#d5e6ee" stroke-width="1.5"/>
+<text x="692" y="285" font-size="13" font-weight="500" fill="#201e1d">Anthropic</text>
+<rect class="box" x="360" y="102" width="160" height="116" rx="16" fill="#ffffff" stroke="#0088b0" stroke-width="2"/>
+<g transform="translate(416,110)">
+<path d="M9 10.5 L6.8 14.3 A2.2 2.2 0 0 0 9 16.5 Z" fill="#62c5ee"/><path d="M9 10.5 L11.2 14.3 A2.2 2.2 0 0 1 9 16.5 Z" fill="#38a6cf"/>
+<path d="M39 10.5 L36.8 14.3 A2.2 2.2 0 0 0 39 16.5 Z" fill="#62c5ee"/><path d="M39 10.5 L41.2 14.3 A2.2 2.2 0 0 1 39 16.5 Z" fill="#38a6cf"/>
+<path d="M6 30 C8 20.5 14.5 15 22.2 14.2 C18.2 18.2 15.8 23.5 14.8 30 C11.8 28.3 8.8 28.3 6 30 Z" fill="#006786"/>
+<path d="M24 14 C20 18 17.6 23.4 16.7 30 C21 27.8 27 27.8 31.3 30 C30.4 23.4 28 18 24 14 Z" fill="#0088b0"/>
+<path d="M42 30 C40 20.5 33.5 15 25.8 14.2 C29.8 18.2 32.2 23.5 33.2 30 C36.2 28.3 39.2 28.3 42 30 Z" fill="#1186ac"/>
+<path d="M24 30.5 V39 A4 4 0 0 1 16 39" stroke="#c88a2b" stroke-width="2.6" stroke-linecap="round" fill="none"/>
+</g>
+<text x="440" y="180" text-anchor="middle" font-size="17" font-weight="700" fill="#201e1d">Einfach<tspan fill="#0088b0">LLM</tspan></text>
+<text x="440" y="202" text-anchor="middle" font-size="11.5" fill="#57524e">hybrid routing</text>
+<circle class="in" r="6" fill="#0088b0" style="offset-path:path('M210 72 C 290 72, 290 160, 360 160');animation-delay:0s"/>
+<circle class="out" r="6" fill="#0088b0" style="offset-path:path('M520 160 C 600 160, 600 204, 676 204');animation-delay:0s"/>
+<circle class="in" r="6" fill="#0088b0" style="offset-path:path('M210 160 C 290 160, 290 160, 360 160');animation-delay:1s"/>
+<circle class="out" r="6" fill="#0088b0" style="offset-path:path('M520 160 C 600 160, 600 110, 676 110');animation-delay:1s"/>
+<circle class="in" r="6" fill="#0088b0" style="offset-path:path('M210 248 C 290 248, 290 160, 360 160');animation-delay:2s"/>
+<circle class="out" r="6" fill="#0088b0" style="offset-path:path('M520 160 C 600 160, 600 72, 676 72');animation-delay:2s"/>
+<circle class="in" r="6" fill="#c88a2b" style="offset-path:path('M210 160 C 290 160, 290 160, 360 160');animation-delay:3s;animation-duration:8s"/>
+<g class="blk"><rect x="372" y="230" width="136" height="28" rx="14" fill="#fbf1e2" stroke="#c88a2b"/><text x="440" y="249" text-anchor="middle" font-size="12" font-weight="600" fill="#7a4f0f">blocked · budget</text></g>
+<rect class="pill" x="228" y="294" width="70" height="30" rx="15" fill="#ffffff" stroke="#d5e6ee" stroke-width="1.5" style="animation-delay:0s"/>
+<text x="263" y="313" text-anchor="middle" font-size="12.5" font-weight="500" fill="#201e1d">keys</text>
+<rect class="pill" x="308" y="294" width="86" height="30" rx="15" fill="#ffffff" stroke="#d5e6ee" stroke-width="1.5" style="animation-delay:1s"/>
+<text x="351" y="313" text-anchor="middle" font-size="12.5" font-weight="500" fill="#201e1d">budgets</text>
+<rect class="pill" x="404" y="294" width="70" height="30" rx="15" fill="#ffffff" stroke="#d5e6ee" stroke-width="1.5" style="animation-delay:2s"/>
+<text x="439" y="313" text-anchor="middle" font-size="12.5" font-weight="500" fill="#201e1d">limits</text>
+<rect class="pill" x="484" y="294" width="70" height="30" rx="15" fill="#ffffff" stroke="#d5e6ee" stroke-width="1.5" style="animation-delay:3s"/>
+<text x="519" y="313" text-anchor="middle" font-size="12.5" font-weight="500" fill="#201e1d">audit</text>
+<rect class="pill" x="564" y="294" width="84" height="30" rx="15" fill="#ffffff" stroke="#d5e6ee" stroke-width="1.5" style="animation-delay:4s"/>
+<text x="606" y="313" text-anchor="middle" font-size="12.5" font-weight="500" fill="#201e1d">EU only</text>
+</svg>
