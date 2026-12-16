@@ -20,6 +20,9 @@ under **Changed** with a migration note.
   target protocol is reachable. Errors use the Google API envelope.
 
 ### Fixed
+- An Entra ID or Vertex token response with an absurd `expires_in` panicked
+  every mint to that provider (with no failure backoff recorded) or cached
+  one token indefinitely; the trusted lifetime is now clamped to 24 hours.
 - Gemini CLI requests are tagged `gemini-cli` in the per-agent statistics:
   its `User-Agent` is `GeminiCLI/…`, which the known-agent table did not match.
 - On Postgres, the skills registry (`/admin/api/skills`) rendered its
