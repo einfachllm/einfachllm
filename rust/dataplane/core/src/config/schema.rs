@@ -5276,6 +5276,11 @@ pub struct SettingsConfig {
     /// deployment uses says more than its model names do. Inert unless
     /// `login_model_catalog` is on.
     pub login_show_providers: bool,
+    /// Gateway-side response state for translated `/v1/responses` targets
+    /// (`previous_response_id` + `store`). Off by default: content at rest is
+    /// an explicit opt-in, encrypted under the master key and swept by TTL.
+    pub responses_state_enabled: bool,
+    pub responses_state_ttl_seconds: i64,
     pub webauthn_rp_id: Option<String>,
     pub webauthn_origin: Option<String>,
     pub max_key_lifetime_days: Option<i64>,
@@ -5351,6 +5356,8 @@ const SETTINGS_FIELDS: &[&str] = &[
     "master_key_login",
     "login_model_catalog",
     "login_show_providers",
+    "responses_state_enabled",
+    "responses_state_ttl_seconds",
     "webauthn_rp_id",
     "webauthn_origin",
     "max_key_lifetime_days",
@@ -5765,6 +5772,17 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         f_opt_bool(&mut errs, entries, "login_model_catalog").unwrap_or(false);
     let login_show_providers =
         f_opt_bool(&mut errs, entries, "login_show_providers").unwrap_or(false);
+    let responses_state_enabled =
+        f_opt_bool(&mut errs, entries, "responses_state_enabled").unwrap_or(false);
+    let responses_state_ttl_seconds = f_opt_i64_bound(
+        &mut errs,
+        entries,
+        "responses_state_ttl_seconds",
+        Some(1),
+        None,
+        Some(2_592_000),
+    )
+    .unwrap_or(86_400);
     let webauthn_rp_id = f_nullable_str(&mut errs, entries, "webauthn_rp_id");
     let webauthn_origin = f_nullable_str(&mut errs, entries, "webauthn_origin");
     let max_key_lifetime_days = f_nullable_i64_bound(
@@ -6043,6 +6061,8 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         master_key_login,
         login_model_catalog,
         login_show_providers,
+        responses_state_enabled,
+        responses_state_ttl_seconds,
         webauthn_rp_id,
         webauthn_origin,
         max_key_lifetime_days,

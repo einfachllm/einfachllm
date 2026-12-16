@@ -51,6 +51,14 @@ pub const LAYOUT: &[(&str, &str)] = &[
         "runtime.caches.a2a_card_ttl_seconds",
         "settings.a2a_card_ttl_seconds",
     ),
+    (
+        "runtime.responses_state.enabled",
+        "settings.responses_state_enabled",
+    ),
+    (
+        "runtime.responses_state.ttl_seconds",
+        "settings.responses_state_ttl_seconds",
+    ),
     ("runtime.smtp", "settings.smtp"),
     // --- routing: where a request goes ------------------------------------
     ("routing.providers", "providers.providers"),
@@ -513,7 +521,7 @@ mod tests {
         assert_eq!(
             err,
             "unknown config key 'runtime.currancy': under 'runtime' the layout defines \
-             'caches', 'currency', 'headers', 'http', 'smtp'"
+             'caches', 'currency', 'headers', 'http', 'responses_state', 'smtp'"
         );
     }
 

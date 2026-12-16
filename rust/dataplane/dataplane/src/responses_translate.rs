@@ -415,6 +415,17 @@ fn function_call_item(id: &str, call_id: &str, name: &str, arguments: &str, stat
     })
 }
 
+/// Apply the optional `store` / `previous_response_id` fields a
+/// gateway-stateful response reports (absent on the stateless translation).
+fn apply_state_fields(response: &mut Value, store: Option<bool>, previous: Option<&str>) {
+    if let Some(store) = store {
+        response["store"] = json!(store);
+    }
+    if let Some(previous) = previous {
+        response["previous_response_id"] = json!(previous);
+    }
+}
+
 /// The Responses response object shared by the buffered answer and the
 /// stream's lifecycle events. `usage` is omitted (not nulled) when absent,
 /// so the pipeline falls back to its estimate.
@@ -559,6 +570,11 @@ pub struct ResponsesStreamTranslator {
     /// (its slot is taken when it is added, so later items keep their
     /// index), the completed item once closed.
     output: Vec<Option<Value>>,
+    /// Set when gateway-held response state is in play: the `store` value
+    /// reported in the response object.
+    store: Option<bool>,
+    /// The `previous_response_id` this turn continued, echoed on the object.
+    previous_response_id: Option<String>,
     /// The message item still taking text deltas.
     open_text: Option<OpenText>,
     /// Message items that take no more text (a tool call started after
@@ -635,6 +651,8 @@ impl ResponsesStreamTranslator {
             done: false,
             sequence: 0,
             accumulated_bytes: 0,
+            store: None,
+            previous_response_id: None,
             output: Vec::new(),
             open_text: None,
             sealed_texts: Vec::new(),
@@ -642,6 +660,14 @@ impl ResponsesStreamTranslator {
             finish: None,
             usage: None,
         }
+    }
+
+    /// Report the gateway-state fields on every response object this stream
+    /// emits.
+    pub fn with_state(mut self, store: bool, previous_response_id: Option<&str>) -> Self {
+        self.store = Some(store);
+        self.previous_response_id = previous_response_id.map(str::to_owned);
+        self
     }
 
     /// The completed items so far, in output order (an open item's slot is
@@ -668,7 +694,7 @@ impl ResponsesStreamTranslator {
             return Vec::new();
         }
         self.started = true;
-        let response = response_object(
+        let mut response = response_object(
             &self.id,
             self.created_at,
             &self.model,
@@ -676,6 +702,11 @@ impl ResponsesStreamTranslator {
             Vec::new(),
             None,
             None,
+        );
+        apply_state_fields(
+            &mut response,
+            self.store,
+            self.previous_response_id.as_deref(),
         );
         let mut out = self.emit("response.created", json!({"response": response}));
         out.extend(self.emit("response.in_progress", json!({"response": response})));
@@ -898,6 +929,11 @@ impl ResponsesStreamTranslator {
             self.usage.as_ref().map(usage_to_responses),
             None,
         );
+        apply_state_fields(
+            &mut response,
+            self.store,
+            self.previous_response_id.as_deref(),
+        );
         response["error"] = json!({"code": code, "message": message});
         out.extend(self.emit("response.failed", json!({"response": response})));
         out.extend(self.emit(
@@ -984,7 +1020,7 @@ impl ResponsesStreamTranslator {
         out.extend(self.start());
         let (status, reason) = status_of(self.finish.as_deref());
         out.extend(self.close_all(item_status(status)));
-        let response = response_object(
+        let mut response = response_object(
             &self.id,
             self.created_at,
             &self.model,
@@ -992,6 +1028,11 @@ impl ResponsesStreamTranslator {
             self.completed_output(),
             self.usage.as_ref().map(usage_to_responses),
             reason,
+        );
+        apply_state_fields(
+            &mut response,
+            self.store,
+            self.previous_response_id.as_deref(),
         );
         // A length cutoff is the Responses `response.incomplete` event,
         // which is what a client dispatching on the terminal event type
@@ -1696,6 +1737,30 @@ mod tests {
             error_parts(&json!({"code": "c", "type": "t", "message": "m"})),
             ("c".to_owned(), "m".to_owned())
         );
+    }
+
+    /// A gateway-stateful stream reports `store` / `previous_response_id` on
+    /// `response.failed` like on every other response object; a stateless
+    /// one leaves both absent.
+    #[test]
+    fn a_failed_stateful_stream_reports_its_state_fields() {
+        let failed = |t: &mut ResponsesStreamTranslator| {
+            let out = t.feed(&data_event(r#"{"error":{"message":"boom"}}"#));
+            events(&out)
+                .into_iter()
+                .find(|(e, _)| e == "response.failed")
+                .expect("response.failed")
+                .1["response"]
+                .clone()
+        };
+        let mut stateful = ResponsesStreamTranslator::new("m").with_state(true, Some("resp_prev"));
+        let response = failed(&mut stateful);
+        assert_eq!(response["store"], json!(true));
+        assert_eq!(response["previous_response_id"], json!("resp_prev"));
+        let mut stateless = ResponsesStreamTranslator::new("m");
+        let response = failed(&mut stateless);
+        assert!(response.get("store").is_none(), "{response}");
+        assert!(response.get("previous_response_id").is_none(), "{response}");
     }
 
     /// A failure the inner relay only reports when it ends (a Bedrock `error`

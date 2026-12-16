@@ -568,3 +568,197 @@ async fn oauth_grants_round_trip_on_postgres_whatever_the_session_settings() {
     pool.close().await;
     drop_database(&name).await;
 }
+
+/// Gateway-held Responses state on Postgres (READ COMMITTED): concurrent
+/// stores of one scope never leave it over its cap, a store admitted before
+/// a revoke or a team deletion waits on their lock and then writes nothing,
+/// and an expired key does not keep a lineage live.
+#[tokio::test]
+#[ignore = "needs POSTGRES_URL"]
+async fn response_state_stores_serialize_with_purges_on_postgres() {
+    use einfachllm_core::dbx::{self, Val};
+    use einfachllm_core::response_state::{
+        self as rs, Cipher, Scope as StateScope, StoreError, Transcript, MAX_ENTRIES_PER_SCOPE,
+    };
+    let (pool, name) = fresh().await;
+    let db = std::sync::Arc::new(Db::Postgres(pool.clone()));
+    schema::migrate(&db).await.expect("migrate");
+    sqlx::query(
+        "INSERT INTO organizations (id, name, allow_non_eu, spend) VALUES ('org', 'org', false, 0)",
+    )
+    .execute(&pool)
+    .await
+    .expect("org");
+    for team in ["team-a", "team-b"] {
+        sqlx::query("INSERT INTO teams (id, org_id, name, spend) VALUES ($1, 'org', $1, 0)")
+            .bind(team)
+            .execute(&pool)
+            .await
+            .expect("team");
+    }
+    for (key, team, expires) in [
+        ("key-cap", "team-a", None),
+        ("key-race", "team-a", None),
+        ("key-expired", "team-a", Some("2000-01-01 00:00:00+00:00")),
+        ("key-b", "team-b", None),
+    ] {
+        sqlx::query(
+            "INSERT INTO api_keys (id, team_id, user_id, hashed_key, prefix, name, \
+             allowed_models, spend, allow_non_eu, revoked, expires_at) \
+             VALUES ($1, $2, 'u', $1, 'ein_', 'n', '[]', 0, false, false, $3::timestamptz)",
+        )
+        .bind(key)
+        .bind(team)
+        .bind(expires)
+        .execute(&pool)
+        .await
+        .expect("key");
+    }
+    let cipher = std::sync::Arc::new(Cipher::from_master("pg-response-state").unwrap());
+    let scope = |team: &str, lineage: &str| StateScope {
+        team_id: team.to_owned(),
+        scope_id: lineage.to_owned(),
+    };
+    let transcript = Transcript {
+        model: "m".to_owned(),
+        input: vec![serde_json::json!({"type": "message", "role": "user", "content": "hi"})],
+        output: Vec::new(),
+    };
+    let count = |team: &'static str, lineage: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM response_state WHERE team_id = $1 AND scope_id = $2",
+            )
+            .bind(team)
+            .bind(lineage)
+            .fetch_one(&pool)
+            .await
+            .expect("count")
+        }
+    };
+
+    // A full scope, then concurrent stores: the cap holds.
+    sqlx::query(
+        "INSERT INTO response_state (response_id, team_id, scope_kind, scope_id, model, body, \
+         created_at, expires_at) SELECT 'resp_seed_' || g, 'team-a', 'key', 'key-cap', 'm', 'x', \
+         g, 4000000000 FROM generate_series(1, $1) AS g",
+    )
+    .bind(MAX_ENTRIES_PER_SCOPE)
+    .execute(&pool)
+    .await
+    .expect("seed rows");
+    let now = chrono::Utc::now().timestamp();
+    let stores: Vec<_> = (0..16)
+        .map(|i| {
+            let (db, cipher, transcript) = (db.clone(), cipher.clone(), transcript.clone());
+            let scope = scope("team-a", "key-cap");
+            tokio::spawn(async move {
+                rs::store(
+                    &db,
+                    &cipher,
+                    &scope,
+                    &format!("resp_new_{i}"),
+                    &transcript,
+                    3600,
+                    now,
+                )
+                .await
+            })
+        })
+        .collect();
+    for store in stores {
+        store.await.expect("join").expect("store");
+    }
+    assert_eq!(count("team-a", "key-cap").await, MAX_ENTRIES_PER_SCOPE);
+
+    // An expired key is not live.
+    let mut tx = dbx::begin(&db).await.expect("begin");
+    assert!(!rs::lineage_has_live_key(&mut tx, "team-a", "key-expired")
+        .await
+        .unwrap());
+    assert!(rs::lineage_has_live_key(&mut tx, "team-a", "key-race")
+        .await
+        .unwrap());
+    tx.rollback().await;
+    assert!(matches!(
+        rs::store(
+            &db,
+            &cipher,
+            &scope("team-a", "key-expired"),
+            "resp_x",
+            &transcript,
+            3600,
+            now
+        )
+        .await,
+        Err(StoreError::OwnerGone)
+    ));
+
+    // A revoke holding the lineage lock: the store waits, then sees the
+    // lineage dead and writes nothing.
+    let mut revoke = dbx::begin(&db).await.expect("begin");
+    rs::lock_lineages(&mut revoke, &[("team-a", "key-race")])
+        .await
+        .unwrap();
+    revoke
+        .execute(
+            "UPDATE api_keys SET revoked = ? WHERE id = ?",
+            &[Val::Bool(true), Val::str("key-race")],
+        )
+        .await
+        .unwrap();
+    let pending = {
+        let (db, cipher, transcript) = (db.clone(), cipher.clone(), transcript.clone());
+        let scope = scope("team-a", "key-race");
+        tokio::spawn(async move {
+            rs::store(&db, &cipher, &scope, "resp_race", &transcript, 3600, now).await
+        })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(
+        !pending.is_finished(),
+        "the store must wait for the revoke's lock"
+    );
+    assert!(
+        rs::purge_key_if_lineage_dead(&mut revoke, "team-a", "key-race")
+            .await
+            .unwrap()
+    );
+    revoke.commit().await.unwrap();
+    assert!(matches!(
+        pending.await.expect("join"),
+        Err(StoreError::OwnerGone)
+    ));
+    assert_eq!(count("team-a", "key-race").await, 0);
+
+    // A team deletion holding the team lock: same outcome.
+    let mut delete = dbx::begin(&db).await.expect("begin");
+    rs::lock_team(&mut delete, "team-b").await.unwrap();
+    let pending = {
+        let (db, cipher, transcript) = (db.clone(), cipher.clone(), transcript.clone());
+        let scope = scope("team-b", "key-b");
+        tokio::spawn(async move {
+            rs::store(&db, &cipher, &scope, "resp_team", &transcript, 3600, now).await
+        })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(
+        !pending.is_finished(),
+        "the store must wait for the team deletion"
+    );
+    rs::purge_team(&mut delete, "team-b").await.unwrap();
+    delete
+        .execute("DELETE FROM teams WHERE id = ?", &[Val::str("team-b")])
+        .await
+        .unwrap();
+    delete.commit().await.unwrap();
+    assert!(matches!(
+        pending.await.expect("join"),
+        Err(StoreError::OwnerGone)
+    ));
+    assert_eq!(count("team-b", "key-b").await, 0);
+
+    pool.close().await;
+    drop_database(&name).await;
+}
