@@ -8,6 +8,7 @@
 //! public model name appears with its targets in config order and its alias
 //! policy; `routing` runs the gateway's ordering pipeline over them.
 
+use super::schema::MAX_DURATION_SECONDS;
 use crate::region::RegionSet;
 use std::collections::HashMap;
 
@@ -1076,6 +1077,28 @@ impl DpConfig {
                 return Err(format!("{name} must be positive"));
             }
         }
+        // Finite is not enough: each of these becomes a `Duration` (on the
+        // request path, or at boot), which panics past ~1.8e19 seconds.
+        for (secs, name) in [
+            (
+                Some(self.circuit_breaker_cooldown_secs),
+                "circuit_breaker_cooldown_secs",
+            ),
+            (
+                Some(self.circuit_breaker_window_secs),
+                "circuit_breaker_window_secs",
+            ),
+            (Some(self.provider_cooldown_secs), "provider_cooldown_secs"),
+            (Some(self.key_cache_ttl_secs), "key_cache_ttl_secs"),
+            (
+                Some(self.admin_principal_cache_ttl_secs),
+                "admin_principal_cache_ttl_secs",
+            ),
+            (self.request_deadline_secs, "request_deadline_secs"),
+            (self.first_byte_timeout_secs, "first_byte_timeout_secs"),
+        ] {
+            check_duration_ceiling(secs, name)?;
+        }
         for (model, cfg) in &self.models {
             if cfg.targets.is_empty() {
                 return Err(format!("model {model:?} has no targets"));
@@ -1086,6 +1109,17 @@ impl DpConfig {
         }
         Ok(())
     }
+}
+
+/// Refuse a seconds value past [`MAX_DURATION_SECONDS`]: the schema's
+/// ceiling, re-checked here for a snapshot that did not come through it.
+fn check_duration_ceiling(secs: Option<f64>, name: &str) -> Result<(), String> {
+    if secs.is_some_and(|d| d > MAX_DURATION_SECONDS) {
+        return Err(format!(
+            "{name} must be at most {MAX_DURATION_SECONDS} seconds"
+        ));
+    }
+    Ok(())
 }
 
 fn validate_target(model: &str, target: &Target) -> Result<(), String> {
@@ -1130,6 +1164,12 @@ fn validate_target(model: &str, target: &Target) -> Result<(), String> {
         if secs.is_some_and(|d| !d.is_finite() || d <= 0.0) {
             return Err(format!("model {model:?} target {name} must be positive"));
         }
+    }
+    for (secs, name) in [
+        (target.first_byte_timeout_secs, "first_byte_timeout_secs"),
+        (target.read_timeout_secs, "read_timeout_secs"),
+    ] {
+        check_duration_ceiling(secs, &format!("model {model:?} target {name}"))?;
     }
     if target.max_concurrency == Some(0) {
         return Err(format!(
@@ -1396,6 +1436,73 @@ mod tests {
                 model(&[target("a", "eu", "").replace(from, to)], "")
             ));
             assert!(DpConfig::from_json(&json).is_err(), "accepted {to}");
+        }
+    }
+
+    /// A finite duration past what a `Duration` can hold (`from_secs_f64`
+    /// panics there, on the request path) is refused at load, at the top
+    /// level and on a target; the schema's ceiling itself is accepted.
+    #[test]
+    fn durations_past_the_ceiling_are_refused() {
+        let snapshot = |from: &str, to: &str, target_from: &str, target_to: &str| {
+            let models = format!(
+                r#"{{"m": {}}}"#,
+                model(&[target("a", "eu", "").replace(target_from, target_to)], "")
+            );
+            DpConfig::from_json(&snapshot_json(&models).replace(from, to))
+        };
+        let ceiling = format!("{MAX_DURATION_SECONDS:.1}");
+        for (from, field) in [
+            (
+                r#""circuit_breaker_cooldown_secs": 30.0"#,
+                "circuit_breaker_cooldown_secs",
+            ),
+            (
+                r#""circuit_breaker_window_secs": 60.0"#,
+                "circuit_breaker_window_secs",
+            ),
+            (
+                r#""provider_cooldown_secs": 60.0"#,
+                "provider_cooldown_secs",
+            ),
+            (r#""key_cache_ttl_secs": 30.0"#, "key_cache_ttl_secs"),
+            (
+                r#""admin_principal_cache_ttl_secs": 30.0"#,
+                "admin_principal_cache_ttl_secs",
+            ),
+            (r#""request_deadline_secs": null"#, "request_deadline_secs"),
+            (
+                r#""first_byte_timeout_secs": null, "max_request"#,
+                "first_byte_timeout_secs",
+            ),
+        ] {
+            let suffix = if from.ends_with("max_request") {
+                ", \"max_request"
+            } else {
+                ""
+            };
+            let err = snapshot(from, &format!("\"{field}\": 1e300{suffix}"), "", "")
+                .err()
+                .unwrap_or_default();
+            assert!(err.contains(field), "{field}: accepted 1e300 ({err:?})");
+            assert!(
+                snapshot(from, &format!("\"{field}\": {ceiling}{suffix}"), "", "").is_ok(),
+                "{field}: the ceiling is allowed"
+            );
+        }
+        for field in ["first_byte_timeout_secs", "read_timeout_secs"] {
+            let from = format!("\"{field}\": null");
+            let err = snapshot("", "", &from, &format!("\"{field}\": 1e300"))
+                .err()
+                .unwrap_or_default();
+            assert!(
+                err.contains(field),
+                "target {field}: accepted 1e300 ({err:?})"
+            );
+            assert!(
+                snapshot("", "", &from, &format!("\"{field}\": {ceiling}")).is_ok(),
+                "target {field}: the ceiling is allowed"
+            );
         }
     }
 

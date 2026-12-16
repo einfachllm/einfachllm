@@ -19,7 +19,25 @@ under **Changed** with a migration note.
   served by the chat pipeline, so every governance check applies and every
   target protocol is reachable. Errors use the Google API envelope.
 
+### Changed
+- Every timeout, cooldown, interval and cache-lifetime setting that becomes a
+  timer is capped at one year (`31536000` seconds), like
+  `runtime.caches.budget_spend_ttl_seconds` already was: the routing
+  resilience timeouts and cooldowns, `runtime.http.keepalive_expiry_seconds`,
+  the key and admin-principal cache TTLs, the Redis timeout, the health-check
+  interval, a provider's `first_byte_timeout_seconds` / `read_timeout_seconds`
+  and the rollup / S3 export `interval_seconds` and `lag_seconds`.
+  **Migration:** a stored value above one year is now refused at load; lower
+  it before upgrading.
+
 ### Fixed
+- A finite but huge duration setting (`1e300`, say) passed validation and then
+  panicked `Duration::from_secs_f64`: on every proxied request for the breaker,
+  cooldown, deadline and first-byte settings, on every start for
+  `runtime.http.keepalive_expiry_seconds`, and under the client-cache lock
+  (poisoning it) for a provider's `read_timeout_seconds`. Such values are now
+  refused by the schema and by the snapshot check. `einfachllm rollup
+  --lag-seconds` with a negative, NaN or absurd value is an error, not a panic.
 - An Entra ID or Vertex token response with an absurd `expires_in` panicked
   every mint to that provider (with no failure backoff recorded) or cached
   one token indefinitely; the trusted lifetime is now clamped to 24 hours.
