@@ -309,45 +309,44 @@ async fn store_with_cap(
         ],
     )
     .await?;
+    // Keep the new row plus at most `max_entries - 1` others (newest first).
+    // The new row is excluded from the ranking rather than ranked by its
+    // timestamp: a row stamped older than the retained set (clock skew
+    // between pods, a re-store of an id) would otherwise fall outside it and
+    // be spared by the delete, leaving the scope one over its cap.
     let cutoff = tx
         .fetch_optional(
             "SELECT created_at, response_id FROM response_state \
-             WHERE team_id = ? AND scope_kind = ? AND scope_id = ? \
-             ORDER BY created_at DESC, CASE WHEN response_id = ? THEN 0 ELSE 1 END, \
-             response_id DESC LIMIT 1 OFFSET ?",
+             WHERE team_id = ? AND scope_kind = ? AND scope_id = ? AND response_id <> ? \
+             ORDER BY created_at DESC, response_id DESC LIMIT 1 OFFSET ?",
             &[
                 Val::str(&scope.team_id),
                 Val::str(SCOPE_KIND),
                 Val::str(&scope.scope_id),
                 Val::str(response_id),
-                Val::OptI64(Some(max_entries.saturating_sub(1))),
+                Val::OptI64(Some(max_entries.max(1) - 1)),
             ],
         )
         .await?;
     if let Some(cutoff) = cutoff {
+        // The cutoff row is the newest one to drop; it and everything after
+        // it in the same order go.
         let at = cutoff.opt_i64("created_at").unwrap_or(now);
         let last = cutoff.string_("response_id");
-        let same_second = if last == response_id {
-            "created_at = ?"
-        } else {
-            "created_at = ? AND response_id < ?"
-        };
-        let sql = format!(
+        tx.execute(
             "DELETE FROM response_state WHERE team_id = ? AND scope_kind = ? AND scope_id = ? \
-             AND response_id <> ? AND (created_at < ? OR ({same_second}))"
-        );
-        let mut params = vec![
-            Val::str(&scope.team_id),
-            Val::str(SCOPE_KIND),
-            Val::str(&scope.scope_id),
-            Val::str(response_id),
-            Val::OptI64(Some(at)),
-            Val::OptI64(Some(at)),
-        ];
-        if last != response_id {
-            params.push(Val::str(&last));
-        }
-        tx.execute(&sql, &params).await?;
+             AND response_id <> ? AND (created_at < ? OR (created_at = ? AND response_id <= ?))",
+            &[
+                Val::str(&scope.team_id),
+                Val::str(SCOPE_KIND),
+                Val::str(&scope.scope_id),
+                Val::str(response_id),
+                Val::OptI64(Some(at)),
+                Val::OptI64(Some(at)),
+                Val::str(&last),
+            ],
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(())
@@ -415,7 +414,57 @@ mod tests {
         let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
         let db = Db::Sqlite(pool);
         crate::schema::migrate(&db).await.unwrap();
+        seed_key(&db, "team-a", "key-a", None, false).await;
         db
+    }
+
+    /// An org + team (if new) and one key whose id is its lineage root.
+    async fn seed_key(db: &Db, team: &str, key: &str, expires_at: Option<&str>, revoked: bool) {
+        let Db::Sqlite(pool) = db else {
+            unreachable!("the unit tests run on SQLite")
+        };
+        sqlx::query(
+            "INSERT OR IGNORE INTO organizations (id, name, allow_non_eu, spend) \
+             VALUES ('org', 'org', 0, 0.0)",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT OR IGNORE INTO teams (id, org_id, name, spend) VALUES (?, 'org', ?, 0.0)",
+        )
+        .bind(team)
+        .bind(team)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO api_keys (id, team_id, user_id, hashed_key, prefix, name, \
+             allowed_models, spend, allow_non_eu, revoked, expires_at) \
+             VALUES (?, ?, 'u', ?, 'ein_', 'n', '[]', 0.0, 0, ?, ?)",
+        )
+        .bind(key)
+        .bind(team)
+        .bind(format!("hash-{key}"))
+        .bind(revoked)
+        .bind(expires_at)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn rows_in(db: &Db, scope: &Scope) -> Vec<String> {
+        dbx::all_rows_with(
+            db,
+            "SELECT response_id FROM response_state WHERE team_id = ? AND scope_id = ? \
+             ORDER BY response_id",
+            &[Val::str(&scope.team_id), Val::str(&scope.scope_id)],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.string_("response_id"))
+        .collect()
     }
 
     fn scope(team: &str, lineage: &str) -> Scope {
@@ -520,5 +569,46 @@ mod tests {
             lookup(&db, &cipher, &a, "resp_3", 10).await.unwrap(),
             Lookup::Owned(_)
         ));
+    }
+
+    /// A row stamped older than the retained set still counts against the
+    /// cap: cap 2, two rows at t=100, a store at t=99 keeps two rows, the new
+    /// one among them.
+    #[tokio::test]
+    async fn an_older_stamped_store_does_not_exceed_the_cap() {
+        let db = sqlite().await;
+        let cipher = Cipher::from_master("response-state-test-master").unwrap();
+        let a = scope("team-a", "key-a");
+        for id in ["resp_a", "resp_b"] {
+            store_with_cap(&db, &cipher, &a, id, &transcript(id), 3600, 100, 2)
+                .await
+                .unwrap();
+        }
+        store_with_cap(
+            &db,
+            &cipher,
+            &a,
+            "resp_old",
+            &transcript("old"),
+            3600,
+            99,
+            2,
+        )
+        .await
+        .unwrap();
+        let rows = rows_in(&db, &a).await;
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert!(rows.contains(&"resp_old".to_owned()), "{rows:?}");
+        assert!(rows.contains(&"resp_b".to_owned()), "{rows:?}");
+
+        // Re-storing an id already in the scope keeps it and the cap.
+        store_with_cap(&db, &cipher, &a, "resp_b", &transcript("b2"), 3600, 101, 2)
+            .await
+            .unwrap();
+        assert_eq!(rows_in(&db, &a).await, vec!["resp_b", "resp_old"]);
+        store_with_cap(&db, &cipher, &a, "resp_c", &transcript("c"), 3600, 1, 1)
+            .await
+            .unwrap();
+        assert_eq!(rows_in(&db, &a).await, vec!["resp_c"]);
     }
 }
