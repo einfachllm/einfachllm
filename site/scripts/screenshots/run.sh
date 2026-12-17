@@ -9,7 +9,8 @@
 #
 # Needs: cargo build --release (rust/dataplane), npm ci && npm run build
 # (frontend), and curl. RECORD_VIDEO=1 records the walkthrough video into
-# site/public/video/ instead (record.mjs; needs ffmpeg).
+# site/public/video/ instead (record.mjs; needs ffmpeg): the title slide and the
+# operator's tour, or every scene with WALKTHROUGH_SCENES=all.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -102,7 +103,7 @@ if [ -n "${RECORD_VIDEO:-}" ]; then
   for f in "$WORK"/clips/walkthrough-*.webm; do echo "file '$f'"; done >"$WORK/clips/list.txt"
   ffmpeg -loglevel error -y -f concat -safe 0 -i "$WORK/clips/list.txt" -c:v libx264 -preset slow -crf 26 \
     -pix_fmt yuv420p -r 25 -movflags +faststart -an "$VOUT/walkthrough.mp4"
-  ffmpeg -loglevel error -y -ss 2 -i "$VOUT/walkthrough.mp4" -frames:v 1 -q:v 3 "$VOUT/walkthrough-poster.jpg"
+  ffmpeg -loglevel error -y -ss 3 -i "$VOUT/walkthrough.mp4" -frames:v 1 -q:v 3 "$VOUT/walkthrough-poster.jpg"
   echo "video written to $VOUT"; exit 0
 fi
 SCREENSHOT_MASTER_KEY="$MASTER" node "$HERE/capture.mjs" "$OUT" "$BASE" "$KEY" "$PASSWORD" "${SCREENSHOT_LANG:-}"

@@ -145,8 +145,24 @@ const TERM = [
   [`HTTP ${bad.status}\n` + short(bad.json), "e"],
 ];
 
-// ── Scene 1: title, the API from a client's side ──────────────────────────────
-{
+// Which scenes go into the video, in order of the code below. The published cut
+// is the title slide and the operator's tour; WALKTHROUGH_SCENES=all records
+// every scene (terminal, member, dashboard too).
+const ALL = ["title", "terminal", "member", "dashboard", "operator"];
+const SCENES = process.env.WALKTHROUGH_SCENES === "all" ? ALL : (process.env.WALKTHROUGH_SCENES || "title,operator").split(",");
+for (const name of SCENES) if (!ALL.includes(name)) throw new Error(`unknown scene ${name}`);
+const on = (name) => SCENES.includes(name);
+
+// ── Title slide ───────────────────────────────────────────────────────────────
+if (on("title")) {
+  const s = await context(); const pg = s.pg;
+  await pg.setContent(`<!doctype html><html><body style="margin:0;background:#0f172a"></body></html>`);
+  await card(pg, "Product walkthrough · recorded live", "einfachllm", "The self-hosted LLM & agent gateway: one endpoint, every model, with limits, budgets, audit and SSO built in.", 5000);
+  await finish(s);
+}
+
+// ── The API from a client's side ──────────────────────────────────────────────
+if (on("terminal")) {
   const s = await context(); const pg = s.pg;
   await pg.setContent(`<!doctype html><html><head><style>
     body{margin:0;background:#0b1020;color:#e2e8f0;font:15px/1.5 "JetBrains Mono",ui-monospace,Menlo,monospace}
@@ -156,8 +172,7 @@ const TERM = [
     pre{margin:0;padding:22px 26px;white-space:pre-wrap;height:740px;overflow:hidden}
     .c{color:#7dd3fc}.k{color:#f8fafc}.o{color:#a7f3d0}.e{color:#fca5a5}</style></head>
     <body><div class="w"><div class="bar"><i></i><i></i><i></i></div><pre id="t"></pre></div></body></html>`);
-  await card(pg, "Product walkthrough · recorded live", "einfachllm", "The self-hosted LLM & agent gateway: one endpoint, every model, with limits, budgets, audit and SSO built in.", 4500);
-  await card(pg); await sleep(700);
+  await sleep(500);
   await cap(pg, "One endpoint for every client", "Real requests against a running gateway — OpenAI and Anthropic formats, same key");
   for (const [text, cls] of TERM) {
     const fast = cls === "o" || cls === "e";
@@ -173,8 +188,8 @@ const TERM = [
   await finish(s);
 }
 
-// ── Scene 2: a member — sign-in, playground, own usage ────────────────────────
-{
+// ── A member: sign-in, playground, own usage ─────────────────────────────────
+if (on("member")) {
   const s = await context(); const pg = s.pg;
   await pg.goto(BASE + "/"); await pg.locator("#login-username").waitFor(); await settle(pg);
   await cap(pg, "Members sign in with SSO, password or passkey", "Here: Anna, a member of the product team — she sees only her own data", 2200);
@@ -198,8 +213,8 @@ const TERM = [
   await finish(s);
 }
 
-// ── Scene 3: the org admin's dashboard ────────────────────────────────────────
-{
+// ── The org admin's dashboard ───────────────────────────────────────────────
+if (on("dashboard")) {
   const s = await context(); const pg = s.pg;
   await signIn(pg, "mara");
   await pg.goto(BASE + "/?window=24h&metric=tokens&split=model");
@@ -211,8 +226,9 @@ const TERM = [
   await finish(s);
 }
 
-// ── Scene 4: the operator ─────────────────────────────────────────────────────
-if (master) {
+// ── The operator ──────────────────────────────────────────────────────────────
+if (on("operator")) {
+  if (!master) throw new Error("the operator scene needs SCREENSHOT_MASTER_KEY");
   const s = await context(); const pg = s.pg;
   await pg.goto(BASE + "/"); await settle(pg);
   await click(pg, pg.getByRole("button", { name: "Master key", exact: true }));
