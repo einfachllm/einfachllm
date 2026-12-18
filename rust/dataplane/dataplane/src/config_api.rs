@@ -1532,6 +1532,20 @@ async fn validate_publication(
 mod tests {
     use super::*;
 
+    /// The Settings page's form writes these paths into the document: each
+    /// must be a document path of the config layout, or the save would write
+    /// a key the loader refuses. (`effective` maps each one; the golden
+    /// `GET /admin/api/config/values` reads them all.)
+    #[test]
+    fn editable_values_are_layout_paths() {
+        for path in EDITABLE_VALUES {
+            assert!(
+                layout::LAYOUT.iter().any(|(doc, _)| doc == path),
+                "{path} is not in the config layout"
+            );
+        }
+    }
+
     #[test]
     fn mcp_servers_live_under_upstreams_and_are_created_on_first_write() {
         let mut doc = json!({"routing": {"providers": [], "models": [], "aliases": []}});
