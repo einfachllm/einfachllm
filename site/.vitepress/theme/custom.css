@@ -187,6 +187,13 @@
   height: auto;
 }
 
+.landing-video video {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #0b1020;
+}
+
 .landing figcaption {
   padding: 0.65rem 1rem;
   font-size: 0.82rem;

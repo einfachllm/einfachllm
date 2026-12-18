@@ -109,6 +109,24 @@ as `PLAYWRIGHT_CHROMIUM_EXECUTABLE`. The playground image's height follows the
 longer answer, the dashboard's and each `ui-admin-*` image's the page content,
 so update the `width`/`height` attributes in `index.md` when they change.
 
+The landing page's demo video (`public/video/walkthrough.mp4` and its poster
+`walkthrough-poster.jpg`) comes from the same demo instance:
+`RECORD_VIDEO=1 site/scripts/screenshots/run.sh` plays an animated intro on the
+problem the gateway solves, then tours the console with Playwright
+(`record.mjs`: captions, chapter bar, zoom and cursor are drawn in for the
+recording) and encodes the clips with ffmpeg. Playwright's own ffmpeg must be
+installed (`npx playwright install ffmpeg` in `frontend/`). Re-record it with
+the screenshots when the SPA changes.
+
+The landing page's demo video (`public/video/walkthrough.mp4` and its poster
+`walkthrough-poster.jpg`) comes from the same demo instance:
+`RECORD_VIDEO=1 site/scripts/screenshots/run.sh` plays an animated intro on the
+problem the gateway solves, then tours the console with Playwright
+(`record.mjs`: captions, chapter bar, zoom and cursor are drawn in for the
+recording) and encodes the clips with ffmpeg. Playwright's own ffmpeg must be
+installed (`npx playwright install ffmpeg` in `frontend/`). Re-record it with
+the screenshots when the SPA changes.
+
 ## Base path
 
 The build must know where it will be mounted, because every link and asset
