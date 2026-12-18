@@ -22,6 +22,7 @@ import { withBase } from "vitepress";
     </p>
     <div class="landing-actions">
       <a class="landing-btn landing-btn-brand" href="reference/quickstart">Start in 5 minutes</a>
+      <a class="landing-btn" href="#demo">Watch the 90-second demo</a>
       <a class="landing-btn" href="reference/introduction">New to gateways? Start here</a>
       <a class="landing-btn" href="#architecture">See the architecture</a>
       <a class="landing-btn" href="https://github.com/einfachllm/einfachllm">GitHub</a>
@@ -38,7 +39,29 @@ import { withBase } from "vitepress";
 
   <UmbrellaViz lang="en" />
 
+  <section class="landing-section" id="demo">
+    <p class="landing-kicker">See it live</p>
+    <h2>The problem, the gateway, the console — in 90 seconds.</h2>
+    <p class="landing-lede">
+      Why every company that ships AI needs one door for it, then a tour of
+      the real console: dashboard, playground, teams and keys, models,
+      policies, audit and the EU AI Act overview.
+    </p>
+    <figure class="landing-frame landing-shot-wide landing-video">
+      <video controls playsinline preload="none" width="1440" height="900"
+             :poster="withBase('/video/walkthrough-poster.jpg')"
+             aria-label="Product walkthrough: the problem an AI and agent gateway solves, then a tour of the einfachllm console">
+        <source :src="withBase('/video/walkthrough.mp4')" type="video/mp4">
+      </video>
+      <figcaption>
+        Recorded from a running gateway on example data (the demo company
+        Muster AG). No sound; captions are in the picture.
+      </figcaption>
+    </figure>
+  </section>
+
   <nav class="landing-pills" aria-label="Sections">
+    <a href="#demo">Demo</a>
     <a href="#formats">OpenAI &amp; Anthropic</a>
     <a href="#included">Community Edition</a>
     <a href="#architecture">Architecture</a>
