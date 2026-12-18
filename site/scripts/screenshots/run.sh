@@ -8,7 +8,9 @@
 # SPA with Playwright at deviceScaleFactor 2. Nothing leaves the machine.
 #
 # Needs: cargo build --release (rust/dataplane), npm ci && npm run build
-# (frontend), and curl. Run from anywhere:  site/scripts/screenshots/run.sh
+# (frontend), and curl. RECORD_VIDEO=1 records the walkthrough video into
+# site/public/video/ instead (record.mjs; needs ffmpeg): an animated intro on
+# the problem the gateway solves, then a tour of the console.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -93,5 +95,16 @@ node --no-warnings "$HERE/backdate.mjs" "$WORK/demo.db"
 start_gateway
 
 mkdir -p "$OUT"
+if [ -n "${RECORD_VIDEO:-}" ]; then
+  # The walkthrough video instead of the screenshots: one clip per scene,
+  # joined and encoded to H.264 for every browser.
+  VOUT="${VIDEO_OUT:-$REPO/site/public/video}"; mkdir -p "$VOUT" "$WORK/clips"
+  SCREENSHOT_MASTER_KEY="$MASTER" node "$HERE/record.mjs" "$WORK/clips" "$BASE" "$KEY" "$PASSWORD"
+  for f in "$WORK"/clips/walkthrough-*.webm; do echo "file '$f'"; done >"$WORK/clips/list.txt"
+  ffmpeg -loglevel error -y -f concat -safe 0 -i "$WORK/clips/list.txt" -c:v libx264 -preset slow -crf 26 \
+    -pix_fmt yuv420p -r 25 -movflags +faststart -an "$VOUT/walkthrough.mp4"
+  ffmpeg -loglevel error -y -ss 3 -i "$VOUT/walkthrough.mp4" -frames:v 1 -q:v 3 "$VOUT/walkthrough-poster.jpg"
+  echo "video written to $VOUT"; exit 0
+fi
 SCREENSHOT_MASTER_KEY="$MASTER" node "$HERE/capture.mjs" "$OUT" "$BASE" "$KEY" "$PASSWORD" "${SCREENSHOT_LANG:-}"
 echo "screenshots written to $OUT"
