@@ -58,6 +58,9 @@ import { withBase } from "vitepress";
         Muster AG). No sound; captions are in the picture.
       </figcaption>
     </figure>
+    <p class="landing-followup">
+      To share it: <a href="demo">the demo on its own page</a>.
+    </p>
   </section>
 
   <nav class="landing-pills" aria-label="Sections">

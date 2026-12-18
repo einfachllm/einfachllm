@@ -6,6 +6,14 @@ const base = process.env.SITE_BASE ?? "/";
 
 const REPO = "https://github.com/einfachllm/einfachllm";
 
+// Where the built site is published, without the base, e.g.
+// https://einfachllm.github.io (the Pages workflow sets it). Link previews on
+// X, LinkedIn or Slack need absolute URLs, so the og:/twitter: tags are only
+// written when it is set; the copy the gateway serves at /docs has none.
+const SITE_URL = (process.env.SITE_URL ?? "").replace(/\/$/, "");
+// The preview image when a page names none in its `image` frontmatter.
+const DEFAULT_IMAGE = "/video/walkthrough-poster.jpg";
+
 // The site is English only. The reference pages under /reference/ are
 // generated from docs/ (scripts/sync-reference.mjs) — this mirrors docs/README.md.
 const referenceSidebar = [
@@ -100,11 +108,30 @@ export default defineConfig({
     ["meta", { name: "theme-color", content: "#1e5b4f" }],
     ["link", { rel: "icon", type: "image/svg+xml", href: `${base}favicon.svg` }],
   ],
+  transformHead({ pageData, title, description }) {
+    if (!SITE_URL) return [];
+    const path = pageData.relativePath.replace(/(^|\/)index\.md$/, "$1").replace(/\.md$/, "");
+    const abs = (p: string) => SITE_URL + base + p.replace(/^\//, "");
+    const image = abs(pageData.frontmatter.image ?? DEFAULT_IMAGE);
+    return [
+      ["meta", { property: "og:type", content: "website" }],
+      ["meta", { property: "og:site_name", content: "einfachllm" }],
+      ["meta", { property: "og:title", content: title }],
+      ["meta", { property: "og:description", content: description }],
+      ["meta", { property: "og:url", content: abs(path) }],
+      ["meta", { property: "og:image", content: image }],
+      ["meta", { name: "twitter:card", content: "summary_large_image" }],
+      ["meta", { name: "twitter:title", content: title }],
+      ["meta", { name: "twitter:description", content: description }],
+      ["meta", { name: "twitter:image", content: image }],
+    ];
+  },
   themeConfig: {
     logo: { light: "/logo-light.svg", dark: "/logo-dark.svg", alt: "EinfachLLM" },
     search: { provider: "local" },
     socialLinks: [{ icon: "github", link: REPO }],
     nav: [
+      { text: "Demo", link: "/demo" },
       { text: "Handbook", link: "/handbook/" },
       { text: "Reference", link: "/reference/" },
       { text: "Editions", link: "/editions" },
