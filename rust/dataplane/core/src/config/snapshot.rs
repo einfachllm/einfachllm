@@ -881,6 +881,10 @@ pub struct DpConfig {
     /// provider ids behind each model. Read live, like the catalog itself.
     #[serde(default)]
     pub login_show_providers: bool,
+    /// `access.admin_ui.hidden_pages`: admin-UI pages left out of every
+    /// session's navigation. Read live, so a reload switches it.
+    #[serde(default)]
+    pub admin_hidden_pages: Vec<String>,
     /// Gateway-side response state for translated `/v1/responses` targets.
     #[serde(default)]
     pub responses_state_enabled: bool,
