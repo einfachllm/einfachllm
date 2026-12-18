@@ -9,8 +9,8 @@
 #
 # Needs: cargo build --release (rust/dataplane), npm ci && npm run build
 # (frontend), and curl. RECORD_VIDEO=1 records the walkthrough video into
-# site/public/video/ instead (record.mjs; needs ffmpeg): the title slide and the
-# operator's tour, or every scene with WALKTHROUGH_SCENES=all.
+# site/public/video/ instead (record.mjs; needs ffmpeg): an animated intro on
+# the problem the gateway solves, then a tour of the console.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
