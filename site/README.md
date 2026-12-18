@@ -137,6 +137,13 @@ it. A GitHub Pages project site lives under `/<repo>/` and needs
 `SITE_BASE=/einfachllm/` instead; with a custom domain, build without
 `SITE_BASE` and add a `CNAME` file to `public/`.
 
+Link previews (the card X, LinkedIn or Slack show for a shared link) need
+absolute URLs, so the `og:`/`twitter:` tags are written only when `SITE_URL`
+names the host the site is published on, without the base — the Pages workflow
+sets `SITE_URL=https://einfachllm.github.io`. A page picks its preview image
+with `image:` in its frontmatter; the default is the demo video's poster.
+`demo.md` is the page to share for the product demo.
+
 ## Publishing
 
 The gateway image ships the site built in: `docker/Dockerfile` runs this

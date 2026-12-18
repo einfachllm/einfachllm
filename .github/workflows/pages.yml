@@ -38,9 +38,10 @@ jobs:
         working-directory: site
         # A project page is served under /<repo>/; the base must match it, or
         # every asset link 404s. A custom domain needs SITE_BASE=/ instead.
+        # SITE_URL makes the link-preview tags (og:, twitter:) absolute.
         run: |
           npm ci
-          SITE_BASE=/einfachllm/ npm run build
+          SITE_BASE=/einfachllm/ SITE_URL=https://einfachllm.github.io npm run build
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
