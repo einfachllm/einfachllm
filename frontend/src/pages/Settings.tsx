@@ -6,6 +6,7 @@ import { IntegrationMap } from "../components/IntegrationMap";
 import { Button, Card, Empty, Field, Input, Select } from "../components/ui";
 import { RegionChecklist } from "../components/RegionPicker";
 import { useT } from "../lib/i18n";
+import { ADMIN_PAGES, LOCKED_PAGES, type PageId } from "../lib/pages";
 import { publish, writeErrorMessage } from "../lib/publish";
 import type { MessageKey } from "../locales/en";
 import { useConfirm } from "../components/confirm";
@@ -21,7 +22,7 @@ import { useConfirm } from "../components/confirm";
 // form could not carry either. The server keeps the authoritative list; a test
 // asserts each path exists in the config layout, so the two cannot drift apart.
 
-type Kind = "text" | "number" | "bool" | "select" | "regions";
+type Kind = "text" | "number" | "bool" | "select" | "regions" | "pages";
 
 interface FieldSpec {
   path: string;
@@ -105,7 +106,60 @@ const FIELDS: FieldSpec[] = [
     label: "settings.maxKeyLifetime",
     help: "settings.maxKeyLifetimeHelp",
   },
+  {
+    path: "access.admin_ui.hidden_pages",
+    kind: "pages",
+    label: "settings.navigation",
+    help: "settings.navigationHelp",
+  },
 ];
+
+/** The navigation checklist: a ticked page shows, an unticked one is in
+ * `hidden_pages`. Locked pages stay ticked and cannot be changed (the server
+ * refuses them too). The value is the hidden list, sorted as the server
+ * stores it so an untouched form is not dirty. */
+function PageChecklist({
+  label,
+  hidden,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  hidden: readonly string[];
+  onChange: (hidden: string[]) => void;
+  disabled?: boolean;
+}) {
+  const t = useT();
+  const hiddenSet = new Set(hidden);
+  return (
+    <fieldset className="space-y-1" disabled={disabled}>
+      <legend className="text-xs text-ink-70">{label}</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1">
+        {ADMIN_PAGES.map((page: PageId) => {
+          const locked = LOCKED_PAGES.includes(page);
+          return (
+            <label key={page} className="flex items-center gap-1.5 text-sm" data-page={page}>
+              <input
+                type="checkbox"
+                className="accent-accent"
+                checked={locked || !hiddenSet.has(page)}
+                disabled={locked}
+                title={locked ? t("settings.navigationLocked") : undefined}
+                onChange={(e) => {
+                  const next = new Set(hiddenSet);
+                  if (e.target.checked) next.delete(page);
+                  else next.add(page);
+                  onChange([...next].sort());
+                }}
+              />
+              {t(`nav.${page}` as MessageKey)}
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
 
 /** Form state is text; the API wants the typed value. An emptied field is not a
  * value at all — it goes in `reset`, which deletes the key so the schema default
@@ -114,8 +168,8 @@ const FIELDS: FieldSpec[] = [
  * for exactly the fields most likely to be cleared. */
 function parse(kind: Kind, raw: string): unknown {
   if (kind === "bool") return raw === "true";
-  // A region list travels as "local,eu" in the form state.
-  if (kind === "regions") return raw.split(",").filter(Boolean);
+  // A region or page list travels as "local,eu" in the form state.
+  if (kind === "regions" || kind === "pages") return raw.split(",").filter(Boolean);
   if (kind === "number") {
     const parsed = Number(raw);
     return Number.isFinite(parsed) ? parsed : raw; // a non-number: let the server reject it
@@ -258,6 +312,8 @@ export function Settings() {
       qc.invalidateQueries({ queryKey: ["config-files"] });
       qc.invalidateQueries({ queryKey: ["config-export"] });
       qc.invalidateQueries({ queryKey: ["meta"] });
+      // The sidebar reads the hidden pages from the session.
+      qc.invalidateQueries({ queryKey: ["session"] });
     },
   });
 
@@ -288,8 +344,15 @@ export function Settings() {
             const meta = byPath.get(spec.path);
             const value = draft[spec.path] ?? "";
             return (
-              <div key={spec.path}>
-                {spec.kind === "regions" ? (
+              <div key={spec.path} className={spec.kind === "pages" ? "md:col-span-2" : undefined}>
+                {spec.kind === "pages" ? (
+                  <PageChecklist
+                    label={t(spec.label)}
+                    hidden={value.split(",").filter(Boolean)}
+                    disabled={readOnly}
+                    onChange={(pages) => setDraft((d) => ({ ...d, [spec.path]: pages.join(",") }))}
+                  />
+                ) : spec.kind === "regions" ? (
                   <RegionChecklist
                     label={t(spec.label)}
                     value={value.split(",").filter(Boolean)}

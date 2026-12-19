@@ -1111,6 +1111,10 @@ export const de: Record<MessageKey, string> = {
   "settings.maxKeyLifetime": "Max. Key-Laufzeit (Tage)",
   "settings.maxKeyLifetimeHelp":
     "Obergrenze, wie weit in der Zukunft ein API-Key ablaufen darf, den Master-Key eingeschlossen. Leer = keine Grenze.",
+  "settings.navigation": "Seiten in der Navigation",
+  "settings.navigationHelp":
+    "Eine Seite abwählen, um sie für alle auf dieser Instanz aus der Navigation auszublenden, z. B. Organisationen, Teams und MCP bei einer Einzelnutzer-Installation. Nur Anzeige: Rollen bestimmen weiterhin, was jemand darf, und die URL einer ausgeblendeten Seite führt zur ersten sichtbaren Seite. Modelle, Provider, Keys und Einstellungen bleiben immer sichtbar.",
+  "settings.navigationLocked": "Immer sichtbar",
   "providers.add": "Provider hinzufügen",
   "providers.edit": "Bearbeiten",
   "providers.delete": "Entfernen",

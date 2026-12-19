@@ -852,6 +852,9 @@ async fn status_body(state: &Arc<AppState>, subject: &str) -> Result<serde_json:
         "permissions": principal.permissions(),
         "permission_reach": permission_reach(&principal),
         "sso": sso,
+        // Navigation the admin hid for the whole instance: display only,
+        // every page's API still checks its own permission.
+        "hidden_pages": config.admin_hidden_pages,
     }))
 }
 

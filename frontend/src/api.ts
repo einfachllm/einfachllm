@@ -56,6 +56,9 @@ export interface SessionStatus {
   permission_reach?: Record<string, { everything: boolean; teams: string[]; own: boolean; own_in?: string[] }> | null;
   // SSO-provisioned user: "Sign out" ends the IdP session too (RP-initiated).
   sso?: boolean;
+  // Navigation pages the admin hid for the whole instance
+  // (`access.admin_ui.hidden_pages`): display only, never a permission.
+  hidden_pages?: string[] | null;
 }
 
 export function canWriteKey(session: SessionStatus | undefined, key: { user_id: string; team_id: string }): boolean {
