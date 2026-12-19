@@ -14,6 +14,7 @@ import {
   type Theme,
 } from "./lib/prefs";
 import { useLang, useT, type MessageKey } from "./lib/i18n";
+import { hiddenFor, hiddenPages, type PageId } from "./lib/pages";
 import { Audit } from "./pages/Audit";
 import { ConfigEditor } from "./pages/ConfigEditor";
 import { Settings } from "./pages/Settings";
@@ -55,6 +56,8 @@ const Playground = lazy(() => import("./pages/Playground").then(module => ({ def
 // Labels/descriptions are message keys, translated at render; desc becomes the
 // nav link's title tooltip.
 type NavItem = {
+  // The page id `access.admin_ui.hidden_pages` names (lib/pages.ts).
+  id: PageId;
   to: string;
   icon: NavIconName;
   labelKey: MessageKey;
@@ -69,8 +72,9 @@ const NAV_GROUPS: { titleKey: MessageKey; items: NavItem[] }[] = [
   {
     titleKey: "nav.group.overview",
     items: [
-      { to: "/", icon: "dashboard", labelKey: "nav.dashboard", perm: "analytics:read", descKey: "nav.dashboard.desc" },
+      { id: "dashboard", to: "/", icon: "dashboard", labelKey: "nav.dashboard", perm: "analytics:read", descKey: "nav.dashboard.desc" },
       {
+        id: "performance",
         to: "/performance",
         icon: "performance",
         labelKey: "nav.performance",
@@ -82,16 +86,17 @@ const NAV_GROUPS: { titleKey: MessageKey; items: NavItem[] }[] = [
   {
     titleKey: "nav.group.traffic",
     items: [
-      { to: "/usage", icon: "usage", labelKey: "nav.usage", perm: "costs:read", descKey: "nav.usage.desc" },
-      { to: "/requests", icon: "requests", labelKey: "nav.requests", perm: "costs:read", descKey: "nav.requests.desc" },
-      { to: "/sessions", icon: "sessions", labelKey: "nav.sessions", perm: "costs:read", descKey: "nav.sessions.desc" },
+      { id: "usage", to: "/usage", icon: "usage", labelKey: "nav.usage", perm: "costs:read", descKey: "nav.usage.desc" },
+      { id: "requests", to: "/requests", icon: "requests", labelKey: "nav.requests", perm: "costs:read", descKey: "nav.requests.desc" },
+      { id: "sessions", to: "/sessions", icon: "sessions", labelKey: "nav.sessions", perm: "costs:read", descKey: "nav.sessions.desc" },
     ],
   },
   {
     titleKey: "nav.group.gateway",
     items: [
-      { to: "/models", icon: "models", labelKey: "nav.models", perm: "catalog:read", descKey: "nav.models.desc" },
+      { id: "models", to: "/models", icon: "models", labelKey: "nav.models", perm: "catalog:read", descKey: "nav.models.desc" },
       {
+        id: "providers",
         to: "/providers",
         icon: "providers",
         labelKey: "nav.providers",
@@ -99,14 +104,16 @@ const NAV_GROUPS: { titleKey: MessageKey; items: NavItem[] }[] = [
         descKey: "nav.providers.desc",
       },
       {
+        id: "hardware",
         to: "/hardware",
         icon: "hardware",
         labelKey: "nav.hardware",
         perm: "providers:read",
         descKey: "nav.hardware.desc",
       },
-      { to: "/mcp", icon: "mcp", labelKey: "nav.mcp", perm: "providers:read", descKey: "nav.mcp.desc" },
+      { id: "mcp", to: "/mcp", icon: "mcp", labelKey: "nav.mcp", perm: "providers:read", descKey: "nav.mcp.desc" },
       {
+        id: "playground",
         to: "/playground",
         icon: "playground",
         labelKey: "nav.playground",
@@ -121,34 +128,36 @@ const NAV_GROUPS: { titleKey: MessageKey; items: NavItem[] }[] = [
     titleKey: "nav.group.access",
     items: [
       {
+        id: "governance",
         to: "/governance",
         icon: "governance",
         labelKey: "nav.governance",
         perm: GOVERNANCE_PERMS,
         descKey: "nav.governance.desc",
       },
-      { to: "/orgs", icon: "orgs", labelKey: "nav.orgs", perm: "tenancy:read", descKey: "nav.orgs.desc" },
-      { to: "/users", icon: "users", labelKey: "nav.users", perm: "tenancy:read", descKey: "nav.users.desc" },
-      { to: "/teams", icon: "teams", labelKey: "nav.teams", perm: "tenancy:read", descKey: "nav.teams.desc" },
-      { to: "/keys", icon: "keys", labelKey: "nav.keys", perm: "keys:read", descKey: "nav.keys.desc" },
+      { id: "orgs", to: "/orgs", icon: "orgs", labelKey: "nav.orgs", perm: "tenancy:read", descKey: "nav.orgs.desc" },
+      { id: "users", to: "/users", icon: "users", labelKey: "nav.users", perm: "tenancy:read", descKey: "nav.users.desc" },
+      { id: "teams", to: "/teams", icon: "teams", labelKey: "nav.teams", perm: "tenancy:read", descKey: "nav.teams.desc" },
+      { id: "keys", to: "/keys", icon: "keys", labelKey: "nav.keys", perm: "keys:read", descKey: "nav.keys.desc" },
       {
+        id: "policies",
         to: "/policies",
         icon: "policies",
         labelKey: "nav.policies",
         perm: "policies:read",
         descKey: "nav.policies.desc",
       },
-      { to: "/audit", icon: "audit", labelKey: "nav.audit", perm: "audit:read", descKey: "nav.audit.desc" },
-      { to: "/compliance", icon: "compliance", labelKey: "nav.compliance", perm: "tenancy:read", descKey: "nav.compliance.desc" },
+      { id: "audit", to: "/audit", icon: "audit", labelKey: "nav.audit", perm: "audit:read", descKey: "nav.audit.desc" },
+      { id: "compliance", to: "/compliance", icon: "compliance", labelKey: "nav.compliance", perm: "tenancy:read", descKey: "nav.compliance.desc" },
     ],
   },
   {
     titleKey: "nav.group.settings",
     items: [
-      { to: "/setup", icon: "setup", labelKey: "nav.setup", perm: "reload:write", descKey: "nav.setup.desc" },
-      { to: "/skills", icon: "mcp", labelKey: "nav.skills", perm: "config:write", descKey: "nav.skills.desc" },
-      { to: "/settings", icon: "settings", labelKey: "nav.settings", perm: "config:write", descKey: "nav.settings.desc" },
-      { to: "/config", icon: "config", labelKey: "nav.config", perm: "config:write", descKey: "nav.config.desc" },
+      { id: "setup", to: "/setup", icon: "setup", labelKey: "nav.setup", perm: "reload:write", descKey: "nav.setup.desc" },
+      { id: "skills", to: "/skills", icon: "mcp", labelKey: "nav.skills", perm: "config:write", descKey: "nav.skills.desc" },
+      { id: "settings", to: "/settings", icon: "settings", labelKey: "nav.settings", perm: "config:write", descKey: "nav.settings.desc" },
+      { id: "config", to: "/config", icon: "config", labelKey: "nav.config", perm: "config:write", descKey: "nav.config.desc" },
     ],
   },
 ];
@@ -384,6 +393,7 @@ function isOverlayViewport(): boolean {
 
 function Sidebar({
   perms,
+  hidden,
   kind,
   userId,
   role,
@@ -393,6 +403,8 @@ function Sidebar({
   searchRef,
 }: {
   perms: Record<string, string>;
+  /** Pages the admin hid for the instance: left out like a missing permission. */
+  hidden: ReadonlySet<PageId>;
   kind: "master" | "user";
   userId: string | null;
   role: string | null;
@@ -463,7 +475,7 @@ function Sidebar({
     !needle || fold(`${t(n.labelKey)} ${t(n.descKey)}`).includes(needle);
   const groups = NAV_GROUPS.map((g) => ({
     ...g,
-    items: g.items.filter((n) => allowed(perms, n.perm) && matches(n)),
+    items: g.items.filter((n) => allowed(perms, n.perm) && !hidden.has(n.id) && matches(n)),
   })).filter((g) => g.items.length > 0);
   const firstMatch = groups[0]?.items[0];
 
@@ -734,6 +746,7 @@ function NoAccess({
 
 function Shell({
   perms,
+  hidden,
   kind,
   userId,
   role,
@@ -742,6 +755,7 @@ function Shell({
   children,
 }: {
   perms: Record<string, string>;
+  hidden: ReadonlySet<PageId>;
   kind: "master" | "user";
   userId: string | null;
   role: string | null;
@@ -815,6 +829,7 @@ function Shell({
           />
           <Sidebar
             perms={perms}
+            hidden={hidden}
             kind={kind}
             userId={userId}
             role={role}
@@ -894,10 +909,17 @@ export function App() {
   }
 
   const perms = session.data.permissions ?? {};
-  // Land on the first area this principal may see (a member has no Dashboard).
   // The governance overview is reachable, never a landing page: a key-only
   // member still lands on Keys as before.
-  const home = ALL_NAV.find((n) => n.to !== "/governance" && allowed(perms, n.perm))?.to;
+  const landable = ALL_NAV.filter((n) => n.to !== "/governance" && allowed(perms, n.perm));
+  // Pages the admin hid for the whole instance (display only), unless they
+  // would leave this principal no page at all.
+  const hidden = hiddenFor(
+    hiddenPages(session.data.hidden_pages),
+    landable.map((n) => n.id),
+  );
+  // Land on the first area this principal may see (a member has no Dashboard).
+  const home = landable.find((n) => !hidden.has(n.id))?.to;
   if (home === undefined) {
     // No area at all: a role that was removed from the config, or one whose
     // permissions unlock no page. Without this the guard below would redirect
@@ -910,8 +932,9 @@ export function App() {
       />
     );
   }
-  const guarded = (perm: string | string[], el: React.ReactNode) =>
-    allowed(perms, perm) ? el : <Navigate to={home} replace />;
+  // A hidden page's URL lands on the first visible page, like a missing permission.
+  const guarded = (page: PageId, perm: string | string[], el: React.ReactNode) =>
+    allowed(perms, perm) && !hidden.has(page) ? el : <Navigate to={home} replace />;
 
   // Derived purely from data (no render side effects, StrictMode-safe): while
   // the install is fresh (no keys yet), the index route redirects an admin to
@@ -920,12 +943,13 @@ export function App() {
   // (Setup.tsx polls setup-status until the usage write is visible) or the admin
   // closes the wizard.
   const autoSetup = Boolean(
-    setup.data?.first_run && !setupClosed && allowed(perms, "reload:write"),
+    setup.data?.first_run && !setupClosed && allowed(perms, "reload:write") && !hidden.has("setup"),
   );
 
   return (
     <Shell
       perms={perms}
+      hidden={hidden}
       kind={session.data.kind === "master" ? "master" : "user"}
       userId={session.data.user_id ?? null}
       role={session.data.role ?? null}
@@ -936,37 +960,37 @@ export function App() {
         <Route
           path="/"
           element={
-            autoSetup ? <Navigate to="/setup" replace /> : guarded("analytics:read", <Dashboard />)
+            autoSetup ? <Navigate to="/setup" replace /> : guarded("dashboard", "analytics:read", <Dashboard />)
           }
         />
-        <Route path="/performance" element={guarded("analytics:read", <Performance />)} />
-        <Route path="/usage" element={guarded("costs:read", <Usage />)} />
-        <Route path="/requests" element={guarded("costs:read", <Requests />)} />
-        <Route path="/sessions" element={guarded("costs:read", <Sessions />)} />
-        <Route path="/models" element={guarded("catalog:read", <Models />)} />
-        <Route path="/models/:name" element={guarded("catalog:read", <ModelDetail />)} />
-        <Route path="/providers" element={guarded("providers:read", <Providers />)} />
-        <Route path="/providers/:id" element={guarded("providers:read", <ProviderDetail />)} />
-        <Route path="/hardware" element={guarded("providers:read", <Hardware />)} />
-        <Route path="/mcp" element={guarded("providers:read", <McpServers />)} />
-        <Route path="/mcp/:id" element={guarded("providers:read", <McpServerDetail />)} />
-        <Route path="/skills" element={guarded("config:write", <SkillsPanel />)} />
-        <Route path="/keys" element={guarded("keys:read", <Keys />)} />
-        <Route path="/keys/:id" element={guarded("keys:read", <KeyDetail />)} />
-        <Route path="/policies" element={guarded("policies:read", <Policies />)} />
-        <Route path="/policies/:id" element={guarded("policies:read", <PolicyDetail />)} />
-        <Route path="/audit" element={guarded("audit:read", <Audit />)} />
-        <Route path="/teams" element={guarded("tenancy:read", <Teams />)} />
-        <Route path="/teams/:id" element={guarded("tenancy:read", <TeamDetail />)} />
-        <Route path="/orgs" element={guarded("tenancy:read", <Orgs />)} />
-        <Route path="/orgs/:id" element={guarded("tenancy:read", <OrgDetail />)} />
-        <Route path="/users" element={guarded("tenancy:read", <Users />)} />
-        <Route path="/governance" element={guarded(GOVERNANCE_PERMS, <Governance />)} />
-        <Route path="/compliance" element={guarded("tenancy:read", <Compliance />)} />
-        <Route path="/playground" element={guarded("playground:use", <Suspense fallback={<p role="status">{t("common.loading")}</p>}><Playground /></Suspense>)} />
-        <Route path="/settings" element={guarded("config:write", <Settings />)} />
-        <Route path="/config" element={guarded("config:write", <ConfigEditor />)} />
-        <Route path="/setup" element={guarded("reload:write", <Setup />)} />
+        <Route path="/performance" element={guarded("performance", "analytics:read", <Performance />)} />
+        <Route path="/usage" element={guarded("usage", "costs:read", <Usage />)} />
+        <Route path="/requests" element={guarded("requests", "costs:read", <Requests />)} />
+        <Route path="/sessions" element={guarded("sessions", "costs:read", <Sessions />)} />
+        <Route path="/models" element={guarded("models", "catalog:read", <Models />)} />
+        <Route path="/models/:name" element={guarded("models", "catalog:read", <ModelDetail />)} />
+        <Route path="/providers" element={guarded("providers", "providers:read", <Providers />)} />
+        <Route path="/providers/:id" element={guarded("providers", "providers:read", <ProviderDetail />)} />
+        <Route path="/hardware" element={guarded("hardware", "providers:read", <Hardware />)} />
+        <Route path="/mcp" element={guarded("mcp", "providers:read", <McpServers />)} />
+        <Route path="/mcp/:id" element={guarded("mcp", "providers:read", <McpServerDetail />)} />
+        <Route path="/skills" element={guarded("skills", "config:write", <SkillsPanel />)} />
+        <Route path="/keys" element={guarded("keys", "keys:read", <Keys />)} />
+        <Route path="/keys/:id" element={guarded("keys", "keys:read", <KeyDetail />)} />
+        <Route path="/policies" element={guarded("policies", "policies:read", <Policies />)} />
+        <Route path="/policies/:id" element={guarded("policies", "policies:read", <PolicyDetail />)} />
+        <Route path="/audit" element={guarded("audit", "audit:read", <Audit />)} />
+        <Route path="/teams" element={guarded("teams", "tenancy:read", <Teams />)} />
+        <Route path="/teams/:id" element={guarded("teams", "tenancy:read", <TeamDetail />)} />
+        <Route path="/orgs" element={guarded("orgs", "tenancy:read", <Orgs />)} />
+        <Route path="/orgs/:id" element={guarded("orgs", "tenancy:read", <OrgDetail />)} />
+        <Route path="/users" element={guarded("users", "tenancy:read", <Users />)} />
+        <Route path="/governance" element={guarded("governance", GOVERNANCE_PERMS, <Governance />)} />
+        <Route path="/compliance" element={guarded("compliance", "tenancy:read", <Compliance />)} />
+        <Route path="/playground" element={guarded("playground", "playground:use", <Suspense fallback={<p role="status">{t("common.loading")}</p>}><Playground /></Suspense>)} />
+        <Route path="/settings" element={guarded("settings", "config:write", <Settings />)} />
+        <Route path="/config" element={guarded("config", "config:write", <ConfigEditor />)} />
+        <Route path="/setup" element={guarded("setup", "reload:write", <Setup />)} />
         {/* Own login credentials: users manage password/TOTP/passkeys;
             a master session manages the optional TOTP on the master key. */}
         <Route path="/security" element={<Security />} />

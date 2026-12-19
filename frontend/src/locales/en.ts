@@ -1100,6 +1100,10 @@ export const en = {
   "settings.maxKeyLifetime": "Max key lifetime (days)",
   "settings.maxKeyLifetimeHelp":
     "Ceiling on how far out any API key may expire, the master key included. Empty = no ceiling.",
+  "settings.navigation": "Pages in the navigation",
+  "settings.navigationHelp":
+    "Untick a page to hide it from the navigation for everyone on this instance, e.g. organizations, teams and MCP on a single-user install. Display only: roles still decide what each user may do, and a hidden page's URL leads to the first visible page. Models, providers, keys and settings always show.",
+  "settings.navigationLocked": "Always shown",
   "providers.add": "Add provider",
   "providers.edit": "Edit",
   "providers.delete": "Remove",
