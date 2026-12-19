@@ -325,7 +325,8 @@ riding the tamper-evident chain.
 - The login throttle is per pod (it also guards the signed-in re-checks:
   the current password on `POST /admin/security/password`, the password or
   master key on `DELETE /admin/security/totp`, and passkey registration):
-  five failures inside 15 minutes block an IP or account for 60 seconds, each further failure while blocked doubles the
+  five failures inside 15 minutes block an IP (an IPv6 client by its /64
+  prefix) or account for 60 seconds, each further failure while blocked doubles the
   block (capped at one hour), and a fleet of N pods therefore allows N times
   that before an IP or account is blocked.
 - QR-code rendering for the TOTP enrolment (the secret + otpauth URI cover
