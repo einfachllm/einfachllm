@@ -5222,7 +5222,8 @@ pub struct SettingsConfig {
     pub rate_limit_redis_timeout_seconds: f64,
     pub budget_hold_seconds: f64,
     /// The regions every organization may reach unless it carries its own
-    /// list (`crate::region`); `local` and `eu` when not set.
+    /// list (`crate::region`); every openable region when not set
+    /// (`crate::region::DEFAULT_OPEN`).
     pub open_regions: Vec<String>,
     pub observability: ObservabilityConfig,
     pub alerts: AlertsConfig,
