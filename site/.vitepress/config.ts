@@ -1,3 +1,6 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitepress";
 
 // GitHub Pages serves a project site under /<repo>/; the Pages workflow passes
@@ -95,6 +98,62 @@ const handbookSidebar = [
   },
 ];
 
+// llms.txt for the public website. The gateway's `GET /llms.txt` is the single
+// source (rust/dataplane/dataplane/src/docs_index.rs): this copies its summary,
+// endpoint list and repo links verbatim and points the docs entries at the
+// rendered pages here instead of GitHub. Only written when SITE_URL is set — the
+// copy the gateway serves at /docs needs none, the gateway answers /llms.txt.
+const DOCS_INDEX = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../rust/dataplane/dataplane/src/docs_index.rs"
+);
+const BLOB = `${REPO}/blob/main/`;
+
+function siteLlmsTxt(abs: (p: string) => string): string {
+  if (!existsSync(DOCS_INDEX)) {
+    throw new Error(`${DOCS_INDEX} not found — the site's llms.txt is generated from the gateway's`);
+  }
+  const match = readFileSync(DOCS_INDEX, "utf8").match(/pub const LLMS_TXT: &str = r#"([\s\S]*?)"#;/);
+  if (!match) throw new Error(`${DOCS_INDEX}: LLMS_TXT constant not found`);
+  // Split into the preamble and `## ` sections, keyed by heading.
+  const [preamble, ...rest] = match[1].split(/^(?=## )/m);
+  const sections = new Map(rest.map((s) => [s.split("\n", 1)[0].slice(3), s]));
+  for (const name of ["Docs", "API", "Endpoints", "Repo"]) {
+    if (!sections.has(name)) throw new Error(`${DOCS_INDEX}: LLMS_TXT has no "## ${name}" section`);
+  }
+  // Docs entries: a GitHub docs/*.md or CHANGELOG.md link becomes the rendered
+  // reference page; the gateway-relative "Rendered documentation" entry has no
+  // meaning here and is replaced by the handbook.
+  const docs = sections
+    .get("Docs")!
+    .split("\n")
+    .filter((line) => !/^- \[[^\]]*\]\(docs\)/.test(line))
+    .map((line) =>
+      line
+        .replace(`(${BLOB}CHANGELOG.md)`, `(${abs("/reference/changelog")})`)
+        .replace(/\(https:\/\/github\.com\/einfachllm\/einfachllm\/blob\/main\/docs\/([^)]+)\.md\)/, (_, page) =>
+          `(${abs(`/reference/${page}`)})`
+        )
+    );
+  const leftover = docs.find((line) => line.includes(`${BLOB}docs/`));
+  if (leftover) throw new Error(`llms.txt: docs link not rewritten: ${leftover}`);
+  const handbook = handbookSidebar[0].items.map((i) => `- [${i.text}](${abs(i.link)})`);
+  // "## API" only lists the gateway's own /health, which this site does not serve.
+  return [
+    preamble.trimEnd(),
+    "",
+    "## Handbook",
+    ...handbook,
+    "",
+    docs.join("\n").trimEnd(),
+    "",
+    sections.get("Endpoints")!.trimEnd(),
+    "",
+    sections.get("Repo")!.trimEnd(),
+    "",
+  ].join("\n");
+}
+
 export default defineConfig({
   base,
   title: "einfachllm",
@@ -146,9 +205,18 @@ export default defineConfig({
       text: "Edit this page",
     },
     footer: {
-      message: "AGPL-3.0 licensed. No tracking, no cookies.",
+      // The public site writes its own llms.txt (buildEnd); the copy the gateway
+      // serves at /docs links to the gateway's, at the root.
+      message: `AGPL-3.0 licensed. No tracking, no cookies. <a href="${
+        SITE_URL ? `${base}llms.txt` : "/llms.txt"
+      }">llms.txt</a>`,
       copyright: "einfachllm",
     },
+  },
+  buildEnd(siteConfig) {
+    if (!SITE_URL) return;
+    const abs = (p: string) => SITE_URL + base + p.replace(/^\//, "");
+    writeFileSync(join(siteConfig.outDir, "llms.txt"), siteLlmsTxt(abs));
   },
   lang: "en-US",
   description:
