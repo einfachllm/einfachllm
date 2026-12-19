@@ -114,6 +114,11 @@ membership alone does not confer write access: a per-team role replaces the
 base role inside its team, so one person may manage keys or memberships in one
 team and be an ordinary member in another. The UI uses this exact reach for
 those controls; the backend independently enforces it on every operation.
+They also carry `hidden_pages`, the navigation pages an administrator left out
+for the whole instance (`access.admin_ui.hidden_pages`, see
+[configuration.md](configuration.md)). The UI drops those pages from the
+sidebar and redirects their URLs; it is display only and grants or removes no
+permission.
 
 Selection data for writes does not depend on `tenancy:read`:
 

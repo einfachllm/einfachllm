@@ -14317,7 +14317,7 @@ async fn golden(postgres: bool) {
             session.clone(),
             None,
         )),
-        case("admin-security", "GET", "/admin/security", session, None),
+        case("admin-security", "GET", "/admin/security", session.clone(), None),
         case("admin-meta", "GET", "/admin/api/meta", master.clone(), None),
         case(
             "admin-setup-status",
@@ -14886,6 +14886,59 @@ async fn golden(postgres: bool) {
             "GET",
             "/admin/public/models",
             Auth::None,
+            None,
+        ),
+        // Navigation the admin hides for the whole instance: a locked page
+        // (the switch's own Settings page, models, providers, keys) is
+        // refused at save; others reach every session after the reload,
+        // display only. Reset afterwards so later sessions show everything.
+        case(
+            "admin-config-values-hide-locked-page",
+            "PATCH",
+            "/admin/api/config/values",
+            master.clone(),
+            Some(json!({"values": {"access.admin_ui.hidden_pages": ["mcp", "settings"]}})),
+        ),
+        case(
+            "admin-config-values-hide-pages",
+            "PATCH",
+            "/admin/api/config/values",
+            master.clone(),
+            Some(json!({"values": {"access.admin_ui.hidden_pages": ["orgs", "mcp", "orgs"]}})),
+        ),
+        case(
+            "admin-reload-hide-pages",
+            "POST",
+            "/admin/reload",
+            master.clone(),
+            None,
+        ),
+        case(
+            "admin-session-hidden-pages",
+            "GET",
+            "/admin/session",
+            session.clone(),
+            None,
+        ),
+        case(
+            "admin-config-values-hidden-pages",
+            "GET",
+            "/admin/api/config/values",
+            master.clone(),
+            None,
+        ),
+        case(
+            "admin-config-values-show-pages",
+            "PATCH",
+            "/admin/api/config/values",
+            master.clone(),
+            Some(json!({"values": {}, "reset": ["access.admin_ui.hidden_pages"]})),
+        ),
+        case(
+            "admin-reload-show-pages",
+            "POST",
+            "/admin/reload",
+            master.clone(),
             None,
         ),
         case(

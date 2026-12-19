@@ -5222,7 +5222,8 @@ pub struct SettingsConfig {
     pub rate_limit_redis_timeout_seconds: f64,
     pub budget_hold_seconds: f64,
     /// The regions every organization may reach unless it carries its own
-    /// list (`crate::region`); `local` and `eu` when not set.
+    /// list (`crate::region`); every openable region when not set
+    /// (`crate::region::DEFAULT_OPEN`).
     pub open_regions: Vec<String>,
     pub observability: ObservabilityConfig,
     pub alerts: AlertsConfig,
@@ -5290,6 +5291,11 @@ pub struct SettingsConfig {
     /// deployment uses says more than its model names do. Inert unless
     /// `login_model_catalog` is on.
     pub login_show_providers: bool,
+    /// Admin-UI pages hidden from everyone's navigation on this instance
+    /// (`access.admin_ui.hidden_pages`), by [`ADMIN_PAGES`] id. Display only:
+    /// a hidden page's API keeps its own permission check, and the
+    /// [`LOCKED_ADMIN_PAGES`] can never be hidden. Empty = every page shows.
+    pub admin_hidden_pages: Vec<String>,
     /// Gateway-side response state for translated `/v1/responses` targets
     /// (`previous_response_id` + `store`). Off by default: content at rest is
     /// an explicit opt-in, encrypted under the master key and swept by TTL.
@@ -5370,6 +5376,7 @@ const SETTINGS_FIELDS: &[&str] = &[
     "master_key_login",
     "login_model_catalog",
     "login_show_providers",
+    "admin_hidden_pages",
     "responses_state_enabled",
     "responses_state_ttl_seconds",
     "webauthn_rp_id",
@@ -5383,6 +5390,38 @@ const SETTINGS_FIELDS: &[&str] = &[
     "chain_max_lifetime_seconds",
     "custom_roles",
 ];
+
+/// The admin UI's navigation pages, by id: the set `admin_hidden_pages`
+/// is validated against. The SPA's navigation carries the same ids
+/// (`frontend/src/lib/pages.ts`; its test reads this list).
+pub const ADMIN_PAGES: &[&str] = &[
+    "dashboard",
+    "performance",
+    "usage",
+    "requests",
+    "sessions",
+    "models",
+    "providers",
+    "hardware",
+    "mcp",
+    "playground",
+    "governance",
+    "orgs",
+    "users",
+    "teams",
+    "keys",
+    "policies",
+    "audit",
+    "compliance",
+    "setup",
+    "skills",
+    "settings",
+    "config",
+];
+
+/// Pages that always show: the gateway's core (models, providers, keys) and
+/// Settings, where the switch itself lives — hiding it would leave no way back.
+pub const LOCKED_ADMIN_PAGES: &[&str] = &["models", "providers", "keys", "settings"];
 
 pub const UNLIMITED_POLICY: &str = "unlimited";
 
@@ -5797,6 +5836,30 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         f_opt_bool(&mut errs, entries, "login_model_catalog").unwrap_or(false);
     let login_show_providers =
         f_opt_bool(&mut errs, entries, "login_show_providers").unwrap_or(false);
+    let admin_hidden_pages = match f_opt_str_list(&mut errs, entries, "admin_hidden_pages") {
+        Some(names) => {
+            let hideable: Vec<String> = ADMIN_PAGES
+                .iter()
+                .filter(|page| !LOCKED_ADMIN_PAGES.contains(page))
+                .map(|page| page.to_string())
+                .collect();
+            for (i, name) in names.iter().enumerate() {
+                if !hideable.contains(name) {
+                    errs.push(VErr {
+                        loc: vec![Seg::Field("admin_hidden_pages".to_string()), Seg::Index(i)],
+                        msg: String::new(),
+                        kind: Kind::Enum(hideable.clone()),
+                        input: Some(Value::Str(name.clone())),
+                    });
+                }
+            }
+            let mut names = names;
+            names.sort();
+            names.dedup();
+            names
+        }
+        None => Vec::new(),
+    };
     let responses_state_enabled =
         f_opt_bool(&mut errs, entries, "responses_state_enabled").unwrap_or(false);
     let responses_state_ttl_seconds = f_opt_i64_bound(
@@ -6086,6 +6149,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         master_key_login,
         login_model_catalog,
         login_show_providers,
+        admin_hidden_pages,
         responses_state_enabled,
         responses_state_ttl_seconds,
         webauthn_rp_id,
@@ -7185,6 +7249,38 @@ mod bounds {
         ))
         .expect("yaml");
         assert!(validate_provider(&conc).is_err());
+    }
+
+    #[test]
+    fn admin_hidden_pages_default_empty_and_refuse_locked_or_unknown() {
+        let defaults = validate_settings(&parse("{}").expect("yaml")).expect("valid");
+        assert!(defaults.admin_hidden_pages.is_empty());
+        // Sorted and deduplicated, so the session and the editor read one order.
+        let set = validate_settings(
+            &parse("admin_hidden_pages: [orgs, mcp, orgs, compliance]").expect("yaml"),
+        )
+        .expect("valid");
+        assert_eq!(set.admin_hidden_pages, ["compliance", "mcp", "orgs"]);
+        // Every unlocked page can be hidden at once.
+        let all: Vec<&str> = ADMIN_PAGES
+            .iter()
+            .copied()
+            .filter(|p| !LOCKED_ADMIN_PAGES.contains(p))
+            .collect();
+        let every = parse(&format!("admin_hidden_pages: [{}]", all.join(", "))).expect("yaml");
+        assert_eq!(
+            validate_settings(&every)
+                .expect("valid")
+                .admin_hidden_pages
+                .len(),
+            all.len()
+        );
+        for page in LOCKED_ADMIN_PAGES.iter().chain(&["nope"]) {
+            let input = parse(&format!("admin_hidden_pages: [usage, {page}]")).expect("yaml");
+            let err = validate_settings(&input).expect_err(page).render();
+            assert!(err.contains("admin_hidden_pages[1]"), "{err}");
+        }
+        assert!(LOCKED_ADMIN_PAGES.iter().all(|p| ADMIN_PAGES.contains(p)));
     }
 }
 
