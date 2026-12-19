@@ -33,6 +33,7 @@ const EDITABLE_VALUES: &[&str] = &[
     "access.login.session_cookie_secure",
     "access.login.model_catalog",
     "access.login.show_providers",
+    "access.admin_ui.hidden_pages",
     "access.max_key_lifetime_days",
     "governance.open_regions",
 ];
@@ -1410,6 +1411,7 @@ fn effective(config: &einfachllm_core::config::DpConfig, doc_path: &str) -> Json
         "access.login.session_cookie_secure" => json!(config.session_cookie_secure),
         "access.login.model_catalog" => json!(config.login_model_catalog),
         "access.login.show_providers" => json!(config.login_show_providers),
+        "access.admin_ui.hidden_pages" => json!(config.admin_hidden_pages),
         "access.max_key_lifetime_days" => json!(config.max_key_lifetime_days),
         "governance.open_regions" => json!(config.open_regions),
         other => panic!("unmapped editable value {other}"),
@@ -1531,6 +1533,20 @@ async fn validate_publication(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Settings page's form writes these paths into the document: each
+    /// must be a document path of the config layout, or the save would write
+    /// a key the loader refuses. (`effective` maps each one; the golden
+    /// `GET /admin/api/config/values` reads them all.)
+    #[test]
+    fn editable_values_are_layout_paths() {
+        for path in EDITABLE_VALUES {
+            assert!(
+                layout::LAYOUT.iter().any(|(doc, _)| doc == path),
+                "{path} is not in the config layout"
+            );
+        }
+    }
 
     #[test]
     fn mcp_servers_live_under_upstreams_and_are_created_on_first_write() {

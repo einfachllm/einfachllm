@@ -527,7 +527,7 @@
       "total": 2,
       "items": [
         {
-          "id": 614,
+          "id": 618,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -538,7 +538,7 @@
           "request_id": "golden-a2a-guard-tasks-get-egress-denied"
         },
         {
-          "id": 613,
+          "id": 617,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -564,7 +564,7 @@
       "total": 1,
       "items": [
         {
-          "id": 601,
+          "id": 605,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -6255,11 +6255,159 @@
     },
     "upstream_calls": 0
   },
+  "admin-config-values-hidden-pages": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-admin-config-values-hidden-pages",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "writable": true,
+      "reason": null,
+      "revision": "<volatile>",
+      "values": [
+        {
+          "path": "runtime.currency",
+          "value": "EUR",
+          "set_in_file": false,
+          "protected": false
+        },
+        {
+          "path": "routing.upstream_model_check",
+          "value": "warn",
+          "set_in_file": false,
+          "protected": false
+        },
+        {
+          "path": "routing.resilience.first_byte_timeout_seconds",
+          "value": null,
+          "set_in_file": false,
+          "protected": false
+        },
+        {
+          "path": "routing.resilience.request_deadline_seconds",
+          "value": null,
+          "set_in_file": false,
+          "protected": false
+        },
+        {
+          "path": "routing.resilience.retries.per_target",
+          "value": 0,
+          "set_in_file": false,
+          "protected": false
+        },
+        {
+          "path": "routing.resilience.circuit_breaker.failures",
+          "value": 2,
+          "set_in_file": true,
+          "protected": false
+        },
+        {
+          "path": "routing.resilience.circuit_breaker.cooldown_seconds",
+          "value": 8.0,
+          "set_in_file": true,
+          "protected": false
+        },
+        {
+          "path": "access.login.session_cookie_secure",
+          "value": true,
+          "set_in_file": false,
+          "protected": true
+        },
+        {
+          "path": "access.login.model_catalog",
+          "value": true,
+          "set_in_file": true,
+          "protected": true
+        },
+        {
+          "path": "access.login.show_providers",
+          "value": false,
+          "set_in_file": true,
+          "protected": true
+        },
+        {
+          "path": "access.admin_ui.hidden_pages",
+          "value": [
+            "mcp",
+            "orgs"
+          ],
+          "set_in_file": true,
+          "protected": true
+        },
+        {
+          "path": "access.max_key_lifetime_days",
+          "value": 365,
+          "set_in_file": true,
+          "protected": true
+        },
+        {
+          "path": "governance.open_regions",
+          "value": [
+            "local",
+            "eu"
+          ],
+          "set_in_file": true,
+          "protected": true
+        }
+      ]
+    },
+    "upstream_calls": 0
+  },
+  "admin-config-values-hide-locked-page": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-admin-config-values-hide-locked-page",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "invalid configuration: admin_hidden_pages[1]: must be one of \"dashboard\", \"performance\", \"usage\", \"requests\", \"sessions\", \"hardware\", \"mcp\", \"playground\", \"governance\", \"orgs\", \"users\", \"teams\", \"policies\", \"audit\", \"compliance\", \"setup\", \"skills\" or \"config\" (got \"settings\")",
+        "type": "error",
+        "request_id": "golden-admin-config-values-hide-locked-page"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "admin-config-values-hide-pages": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-admin-config-values-hide-pages",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "status": "saved",
+      "name": "metadata.json",
+      "reload_required": true
+    },
+    "upstream_calls": 0
+  },
   "admin-config-values-model-catalog": {
     "status": 200,
     "headers": {
       "content-type": "application/json",
       "x-request-id": "golden-admin-config-values-model-catalog",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "status": "saved",
+      "name": "metadata.json",
+      "reload_required": true
+    },
+    "upstream_calls": 0
+  },
+  "admin-config-values-show-pages": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-admin-config-values-show-pages",
       "x-content-type-options": "nosniff",
       "strict-transport-security": "max-age=31536000"
     },
@@ -7659,7 +7807,8 @@
           "own_in": []
         }
       },
-      "sso": false
+      "sso": false,
+      "hidden_pages": []
     },
     "upstream_calls": 0
   },
@@ -13015,6 +13164,72 @@
     },
     "upstream_calls": 0
   },
+  "admin-reload-hide-pages": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-admin-reload-hide-pages",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "status": "reloaded",
+      "providers": 24,
+      "models": 81,
+      "aliases": 21,
+      "orgs": 2,
+      "teams": 23,
+      "users": 28,
+      "added_providers": [],
+      "tenancy_warnings": [],
+      "removed_providers": [],
+      "added_models": [],
+      "removed_models": [],
+      "rebuilt": [
+        "router",
+        "provider_guard",
+        "scoped_limiter",
+        "scoped_cost",
+        "guardrails",
+        "budget_limits"
+      ],
+      "restart_required": []
+    },
+    "upstream_calls": 0
+  },
+  "admin-reload-show-pages": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-admin-reload-show-pages",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "status": "reloaded",
+      "providers": 24,
+      "models": 81,
+      "aliases": 21,
+      "orgs": 2,
+      "teams": 23,
+      "users": 28,
+      "added_providers": [],
+      "tenancy_warnings": [],
+      "removed_providers": [],
+      "added_models": [],
+      "removed_models": [],
+      "rebuilt": [
+        "router",
+        "provider_guard",
+        "scoped_limiter",
+        "scoped_cost",
+        "guardrails",
+        "budget_limits"
+      ],
+      "restart_required": []
+    },
+    "upstream_calls": 0
+  },
   "admin-reload-show-providers": {
     "status": 200,
     "headers": {
@@ -13222,7 +13437,8 @@
           "own_in": []
         }
       },
-      "sso": false
+      "sso": false,
+      "hidden_pages": []
     },
     "upstream_calls": 0
   },
@@ -13282,7 +13498,8 @@
           "own_in": []
         }
       },
-      "sso": false
+      "sso": false,
+      "hidden_pages": []
     },
     "upstream_calls": 0
   },
@@ -13300,6 +13517,138 @@
         "type": "authentication_error",
         "request_id": "golden-admin-session-disable-revoked"
       }
+    },
+    "upstream_calls": 0
+  },
+  "admin-session-hidden-pages": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-admin-session-hidden-pages",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "authenticated": true,
+      "kind": "master",
+      "user_id": null,
+      "role": null,
+      "teams": [],
+      "team_roles": {},
+      "permissions": {
+        "analytics:read": "all",
+        "audit:read": "all",
+        "catalog:read": "all",
+        "config:write": "all",
+        "costs:read": "all",
+        "keys:read": "all",
+        "keys:write": "all",
+        "playground:use": "all",
+        "policies:read": "all",
+        "policies:write": "all",
+        "providers:read": "all",
+        "reload:write": "all",
+        "tenancy:read": "all",
+        "tenancy:write": "all",
+        "users:write": "all"
+      },
+      "permission_reach": {
+        "providers:read": {
+          "everything": true,
+          "teams": [],
+          "own": false,
+          "own_in": []
+        },
+        "keys:read": {
+          "everything": true,
+          "teams": [],
+          "own": false,
+          "own_in": []
+        },
+        "keys:write": {
+          "everything": true,
+          "teams": [],
+          "own": false,
+          "own_in": []
+        },
+        "tenancy:read": {
+          "everything": true,
+          "teams": [],
+          "own": false,
+          "own_in": []
+        },
+        "users:write": {
+          "everything": true,
+          "teams": [],
+          "own": false,
+          "own_in": []
+        },
+        "policies:read": {
+          "everything": true,
+          "teams": [],
+          "own": false,
+          "own_in": []
+        },
+        "policies:write": {
+          "everything": true,
+          "teams": [],
+          "own": false,
+          "own_in": []
+        },
+        "analytics:read": {
+          "everything": true,
+          "teams": [],
+          "own": false,
+          "own_in": []
+        },
+        "costs:read": {
+          "everything": true,
+          "teams": [],
+          "own": false,
+          "own_in": []
+        },
+        "audit:read": {
+          "everything": true,
+          "teams": [],
+          "own": false,
+          "own_in": []
+        },
+        "playground:use": {
+          "everything": true,
+          "teams": [],
+          "own": false,
+          "own_in": []
+        },
+        "catalog:read": {
+          "everything": true,
+          "teams": [],
+          "own": false,
+          "own_in": []
+        },
+        "config:write": {
+          "everything": true,
+          "teams": [],
+          "own": false,
+          "own_in": []
+        },
+        "reload:write": {
+          "everything": true,
+          "teams": [],
+          "own": false,
+          "own_in": []
+        },
+        "tenancy:write": {
+          "everything": true,
+          "teams": [],
+          "own": false,
+          "own_in": []
+        }
+      },
+      "sso": false,
+      "hidden_pages": [
+        "mcp",
+        "orgs"
+      ]
     },
     "upstream_calls": 0
   },
@@ -13427,7 +13776,8 @@
           "own_in": []
         }
       },
-      "sso": false
+      "sso": false,
+      "hidden_pages": []
     },
     "upstream_calls": 0
   },
@@ -13555,7 +13905,8 @@
           "own_in": []
         }
       },
-      "sso": false
+      "sso": false,
+      "hidden_pages": []
     },
     "upstream_calls": 0
   },
@@ -13686,7 +14037,8 @@
           "own_in": []
         }
       },
-      "sso": false
+      "sso": false,
+      "hidden_pages": []
     },
     "upstream_calls": 0
   },
@@ -15527,10 +15879,10 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
-      "total": 253,
+      "total": 257,
       "items": [
         {
-          "id": 253,
+          "id": 257,
           "ts": "<instant>",
           "actor": "unknown",
           "actor_kind": "unknown",
@@ -15541,7 +15893,7 @@
           "request_id": "golden-sessions-unauthenticated"
         },
         {
-          "id": 252,
+          "id": 256,
           "ts": "<instant>",
           "actor": "account:c30b27bb9cf4de4882224629d17cc97831bcd543ba5bcb7e4bcfeb2f97c64e8c",
           "actor_kind": "unknown",
@@ -15552,7 +15904,7 @@
           "request_id": "golden-admin-login-password-totp-blocked"
         },
         {
-          "id": 251,
+          "id": 255,
           "ts": "<instant>",
           "actor": "account:c30b27bb9cf4de4882224629d17cc97831bcd543ba5bcb7e4bcfeb2f97c64e8c",
           "actor_kind": "unknown",
@@ -15563,7 +15915,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-5"
         },
         {
-          "id": 250,
+          "id": 254,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -15574,7 +15926,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-4"
         },
         {
-          "id": 249,
+          "id": 253,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -15585,7 +15937,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-3"
         },
         {
-          "id": 248,
+          "id": 252,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -15596,7 +15948,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-2"
         },
         {
-          "id": 247,
+          "id": 251,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -15607,7 +15959,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-1"
         },
         {
-          "id": 246,
+          "id": 250,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -15618,7 +15970,7 @@
           "request_id": "golden-admin-login-password-totp"
         },
         {
-          "id": 245,
+          "id": 249,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -15629,7 +15981,7 @@
           "request_id": "golden-admin-login-password-totp-required"
         },
         {
-          "id": 244,
+          "id": 248,
           "ts": "<instant>",
           "actor": "user:lead-user",
           "actor_kind": "user",
@@ -15640,7 +15992,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 243,
+          "id": 247,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15651,7 +16003,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 242,
+          "id": 246,
           "ts": "<instant>",
           "actor": "user:gated-peer",
           "actor_kind": "user",
@@ -15662,7 +16014,7 @@
           "request_id": "golden-admin-key-mint-self"
         },
         {
-          "id": 241,
+          "id": 245,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15673,7 +16025,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 240,
+          "id": 244,
           "ts": "<instant>",
           "actor": "user:lead-user",
           "actor_kind": "user",
@@ -15684,7 +16036,7 @@
           "request_id": "golden-admin-key-mint-peer"
         },
         {
-          "id": 239,
+          "id": 243,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15695,7 +16047,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 238,
+          "id": 242,
           "ts": "<instant>",
           "actor": "u:gated-user",
           "actor_kind": "unknown",
@@ -15706,7 +16058,7 @@
           "request_id": "golden-admin-session-disable-revoked"
         },
         {
-          "id": 237,
+          "id": 241,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15717,7 +16069,7 @@
           "request_id": "golden-admin-user-disable"
         },
         {
-          "id": 236,
+          "id": 240,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15728,7 +16080,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 235,
+          "id": 239,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15739,7 +16091,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 234,
+          "id": 238,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15750,7 +16102,7 @@
           "request_id": "golden-admin-session-logout-revoked"
         },
         {
-          "id": 233,
+          "id": 237,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15761,7 +16113,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 232,
+          "id": 236,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15772,7 +16124,7 @@
           "request_id": "golden-admin-config-models-bulk"
         },
         {
-          "id": 231,
+          "id": 235,
           "ts": "<instant>",
           "actor": "unknown",
           "actor_kind": "unknown",
@@ -15783,7 +16135,7 @@
           "request_id": "golden-admin-config-items-bulk-unauthenticated"
         },
         {
-          "id": 230,
+          "id": 234,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15794,7 +16146,7 @@
           "request_id": "golden-admin-config-abo-reload"
         },
         {
-          "id": 229,
+          "id": 233,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -15805,7 +16157,7 @@
           "request_id": "golden-admin-config-abo-model-created"
         },
         {
-          "id": 228,
+          "id": 232,
           "ts": "<instant>",
           "actor": "unknown",
           "actor_kind": "unknown",
@@ -15816,7 +16168,7 @@
           "request_id": "golden-admin-no-auth"
         },
         {
-          "id": 227,
+          "id": 231,
           "ts": "<instant>",
           "actor": "unknown",
           "actor_kind": "unknown",
@@ -15825,6 +16177,50 @@
           "target": "/admin/api/keys",
           "team_id": null,
           "request_id": "golden-admin-forbidden-key"
+        },
+        {
+          "id": 230,
+          "ts": "<instant>",
+          "actor": "master",
+          "actor_kind": "master",
+          "actor_label": null,
+          "action": "config.reload",
+          "target": "database",
+          "team_id": null,
+          "request_id": "golden-admin-reload-show-pages"
+        },
+        {
+          "id": 229,
+          "ts": "<instant>",
+          "actor": "master",
+          "actor_kind": "master",
+          "actor_label": null,
+          "action": "config.edit",
+          "target": "access.admin_ui.hidden_pages",
+          "team_id": null,
+          "request_id": "golden-admin-config-values-show-pages"
+        },
+        {
+          "id": 228,
+          "ts": "<instant>",
+          "actor": "master",
+          "actor_kind": "master",
+          "actor_label": null,
+          "action": "config.reload",
+          "target": "database",
+          "team_id": null,
+          "request_id": "golden-admin-reload-hide-pages"
+        },
+        {
+          "id": 227,
+          "ts": "<instant>",
+          "actor": "master",
+          "actor_kind": "master",
+          "actor_label": null,
+          "action": "config.edit",
+          "target": "access.admin_ui.hidden_pages",
+          "team_id": null,
+          "request_id": "golden-admin-config-values-hide-pages"
         },
         {
           "id": 226,
@@ -17684,50 +18080,6 @@
           "target": "tuned-model",
           "team_id": null,
           "request_id": "golden-chat-team-denied"
-        },
-        {
-          "id": 57,
-          "ts": "<instant>",
-          "actor": "<hex32>",
-          "actor_kind": "key",
-          "actor_label": "ner",
-          "action": "guardrail.redact",
-          "target": "presidio:PERSON:1",
-          "team_id": null,
-          "request_id": "golden-chat-presidio-redact"
-        },
-        {
-          "id": 56,
-          "ts": "<instant>",
-          "actor": "<hex32>",
-          "actor_kind": "key",
-          "actor_label": "backtrack",
-          "action": "guardrail.error",
-          "target": "pattern 'boom': Error executing regex: Max limit for backtracking count exceeded",
-          "team_id": null,
-          "request_id": "golden-chat-guardrail-backtrack-502"
-        },
-        {
-          "id": 55,
-          "ts": "<instant>",
-          "actor": "<hex32>",
-          "actor_kind": "key",
-          "actor_label": "guarded",
-          "action": "guardrail.block",
-          "target": "regex:email:1",
-          "team_id": null,
-          "request_id": "golden-responses-guardrail-blocked-object-output"
-        },
-        {
-          "id": 54,
-          "ts": "<instant>",
-          "actor": "<hex32>",
-          "actor_kind": "key",
-          "actor_label": "guarded",
-          "action": "guardrail.block",
-          "target": "regex:email:1",
-          "team_id": null,
-          "request_id": "golden-chat-guardrail-blocked-object-tool-arguments"
         }
       ]
     },
@@ -17799,10 +18151,10 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
-      "total": 253,
+      "total": 257,
       "items": [
         {
-          "id": 253,
+          "id": 257,
           "ts": "<instant>",
           "actor": "unknown",
           "actor_kind": "unknown",
@@ -17813,7 +18165,7 @@
           "request_id": "golden-sessions-unauthenticated"
         },
         {
-          "id": 252,
+          "id": 256,
           "ts": "<instant>",
           "actor": "account:c30b27bb9cf4de4882224629d17cc97831bcd543ba5bcb7e4bcfeb2f97c64e8c",
           "actor_kind": "unknown",
@@ -17824,7 +18176,7 @@
           "request_id": "golden-admin-login-password-totp-blocked"
         },
         {
-          "id": 251,
+          "id": 255,
           "ts": "<instant>",
           "actor": "account:c30b27bb9cf4de4882224629d17cc97831bcd543ba5bcb7e4bcfeb2f97c64e8c",
           "actor_kind": "unknown",
@@ -17835,7 +18187,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-5"
         },
         {
-          "id": 250,
+          "id": 254,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -17846,7 +18198,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-4"
         },
         {
-          "id": 249,
+          "id": 253,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -17857,7 +18209,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-3"
         },
         {
-          "id": 248,
+          "id": 252,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -17868,7 +18220,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-2"
         },
         {
-          "id": 247,
+          "id": 251,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -17879,7 +18231,7 @@
           "request_id": "golden-admin-login-password-totp-wrong-1"
         },
         {
-          "id": 246,
+          "id": 250,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -17890,7 +18242,7 @@
           "request_id": "golden-admin-login-password-totp"
         },
         {
-          "id": 245,
+          "id": 249,
           "ts": "<instant>",
           "actor": "u:lead-user",
           "actor_kind": "unknown",
@@ -17901,7 +18253,7 @@
           "request_id": "golden-admin-login-password-totp-required"
         },
         {
-          "id": 244,
+          "id": 248,
           "ts": "<instant>",
           "actor": "user:lead-user",
           "actor_kind": "user",
@@ -17912,7 +18264,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 243,
+          "id": 247,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -17923,7 +18275,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 242,
+          "id": 246,
           "ts": "<instant>",
           "actor": "user:gated-peer",
           "actor_kind": "user",
@@ -17934,7 +18286,7 @@
           "request_id": "golden-admin-key-mint-self"
         },
         {
-          "id": 241,
+          "id": 245,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -17945,7 +18297,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 240,
+          "id": 244,
           "ts": "<instant>",
           "actor": "user:lead-user",
           "actor_kind": "user",
@@ -17956,7 +18308,7 @@
           "request_id": "golden-admin-key-mint-peer"
         },
         {
-          "id": 239,
+          "id": 243,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -17967,7 +18319,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 238,
+          "id": 242,
           "ts": "<instant>",
           "actor": "u:gated-user",
           "actor_kind": "unknown",
@@ -17978,7 +18330,7 @@
           "request_id": "golden-admin-session-disable-revoked"
         },
         {
-          "id": 237,
+          "id": 241,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -17989,7 +18341,7 @@
           "request_id": "golden-admin-user-disable"
         },
         {
-          "id": 236,
+          "id": 240,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -18000,7 +18352,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 235,
+          "id": 239,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -18011,7 +18363,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 234,
+          "id": 238,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -18022,7 +18374,7 @@
           "request_id": "golden-admin-session-logout-revoked"
         },
         {
-          "id": 233,
+          "id": 237,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -18033,7 +18385,7 @@
           "request_id": "<uuid>"
         },
         {
-          "id": 232,
+          "id": 236,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -18044,7 +18396,7 @@
           "request_id": "golden-admin-config-models-bulk"
         },
         {
-          "id": 231,
+          "id": 235,
           "ts": "<instant>",
           "actor": "unknown",
           "actor_kind": "unknown",
@@ -18055,7 +18407,7 @@
           "request_id": "golden-admin-config-items-bulk-unauthenticated"
         },
         {
-          "id": 230,
+          "id": 234,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -18066,7 +18418,7 @@
           "request_id": "golden-admin-config-abo-reload"
         },
         {
-          "id": 229,
+          "id": 233,
           "ts": "<instant>",
           "actor": "master",
           "actor_kind": "master",
@@ -18077,7 +18429,7 @@
           "request_id": "golden-admin-config-abo-model-created"
         },
         {
-          "id": 228,
+          "id": 232,
           "ts": "<instant>",
           "actor": "unknown",
           "actor_kind": "unknown",
@@ -18088,7 +18440,7 @@
           "request_id": "golden-admin-no-auth"
         },
         {
-          "id": 227,
+          "id": 231,
           "ts": "<instant>",
           "actor": "unknown",
           "actor_kind": "unknown",
@@ -18097,6 +18449,50 @@
           "target": "/admin/api/keys",
           "team_id": null,
           "request_id": "golden-admin-forbidden-key"
+        },
+        {
+          "id": 230,
+          "ts": "<instant>",
+          "actor": "master",
+          "actor_kind": "master",
+          "actor_label": null,
+          "action": "config.reload",
+          "target": "database",
+          "team_id": null,
+          "request_id": "golden-admin-reload-show-pages"
+        },
+        {
+          "id": 229,
+          "ts": "<instant>",
+          "actor": "master",
+          "actor_kind": "master",
+          "actor_label": null,
+          "action": "config.edit",
+          "target": "access.admin_ui.hidden_pages",
+          "team_id": null,
+          "request_id": "golden-admin-config-values-show-pages"
+        },
+        {
+          "id": 228,
+          "ts": "<instant>",
+          "actor": "master",
+          "actor_kind": "master",
+          "actor_label": null,
+          "action": "config.reload",
+          "target": "database",
+          "team_id": null,
+          "request_id": "golden-admin-reload-hide-pages"
+        },
+        {
+          "id": 227,
+          "ts": "<instant>",
+          "actor": "master",
+          "actor_kind": "master",
+          "actor_label": null,
+          "action": "config.edit",
+          "target": "access.admin_ui.hidden_pages",
+          "team_id": null,
+          "request_id": "golden-admin-config-values-hide-pages"
         },
         {
           "id": 226,
@@ -19956,50 +20352,6 @@
           "target": "tuned-model",
           "team_id": null,
           "request_id": "golden-chat-team-denied"
-        },
-        {
-          "id": 57,
-          "ts": "<instant>",
-          "actor": "<hex32>",
-          "actor_kind": "key",
-          "actor_label": "ner",
-          "action": "guardrail.redact",
-          "target": "presidio:PERSON:1",
-          "team_id": null,
-          "request_id": "golden-chat-presidio-redact"
-        },
-        {
-          "id": 56,
-          "ts": "<instant>",
-          "actor": "<hex32>",
-          "actor_kind": "key",
-          "actor_label": "backtrack",
-          "action": "guardrail.error",
-          "target": "pattern 'boom': Error executing regex: Max limit for backtracking count exceeded",
-          "team_id": null,
-          "request_id": "golden-chat-guardrail-backtrack-502"
-        },
-        {
-          "id": 55,
-          "ts": "<instant>",
-          "actor": "<hex32>",
-          "actor_kind": "key",
-          "actor_label": "guarded",
-          "action": "guardrail.block",
-          "target": "regex:email:1",
-          "team_id": null,
-          "request_id": "golden-responses-guardrail-blocked-object-output"
-        },
-        {
-          "id": 54,
-          "ts": "<instant>",
-          "actor": "<hex32>",
-          "actor_kind": "key",
-          "actor_label": "guarded",
-          "action": "guardrail.block",
-          "target": "regex:email:1",
-          "team_id": null,
-          "request_id": "golden-chat-guardrail-blocked-object-tool-arguments"
         }
       ]
     },
@@ -20063,7 +20415,7 @@
     },
     "body": {
       "ok": true,
-      "checked": 253,
+      "checked": 257,
       "pre_chain": 0,
       "head": "v2:<hex64>",
       "first_break": null
@@ -20080,7 +20432,7 @@
     },
     "body": {
       "ok": true,
-      "checked": 287,
+      "checked": 291,
       "pre_chain": 0,
       "head": "v2:<hex64>",
       "first_break": null
@@ -20098,7 +20450,7 @@
     "body": {
       "ok": false,
       "checked": 0,
-      "pre_chain": 289,
+      "pre_chain": 293,
       "head": null,
       "first_break": null
     },
@@ -20114,7 +20466,7 @@
     },
     "body": {
       "ok": false,
-      "checked": 287,
+      "checked": 291,
       "pre_chain": 1,
       "head": "v2:<hex64>",
       "first_break": {
@@ -32388,7 +32740,8 @@
           "own_in": []
         }
       },
-      "sso": false
+      "sso": false,
+      "hidden_pages": []
     },
     "upstream_calls": 0
   },
@@ -32463,7 +32816,8 @@
           "own_in": []
         }
       },
-      "sso": false
+      "sso": false,
+      "hidden_pages": []
     },
     "upstream_calls": 0
   },
@@ -33890,7 +34244,8 @@
           "own_in": []
         }
       },
-      "sso": false
+      "sso": false,
+      "hidden_pages": []
     },
     "upstream_calls": 0
   },
@@ -34399,7 +34754,8 @@
           "own_in": []
         }
       },
-      "sso": false
+      "sso": false,
+      "hidden_pages": []
     },
     "upstream_calls": 0
   },
@@ -34457,7 +34813,8 @@
           "own_in": []
         }
       },
-      "sso": false
+      "sso": false,
+      "hidden_pages": []
     },
     "upstream_calls": 0
   },
@@ -34928,7 +35285,8 @@
           "own_in": []
         }
       },
-      "sso": false
+      "sso": false,
+      "hidden_pages": []
     },
     "upstream_calls": 0
   },
@@ -35005,7 +35363,8 @@
           "own_in": []
         }
       },
-      "sso": false
+      "sso": false,
+      "hidden_pages": []
     },
     "upstream_calls": 0
   },
@@ -36118,7 +36477,7 @@
       "total": 18,
       "items": [
         {
-          "id": 316,
+          "id": 320,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -36144,7 +36503,7 @@
       "total": 7,
       "items": [
         {
-          "id": 323,
+          "id": 327,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -38287,7 +38646,7 @@
       "total": 7,
       "items": [
         {
-          "id": 391,
+          "id": 395,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -38298,7 +38657,7 @@
           "request_id": "golden-mcp-ta-team-deny-call"
         },
         {
-          "id": 388,
+          "id": 392,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -38309,7 +38668,7 @@
           "request_id": "golden-mcp-ta-org-deny-call"
         },
         {
-          "id": 383,
+          "id": 387,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -38320,7 +38679,7 @@
           "request_id": "golden-mcp-ta-servers-prompt-get"
         },
         {
-          "id": 382,
+          "id": 386,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -38331,7 +38690,7 @@
           "request_id": "golden-mcp-ta-servers-resource-read"
         },
         {
-          "id": 376,
+          "id": 380,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -38342,7 +38701,7 @@
           "request_id": "golden-mcp-ta-strict-call-progress"
         },
         {
-          "id": 373,
+          "id": 377,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -38353,7 +38712,7 @@
           "request_id": "golden-mcp-ta-default-call-progress"
         },
         {
-          "id": 344,
+          "id": 348,
           "ts": "<instant>",
           "actor": "legacy-mcp-key",
           "actor_kind": "key",
@@ -49322,7 +49681,8 @@
           "own_in": []
         }
       },
-      "sso": false
+      "sso": false,
+      "hidden_pages": []
     },
     "upstream_calls": 0
   },

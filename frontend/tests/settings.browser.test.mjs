@@ -11,14 +11,18 @@ const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 
 // The metadata store as far as the reload button sees it: an active version,
 // a draft (equal unless a test edits it) and a reload counter.
-async function fixture(t, { permissions }) {
+async function fixture(t, { permissions, hidden = [], sidebar = "closed" }) {
   const active = {
     access: { login: { model_catalog: false } },
     routing: { providers: [{ id: "mistral", api_key: "${vault:secret/data/m#k}" }] },
   };
   const state = {
     active, draft: structuredClone(active), reloads: 0, dialogs: [], valueWrites: [],
-    values: [{ path: "governance.open_regions", value: ["local", "eu"], set_in_file: false, protected: true }],
+    values: [
+      { path: "governance.open_regions", value: ["local", "eu"], set_in_file: false, protected: true },
+      { path: "access.admin_ui.hidden_pages", value: hidden, set_in_file: hidden.length > 0, protected: true },
+    ],
+    hidden,
   };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
@@ -28,7 +32,7 @@ async function fixture(t, { permissions }) {
       res.end(JSON.stringify(body));
     };
     if (path === "/admin/session")
-      return json({ authenticated: true, kind: "user", user_id: "admin", permissions });
+      return json({ authenticated: true, kind: "user", user_id: "admin", permissions, hidden_pages: state.hidden });
     if (path === "/admin/setup-status") return json({ first_run: false });
     if (path === "/admin/api/meta") return json({ version: "test", currency: "EUR" });
     if (path === "/admin/api/config/values" && req.method === "PATCH") {
@@ -39,6 +43,7 @@ async function fixture(t, { permissions }) {
       for (const [p, value] of Object.entries(body.values)) {
         const row = state.values.find((v) => v.path === p);
         if (row) Object.assign(row, { value, set_in_file: true });
+        if (p === "access.admin_ui.hidden_pages") state.hidden = value;
       }
       return json({ status: "saved", name: "einfachllm", reload_required: true });
     }
@@ -87,7 +92,7 @@ async function fixture(t, { permissions }) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
-  await page.addInitScript(() => localStorage.setItem("sidebar-open", "closed"));
+  await page.addInitScript((open) => localStorage.setItem("sidebar-open", open), sidebar);
   return {
     state,
     page,
@@ -198,4 +203,31 @@ test("the default open regions are a checklist saved as a list", async (t) => {
   for (let i = 0; i < 100 && state.reloads < 2; i++) await new Promise((resolve) => setTimeout(resolve, 50));
   assert.deepEqual(state.valueWrites[1].values, { "governance.open_regions": [] });
   assert.deepEqual(state.valueWrites[1].reset, []);
+});
+
+test("navigation pages are a checklist of what shows; locked pages cannot be hidden", async (t) => {
+  const { state, page, goto } = await fixture(t, { permissions: admin, hidden: ["orgs"], sidebar: "open" });
+  await goto("settings");
+  const group = page.getByRole("group", { name: "Pages in the navigation" });
+  await group.getByRole("checkbox", { name: "Settings", exact: true }).waitFor();
+  for (const name of ["Models", "Providers", "Keys", "Settings"]) {
+    const box = group.getByRole("checkbox", { name, exact: true });
+    assert.equal(await box.isChecked(), true, name);
+    assert.equal(await box.isDisabled(), true, name);
+  }
+  assert.equal(await group.getByRole("checkbox", { name: "Organizations", exact: true }).isChecked(), false);
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  await nav.getByRole("link", { name: "Config", exact: true }).waitFor();
+
+  await group.getByRole("checkbox", { name: "Config", exact: true }).uncheck();
+  await page.getByRole("button", { name: "Save and apply", exact: true }).click();
+  for (let i = 0; i < 100 && state.reloads < 1; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(state.valueWrites[0].values, { "access.admin_ui.hidden_pages": ["config", "orgs"] });
+  // The session follows the publish: the sidebar drops the page at once.
+  await nav.getByRole("link", { name: "Config", exact: true }).waitFor({ state: "detached" });
+  await nav.getByRole("link", { name: "Settings", exact: true }).waitFor();
+
+  // A hidden page's URL lands on the first visible page (Setup, with reload:write).
+  await goto("config");
+  await page.waitForURL(/\/admin\/app\/setup$/);
 });

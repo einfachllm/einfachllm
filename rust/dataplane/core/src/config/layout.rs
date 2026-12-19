@@ -160,6 +160,10 @@ pub const LAYOUT: &[(&str, &str)] = &[
         "settings.login_show_providers",
     ),
     (
+        "access.admin_ui.hidden_pages",
+        "settings.admin_hidden_pages",
+    ),
+    (
         "access.login.session_cookie_secure",
         "settings.session_cookie_secure",
     ),
