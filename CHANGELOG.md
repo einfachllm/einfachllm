@@ -18,6 +18,11 @@ under **Changed** with a migration note.
   `Authorization: Bearer`); requests are translated into chat completions and
   served by the chat pipeline, so every governance check applies and every
   target protocol is reachable. Errors use the Google API envelope.
+- The public website (GitHub Pages) serves its own `llms.txt`, linked from
+  every page's footer. It is generated at build time from the gateway's
+  `/llms.txt`, with the docs entries pointing at the rendered reference pages
+  and the handbook pages added. The `/docs` copy the gateway serves links the
+  gateway's `/llms.txt` instead.
 
 ### Changed
 - Every timeout, cooldown, interval and cache-lifetime setting that becomes a
