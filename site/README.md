@@ -21,6 +21,7 @@ npm run build    # static output in .vitepress/dist
 | `reference/` | operator reference, mirrored from `docs/` | **no — generated** |
 | `public/img/` | admin-UI screenshots used by the handbook | regenerate, see below |
 | `blog/` | blog posts, listed automatically | yes |
+| `llms.txt` (build output only) | AI-friendly index, generated from the gateway's `GET /llms.txt` (`rust/dataplane/dataplane/src/docs_index.rs`) with links to this site's pages; written only when `SITE_URL` is set | **no — generated** |
 
 The site is English only.
 
