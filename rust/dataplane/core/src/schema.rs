@@ -1147,8 +1147,9 @@ impl std::fmt::Display for SchemaError {
             ),
             SchemaError::Unknown(rev) => write!(
                 f,
-                "the database is at schema version {rev}, which this binary does not know \
-                 (its own is {}); start from an empty database or a newer binary",
+                "the database is at schema version {rev}, which this binary (schema {}) does \
+                 not know: a newer einfachllm (or a development build) wrote it, and a schema is \
+                 never downgraded; run that newer version, or start from an empty database",
                 revision()
             ),
         }

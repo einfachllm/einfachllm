@@ -567,6 +567,26 @@ enum MasterKey {
 
 /// `einfachllm serve`: one command from nothing to a gateway
 /// open in the browser (`cli._serve`). Every step is idempotent.
+/// `serve`'s schema refusal names the database it refused and, for one a
+/// newer build wrote, the ways out: a first-time user meets this after
+/// trying a development build and has no other place to learn them.
+fn serve_schema_error(err: &einfachllm_core::schema::SchemaError, database_url: &str) -> String {
+    let mut message = format!(
+        "schema: {err}\n  database  {}",
+        bootstrap::display_database_url(database_url)
+    );
+    if matches!(err, einfachllm_core::schema::SchemaError::Unknown(_)) {
+        message.push_str(
+            "\n\nTo go on, either:\n  \
+             - install a newer einfachllm, which opens this database as it is, or\n  \
+             - start fresh elsewhere: einfachllm serve --data-dir <empty directory>, or\n  \
+             - move the database file aside (its data is then no longer used) and run \
+             einfachllm serve again",
+        );
+    }
+    message
+}
+
 async fn serve_command(args: cli::ServeArgs) -> Result<Args, String> {
     let data_dir = args
         .data_dir
@@ -647,7 +667,7 @@ async fn serve_command(args: cli::ServeArgs) -> Result<Args, String> {
     }
     einfachllm_core::schema::migrate(&db)
         .await
-        .map_err(|err| format!("schema: {err}"))?;
+        .map_err(|err| serve_schema_error(&err, &database_url))?;
     let (seeded_models, created) = if einfachllm_core::config::store::read(&db)
         .await
         .map_err(|e| e.to_string())?
