@@ -731,6 +731,14 @@ pub async fn create_user(State(state): State<Arc<AppState>>, req: Request) -> Re
             );
         }
     };
+    if einfachllm_core::auth::is_reserved_user_id(&user_id) {
+        return scim_error(
+            StatusCode::BAD_REQUEST,
+            "userName is reserved",
+            Some("invalidValue"),
+            &ctx.request_id,
+        );
+    }
     let active = match obj.get("active") {
         None => Some(true),
         Some(value) => coerce_active(Some(value)),

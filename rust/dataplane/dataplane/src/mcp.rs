@@ -550,7 +550,13 @@ fn reachable_servers<'a>(
 /// self-heals on the upstream's 401.
 fn identity_key(server: &McpServer, user: Option<&str>) -> String {
     if server.auth.as_ref().is_some_and(McpOAuth::delegated) {
-        format!("{}{SEP}{}", server.id, user.unwrap_or("<deployment>"))
+        // Tag the two namespaces as well as guarding `<deployment>` at user
+        // creation: an existing or future id must never share the deployment
+        // credential's cache key.
+        match user {
+            Some(user) => format!("{}{SEP}user:{}", server.id, user),
+            None => format!("{}{SEP}deployment", server.id),
+        }
     } else {
         server.id.clone()
     }
