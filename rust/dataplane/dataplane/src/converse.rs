@@ -549,27 +549,40 @@ impl StreamDecoder {
             let Ok(data) = serde_json::from_slice::<Value>(payload) else {
                 continue;
             };
-            for (name, event) in self.events(&event_type, &data) {
+            for (name, event) in self.events(&event_type, &data)? {
                 out.extend(translator.feed_event(Some(name), &event));
             }
         }
         Ok(out)
     }
 
-    fn open_block(&mut self, index: i64, block: Block, out: &mut Vec<(&'static str, Value)>) {
+    const MAX_OPEN_BLOCKS: usize = 1024;
+    const MAX_REDACTED_BLOCKS: usize = 1024;
+    const MAX_REDACTED_BYTES: usize = 4 * 1024 * 1024;
+
+    fn open_block(
+        &mut self,
+        index: i64,
+        block: Block,
+        out: &mut Vec<(&'static str, Value)>,
+    ) -> Result<(), String> {
         if self.open.iter().any(|(i, _)| *i == index) {
-            return;
+            return Ok(());
         }
         let content_block = match block {
             Block::Text => json!({"type": "text", "text": ""}),
             Block::Thinking => json!({"type": "thinking", "thinking": ""}),
-            Block::ToolUse => return,
+            Block::ToolUse => return Ok(()),
         };
+        if self.open.len() >= Self::MAX_OPEN_BLOCKS {
+            return Err("bedrock converse stream exceeded open content block limit".to_owned());
+        }
         self.open.insert((index, block));
         out.push((
             "content_block_start",
             json!({"type": "content_block_start", "index": index, "content_block": content_block}),
         ));
+        Ok(())
     }
 
     fn close_block(&mut self, index: i64, out: &mut Vec<(&'static str, Value)>) {
@@ -598,10 +611,14 @@ impl StreamDecoder {
     }
 
     /// The Anthropic events one Converse event stands for, in order.
-    fn events(&mut self, event_type: &str, data: &Value) -> Vec<(&'static str, Value)> {
+    fn events(
+        &mut self,
+        event_type: &str,
+        data: &Value,
+    ) -> Result<Vec<(&'static str, Value)>, String> {
         let mut out = Vec::new();
         if self.finished {
-            return out;
+            return Ok(out);
         }
         if !self.started {
             self.started = true;
@@ -623,10 +640,14 @@ impl StreamDecoder {
         match event_type {
             "contentBlockStart" => {
                 if let Some(tool) = data.get("start").and_then(|s| s.get("toolUse")) {
-                    const MAX_OPEN_BLOCKS: usize = 1024;
-                    if self.open.len() < MAX_OPEN_BLOCKS {
-                        self.open.insert((index, Block::ToolUse));
+                    if !self.open.iter().any(|(i, _)| *i == index)
+                        && self.open.len() >= Self::MAX_OPEN_BLOCKS
+                    {
+                        return Err(
+                            "bedrock converse stream exceeded open content block limit".to_owned()
+                        );
                     }
+                    self.open.insert((index, Block::ToolUse));
                     out.push((
                         "content_block_start",
                         json!({"type": "content_block_start", "index": index, "content_block": {
@@ -641,7 +662,7 @@ impl StreamDecoder {
             "contentBlockDelta" => {
                 let delta = data.get("delta");
                 if let Some(text) = delta.and_then(|d| d.get("text")).and_then(Value::as_str) {
-                    self.open_block(index, Block::Text, &mut out);
+                    self.open_block(index, Block::Text, &mut out)?;
                     out.push((
                         "content_block_delta",
                         json!({"type": "content_block_delta", "index": index,
@@ -666,19 +687,18 @@ impl StreamDecoder {
                     // chunks are decoded and joined, so a block split over
                     // several deltas is re-encoded whole.
                     if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(redacted) {
-                        const MAX_REDACTED_BYTES: usize = 4 * 1024 * 1024;
-                        const MAX_REDACTED_BLOCKS: usize = 1024;
                         let current_bytes: usize = self.redacted.values().map(Vec::len).sum();
-                        let allowed_block = self.redacted.contains_key(&index)
-                            || self.redacted.len() < MAX_REDACTED_BLOCKS;
-                        if allowed_block
-                            && current_bytes.saturating_add(bytes.len()) <= MAX_REDACTED_BYTES
+                        if (!self.redacted.contains_key(&index)
+                            && self.redacted.len() >= Self::MAX_REDACTED_BLOCKS)
+                            || current_bytes.saturating_add(bytes.len()) > Self::MAX_REDACTED_BYTES
                         {
-                            self.redacted.entry(index).or_default().extend(bytes);
+                            return Err("bedrock converse stream exceeded redacted content limit"
+                                .to_owned());
                         }
+                        self.redacted.entry(index).or_default().extend(bytes);
                     }
                 } else if let Some(reasoning) = delta.and_then(|d| d.get("reasoningContent")) {
-                    self.open_block(index, Block::Thinking, &mut out);
+                    self.open_block(index, Block::Thinking, &mut out)?;
                     if let Some(text) = reasoning.get("text").and_then(Value::as_str) {
                         out.push((
                             "content_block_delta",
@@ -726,7 +746,7 @@ impl StreamDecoder {
             // else is an event type this side has no name for.
             _ => {}
         }
-        out
+        Ok(out)
     }
 }
 
