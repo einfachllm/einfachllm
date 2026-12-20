@@ -618,6 +618,7 @@ async fn response_state_stores_serialize_with_purges_on_postgres() {
     let scope = |team: &str, lineage: &str| StateScope {
         team_id: team.to_owned(),
         scope_id: lineage.to_owned(),
+        scope_kind: einfachllm_core::response_state::SCOPE_KIND.to_owned(),
     };
     let transcript = Transcript {
         model: "m".to_owned(),

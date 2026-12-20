@@ -24,6 +24,16 @@ pub enum Db {
     Postgres(sqlx::PgPool),
 }
 
+/// The reserved identity placeholder that names the deployment credential in
+/// per-user MCP caches. User ids are operator/IdP-chosen, so every user
+/// creation path must refuse this value; otherwise a user could collide with
+/// the deployment identity.
+pub const DEPLOYMENT_IDENTITY: &str = "<deployment>";
+
+pub fn is_reserved_user_id(id: &str) -> bool {
+    id == DEPLOYMENT_IDENTITY
+}
+
 /// Everything the data plane knows about an authenticated key.
 #[derive(Clone)]
 pub struct Principal {
