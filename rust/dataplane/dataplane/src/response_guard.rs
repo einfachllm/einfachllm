@@ -1228,8 +1228,25 @@ struct ResponsesToolSlot {
     done_event: Option<(String, Value)>,
 }
 
-fn responses_payload_field(item_type: &str) -> &'static str {
+fn responses_payload_field(
+    item_type: &str,
+    item_done_event: Option<&Value>,
+    done_event: Option<&Value>,
+    added_event: &Value,
+) -> &'static str {
     if item_type == "custom_tool_call" {
+        return "input";
+    }
+    let has = |field: &str| {
+        item_done_event
+            .and_then(|ev| ev.pointer(&format!("/item/{field}")))
+            .is_some()
+            || done_event.and_then(|ev| ev.get(field)).is_some()
+            || added_event.pointer(&format!("/item/{field}")).is_some()
+    };
+    if has("action") {
+        "action"
+    } else if has("input") {
         "input"
     } else {
         "arguments"
@@ -1237,7 +1254,9 @@ fn responses_payload_field(item_type: &str) -> &'static str {
 }
 
 fn is_responses_tool_type(item_type: Option<&str>) -> bool {
-    matches!(item_type, Some("function_call" | "custom_tool_call"))
+    item_type.is_some_and(|kind| {
+        matches!(kind, "function_call" | "custom_tool_call") || kind.ends_with("_call")
+    })
 }
 
 impl ResponsesToolSlot {
@@ -1252,7 +1271,13 @@ impl ResponsesToolSlot {
         model: &str,
         request_id: &str,
     ) -> Result<(Vec<Bytes>, Option<(String, Value)>), Bytes> {
-        let field = responses_payload_field(&self.item_type);
+        let done_event_ref = self.done_event.as_ref().map(|(_, ev)| ev);
+        let field = responses_payload_field(
+            &self.item_type,
+            item_done_event.as_ref(),
+            done_event_ref,
+            &self.added_event,
+        );
         let raw_payload = item_done_event
             .as_ref()
             .and_then(|ev| ev.pointer(&format!("/item/{field}")))
@@ -1270,9 +1295,22 @@ impl ResponsesToolSlot {
         let tool_name = item_done_event
             .as_ref()
             .and_then(|ev| ev.pointer("/item/name"))
+            .or_else(|| self.done_event.as_ref().and_then(|(_, ev)| ev.get("name")))
             .or_else(|| self.added_event.pointer("/item/name"))
             .and_then(Value::as_str)
-            .unwrap_or("");
+            .map(str::to_owned)
+            .or_else(|| {
+                if matches!(
+                    self.item_type.as_str(),
+                    "function_call" | "custom_tool_call"
+                ) {
+                    None
+                } else {
+                    crate::tool_gate::responses_call_name(&self.item_type).map(str::to_owned)
+                }
+            })
+            .unwrap_or_default();
+        let tool_name = tool_name.as_str();
         let parsed_args = match &raw_payload {
             Value::String(raw) => serde_json::from_str::<Value>(raw).ok(),
             obj if obj.is_object() => Some(obj.clone()),
@@ -1633,6 +1671,40 @@ fn wrap_responses_stream(
                             }
                         }
                         yield Ok(format_sse_named(&kind, &json));
+                    }
+                    _ if kind.starts_with("response.")
+                        && output_index
+                            .is_some_and(|idx| open_tools.contains_key(&idx)) =>
+                    {
+                        // An unhandled event for an open tool item (for example
+                        // a built-in call's own delta stream) must not reach
+                        // the client uninspected. Keep its delta text for the
+                        // final flush, or retain a done frame for it.
+                        if let Some(idx) = output_index {
+                            if let Some(slot) = open_tools.get_mut(&idx) {
+                                if let Some(delta) = json.get("delta").and_then(Value::as_str) {
+                                    slot.delta_buf.push_str(delta);
+                                    buffered_bytes += delta.len();
+                                    if max_tool_bytes > 0 && buffered_bytes > max_tool_bytes {
+                                        proxy::audit_denial(
+                                            &state,
+                                            &principal,
+                                            "guardrail.error",
+                                            "tool call exceeds guardrail inspection buffer limit",
+                                            &request_id,
+                                        );
+                                        yield Ok(responses_error_event(
+                                            "api_error",
+                                            "tool call exceeds guardrail inspection buffer limit",
+                                        ));
+                                        aborted = true;
+                                        break 'outer;
+                                    }
+                                } else if kind.ends_with(".done") {
+                                    slot.done_event = Some((kind.clone(), json));
+                                }
+                            }
+                        }
                     }
                     _ => yield Ok(sse_passthrough(event)),
                 }

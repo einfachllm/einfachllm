@@ -558,6 +558,13 @@ fn visit_structured(extractor: Extractor, value: &mut Value, visit: &mut dyn FnM
                             every_string_json(input, visit);
                         }
                     }
+                    Some(kind) if kind.ends_with("_call") => {
+                        for field in ["arguments", "input", "action"] {
+                            if let Some(payload) = fields.get_mut(field) {
+                                every_string_json(payload, visit);
+                            }
+                        }
+                    }
                     _ => {}
                 }
             }
