@@ -610,13 +610,16 @@ fn usage_metadata(usage: &Value) -> Value {
             .get("prompt_tokens_details")
             .and_then(|d| d.get("cached_tokens")),
     );
-    let total = match to_int(usage.get("total_tokens")) {
-        0 => prompt + completion,
+    let prompt = prompt.max(0);
+    let completion = completion.max(0);
+    let thoughts = thoughts.max(0);
+    let total = match to_int(usage.get("total_tokens")).max(0) {
+        0 => prompt.saturating_add(completion),
         total => total,
     };
     let mut out = json!({
         "promptTokenCount": prompt,
-        "candidatesTokenCount": (completion - thoughts).max(0),
+        "candidatesTokenCount": completion.saturating_sub(thoughts),
         "totalTokenCount": total,
     });
     if thoughts > 0 {
@@ -908,16 +911,44 @@ impl GeminiStreamTranslator {
         {
             let index = call.get("index").and_then(Value::as_i64).unwrap_or(0);
             let function = call.get("function").cloned().unwrap_or_else(|| json!({}));
+            const MAX_TOOL_CALLS: usize = 1024;
+            if !self.calls.contains_key(&index) && self.calls.len() >= MAX_TOOL_CALLS {
+                return self.fail(502, "upstream tool call count exceeded the relay cap");
+            }
             let open = self.calls.entry(index).or_insert_with(|| OpenCall {
                 id: None,
                 name: String::new(),
                 arguments: String::new(),
             });
             if let Some(id) = call.get("id").and_then(Value::as_str) {
-                open.id.get_or_insert_with(|| id.to_owned());
+                if open.id.is_none() {
+                    let next_total = self.tool_arg_bytes.saturating_add(id.len());
+                    if next_total > self.max_tool_bytes {
+                        return self.fail(
+                            502,
+                            &format!(
+                                "upstream tool call arguments exceeded the relay cap of {} bytes",
+                                self.max_tool_bytes
+                            ),
+                        );
+                    }
+                    self.tool_arg_bytes = next_total;
+                    open.id = Some(id.to_owned());
+                }
             }
             if let Some(name) = function.get("name").and_then(Value::as_str) {
-                if open.name.is_empty() {
+                if open.name.is_empty() && !name.is_empty() {
+                    let next_total = self.tool_arg_bytes.saturating_add(name.len());
+                    if next_total > self.max_tool_bytes {
+                        return self.fail(
+                            502,
+                            &format!(
+                                "upstream tool call arguments exceeded the relay cap of {} bytes",
+                                self.max_tool_bytes
+                            ),
+                        );
+                    }
+                    self.tool_arg_bytes = next_total;
                     open.name = name.to_owned();
                 }
             }

@@ -328,6 +328,12 @@ pub async fn load_provider(
             format!("discovery document lacks {missing}"),
         ));
     };
+    if !safe_end_session_url(&authorization_endpoint, &sso.issuer) {
+        return Err(OidcError::new(
+            "idp_invalid",
+            "discovery document has an unsafe authorization_endpoint",
+        ));
+    }
     let end_session_endpoint =
         get_str("end_session_endpoint").filter(|url| safe_end_session_url(url, &sso.issuer));
     let jwks = get_json(client, &jwks_uri, "JWKS document").await?;

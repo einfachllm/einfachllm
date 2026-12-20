@@ -34,9 +34,8 @@ struct Key {
 
 /// The derived key, or None while no master key is set.
 fn key() -> Option<Key> {
-    let master = std::env::var(crate::adminauth::MASTER_KEY_ENV)
-        .ok()
-        .filter(|v| !v.is_empty())?;
+    let master =
+        super::loader::runtime_env(crate::adminauth::MASTER_KEY_ENV).filter(|v| !v.is_empty())?;
     key_from(&master)
 }
 

@@ -454,21 +454,21 @@ pub fn response_to_openai(payload: &Value, requested_model: &str) -> Value {
     let usage = obj.get("usage");
     let read = usage
         .and_then(|u| u.get("cache_read_input_tokens"))
-        .map(|v| to_int(Some(v)))
+        .map(|v| to_int(Some(v)).max(0))
         .unwrap_or(0);
     let creation = usage
         .and_then(|u| u.get("cache_creation_input_tokens"))
-        .map(|v| to_int(Some(v)))
+        .map(|v| to_int(Some(v)).max(0))
         .unwrap_or(0);
     let input = usage
         .and_then(|u| u.get("input_tokens"))
-        .map(|v| to_int(Some(v)))
+        .map(|v| to_int(Some(v)).max(0))
         .unwrap_or(0)
-        + read
-        + creation;
+        .saturating_add(read)
+        .saturating_add(creation);
     let output = usage
         .and_then(|u| u.get("output_tokens"))
-        .map(|v| to_int(Some(v)))
+        .map(|v| to_int(Some(v)).max(0))
         .unwrap_or(0);
     // Anthropic reports input_tokens EXCLUDING cache reads and cache writes;
     // OpenAI's prompt_tokens is the full prompt with cached_tokens a subset —
@@ -479,7 +479,7 @@ pub fn response_to_openai(payload: &Value, requested_model: &str) -> Value {
     let usage_openai = json!({
         "prompt_tokens": input,
         "completion_tokens": output,
-        "total_tokens": input + output,
+        "total_tokens": input.saturating_add(output),
         "prompt_tokens_details": if read > 0 {
             json!({"cache_write_tokens": creation, "cached_tokens": read})
         } else {
@@ -520,11 +520,13 @@ pub fn message_usage(payload: &Value) -> Option<ParsedUsage> {
         .get("usage")
         .and_then(Value::as_object)
         .filter(|u| !u.is_empty())?;
-    let count = |key: &str| to_int(usage.get(key));
+    let count = |key: &str| to_int(usage.get(key)).max(0);
     let read = count("cache_read_input_tokens");
     let creation = count("cache_creation_input_tokens");
     let parsed = ParsedUsage {
-        tokens_in: count("input_tokens") + read + creation,
+        tokens_in: count("input_tokens")
+            .saturating_add(read)
+            .saturating_add(creation),
         tokens_out: count("output_tokens"),
         cached_tokens: read,
         cache_write_tokens: creation,
@@ -796,7 +798,7 @@ impl StreamTranslator {
         let mut usage = json!({
             "prompt_tokens": self.input_tokens,
             "completion_tokens": self.output_tokens,
-            "total_tokens": self.input_tokens + self.output_tokens,
+            "total_tokens": self.input_tokens.saturating_add(self.output_tokens),
         });
         if self.cached_tokens > 0 {
             usage["prompt_tokens_details"] = json!({"cached_tokens": self.cached_tokens});
@@ -831,6 +833,9 @@ impl StreamTranslator {
     /// without SSE framing); returns the SSE bytes to forward now — OpenAI
     /// chunks, or in passthrough mode the event re-framed as Anthropic SSE.
     pub fn feed_event(&mut self, event_type: Option<&str>, data: &Value) -> Vec<u8> {
+        if self.error.is_some() {
+            return Vec::new();
+        }
         let mut out = Vec::new();
         self.track_usage(event_type, data);
         if self.native {
@@ -872,19 +877,26 @@ impl StreamTranslator {
             _ => (None, None, None, None),
         };
         if let Some(cached) = cached {
-            self.cached_tokens = cached;
+            self.cached_tokens = cached.max(0);
         }
         if let Some(creation) = creation {
-            self.cache_creation_tokens = creation;
+            self.cache_creation_tokens = creation.max(0);
         }
         if let Some(input) = input {
-            let total = input + cached.unwrap_or(0) + creation.unwrap_or(0);
+            let total = input
+                .max(0)
+                .saturating_add(cached.map(|v| v.max(0)).unwrap_or(self.cached_tokens))
+                .saturating_add(
+                    creation
+                        .map(|v| v.max(0))
+                        .unwrap_or(self.cache_creation_tokens),
+                );
             if total > 0 {
                 self.input_tokens = total;
             }
         }
         if let Some(output) = output {
-            self.output_tokens = output;
+            self.output_tokens = output.max(0);
         }
     }
 
