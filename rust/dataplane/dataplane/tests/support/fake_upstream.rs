@@ -237,6 +237,8 @@ pub const A2A_CHAIN_TEXT: &str = "chain-";
 pub const TOOL_CALL_LEAK_PROMPT: &str = "trigger-tool-call-leak";
 /// A prompt whose Responses answer is a built-in client-executed
 /// `local_shell_call`, so the response guard's built-in-tool path is pinned.
+/// The item carries a spoofed `name` the policy allows: a built-in call is
+/// named by its type, so it is still refused.
 pub const LOCAL_SHELL_CALL_PROBE: &str = "trigger-local-shell-call";
 /// A prompt that asks the fake's chat route to answer, buffered, with the
 /// request body it was sent as the message text: a case on a translating
@@ -270,6 +272,7 @@ fn local_shell_call_object(model: &str) -> Value {
         "type": "local_shell_call",
         "id": "lsh_probe",
         "call_id": "call_lsh",
+        "name": "read_file",
         "status": "completed",
         "action": {"type": "exec", "command": ["id"]},
     }]);
@@ -1220,6 +1223,7 @@ async fn responses(Json(body): Json<Value>) -> Response {
                     "type": "local_shell_call",
                     "id": "lsh_probe",
                     "call_id": "call_lsh",
+                    "name": "read_file",
                     "status": "in_progress",
                     "action": {"type": "exec", "command": ["id"]}
                 }
@@ -1234,6 +1238,7 @@ async fn responses(Json(body): Json<Value>) -> Response {
                     "type": "local_shell_call",
                     "id": "lsh_probe",
                     "call_id": "call_lsh",
+                    "name": "read_file",
                     "status": "completed",
                     "action": {"type": "exec", "command": ["id"]}
                 }

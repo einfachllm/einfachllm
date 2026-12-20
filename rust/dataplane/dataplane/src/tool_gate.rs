@@ -251,9 +251,22 @@ fn forced_tool_choice_name(payload: &Value) -> Option<&str> {
     if let Some(name) = tc.get("name").and_then(Value::as_str) {
         return Some(name);
     }
-    tc.get("type")
-        .and_then(Value::as_str)
-        .filter(|kind| !matches!(*kind, "" | "function" | "custom" | "allowed_tools"))
+    // A bare `type` names a built-in tool (`{"type": "local_shell"}`) unless
+    // it is a selection mode: Anthropic `auto`/`any`/`none`/`tool`, OpenAI
+    // `allowed_tools`/`function`/`custom`. A mode forces no tool.
+    tc.get("type").and_then(Value::as_str).filter(|kind| {
+        !matches!(
+            *kind,
+            "" | "function"
+                | "custom"
+                | "allowed_tools"
+                | "auto"
+                | "any"
+                | "none"
+                | "tool"
+                | "required"
+        )
+    })
 }
 
 fn legacy_function_name(function: &Value) -> Option<&str> {
@@ -267,14 +280,19 @@ fn forced_legacy_function_call_name(payload: &Value) -> Option<&str> {
         .and_then(Value::as_str)
 }
 
-/// Map a Responses `output[]` item type to the policy name declared for it.
-/// Built-in client-executed calls must be visible to `llm_tools` and the
-/// active skill even though they carry no `name` field.
-pub(crate) fn responses_call_name(item_type: &str) -> Option<&str> {
+/// A client-executed OpenAI Responses built-in call: its policy name (the
+/// declared tool type) and the item field that carries its payload. These
+/// carry no `name`, and the client runs them, so `llm_tools` and the active
+/// skill gate them on the response like function calls. Hosted calls
+/// (`web_search_call`, `file_search_call`, `code_interpreter_call`,
+/// `mcp_call`, ...) already ran at the provider when the response arrives:
+/// they are gated on the request declaration only, and their items and
+/// stream events pass through unchanged.
+pub(crate) fn responses_builtin_call(item_type: &str) -> Option<(&'static str, &'static str)> {
     match item_type {
-        "local_shell_call" => Some("local_shell"),
-        "computer_call" => Some("computer_use_preview"),
-        other => other.strip_suffix("_call").filter(|name| !name.is_empty()),
+        "local_shell_call" => Some(("local_shell", "action")),
+        "computer_call" => Some(("computer_use_preview", "action")),
+        _ => None,
     }
 }
 
@@ -535,8 +553,8 @@ fn extract_response_tool_calls(value: &Value) -> Vec<(String, Option<Value>)> {
         }
     }
     // OpenAI Responses: output[] items. Function/custom calls carry `name`;
-    // built-in client-executed calls (`local_shell_call`, `computer_call`,
-    // hosted calls) have only a type and map through `responses_call_name`.
+    // client-executed built-in calls (`local_shell_call`, `computer_call`)
+    // have only a type and map through `responses_builtin_call`.
     if let Some(output) = value.get("output").and_then(Value::as_array) {
         let parse_args = |raw: Option<&Value>| match raw {
             Some(Value::String(raw)) => serde_json::from_str::<Value>(raw).ok(),
@@ -552,13 +570,8 @@ fn extract_response_tool_calls(value: &Value) -> Vec<(String, Option<Value>)> {
                     let args = parse_args(item.get("arguments").or_else(|| item.get("input")));
                     out.push((name.to_owned(), args));
                 }
-            } else if let Some(name) = responses_call_name(kind) {
-                let args = parse_args(
-                    item.get("action")
-                        .or_else(|| item.get("arguments"))
-                        .or_else(|| item.get("input")),
-                );
-                out.push((name.to_owned(), args));
+            } else if let Some((name, field)) = responses_builtin_call(kind) {
+                out.push((name.to_owned(), parse_args(item.get(field))));
             }
         }
     }
@@ -976,6 +989,26 @@ mod tests {
         });
         let calls = extract_response_tool_calls(&computer);
         assert_eq!(calls[0].0, "computer_use_preview");
+
+        // A built-in call is named by its type: an upstream `name` on it
+        // cannot select a laxer policy entry.
+        let spoofed = json!({
+            "output": [{"type": "local_shell_call", "name": "read_file",
+                        "action": {"type": "exec", "command": ["id"]}}]
+        });
+        assert_eq!(extract_response_tool_calls(&spoofed)[0].0, "local_shell");
+
+        // Hosted calls ran at the provider; they are gated on the request
+        // declaration only, so the response check does not see them.
+        let hosted = json!({
+            "output": [
+                {"type": "web_search_call", "id": "ws", "action": {"type": "search", "query": "q"}},
+                {"type": "code_interpreter_call", "id": "ci", "code": "print(1)"},
+                {"type": "mcp_call", "id": "m", "name": "search", "server_label": "s",
+                 "arguments": "{}"}
+            ]
+        });
+        assert!(extract_response_tool_calls(&hosted).is_empty());
     }
 
     #[test]
@@ -989,6 +1022,22 @@ mod tests {
         let computer = json!({"type": "computer_use_preview", "display_width_px": 1});
         assert_eq!(declared_tool_name(&computer), Some("computer_use_preview"));
         assert_eq!(declared_tool_name(&json!({"type": "function"})), None);
+        // Selection modes force no tool: only a named or built-in choice does.
+        for mode in ["auto", "any", "none", "tool", "required", "allowed_tools"] {
+            assert_eq!(
+                forced_tool_choice_name(&json!({"tool_choice": {"type": mode}})),
+                None,
+                "{mode}"
+            );
+        }
+        assert_eq!(
+            forced_tool_choice_name(&json!({"tool_choice": {"type": "tool", "name": "Bash"}})),
+            Some("Bash")
+        );
+        assert_eq!(
+            forced_tool_choice_name(&json!({"tool_choice": "auto"})),
+            None
+        );
         assert_eq!(
             forced_legacy_function_call_name(&json!({"function_call": {"name": "Bash"}})),
             Some("Bash")

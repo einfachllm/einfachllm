@@ -558,11 +558,11 @@ fn visit_structured(extractor: Extractor, value: &mut Value, visit: &mut dyn FnM
                             every_string_json(input, visit);
                         }
                     }
-                    Some(kind) if kind.ends_with("_call") => {
-                        for field in ["arguments", "input", "action"] {
-                            if let Some(payload) = fields.get_mut(field) {
-                                every_string_json(payload, visit);
-                            }
+                    // Client-executed built-in calls (the set `tool_gate`
+                    // gates): the command or action the client will run.
+                    Some("local_shell_call" | "computer_call") => {
+                        if let Some(action) = fields.get_mut("action") {
+                            every_string_json(action, visit);
                         }
                     }
                     _ => {}

@@ -527,7 +527,7 @@
       "total": 2,
       "items": [
         {
-          "id": 622,
+          "id": 623,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -538,7 +538,7 @@
           "request_id": "golden-a2a-guard-tasks-get-egress-denied"
         },
         {
-          "id": 621,
+          "id": 622,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -564,7 +564,7 @@
       "total": 1,
       "items": [
         {
-          "id": 609,
+          "id": 610,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -628,7 +628,7 @@
       "total": 1,
       "items": [
         {
-          "id": 303,
+          "id": 305,
           "ts": "<instant>",
           "request_id": "golden-a2a-guard-result-block",
           "api_key_id": "<hex32>",
@@ -78842,6 +78842,81 @@
         "message": "tool 'Bash' is not permitted by policy",
         "type": "tool_access_denied",
         "request_id": "golden-v1-llm-tools-reject-shell"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "v1-messages-tool-choice-any-allowed": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-v1-messages-tool-choice-any-allowed",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "msg_bench",
+      "type": "message",
+      "role": "assistant",
+      "model": "anthropic-model",
+      "content": [
+        {
+          "type": "text",
+          "text": "ok"
+        }
+      ],
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 64,
+        "output_tokens": 128
+      },
+      "_golden_beta": null
+    },
+    "upstream_calls": 1
+  },
+  "v1-messages-tool-choice-auto-allowed": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-v1-messages-tool-choice-auto-allowed",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "msg_bench",
+      "type": "message",
+      "role": "assistant",
+      "model": "anthropic-model",
+      "content": [
+        {
+          "type": "text",
+          "text": "ok"
+        }
+      ],
+      "stop_reason": "end_turn",
+      "usage": {
+        "input_tokens": 64,
+        "output_tokens": 128
+      },
+      "_golden_beta": null
+    },
+    "upstream_calls": 1
+  },
+  "v1-messages-tool-choice-forced-denied": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-v1-messages-tool-choice-forced-denied",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "type": "error",
+      "error": {
+        "type": "permission_error",
+        "message": "tool 'write_file' is not permitted by policy"
       }
     },
     "upstream_calls": 0
