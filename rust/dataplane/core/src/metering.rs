@@ -1460,7 +1460,7 @@ async fn after_commit(meter: &Meter, events: &[UsageEvent], flush_meta: Option<(
         }
         // The team-member scope: a member's ceiling is per (user, team), so
         // that pair — not the key — is what the evaluator resolves.
-        for event in events.iter().filter(|e| e.cost > 0.0) {
+        for event in events.iter().filter(|e| e.cost > 0.0 && e.cost.is_finite()) {
             scopes.insert(crate::alerts::Scope {
                 kind: "member",
                 id: format!("{}/{}", event.user_id, event.team_id),
@@ -1871,7 +1871,7 @@ macro_rules! insert_rows_sqlite {
                     .push_bind(e.cache_write_tokens)
                     .push_bind(e.reasoning_tokens)
                     .push_bind(e.tool_calls.len() as i64)
-                    .push_bind(e.cost)
+                    .push_bind(if e.cost.is_finite() { e.cost } else { 0.0 })
                     .push_bind(e.latency_ms)
                     .push_bind(e.ttft_ms)
                     .push_bind(&e.risk_class)

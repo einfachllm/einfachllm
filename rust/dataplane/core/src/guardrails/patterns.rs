@@ -2,10 +2,11 @@
 //! `regex` over built-in entities and operator patterns, and `denylist` over
 //! literal terms.
 //!
-//! Both use `fancy-regex`, not the `regex` crate, for one reason: operator
-//! patterns may use lookarounds and backreferences, which are valid config.
-//! `config::guardrails` already validates them with the same engine, so a
-//! pattern that loads is a pattern that runs.
+//! `RegexGuardrail` uses `fancy-regex`, not the `regex` crate, because
+//! operator patterns may use lookarounds and backreferences, which are valid
+//! config (`config::guardrails` validates them with the same engine).
+//! `DenylistGuardrail` uses a case-folded literal prefix trie so large term
+//! lists scan in linear time without regex size-limit fail-open.
 //!
 //! **Offsets are converted from bytes to characters here.** `fancy-regex`
 //! reports byte offsets, and `super::redact` works in character offsets. Handing byte
@@ -95,28 +96,49 @@ impl RegexGuardrail {
     }
 }
 
+#[derive(Default)]
+struct TrieNode {
+    children: std::collections::HashMap<char, usize>,
+    terminal: bool,
+}
+
 /// The `denylist` guardrail: literal terms, case-insensitive, every finding
 /// under the single category `denylist`.
 ///
-/// Uses a direct case-folded literal scan instead of a regex alternation so
-/// large term lists never hit a regex size limit and fail open.
+/// Uses a case-folded literal prefix trie instead of a regex alternation so
+/// large term lists scan in O(text_chars * max_match_depth) without hitting a
+/// regex size limit and failing open.
 pub struct DenylistGuardrail {
-    terms: Vec<Vec<char>>,
+    nodes: Vec<TrieNode>,
 }
 
 impl DenylistGuardrail {
     pub fn new(terms: &[String]) -> Self {
-        let terms = terms
-            .iter()
-            .filter(|t| !t.trim().is_empty())
-            .map(|t| t.chars().flat_map(char::to_lowercase).collect::<Vec<_>>())
-            .filter(|t| !t.is_empty())
-            .collect();
-        DenylistGuardrail { terms }
+        let mut nodes = vec![TrieNode::default()];
+        for term in terms.iter().filter(|t| !t.trim().is_empty()) {
+            let mut cur = 0;
+            let mut inserted = false;
+            for ch in term.chars().flat_map(char::to_lowercase) {
+                inserted = true;
+                let next = if let Some(&idx) = nodes[cur].children.get(&ch) {
+                    idx
+                } else {
+                    let idx = nodes.len();
+                    nodes.push(TrieNode::default());
+                    nodes[cur].children.insert(ch, idx);
+                    idx
+                };
+                cur = next;
+            }
+            if inserted {
+                nodes[cur].terminal = true;
+            }
+        }
+        DenylistGuardrail { nodes }
     }
 
     pub fn inspect(&self, text: &str) -> Result<Vec<Finding>, String> {
-        if self.terms.is_empty() || text.is_empty() {
+        if self.nodes[0].children.is_empty() || text.is_empty() {
             return Ok(Vec::new());
         }
         let mut lower = Vec::with_capacity(text.len());
@@ -130,20 +152,34 @@ impl DenylistGuardrail {
         let mut findings = Vec::new();
         let mut pos = 0;
         while pos < lower.len() {
-            let mut matched_len = 0;
-            for term in &self.terms {
-                if lower[pos..].starts_with(term) {
-                    matched_len = term.len();
+            let cur_orig = orig_idx[pos];
+            // Only start a match on an original-character boundary so a
+            // multi-char lowercase expansion (e.g. `'İ'` -> `['i', '\u{0307}']`)
+            // cannot be matched mid-character.
+            let mut cur = 0;
+            let mut best_end: Option<usize> = None;
+            let mut i = pos;
+            while i < lower.len() {
+                let Some(&next) = self.nodes[cur].children.get(&lower[i]) else {
                     break;
+                };
+                cur = next;
+                i += 1;
+                if self.nodes[cur].terminal
+                    && (i == orig_idx.len() || orig_idx[i] != orig_idx[i - 1])
+                {
+                    best_end = Some(i);
                 }
             }
-            if matched_len > 0 {
+            if let Some(end) = best_end {
                 let start_char = orig_idx[pos];
-                let end_char = orig_idx[pos + matched_len - 1] + 1;
+                let end_char = orig_idx[end - 1] + 1;
                 findings.push(Finding::new("denylist", Some((start_char, end_char))));
-                pos += matched_len;
+                pos = end;
             } else {
-                pos += 1;
+                while pos < orig_idx.len() && orig_idx[pos] == cur_orig {
+                    pos += 1;
+                }
             }
         }
         Ok(findings)
@@ -259,6 +295,19 @@ mod tests {
         assert_eq!(
             spans(&big_guard.inspect("x final-secret-needle y").unwrap()),
             vec![("denylist".to_string(), (2, 21))]
+        );
+    }
+
+    #[test]
+    fn denylist_respects_unicode_lowercase_expansion_boundaries() {
+        // `'İ'` (U+0130) lowercases to `['i', '\u{0307}']`. Neither half of
+        // the expanded character should match as a standalone term.
+        let half = DenylistGuardrail::new(&["i".to_string(), "\u{0307}".to_string()]);
+        assert_eq!(spans(&half.inspect("İ").unwrap()), vec![]);
+        let full = DenylistGuardrail::new(&["İ".to_string()]);
+        assert_eq!(
+            spans(&full.inspect("aİb").unwrap()),
+            vec![("denylist".to_string(), (1, 2))]
         );
     }
 
