@@ -35,7 +35,7 @@ use einfachllm_core::rbac::{Permission, PrincipalKind};
 use serde::Deserialize;
 
 use einfachllm_core::mcp_state::{
-    mint_state, verify_state, COOKIE_PATH, MAX_AGE_SECONDS, STATE_COOKIE,
+    mint_state, verify_state_at, COOKIE_PATH, MAX_AGE_SECONDS, STATE_COOKIE,
 };
 
 use crate::proxy::AppState;
@@ -307,6 +307,48 @@ pub(crate) fn oauth_event_payload(server_id: &str, user_id: Option<&str>) -> Str
     serde_json::json!({"server": server_id, "user": user_id}).to_string()
 }
 
+/// Whether a per-user OAuth callback may still land the token: the user row
+/// exists, is enabled, and was not deleted/recreated or session-revoked after
+/// the state cookie was minted. Mirrors the admin session freshness rule.
+async fn user_scope_still_valid(
+    state: &AppState,
+    user_id: &str,
+    issued_at: i64,
+) -> Result<bool, sqlx::Error> {
+    let mut tx = einfachllm_core::dbx::begin(&state.db).await?;
+    let valid = user_scope_current_in_tx(&mut tx, user_id, issued_at).await?;
+    tx.rollback().await;
+    Ok(valid)
+}
+
+async fn user_scope_current_in_tx(
+    tx: &mut einfachllm_core::dbx::Tx,
+    user_id: &str,
+    issued_at: i64,
+) -> Result<bool, sqlx::Error> {
+    let sql = if tx.is_postgres() {
+        "SELECT disabled, to_char(session_revoked_at AT TIME ZONE 'UTC', \
+         'YYYY-MM-DD\"T\"HH24:MI:SS.US+00:00') AS session_revoked_at \
+         FROM users WHERE id = ?"
+    } else {
+        "SELECT disabled, session_revoked_at FROM users WHERE id = ?"
+    };
+    let row = tx
+        .fetch_optional(sql, &[einfachllm_core::dbx::Val::str(user_id)])
+        .await?;
+    let Some(row) = row else {
+        return Ok(false);
+    };
+    if row.bool_("disabled") {
+        return Ok(false);
+    }
+    let revoked = row
+        .opt_string("session_revoked_at")
+        .as_deref()
+        .and_then(einfachllm_core::adminauth::parse_revoked_epoch);
+    Ok(!revoked.is_some_and(|ms| issued_at.saturating_mul(1000) <= ms))
+}
+
 /// The state cookie's scope marker for the per-user flow. The deployment
 /// authorize endpoint stores its token deployment-wide whatever its actor
 /// reads (a session user's `actor()` is `user:<id>`); the user flow encodes
@@ -495,7 +537,7 @@ pub async fn callback(
         einfachllm_core::adminauth::cookie_value(&headers, STATE_COOKIE),
         params.state.as_deref(),
     ) {
-        (Some(cookie), Some(state_param)) => verify_state(
+        (Some(cookie), Some(state_param)) => verify_state_at(
             &cookie,
             &state.master_key,
             &server_id,
@@ -506,7 +548,7 @@ pub async fn callback(
     };
     let config = state.current_config();
     let routed = delegated(&config, &server_id, &request_id).ok();
-    let (Some((actor, verifier)), Some((server, auth))) = (verified, routed) else {
+    let (Some((actor, verifier, issued_at)), Some((server, auth))) = (verified, routed) else {
         // The target names the server only once it is known to be one:
         // the path segment is unbounded caller text otherwise.
         let target = match config.mcp_registry.iter().find(|s| s.id == server_id) {
@@ -525,6 +567,32 @@ pub async fn callback(
     // `selfuser:<id>` is the per-user flow's own account, everything else is
     // the deployment-wide credential.
     let user_scope = actor.strip_prefix(USER_SCOPE_PREFIX).map(str::to_owned);
+    if let Some(user) = user_scope.as_deref() {
+        match user_scope_still_valid(&state, user, issued_at).await {
+            Ok(true) => {}
+            Ok(false) => {
+                audit(
+                    &state,
+                    &actor,
+                    "mcp.oauth.user.error",
+                    &format!("{}:identity_revoked", server.id),
+                    &request_id,
+                );
+                return fail_page(
+                    "The account that started this connection is no longer active. \
+                     Restart the flow from the MCP page.",
+                    &request_id,
+                );
+            }
+            Err(_) => {
+                return detail_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "database unavailable",
+                    &request_id,
+                )
+            }
+        }
+    }
     let (connect_action, error_action) = if user_scope.is_some() {
         ("mcp.oauth.user.connect", "mcp.oauth.user.error")
     } else {
@@ -624,6 +692,7 @@ pub async fn callback(
         &state,
         &server.id,
         user_scope.as_deref(),
+        issued_at,
         &access,
         refresh,
         expires_at,
@@ -684,6 +753,7 @@ async fn store_token(
     state: &Arc<AppState>,
     server_id: &str,
     user_id: Option<&str>,
+    issued_at: i64,
     access: &str,
     refresh: Option<String>,
     expires_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -702,6 +772,19 @@ async fn store_token(
     let mut tx = dbx::begin(&state.db)
         .await
         .map_err(|err| format!("token store unavailable: {err}"))?;
+    if let Some(user_id) = user_id {
+        match user_scope_current_in_tx(&mut tx, user_id, issued_at).await {
+            Ok(true) => {}
+            Ok(false) => {
+                tx.rollback().await;
+                return Err("the account is no longer active".to_owned());
+            }
+            Err(err) => {
+                tx.rollback().await;
+                return Err(format!("token store unavailable: {err}"));
+            }
+        }
+    }
     let now = chrono::Utc::now();
     let postgres = tx.is_postgres();
     let ts = |at: Option<chrono::DateTime<chrono::Utc>>| {
@@ -967,5 +1050,57 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(remaining, vec![("s1".to_owned(), "bob".to_owned())]);
+    }
+
+    #[tokio::test]
+    async fn a_user_scope_callback_must_match_the_current_row() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let db = einfachllm_core::auth::Db::Sqlite(pool);
+        einfachllm_core::schema::migrate(&db).await.unwrap();
+        let mut tx = einfachllm_core::dbx::begin(&db).await.unwrap();
+        tx.execute(
+            "INSERT INTO organizations (id, name, allow_non_eu, spend) \
+             VALUES ('org', 'org', 0, 0.0)",
+            &[],
+        )
+        .await
+        .unwrap();
+        tx.execute(
+            "INSERT INTO users (id, org_id, type, role, disabled) \
+             VALUES ('alice', 'org', 'human', 'member', 0)",
+            &[],
+        )
+        .await
+        .unwrap();
+        assert!(user_scope_current_in_tx(&mut tx, "alice", 1000)
+            .await
+            .unwrap());
+        assert!(!user_scope_current_in_tx(&mut tx, "nobody", 1000)
+            .await
+            .unwrap());
+        tx.execute(
+            "UPDATE users SET session_revoked_at = '2030-01-01 00:00:00' \
+             WHERE id = 'alice'",
+            &[],
+        )
+        .await
+        .unwrap();
+        assert!(!user_scope_current_in_tx(&mut tx, "alice", 1000)
+            .await
+            .unwrap());
+        assert!(user_scope_current_in_tx(&mut tx, "alice", 1_900_000_000)
+            .await
+            .unwrap());
+        tx.execute("UPDATE users SET disabled = 1 WHERE id = 'alice'", &[])
+            .await
+            .unwrap();
+        assert!(!user_scope_current_in_tx(&mut tx, "alice", 1_900_000_000)
+            .await
+            .unwrap());
+        tx.rollback().await;
     }
 }

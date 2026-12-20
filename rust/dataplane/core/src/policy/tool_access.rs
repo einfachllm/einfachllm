@@ -142,6 +142,7 @@ pub fn expand_tool_group(alias: &str) -> Option<&'static [&'static str]> {
             "terminal",
             "run_terminal_cmd",
             "exec",
+            "local_shell",
         ]),
         "@file_write" => Some(&[
             "edit_file",
@@ -1002,7 +1003,14 @@ mod tests {
         };
         assert!(org.validate().is_ok());
         // @shell blocks bash, Bash, shell, run_command across coding agents.
-        for shell_tool in ["bash", "Bash", "shell", "run_command", "execute_command"] {
+        for shell_tool in [
+            "bash",
+            "Bash",
+            "shell",
+            "run_command",
+            "execute_command",
+            "local_shell",
+        ] {
             assert_eq!(
                 evaluate_llm_tool(Some(&org), None, None, shell_tool),
                 Err(DenialLayer::Org),
