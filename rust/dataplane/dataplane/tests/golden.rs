@@ -5819,6 +5819,46 @@ async fn observe_unified_tool_skill_policy(
         observed.insert(n.to_owned(), got);
     }
 
+    // 4a'. Anthropic `tool_choice` selection modes force no tool: under the
+    // skill's `read_*` allowlist `auto`/`any` pass, a named forced tool that
+    // the skill does not permit is refused.
+    for (name, choice) in [
+        (
+            "v1-messages-tool-choice-auto-allowed",
+            json!({"type": "auto"}),
+        ),
+        (
+            "v1-messages-tool-choice-any-allowed",
+            json!({"type": "any"}),
+        ),
+        (
+            "v1-messages-tool-choice-forced-denied",
+            json!({"type": "tool", "name": "write_file"}),
+        ),
+    ] {
+        let c = with_header(
+            "EinfachLLM-Skill",
+            "golden-skill",
+            case(
+                name,
+                "POST",
+                "/v1/messages",
+                key_secret.clone(),
+                Some(json!({
+                    "model": "anthropic-model",
+                    "max_tokens": 16,
+                    "messages": [{"role": "user", "content": "hi"}],
+                    "tools": [{"name": "read_file", "input_schema": {"type": "object"}}],
+                    "tool_choice": choice
+                })),
+            ),
+        );
+        let (n, got) = step(name, c).await;
+        let want = if n.ends_with("-denied") { 403 } else { 200 };
+        assert_eq!(got["status"], json!(want), "{n}: {got}");
+        observed.insert(n.to_owned(), got);
+    }
+
     // 4b. Live /mcp tools/call policy-level arg_rules: block, log, and clean control.
     for (name, query) in [
         ("mcp-policy-arg-rule-block", "forbidden-secret"),
