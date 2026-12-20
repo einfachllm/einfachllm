@@ -8,6 +8,11 @@
 //!   `response_guard.rs` for both buffered and streaming responses),
 //! - registered `skills` approval + hash verification + capability attenuation,
 //! - local tool / skill authorization via `POST /v1/policy/authorize-tool`.
+//!
+//! For `mcp_tool` the PDP applies the `/mcp` `tools/call` gate itself
+//! (`mcp::reach_denial` then `mcp::tool_denial`, the helpers `/mcp` calls), so
+//! its decision matches the gateway's own; a server outside the caller's
+//! reach is reported as `unknown_server` whatever withheld it.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -742,7 +747,7 @@ pub async fn authorize_tool(
             }
         }
         "mcp_tool" => {
-            let Some((derived_server, _)) = name
+            let Some((derived_server, bare)) = name
                 .split_once("__")
                 .filter(|(s, t)| !s.is_empty() && !t.is_empty())
             else {
@@ -758,20 +763,35 @@ pub async fn authorize_tool(
                     return deny_json("server_mismatch", None);
                 }
             }
-            let server = derived_server;
-            if let Some(layer) = crate::mcp::policy_denial(
-                &config.tool_access_policies,
-                config.default_tool_access_policy.as_deref(),
+            // Every reach refusal reads as one, like `/mcp`'s `unknown tool`:
+            // the PDP never tells a caller which servers are configured, where
+            // they run, or why one is withheld.
+            let Some(server) = config
+                .mcp_registry
+                .iter()
+                .find(|s| s.id == derived_server)
+                .filter(|s| {
+                    crate::mcp::reach_denial(&config, &principal, active_skill.as_ref(), s)
+                        .is_none()
+                })
+            else {
+                return deny_json("policy_denied", Some("unknown_server"));
+            };
+            let catalog = state.mcp_catalog.read().expect("mcp catalog lock").clone();
+            match crate::mcp::tool_denial(
+                &config,
+                &catalog,
                 &principal,
+                active_skill.as_ref(),
                 server,
+                bare,
                 name,
             ) {
-                return deny_json("policy_denied", Some(layer));
-            }
-            if let Some(skill) = &active_skill {
-                if !skill.permits_mcp_tool(server, name) {
+                None => {}
+                Some(crate::mcp::ToolDenial::SkillAttenuation) => {
                     return deny_json("skill_attenuation_denied", Some("skill_registry"));
                 }
+                Some(denial) => return deny_json("policy_denied", Some(denial.reason())),
             }
             if let Some((layer, action)) = arg_rule_verdict(
                 &config,
