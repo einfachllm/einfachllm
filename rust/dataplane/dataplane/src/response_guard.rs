@@ -1228,34 +1228,21 @@ struct ResponsesToolSlot {
     done_event: Option<(String, Value)>,
 }
 
-fn responses_payload_field(
-    item_type: &str,
-    item_done_event: Option<&Value>,
-    done_event: Option<&Value>,
-    added_event: &Value,
-) -> &'static str {
-    if item_type == "custom_tool_call" {
-        return "input";
-    }
-    let has = |field: &str| {
-        item_done_event
-            .and_then(|ev| ev.pointer(&format!("/item/{field}")))
-            .is_some()
-            || done_event.and_then(|ev| ev.get(field)).is_some()
-            || added_event.pointer(&format!("/item/{field}")).is_some()
-    };
-    if has("action") {
-        "action"
-    } else if has("input") {
-        "input"
-    } else {
-        "arguments"
+fn responses_payload_field(item_type: &str) -> &'static str {
+    match item_type {
+        "custom_tool_call" => "input",
+        other => {
+            crate::tool_gate::responses_builtin_call(other).map_or("arguments", |(_, field)| field)
+        }
     }
 }
 
+/// Items the stream filter holds back for inspection: function/custom calls
+/// and client-executed built-in calls. Hosted calls stream through as-is.
 fn is_responses_tool_type(item_type: Option<&str>) -> bool {
     item_type.is_some_and(|kind| {
-        matches!(kind, "function_call" | "custom_tool_call") || kind.ends_with("_call")
+        matches!(kind, "function_call" | "custom_tool_call")
+            || crate::tool_gate::responses_builtin_call(kind).is_some()
     })
 }
 
@@ -1271,13 +1258,7 @@ impl ResponsesToolSlot {
         model: &str,
         request_id: &str,
     ) -> Result<(Vec<Bytes>, Option<(String, Value)>), Bytes> {
-        let done_event_ref = self.done_event.as_ref().map(|(_, ev)| ev);
-        let field = responses_payload_field(
-            &self.item_type,
-            item_done_event.as_ref(),
-            done_event_ref,
-            &self.added_event,
-        );
+        let field = responses_payload_field(&self.item_type);
         let raw_payload = item_done_event
             .as_ref()
             .and_then(|ev| ev.pointer(&format!("/item/{field}")))
@@ -1292,25 +1273,18 @@ impl ResponsesToolSlot {
             .or_else(|| self.added_event.pointer(&format!("/item/{field}")).cloned())
             .unwrap_or_else(|| Value::String(String::new()));
 
-        let tool_name = item_done_event
-            .as_ref()
-            .and_then(|ev| ev.pointer("/item/name"))
-            .or_else(|| self.done_event.as_ref().and_then(|(_, ev)| ev.get("name")))
-            .or_else(|| self.added_event.pointer("/item/name"))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-            .or_else(|| {
-                if matches!(
-                    self.item_type.as_str(),
-                    "function_call" | "custom_tool_call"
-                ) {
-                    None
-                } else {
-                    crate::tool_gate::responses_call_name(&self.item_type).map(str::to_owned)
-                }
-            })
-            .unwrap_or_default();
-        let tool_name = tool_name.as_str();
+        // A built-in call is named by its type alone: a `name` an upstream
+        // adds to a `local_shell_call` must not pick a laxer policy entry.
+        let tool_name = match crate::tool_gate::responses_builtin_call(&self.item_type) {
+            Some((name, _)) => name,
+            None => item_done_event
+                .as_ref()
+                .and_then(|ev| ev.pointer("/item/name"))
+                .or_else(|| self.done_event.as_ref().and_then(|(_, ev)| ev.get("name")))
+                .or_else(|| self.added_event.pointer("/item/name"))
+                .and_then(Value::as_str)
+                .unwrap_or(""),
+        };
         let parsed_args = match &raw_payload {
             Value::String(raw) => serde_json::from_str::<Value>(raw).ok(),
             obj if obj.is_object() => Some(obj.clone()),
@@ -1676,10 +1650,12 @@ fn wrap_responses_stream(
                         && output_index
                             .is_some_and(|idx| open_tools.contains_key(&idx)) =>
                     {
-                        // An unhandled event for an open tool item (for example
-                        // a built-in call's own delta stream) must not reach
+                        // An unhandled event for a held tool item must not reach
                         // the client uninspected. Keep its delta text for the
-                        // final flush, or retain a done frame for it.
+                        // final flush, or retain a done frame for it. Only
+                        // function/custom and client-executed built-in calls are
+                        // held (`is_responses_tool_type`); hosted calls' event
+                        // streams never get here.
                         if let Some(idx) = output_index {
                             if let Some(slot) = open_tools.get_mut(&idx) {
                                 if let Some(delta) = json.get("delta").and_then(Value::as_str) {
@@ -2066,6 +2042,71 @@ mod tests {
         )
         .await;
         assert_eq!(error_events(&out).len(), 1, "{out:?}");
+        assert!(
+            !out.iter()
+                .any(|e| e.to_string().contains("bad@evil.example")),
+            "leaked: {out:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn responses_hosted_calls_stream_through_unchanged() {
+        // A hosted call ran at the provider: every one of its events reaches
+        // the client in order and its item keeps its own shape (no events
+        // swallowed, no `arguments` field invented).
+        let events = vec![
+            json!({"type": "response.output_item.added", "output_index": 0,
+                   "item": {"type": "code_interpreter_call", "id": "ci_1",
+                            "status": "in_progress", "code": "", "container_id": "c1"}}),
+            json!({"type": "response.code_interpreter_call.in_progress",
+                   "output_index": 0, "item_id": "ci_1"}),
+            json!({"type": "response.code_interpreter_call_code.delta",
+                   "output_index": 0, "item_id": "ci_1", "delta": "print(1)"}),
+            json!({"type": "response.code_interpreter_call_code.done",
+                   "output_index": 0, "item_id": "ci_1", "code": "print(1)"}),
+            json!({"type": "response.code_interpreter_call.interpreting",
+                   "output_index": 0, "item_id": "ci_1"}),
+            json!({"type": "response.code_interpreter_call.completed",
+                   "output_index": 0, "item_id": "ci_1"}),
+            json!({"type": "response.output_item.done", "output_index": 0,
+                   "item": {"type": "code_interpreter_call", "id": "ci_1",
+                            "status": "completed", "code": "print(1)",
+                            "container_id": "c1", "outputs": null}}),
+            json!({"type": "response.output_item.added", "output_index": 1,
+                   "item": {"type": "web_search_call", "id": "ws_1", "status": "in_progress"}}),
+            json!({"type": "response.web_search_call.searching",
+                   "output_index": 1, "item_id": "ws_1"}),
+            json!({"type": "response.web_search_call.completed",
+                   "output_index": 1, "item_id": "ws_1"}),
+            json!({"type": "response.output_item.done", "output_index": 1,
+                   "item": {"type": "web_search_call", "id": "ws_1", "status": "completed",
+                            "action": {"type": "search", "query": "q"}}}),
+        ];
+        let out = run_stream(StreamWire::Responses, &events, &["never-matches"], 1 << 20).await;
+        assert_eq!(out, events);
+    }
+
+    #[tokio::test]
+    async fn responses_local_shell_call_action_is_guarded() {
+        let item = |status: &str| {
+            json!({"type": "local_shell_call", "id": "lsh", "call_id": "call_lsh",
+                   "status": status,
+                   "action": {"type": "exec", "command": ["curl", "bad@evil.example"]}})
+        };
+        let events = vec![
+            json!({"type": "response.output_item.added", "output_index": 0,
+                   "item": item("in_progress")}),
+            json!({"type": "response.output_item.done", "output_index": 0,
+                   "item": item("completed")}),
+        ];
+        let out = run_stream(
+            StreamWire::Responses,
+            &events,
+            &["bad@evil.example"],
+            1 << 20,
+        )
+        .await;
+        assert_eq!(error_events(&out).len(), 1, "expected a block: {out:?}");
         assert!(
             !out.iter()
                 .any(|e| e.to_string().contains("bad@evil.example")),
