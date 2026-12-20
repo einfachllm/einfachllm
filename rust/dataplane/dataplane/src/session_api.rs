@@ -1263,17 +1263,17 @@ struct AuthedRequest {
     request_id: String,
 }
 
-/// Verify the request's own credential from its parts, before a single byte of
-/// the body is buffered: an unauthenticated caller learns nothing about body
-/// parsing, the cap or the rows the handler would touch, and cannot make the
-/// pod buffer an upload with no credential at all.
-/// Re-authenticate a user session after the request body has been read and
-/// any memory-hard verification ran. A user deleted/recreated (or disabled)
-/// while a credential-changing request was in flight carries a session
-/// issued at or before the new row's `session_revoked_at`; the original
-/// auth pass happened before that, so sensitive writes recheck it here.
+/// Re-authenticate a user session inside the transaction that writes the
+/// credential. A user deleted/recreated, disabled or logged out while a
+/// credential-changing request was in flight carries a session issued at or
+/// before the row's `session_revoked_at`; the original auth pass happened
+/// before that. The check runs in the write transaction and locks the user
+/// row (`FOR UPDATE` on Postgres; SQLite write transactions are `BEGIN
+/// IMMEDIATE`), so a revocation either commits before it and is seen, or
+/// waits for the write and then revokes the session it produced.
 async fn ensure_session_current(
     state: &Arc<AppState>,
+    tx: &mut dbx::Tx,
     headers: &HeaderMap,
     principal: &Principal,
     path: &str,
@@ -1294,15 +1294,14 @@ async fn ensure_session_current(
     // notice a disable/delete/recreate that committed while the body/KDF ran,
     // before any cache invalidation event is processed.
     let sql = format!(
-        "SELECT id, disabled, {} AS session_revoked_at FROM users WHERE id = ?",
-        session_revoked_expr(&state.db)
+        "SELECT id, disabled, {} AS session_revoked_at FROM users WHERE id = ?{}",
+        session_revoked_expr(&state.db),
+        if tx.is_postgres() { " FOR UPDATE" } else { "" }
     );
-    let rows = match dbx::all_rows_with(&state.db, &sql, &[Val::str(user_id)]).await {
-        Ok(rows) => rows,
+    let row = match tx.fetch_optional(&sql, &[Val::str(user_id)]).await {
+        Ok(Some(row)) => row,
+        Ok(None) => return Err(unauthorized()),
         Err(_) => return Err(db_unavailable(request_id)),
-    };
-    let Some(row) = rows.first() else {
-        return Err(unauthorized());
     };
     let revoked = parse_revoked(row.opt_string("session_revoked_at"));
     if row.bool_("disabled") || revoked.is_some_and(|revoked_ms| issued_ms <= revoked_ms) {
@@ -1321,6 +1320,10 @@ async fn ensure_session_current(
     Ok(())
 }
 
+/// Verify the request's own credential from its parts, before a single byte of
+/// the body is buffered: an unauthenticated caller learns nothing about body
+/// parsing, the cap or the rows the handler would touch, and cannot make the
+/// pod buffer an upload with no credential at all.
 async fn authenticated_request(
     state: &Arc<AppState>,
     req: Request,
@@ -1805,15 +1808,23 @@ pub async fn set_own_password(
         }
     };
     golden_race_point(&request_id, "password-session-revoked").await;
-    if let Err(resp) =
-        ensure_session_current(&state, &parts.headers, &principal, &path, &request_id).await
-    {
-        return resp;
-    }
     let mut tx = match dbx::begin(&state.db).await {
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
     };
+    if let Err(resp) = ensure_session_current(
+        &state,
+        &mut tx,
+        &parts.headers,
+        &principal,
+        &path,
+        &request_id,
+    )
+    .await
+    {
+        tx.rollback().await;
+        return resp;
+    }
     // Conditional on the credential read before the KDF: an admin reset
     // that committed while the KDF ran must not be overwritten.
     match store_own_password_if_unchanged(
@@ -2160,15 +2171,23 @@ pub async fn totp_setup(
     {
         return resp;
     }
-    if let Err(resp) =
-        ensure_session_current(&state, &parts.headers, &principal, &path, &request_id).await
-    {
-        return resp;
-    }
     let mut tx = match dbx::begin(&state.db).await {
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
     };
+    if let Err(resp) = ensure_session_current(
+        &state,
+        &mut tx,
+        &parts.headers,
+        &principal,
+        &path,
+        &request_id,
+    )
+    .await
+    {
+        tx.rollback().await;
+        return resp;
+    }
     let credential = match tx
         .fetch_optional(
             "SELECT totp_confirmed FROM admin_credentials WHERE user_id = ?",
@@ -2295,11 +2314,6 @@ pub async fn totp_confirm(
     {
         return resp;
     }
-    if let Err(resp) =
-        ensure_session_current(&state, &parts.headers, &principal, &path, &request_id).await
-    {
-        return resp;
-    }
     // The TOTP check itself is a cheap HMAC; only the replay high-water
     // write needs the transaction, and it runs in the same one the row was
     // read in — like the gateway's `async with sessionmaker()` block.
@@ -2307,6 +2321,19 @@ pub async fn totp_confirm(
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
     };
+    if let Err(resp) = ensure_session_current(
+        &state,
+        &mut tx,
+        &parts.headers,
+        &principal,
+        &path,
+        &request_id,
+    )
+    .await
+    {
+        tx.rollback().await;
+        return resp;
+    }
     let credential = match if is_master {
         tx.fetch_optional(
             "SELECT totp_secret, totp_confirmed, \
@@ -2556,17 +2583,25 @@ pub async fn totp_disable(
             Err(()) => return db_unavailable(&request_id),
         }
         golden_race_point(&request_id, "totp").await;
-        if let Err(resp) =
-            ensure_session_current(&state, &parts.headers, &principal, &path, &request_id).await
-        {
-            return resp;
-        }
         admission.succeed(&target);
         let expected_hash = expected_hash.unwrap_or_default();
         let mut tx = match dbx::begin(&state.db).await {
             Ok(tx) => tx,
             Err(_) => return db_unavailable(&request_id),
         };
+        if let Err(resp) = ensure_session_current(
+            &state,
+            &mut tx,
+            &parts.headers,
+            &principal,
+            &path,
+            &request_id,
+        )
+        .await
+        {
+            tx.rollback().await;
+            return resp;
+        }
         let enrolled = match tx
             .fetch_optional(
                 "SELECT totp_confirmed FROM admin_credentials WHERE user_id = ?",
@@ -3030,17 +3065,25 @@ pub async fn webauthn_register_options(
     if let Err(resp) = passkey_reauth(&state, &user_id, &reauth, &ip, &path, &request_id).await {
         return resp;
     }
-    if let Err(resp) =
-        ensure_session_current(&state, &parts.headers, &principal, &path, &request_id).await
-    {
-        return resp;
-    }
     let (cookie, challenge) =
         webauthn::mint_challenge(&state.master_key, &user_id, "register", None);
     let mut tx = match dbx::begin(&state.db).await {
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
     };
+    if let Err(resp) = ensure_session_current(
+        &state,
+        &mut tx,
+        &parts.headers,
+        &principal,
+        &path,
+        &request_id,
+    )
+    .await
+    {
+        tx.rollback().await;
+        return resp;
+    }
     let existing = match tx
         .fetch_all(
             "SELECT credential_id FROM webauthn_credentials WHERE user_id = ?",
@@ -3153,15 +3196,23 @@ pub async fn webauthn_register(
         Err(CeremonyFailure::Corrupt) => return unhandled_500(),
     };
     let path = parts.uri.path().to_owned();
-    if let Err(resp) =
-        ensure_session_current(&state, &parts.headers, &principal, &path, &request_id).await
-    {
-        return resp;
-    }
     let mut tx = match dbx::begin(&state.db).await {
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
     };
+    if let Err(resp) = ensure_session_current(
+        &state,
+        &mut tx,
+        &parts.headers,
+        &principal,
+        &path,
+        &request_id,
+    )
+    .await
+    {
+        tx.rollback().await;
+        return resp;
+    }
     let duplicate = match tx
         .fetch_optional(
             "SELECT credential_id FROM webauthn_credentials WHERE credential_id = ?",
@@ -3293,15 +3344,23 @@ pub async fn webauthn_delete(
     {
         return resp;
     }
-    if let Err(resp) =
-        ensure_session_current(&state, &parts.headers, &principal, &path, &request_id).await
-    {
-        return resp;
-    }
     let mut tx = match dbx::begin(&state.db).await {
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
     };
+    if let Err(resp) = ensure_session_current(
+        &state,
+        &mut tx,
+        &parts.headers,
+        &principal,
+        &path,
+        &request_id,
+    )
+    .await
+    {
+        tx.rollback().await;
+        return resp;
+    }
     let row = match tx
         .fetch_optional(
             "SELECT user_id FROM webauthn_credentials WHERE credential_id = ?",
