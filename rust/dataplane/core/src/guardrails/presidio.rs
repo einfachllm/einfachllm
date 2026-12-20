@@ -70,9 +70,19 @@ impl PresidioGuardrail {
                     response.status().as_u16()
                 ));
             }
-            let data: serde_json::Value = response
-                .json()
+            let mut body = Vec::new();
+            let mut response = response;
+            while let Some(chunk) = response
+                .chunk()
                 .await
+                .map_err(|_| "guardrail 'presidio' unavailable (ReadError)".to_owned())?
+            {
+                if body.len().saturating_add(chunk.len()) > 4 * 1024 * 1024 {
+                    return Err("guardrail 'presidio' unavailable (ResponseTooLarge)".to_owned());
+                }
+                body.extend_from_slice(&chunk);
+            }
+            let data: serde_json::Value = serde_json::from_slice(&body)
                 .map_err(|_| "guardrail 'presidio' unavailable (DecodingError)".to_owned())?;
             out.push(findings(&data, self.score_threshold));
         }

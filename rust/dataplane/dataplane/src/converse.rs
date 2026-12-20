@@ -623,7 +623,10 @@ impl StreamDecoder {
         match event_type {
             "contentBlockStart" => {
                 if let Some(tool) = data.get("start").and_then(|s| s.get("toolUse")) {
-                    self.open.insert((index, Block::ToolUse));
+                    const MAX_OPEN_BLOCKS: usize = 1024;
+                    if self.open.len() < MAX_OPEN_BLOCKS {
+                        self.open.insert((index, Block::ToolUse));
+                    }
                     out.push((
                         "content_block_start",
                         json!({"type": "content_block_start", "index": index, "content_block": {
@@ -663,7 +666,16 @@ impl StreamDecoder {
                     // chunks are decoded and joined, so a block split over
                     // several deltas is re-encoded whole.
                     if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(redacted) {
-                        self.redacted.entry(index).or_default().extend(bytes);
+                        const MAX_REDACTED_BYTES: usize = 4 * 1024 * 1024;
+                        const MAX_REDACTED_BLOCKS: usize = 1024;
+                        let current_bytes: usize = self.redacted.values().map(Vec::len).sum();
+                        let allowed_block = self.redacted.contains_key(&index)
+                            || self.redacted.len() < MAX_REDACTED_BLOCKS;
+                        if allowed_block
+                            && current_bytes.saturating_add(bytes.len()) <= MAX_REDACTED_BYTES
+                        {
+                            self.redacted.entry(index).or_default().extend(bytes);
+                        }
                     }
                 } else if let Some(reasoning) = delta.and_then(|d| d.get("reasoningContent")) {
                     self.open_block(index, Block::Thinking, &mut out);

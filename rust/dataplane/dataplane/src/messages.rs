@@ -392,10 +392,12 @@ fn usage_to_anthropic(usage: &serde_json::Value) -> serde_json::Value {
         usage
             .get("prompt_tokens_details")
             .and_then(|d| d.get("cached_tokens")),
-    );
+    )
+    .max(0);
+    let prompt = to_int(usage.get("prompt_tokens")).max(0);
     let mut out = serde_json::json!({
-        "input_tokens": (to_int(usage.get("prompt_tokens")) - cached).max(0),
-        "output_tokens": to_int(usage.get("completion_tokens")),
+        "input_tokens": prompt.saturating_sub(cached),
+        "output_tokens": to_int(usage.get("completion_tokens")).max(0),
     });
     if cached > 0 {
         out["cache_read_input_tokens"] = serde_json::json!(cached);
@@ -622,12 +624,13 @@ impl MessagesStreamTranslator {
             ));
         }
         if let Some(arguments) = function.get("arguments").and_then(|a| a.as_str()) {
-            if !arguments.is_empty() {
+            let block_index = self.tool_index[&openai_index];
+            if !arguments.is_empty() && self.open_block == Some(block_index) {
                 out.extend(event(
                     "content_block_delta",
                     &serde_json::json!({
                         "type": "content_block_delta",
-                        "index": self.tool_index[&openai_index],
+                        "index": block_index,
                         "delta": {"type": "input_json_delta", "partial_json": arguments},
                     }),
                 ));

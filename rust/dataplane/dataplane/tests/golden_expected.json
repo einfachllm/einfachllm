@@ -28554,9 +28554,9 @@
         }
       ],
       "usage": {
-        "prompt_tokens": -4000,
-        "completion_tokens": -9000,
-        "total_tokens": -13000,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
         "prompt_tokens_details": {
           "cache_write_tokens": 0
         }
@@ -71517,7 +71517,7 @@
           "ttft_ms": "<volatile>",
           "gateway_overhead_ms": "<measured>",
           "upstream_ttfb_ms": "<measured>",
-          "finish_reason": null,
+          "finish_reason": "length",
           "tool_call_count": 0,
           "end_user": null,
           "delegator": null,
@@ -74739,7 +74739,7 @@
           "ttft_ms": "<volatile>",
           "gateway_overhead_ms": "<measured>",
           "upstream_ttfb_ms": "<measured>",
-          "finish_reason": null,
+          "finish_reason": "length",
           "tool_call_count": 0,
           "end_user": null,
           "delegator": null,

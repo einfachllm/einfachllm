@@ -346,7 +346,11 @@ pub(crate) fn frame_message(frame: &[u8]) -> Result<(Option<String>, &[u8]), Str
         return Err("bedrock event-stream message checksum mismatch".to_owned());
     }
     let headers_len = be_u32(&frame[4..8]) as usize;
-    let headers_end = (PRELUDE_LEN + headers_len).min(frame.len() - 4);
+    let max_headers_len = frame.len().saturating_sub(PRELUDE_LEN + 4);
+    if headers_len > max_headers_len {
+        return Err("bedrock event-stream frame headers exceed frame length".to_owned());
+    }
+    let headers_end = PRELUDE_LEN + headers_len;
     let (headers, complete) = parse_frame_headers(&frame[PRELUDE_LEN..headers_end]);
     let payload = &frame[headers_end..frame.len() - 4];
     // A block that stopped early may have stopped before `:message-type`.
@@ -463,10 +467,10 @@ pub(crate) fn take_frame(buf: &mut Vec<u8>) -> Result<Option<Vec<u8>>, String> {
 /// them. Cache reads are folded into the prompt total, matching the
 /// Anthropic convention.
 fn apply_invocation_metrics(translator: &mut anthropic::StreamTranslator, metrics: &Value) {
-    let count = |key: &str| einfachllm_core::metering::to_int(metrics.get(key));
+    let count = |key: &str| einfachllm_core::metering::to_int(metrics.get(key)).max(0);
     let cached = count("cacheReadInputTokenCount");
     if translator.input_tokens == 0 {
-        translator.input_tokens = count("inputTokenCount") + cached;
+        translator.input_tokens = count("inputTokenCount").saturating_add(cached);
     }
     if translator.output_tokens == 0 {
         translator.output_tokens = count("outputTokenCount");
