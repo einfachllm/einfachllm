@@ -128,6 +128,18 @@ fn form_action_source(redirect_uri: &str) -> Option<String> {
     }
 }
 
+const OAUTH_PAGE_CSS: &str = "main{font-family:system-ui,sans-serif;max-width:440px;margin:48px auto;padding:24px;border:1px solid #ddd;border-radius:8px}input[name=user_code]{width:100%;padding:8px;margin:6px 0 14px;font-family:monospace;font-size:1.1em}select[name=team_id]{width:100%;padding:8px;margin:6px 0 18px}.actions{display:flex;gap:10px}.actions button{padding:8px 16px}";
+
+fn oauth_style_csp_hash() -> String {
+    use base64::Engine as _;
+    use sha2::{Digest as _, Sha256};
+    let digest = Sha256::digest(OAUTH_PAGE_CSS.as_bytes());
+    format!(
+        "'sha256-{}'",
+        base64::engine::general_purpose::STANDARD.encode(digest)
+    )
+}
+
 fn html_response_with_form_target(
     status: StatusCode,
     html: String,
@@ -143,22 +155,31 @@ fn html_response_with_form_target(
         html.clone(),
     )
         .into_response();
+    let style_hash = html.contains(OAUTH_PAGE_CSS).then(oauth_style_csp_hash);
     for (name, value) in
         crate::security_headers::document(html.as_bytes(), crate::security_headers::Document::Spa)
     {
-        let value = match form_target.and_then(form_action_source) {
-            Some(source) if name == axum::http::header::CONTENT_SECURITY_POLICY => value
+        let value = if name == axum::http::header::CONTENT_SECURITY_POLICY {
+            value
                 .to_str()
                 .ok()
                 .map(|csp| {
-                    csp.replace(
-                        "form-action 'self'",
-                        &format!("form-action 'self' {source}"),
-                    )
+                    let mut csp = csp.to_owned();
+                    if let Some(source) = form_target.and_then(form_action_source) {
+                        csp = csp.replace(
+                            "form-action 'self'",
+                            &format!("form-action 'self' {source}"),
+                        );
+                    }
+                    if let Some(hash) = &style_hash {
+                        csp = csp.replace("style-src 'self'", &format!("style-src 'self' {hash}"));
+                    }
+                    csp
                 })
                 .and_then(|csp| HeaderValue::from_str(&csp).ok())
-                .unwrap_or(value),
-            _ => value,
+                .unwrap_or(value)
+        } else {
+            value
         };
         resp.headers_mut().insert(name, value);
     }
@@ -326,7 +347,8 @@ fn login_redirect_for(
             StatusCode::OK,
             format!(
                 "<!doctype html><meta charset=\"utf-8\"><title>Sign in — einfachllm</title>\
-                 <main style=\"font-family:system-ui,sans-serif;max-width:440px;margin:48px auto;padding:24px;border:1px solid #ddd;border-radius:8px\">\
+                 <style>{OAUTH_PAGE_CSS}</style>\
+                 <main>\
                  <h1>Sign in to continue</h1>\
                  <p><a href=\"/admin/app\" target=\"_blank\" rel=\"noopener\">Sign in to the admin console</a> in this browser, then \
                  <a href=\"{back}\">continue the authorization</a>.</p></main>"
@@ -751,16 +773,17 @@ pub async fn device_verify_page(
     let csrf = make_csrf_token(&state.master_key, user_id);
     let html = format!(
         "<!doctype html><meta charset=\"utf-8\"><title>Authorize device — einfachllm</title>\
-         <main style=\"font-family:system-ui,sans-serif;max-width:440px;margin:48px auto;padding:24px;border:1px solid #ddd;border-radius:8px\">\
+         <style>{OAUTH_PAGE_CSS}</style>\
+         <main>\
          <h1>Authorize CLI / Agent</h1>\
          <p>Signed in as <strong>{}</strong>.</p>\
          <form method=\"POST\" action=\"/admin/oauth/device\">\
          <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
-         <label>Device code<br><input name=\"user_code\" value=\"{code_val}\" required style=\"width:100%;padding:8px;margin:6px 0 14px;font-family:monospace;font-size:1.1em\"></label>\
-         <label>Team<br><select name=\"team_id\" style=\"width:100%;padding:8px;margin:6px 0 18px\">{options}</select></label>\
-         <div style=\"display:flex;gap:10px\">\
-         <button type=\"submit\" name=\"decision\" value=\"approve\" style=\"padding:8px 16px\">Approve</button>\
-         <button type=\"submit\" name=\"decision\" value=\"deny\" style=\"padding:8px 16px\">Deny</button>\
+         <label>Device code<br><input name=\"user_code\" value=\"{code_val}\" required></label>\
+         <label>Team<br><select name=\"team_id\">{options}</select></label>\
+         <div class=\"actions\">\
+         <button type=\"submit\" name=\"decision\" value=\"approve\">Approve</button>\
+         <button type=\"submit\" name=\"decision\" value=\"deny\">Deny</button>\
          </div></form></main>",
         html_escape(user_id),
         html_escape(&csrf),
@@ -1038,7 +1061,8 @@ pub async fn authorize_page(State(state): State<Arc<AppState>>, req: Request) ->
     let csrf = make_csrf_token(&state.master_key, user_id);
     let html = format!(
         "<!doctype html><meta charset=\"utf-8\"><title>Authorize {} — einfachllm</title>\
-         <main style=\"font-family:system-ui,sans-serif;max-width:440px;margin:48px auto;padding:24px;border:1px solid #ddd;border-radius:8px\">\
+         <style>{OAUTH_PAGE_CSS}</style>\
+         <main>\
          <h1>Authorize {}</h1>\
          <p>Signed in as <strong>{}</strong>. Requested scope: <code>{}</code>.</p>\
          <form method=\"POST\" action=\"/admin/oauth/authorize\">\
@@ -1050,10 +1074,10 @@ pub async fn authorize_page(State(state): State<Arc<AppState>>, req: Request) ->
          <input type=\"hidden\" name=\"scope\" value=\"{}\">\
          <input type=\"hidden\" name=\"state\" value=\"{}\">\
          <input type=\"hidden\" name=\"resource\" value=\"{}\">\
-         <label>Team<br><select name=\"team_id\" style=\"width:100%;padding:8px;margin:6px 0 18px\">{options}</select></label>\
-         <div style=\"display:flex;gap:10px\">\
-         <button type=\"submit\" name=\"decision\" value=\"approve\" style=\"padding:8px 16px\">Approve</button>\
-         <button type=\"submit\" name=\"decision\" value=\"deny\" style=\"padding:8px 16px\">Deny</button>\
+         <label>Team<br><select name=\"team_id\">{options}</select></label>\
+         <div class=\"actions\">\
+         <button type=\"submit\" name=\"decision\" value=\"approve\">Approve</button>\
+         <button type=\"submit\" name=\"decision\" value=\"deny\">Deny</button>\
          </div></form></main>",
         html_escape(&client.client_name),
         html_escape(&client.client_name),

@@ -495,35 +495,14 @@ fn expected(
         Value::Null => Value::Dict(Vec::new()),
         doc => doc,
     };
+    if path.is_empty() {
+        return Err(EntryError("path must not be empty".to_string()));
+    }
     let entries = document
         .as_dict_mut()
         .ok_or_else(|| EntryError("config must be a mapping at the top level".to_string()))?;
-    let mut node = entries as *mut Vec<(Value, Value)>;
-    for name in &path[..path.len() - 1] {
-        // setdefault(name, {}): create when missing, refuse a non-mapping.
-        // (Pointer walking keeps the borrow checker happy over the Vec.)
-        let child = unsafe {
-            let dict = &mut *node;
-            let position = dict
-                .iter()
-                .position(|(k, _)| matches!(k, Value::Str(s) if s == name));
-            let index = match position {
-                Some(index) => index,
-                None => {
-                    dict.push((Value::Str(name.to_string()), Value::Dict(Vec::new())));
-                    dict.len() - 1
-                }
-            };
-            let (_, value) = &mut dict[index];
-            if value.as_dict().is_none() {
-                return Err(EntryError(format!("{name} is not a mapping")));
-            }
-            value.as_dict_mut().expect("checked")
-        };
-        node = child as *mut Vec<(Value, Value)>;
-    }
+    let last = descend_or_create_dict(entries, &path[..path.len() - 1])?;
     let leaf = path[path.len() - 1];
-    let last = unsafe { &mut *node };
     let position = last
         .iter()
         .position(|(k, _)| matches!(k, Value::Str(s) if s == leaf));
@@ -902,11 +881,60 @@ pub fn read_value(text: &str, path: &[&str]) -> Result<Option<Value>, String> {
 }
 
 /// Set one scalar, leaving the rest of the file — comments included — alone.
+fn descend_or_create_dict<'a>(
+    mut dict: &'a mut Vec<(Value, Value)>,
+    parents: &[&str],
+) -> Result<&'a mut Vec<(Value, Value)>, EntryError> {
+    for name in parents {
+        let index = match dict
+            .iter()
+            .position(|(k, _)| matches!(k, Value::Str(s) if s == name))
+        {
+            Some(index) => index,
+            None => {
+                dict.push((Value::Str((*name).to_string()), Value::Dict(Vec::new())));
+                dict.len() - 1
+            }
+        };
+        if dict[index].1.as_dict().is_none() {
+            return Err(EntryError(format!("{name} is not a mapping")));
+        }
+        dict = dict[index].1.as_dict_mut().expect("checked");
+    }
+    Ok(dict)
+}
+
+fn remove_path_and_prune(dict: &mut Vec<(Value, Value)>, path: &[&str]) {
+    let Some((first, rest)) = path.split_first() else {
+        return;
+    };
+    let Some(index) = dict
+        .iter()
+        .position(|(k, _)| matches!(k, Value::Str(s) if s == first))
+    else {
+        return;
+    };
+    if rest.is_empty() {
+        dict.remove(index);
+        return;
+    }
+    let Some(child) = dict[index].1.as_dict_mut() else {
+        return;
+    };
+    remove_path_and_prune(child, rest);
+    if child.is_empty() {
+        dict.remove(index);
+    }
+}
+
 pub fn set_value(
     text: &str,
     path: &[&str],
     value: &serde_json::Value,
 ) -> Result<String, EntryError> {
+    if path.is_empty() {
+        return Err(EntryError("path must not be empty".to_string()));
+    }
     let document = match yaml::parse(text)? {
         Value::Null => Value::Dict(Vec::new()),
         doc => doc,
@@ -916,31 +944,9 @@ pub fn set_value(
         let entries = expected_doc
             .as_dict_mut()
             .ok_or_else(|| EntryError("config must be a mapping at the top level".to_string()))?;
-        let mut node = entries as *mut Vec<(Value, Value)>;
-        for name in &path[..path.len() - 1] {
-            let child = unsafe {
-                let dict = &mut *node;
-                let position = dict
-                    .iter()
-                    .position(|(k, _)| matches!(k, Value::Str(s) if s == name));
-                let index = match position {
-                    Some(index) => index,
-                    None => {
-                        dict.push((Value::Str(name.to_string()), Value::Dict(Vec::new())));
-                        dict.len() - 1
-                    }
-                };
-                let (_, value) = &mut dict[index];
-                if value.as_dict().is_none() {
-                    return Err(EntryError(format!("{name} is not a mapping")));
-                }
-                value.as_dict_mut().expect("checked")
-            };
-            node = child as *mut Vec<(Value, Value)>;
-        }
+        let last = descend_or_create_dict(entries, &path[..path.len() - 1])?;
         let leaf = Value::Str(path[path.len() - 1].to_string());
         let yaml_value = json_to_yaml(value);
-        let last = unsafe { &mut *node };
         match last.iter_mut().position(|(k, _)| *k == leaf) {
             Some(index) => last[index].1 = yaml_value,
             None => last.push((leaf, yaml_value)),
@@ -1074,6 +1080,9 @@ fn drop_empty_groups(lines: &mut Vec<String>, path: &[&str]) {
 
 /// Delete one setting so its schema default applies again.
 pub fn remove_value(text: &str, path: &[&str]) -> Result<String, EntryError> {
+    if path.is_empty() {
+        return Err(EntryError("path must not be empty".to_string()));
+    }
     let document = match yaml::parse(text)? {
         Value::Null => Value::Dict(Vec::new()),
         doc => doc,
@@ -1084,40 +1093,7 @@ pub fn remove_value(text: &str, path: &[&str]) -> Result<String, EntryError> {
         let entries = expected_doc
             .as_dict_mut()
             .ok_or_else(|| EntryError("config must be a mapping at the top level".to_string()))?;
-        let mut chain: Vec<*mut Vec<(Value, Value)>> = vec![entries as *mut _];
-        for name in &path[..path.len() - 1] {
-            let top = chain[chain.len() - 1];
-            let last = unsafe { &mut *top };
-
-            let child = last
-                .iter_mut()
-                .find(|(k, _)| matches!(k, Value::Str(s) if s == name))
-                .map(|(_, v)| v);
-            let Some(child) = child else {
-                break;
-            };
-            if child.as_dict().is_none() {
-                break;
-            }
-            chain.push(child.as_dict_mut().expect("checked") as *mut _);
-        }
-        let leaf = Value::Str(path[path.len() - 1].to_string());
-        let top = chain[chain.len() - 1];
-        let last = unsafe { &mut *top };
-        if let Some(index) = last.iter().position(|(k, _)| *k == leaf) {
-            last.remove(index);
-        }
-        for depth in (1..chain.len()).rev() {
-            let node = chain[depth];
-            if !unsafe { &*node }.is_empty() {
-                break;
-            }
-            let parent = unsafe { &mut *chain[depth - 1] };
-            let name = Value::Str(path[depth - 1].to_string());
-            if let Some(index) = parent.iter().position(|(k, _)| *k == name) {
-                parent.remove(index);
-            }
-        }
+        remove_path_and_prune(entries, path);
     }
 
     let lines: Vec<&str> = text.split('\n').collect();

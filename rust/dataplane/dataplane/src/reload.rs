@@ -19,8 +19,7 @@ pub const DEFAULT_DATABASE_URL: &str = "sqlite://./einfachllm.db";
 
 /// `DATABASE_URL`, as the snapshot carries it.
 pub fn database_url() -> String {
-    std::env::var("DATABASE_URL")
-        .ok()
+    einfachllm_core::config::loader::runtime_env("DATABASE_URL")
         .filter(|url| !url.is_empty())
         .unwrap_or_else(|| DEFAULT_DATABASE_URL.to_owned())
 }
@@ -44,6 +43,8 @@ pub async fn apply(state: &AppState, new: Config) -> Result<Applied, String> {
     // `new` came through `store::load`, which folded the database policies in,
     // so the snapshot and its `config_hash` carry them.
     let snapshot = DpConfig::from_config(&new, &database_url())?;
+    let new_spend_ttl = Duration::try_from_secs_f64(new.settings.budget_spend_cache_ttl_seconds)
+        .map_err(|_| "budget_spend_cache_ttl_seconds must be a valid Duration".to_owned())?;
     let new = Arc::new(new);
     let old = std::mem::replace(
         &mut *state.source.write().expect("source lock"),
@@ -57,8 +58,6 @@ pub async fn apply(state: &AppState, new: Config) -> Result<Applied, String> {
         }
         changed
     };
-    let new_spend_ttl = Duration::try_from_secs_f64(new.settings.budget_spend_cache_ttl_seconds)
-        .map_err(|_| "budget_spend_cache_ttl_seconds must be a valid Duration".to_owned())?;
     let spend_ttl_changed = old.settings.budget_spend_cache_ttl_seconds
         != new.settings.budget_spend_cache_ttl_seconds
         || state.spend_cache.ttl() != new_spend_ttl;

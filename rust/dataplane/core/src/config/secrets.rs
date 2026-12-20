@@ -163,6 +163,7 @@ impl AwsSecretsManagerBackend {
     fn http_client(timeout_secs: u64) -> Result<reqwest::blocking::Client, String> {
         reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(timeout_secs))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|_| "could not build an HTTP client".to_string())
     }
@@ -441,6 +442,7 @@ impl AwsSecretsManagerBackend {
         );
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|_| "could not build an HTTP client".to_string())?;
         let mut request = client
@@ -660,8 +662,9 @@ impl SecretBackend for VaultBackend {
 /// an internal CA is the common EU deployment, and the built-in roots alone
 /// cannot verify it. Verification is never switched off.
 fn vault_client() -> Result<reqwest::blocking::Client, String> {
-    let mut builder =
-        reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(10));
+    let mut builder = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none());
     if let Some(path) = std::env::var("VAULT_CACERT").ok().filter(|v| !v.is_empty()) {
         let pem = std::fs::read(&path).map_err(|err| format!("VAULT_CACERT {path}: {err}"))?;
         let certs = reqwest::Certificate::from_pem_bundle(&pem)
@@ -761,6 +764,7 @@ impl GcpSecretManagerBackend {
             .map_err(|_| format!("{FAIL} has a private_key that cannot sign"))?;
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|_| "could not build an HTTP client".to_string())?;
         let response = client
@@ -784,6 +788,7 @@ impl GcpSecretManagerBackend {
     fn metadata_token() -> Result<GcpToken, String> {
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(METADATA_TIMEOUT_SECS))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|_| "could not build an HTTP client".to_string())?;
         let response = client
@@ -882,6 +887,7 @@ impl SecretBackend for GcpSecretManagerBackend {
         let url = format!("https://secretmanager.googleapis.com/v1/{safe_locator}:access");
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|_| "could not build an HTTP client".to_string())?;
         let response = client
@@ -1043,6 +1049,7 @@ impl SecretBackend for InfisicalBackend {
         let secret_path = std::env::var("INFISICAL_SECRET_PATH").unwrap_or_else(|_| "/".into());
         let client = reqwest::blocking::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|_| "could not build an HTTP client".to_string())?;
         let mut status_unauthorized = false;

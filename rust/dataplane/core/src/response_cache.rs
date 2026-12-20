@@ -919,8 +919,7 @@ pub struct Cipher {
 
 impl Cipher {
     pub fn from_env() -> Option<Cipher> {
-        let master = std::env::var(crate::adminauth::MASTER_KEY_ENV)
-            .ok()
+        let master = crate::config::loader::runtime_env(crate::adminauth::MASTER_KEY_ENV)
             .filter(|v| !v.is_empty())?;
         Cipher::from_master(&master)
     }

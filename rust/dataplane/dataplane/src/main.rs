@@ -277,7 +277,7 @@ async fn connect_metering_db(url: &str, shared: &Arc<Db>) -> Result<Arc<Db>, Str
 }
 
 fn env_or(name: &str, default: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| default.to_owned())
+    einfachllm_core::config::loader::runtime_env(name).unwrap_or_else(|| default.to_owned())
 }
 
 /// The S3 client the archives PUT through.
@@ -533,8 +533,7 @@ fn http_origin(host: &str, port: u16) -> String {
 /// The schema is created or upgraded and an empty database's tenancy seeded
 /// at boot: a fresh database needs no migrate job first.
 fn gateway_command(args: cli::GatewayArgs) -> Result<Args, String> {
-    match std::env::var("EINFACHLLM_MASTER_KEY")
-        .ok()
+    match einfachllm_core::config::loader::runtime_env("EINFACHLLM_MASTER_KEY")
         .filter(|v| !v.is_empty())
     {
         Some(key) => {
@@ -597,12 +596,11 @@ async fn serve_command(args: cli::ServeArgs) -> Result<Args, String> {
         .map_err(|e| format!("cannot create {}: {e}", data_dir.display()))?;
     // An explicit environment always wins: this command is also a convenient
     // way to run against an existing config directory or Postgres database.
-    let config_dir = std::env::var_os("EINFACHLLM_CONFIG_DIR")
+    let config_dir = einfachllm_core::config::loader::runtime_env_os("EINFACHLLM_CONFIG_DIR")
         .filter(|v| !v.is_empty())
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| data_dir.join("config"));
-    let database_url = std::env::var("DATABASE_URL")
-        .ok()
+    let database_url = einfachllm_core::config::loader::runtime_env("DATABASE_URL")
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| {
             format!(
@@ -614,47 +612,44 @@ async fn serve_command(args: cli::ServeArgs) -> Result<Args, String> {
             )
         });
     let master_key_path = data_dir.join(bootstrap::MASTER_KEY_FILE);
-    let (master_key, key_source) = match std::env::var("EINFACHLLM_MASTER_KEY")
-        .ok()
-        .filter(|v| !v.is_empty())
-    {
-        Some(key) => {
-            // The key this command would serve with: a placeholder refuses
-            // the start. A generated or previously stored key is
-            // `token_urlsafe(32)` and passes.
-            if let Some(reason) = bootstrap::weak_master_key(&key) {
-                return Err(reason);
+    let (master_key, key_source) =
+        match einfachllm_core::config::loader::runtime_env("EINFACHLLM_MASTER_KEY")
+            .filter(|v| !v.is_empty())
+        {
+            Some(key) => {
+                // The key this command would serve with: a placeholder refuses
+                // the start. A generated or previously stored key is
+                // `token_urlsafe(32)` and passes.
+                if let Some(reason) = bootstrap::weak_master_key(&key) {
+                    return Err(reason);
+                }
+                (key, MasterKey::Environment)
             }
-            (key, MasterKey::Environment)
-        }
-        None => {
-            let (key, created) = bootstrap::ensure_master_key(&master_key_path)
-                .map_err(|e| format!("cannot write {}: {e}", master_key_path.display()))?;
-            (
-                key,
-                if created {
-                    MasterKey::Generated
-                } else {
-                    MasterKey::Stored
-                },
-            )
-        }
-    };
-    // Before anything spawns a thread. `setenv` races a concurrent `getenv`
-    // in the C library, and the very next line starts a reqwest client whose
-    // threads read the proxy variables. The runtime's own workers are parked
-    // and read nothing, so ahead of the probe is ahead of every reader this
-    // command creates.
-    std::env::set_var("EINFACHLLM_CONFIG_DIR", &config_dir);
-    std::env::set_var("DATABASE_URL", &database_url);
-    std::env::set_var("EINFACHLLM_MASTER_KEY", &master_key);
-    let secrets_dir = std::env::var_os("EINFACHLLM_SECRET_DIR")
+            None => {
+                let (key, created) = bootstrap::ensure_master_key(&master_key_path)
+                    .map_err(|e| format!("cannot write {}: {e}", master_key_path.display()))?;
+                (
+                    key,
+                    if created {
+                        MasterKey::Generated
+                    } else {
+                        MasterKey::Stored
+                    },
+                )
+            }
+        };
+    // Store bootstrap overrides in the thread-safe runtime env map rather than
+    // mutating process env via `std::env::set_var` while Tokio threads exist.
+    einfachllm_core::config::loader::set_runtime_env("EINFACHLLM_CONFIG_DIR", &config_dir);
+    einfachllm_core::config::loader::set_runtime_env("DATABASE_URL", &database_url);
+    einfachllm_core::config::loader::set_runtime_env("EINFACHLLM_MASTER_KEY", &master_key);
+    let secrets_dir = einfachllm_core::config::loader::runtime_env_os("EINFACHLLM_SECRET_DIR")
         .filter(|v| !v.is_empty())
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| data_dir.join("secrets"));
     bootstrap::create_dir_private(&secrets_dir)
         .map_err(|e| format!("cannot create private provider credential directory: {e}"))?;
-    std::env::set_var("EINFACHLLM_SECRET_DIR", secrets_dir);
+    einfachllm_core::config::loader::set_runtime_env("EINFACHLLM_SECRET_DIR", secrets_dir);
 
     let db = connect_db(&sqlx_database_url(&database_url)?, true).await?;
     // The local SQLite file is created with the process umask; it holds the
@@ -976,8 +971,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         }
         None => front_args(cli.front)?,
     };
-    let master_key = std::env::var("EINFACHLLM_MASTER_KEY")
-        .ok()
+    let master_key = einfachllm_core::config::loader::runtime_env("EINFACHLLM_MASTER_KEY")
         .filter(|k| !k.is_empty())
         .ok_or_else(|| {
             "EINFACHLLM_MASTER_KEY is required (the admin surface authenticates against it)"

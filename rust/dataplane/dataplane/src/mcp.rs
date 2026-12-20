@@ -4148,9 +4148,18 @@ pub async fn stream(
             .into_iter()
             .map(|s| s.id.clone())
             .collect();
+    const MAX_STREAM_CLIENTS: usize = 1024;
     let (tx, mut rx) = tokio::sync::mpsc::channel(CLIENT_QUEUE_MAX);
     let id = {
         let mut clients = state.mcp_stream_clients.lock().expect("mcp clients lock");
+        if clients.len() >= MAX_STREAM_CLIENTS {
+            return einfachllm_core::errors::error_response(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limit_error",
+                "too many concurrent MCP notification streams",
+                &request_id,
+            );
+        }
         let id = state
             .mcp_stream_next
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);

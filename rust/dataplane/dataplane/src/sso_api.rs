@@ -209,20 +209,34 @@ pub async fn login(State(state): State<Arc<AppState>>, req: Request) -> Response
         return missing_redirect_url(&request_id);
     };
     let (cookie_value, st) = oidc::mint_state(&state.master_key, None);
-    let query = oidc::encode_query(&[
-        ("response_type", "code"),
-        ("client_id", &sso.client_id),
-        ("redirect_uri", &uri),
-        ("scope", &sso.scopes.join(" ")),
-        ("state", &st.state),
-        ("nonce", &st.nonce),
-        ("code_challenge", &oidc::pkce_challenge(&st.verifier)),
-        ("code_challenge_method", "S256"),
-    ]);
-    let mut resp = redirect(
-        &format!("{}?{query}", discovery.authorization_endpoint),
-        &request_id,
-    );
+    let scopes = sso.scopes.join(" ");
+    let challenge = oidc::pkce_challenge(&st.verifier);
+    let target_url = match url::Url::parse(&discovery.authorization_endpoint) {
+        Ok(mut url) => {
+            url.query_pairs_mut().extend_pairs([
+                ("response_type", "code"),
+                ("client_id", sso.client_id.as_str()),
+                ("redirect_uri", uri.as_str()),
+                ("scope", scopes.as_str()),
+                ("state", st.state.as_str()),
+                ("nonce", st.nonce.as_str()),
+                ("code_challenge", challenge.as_str()),
+                ("code_challenge_method", "S256"),
+            ]);
+            url.to_string()
+        }
+        Err(_) => {
+            audit(
+                &state,
+                "unknown",
+                "auth.sso_error",
+                "idp_invalid",
+                &request_id,
+            );
+            return error_redirect("idp_invalid", &request_id);
+        }
+    };
+    let mut resp = redirect(&target_url, &request_id);
     // `samesite=lax` is required: the callback arrives as a top-level
     // cross-site GET from the IdP, which strict would exclude. httpOnly;
     // scoped tightly.
