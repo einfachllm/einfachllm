@@ -971,7 +971,7 @@ impl Meter {
                 }
             }
         }
-        if event.cost > 0.0 {
+        if event.cost > 0.0 && event.cost.is_finite() {
             let mut pending = self.pending.lock().expect("pending lock");
             *pending.key.entry(event.key_id.clone()).or_default() += event.cost;
             *pending.team.entry(event.team_id.clone()).or_default() += event.cost;
@@ -1050,8 +1050,12 @@ impl Meter {
     /// must keep seeing it — and the amount is totalled separately so it is
     /// visible as billing detail this process can no longer account for.
     fn strand(&self, events: &[UsageEvent]) {
-        let lost: f64 = events.iter().filter(|e| e.cost > 0.0).map(|e| e.cost).sum();
-        if lost > 0.0 {
+        let lost: f64 = events
+            .iter()
+            .filter(|e| e.cost > 0.0 && e.cost.is_finite())
+            .map(|e| e.cost)
+            .sum();
+        if lost > 0.0 && lost.is_finite() {
             *self.stranded.lock().expect("stranded lock") += lost;
         }
     }
@@ -1059,8 +1063,12 @@ impl Meter {
     /// A batch reported stranded turned out to have landed after all
     /// (`reconcile`): its cost is billing detail the database does hold.
     fn unstrand(&self, events: &[UsageEvent]) {
-        let found: f64 = events.iter().filter(|e| e.cost > 0.0).map(|e| e.cost).sum();
-        if found > 0.0 {
+        let found: f64 = events
+            .iter()
+            .filter(|e| e.cost > 0.0 && e.cost.is_finite())
+            .map(|e| e.cost)
+            .sum();
+        if found > 0.0 && found.is_finite() {
             let mut stranded = self.stranded.lock().expect("stranded lock");
             *stranded = (*stranded - found).max(0.0);
         }
@@ -1088,7 +1096,7 @@ impl Meter {
         let mut model_totals: HashMap<&str, f64> = HashMap::new();
         let mut provider_totals: HashMap<&str, f64> = HashMap::new();
         let mut session_totals: HashMap<(&str, &str), f64> = HashMap::new();
-        for event in events.iter().filter(|e| e.cost > 0.0) {
+        for event in events.iter().filter(|e| e.cost > 0.0 && e.cost.is_finite()) {
             *key_totals.entry(event.key_id.as_str()).or_default() += event.cost;
             *team_totals.entry(event.team_id.as_str()).or_default() += event.cost;
             if let Some(org) = &event.org_id {
@@ -1370,7 +1378,7 @@ async fn reconcile(db: &Db, meter: &Meter, unconfirmed: &mut Vec<(String, Vec<Us
 async fn after_commit(meter: &Meter, events: &[UsageEvent], flush_meta: Option<(u64, u64)>) {
     let mut teams: Vec<String> = Vec::new();
     let mut orgs: Vec<String> = Vec::new();
-    for event in events.iter().filter(|e| e.cost > 0.0) {
+    for event in events.iter().filter(|e| e.cost > 0.0 && e.cost.is_finite()) {
         if !teams.contains(&event.team_id) {
             teams.push(event.team_id.clone());
         }
@@ -1618,7 +1626,7 @@ fn spend_deltas(events: &[UsageEvent]) -> ScopeDeltas<'_> {
     let mut keys: BTreeMap<&str, f64> = BTreeMap::new();
     let mut teams: BTreeMap<&str, f64> = BTreeMap::new();
     let mut orgs: BTreeMap<&str, f64> = BTreeMap::new();
-    for event in events.iter().filter(|e| e.cost > 0.0) {
+    for event in events.iter().filter(|e| e.cost > 0.0 && e.cost.is_finite()) {
         *keys.entry(&event.key_id).or_default() += event.cost;
         *teams.entry(&event.team_id).or_default() += event.cost;
         if let Some(org) = &event.org_id {
@@ -2001,6 +2009,9 @@ async fn insert_pg_usage_logs_unnest(
     let mut response_cache_saved_tokens = Vec::with_capacity(n);
     let mut response_cache_saved_cost = Vec::with_capacity(n);
 
+    let clamp_i32 = |v: i64| v.clamp(i32::MIN as i64, i32::MAX as i64);
+    let clamp_opt_i32 = |v: Option<i64>| v.map(clamp_i32);
+
     for &(e, stamp) in usage {
         key_id.push(e.key_id.as_str());
         request_id.push(e.request_id.as_str());
@@ -2009,20 +2020,20 @@ async fn insert_pg_usage_logs_unnest(
         user_id.push(e.user_id.as_str());
         model.push(e.model.as_str());
         status.push(e.status);
-        status_code.push(e.status_code);
+        status_code.push(clamp_opt_i32(e.status_code));
         provider_id.push(e.provider_id.as_deref());
         upstream_model.push(e.upstream_model.as_deref());
         protocol.push(e.protocol);
         stream.push(e.stream);
-        tokens_in.push(e.tokens_in);
-        tokens_out.push(e.tokens_out);
-        cached_tokens.push(e.cached_tokens);
-        cache_write_tokens.push(e.cache_write_tokens);
-        reasoning_tokens.push(e.reasoning_tokens);
-        tool_call_count.push(e.tool_calls.len() as i64);
-        cost.push(e.cost);
-        latency_ms.push(e.latency_ms);
-        ttft_ms.push(e.ttft_ms);
+        tokens_in.push(clamp_i32(e.tokens_in));
+        tokens_out.push(clamp_i32(e.tokens_out));
+        cached_tokens.push(clamp_i32(e.cached_tokens));
+        cache_write_tokens.push(clamp_i32(e.cache_write_tokens));
+        reasoning_tokens.push(clamp_i32(e.reasoning_tokens));
+        tool_call_count.push(clamp_i32(e.tool_calls.len() as i64));
+        cost.push(if e.cost.is_finite() { e.cost } else { 0.0 });
+        latency_ms.push(clamp_i32(e.latency_ms));
+        ttft_ms.push(clamp_opt_i32(e.ttft_ms));
         risk_class.push(e.risk_class.as_deref());
         use_case.push(e.use_case.as_deref());
         ts.push(stamp.as_str());
@@ -2042,8 +2053,8 @@ async fn insert_pg_usage_logs_unnest(
         price_cached_input.push(e.price_cached_input);
         price_cache_write.push(e.price_cache_write);
         price_reasoning_output.push(e.price_reasoning_output);
-        gateway_overhead_ms.push(e.gateway_overhead_ms);
-        upstream_ttfb_ms.push(e.upstream_ttfb_ms);
+        gateway_overhead_ms.push(clamp_opt_i32(e.gateway_overhead_ms));
+        upstream_ttfb_ms.push(clamp_opt_i32(e.upstream_ttfb_ms));
         delegator_id.push(e.delegator_id.as_deref());
         chain_id.push(e.chain_id.as_deref());
         chain_depth.push(e.chain_depth);

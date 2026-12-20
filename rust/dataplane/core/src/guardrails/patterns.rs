@@ -97,44 +97,56 @@ impl RegexGuardrail {
 
 /// The `denylist` guardrail: literal terms, case-insensitive, every finding
 /// under the single category `denylist`.
+///
+/// Uses a direct case-folded literal scan instead of a regex alternation so
+/// large term lists never hit a regex size limit and fail open.
 pub struct DenylistGuardrail {
-    regex: Option<fancy_regex::Regex>,
+    terms: Vec<Vec<char>>,
 }
 
 impl DenylistGuardrail {
     pub fn new(terms: &[String]) -> Self {
-        // `"|".join(re.escape(t) for t in terms)` with `re.IGNORECASE`. An
-        // empty term list is rejected at config load; here it simply matches
-        // nothing rather than compiling an empty alternation, which would
-        // match at every position.
-        if terms.is_empty() {
-            return DenylistGuardrail { regex: None };
-        }
-        let alternation = terms
+        let terms = terms
             .iter()
-            .map(|t| fancy_regex::escape(t).into_owned())
-            .collect::<Vec<_>>()
-            .join("|");
-        DenylistGuardrail {
-            regex: fancy_regex::Regex::new(&format!("(?i){alternation}")).ok(),
-        }
+            .filter(|t| !t.trim().is_empty())
+            .map(|t| t.chars().flat_map(char::to_lowercase).collect::<Vec<_>>())
+            .filter(|t| !t.is_empty())
+            .collect();
+        DenylistGuardrail { terms }
     }
 
     pub fn inspect(&self, text: &str) -> Result<Vec<Finding>, String> {
-        let Some(regex) = &self.regex else {
+        if self.terms.is_empty() || text.is_empty() {
             return Ok(Vec::new());
-        };
-        let offsets = CharOffsets::new(text);
-        regex
-            .find_iter(text)
-            .map(|m| {
-                let m = m.map_err(|err| format!("denylist: {err}"))?;
-                Ok(Finding::new(
-                    "denylist",
-                    Some((offsets.chars_at(m.start()), offsets.chars_at(m.end()))),
-                ))
-            })
-            .collect()
+        }
+        let mut lower = Vec::with_capacity(text.len());
+        let mut orig_idx = Vec::with_capacity(text.len());
+        for (ci, ch) in text.chars().enumerate() {
+            for lc in ch.to_lowercase() {
+                lower.push(lc);
+                orig_idx.push(ci);
+            }
+        }
+        let mut findings = Vec::new();
+        let mut pos = 0;
+        while pos < lower.len() {
+            let mut matched_len = 0;
+            for term in &self.terms {
+                if lower[pos..].starts_with(term) {
+                    matched_len = term.len();
+                    break;
+                }
+            }
+            if matched_len > 0 {
+                let start_char = orig_idx[pos];
+                let end_char = orig_idx[pos + matched_len - 1] + 1;
+                findings.push(Finding::new("denylist", Some((start_char, end_char))));
+                pos += matched_len;
+            } else {
+                pos += 1;
+            }
+        }
+        Ok(findings)
     }
 }
 
@@ -227,6 +239,26 @@ mod tests {
                 ("denylist".to_string(), (2, 8)),
                 ("denylist".to_string(), (13, 16)),
             ]
+        );
+    }
+
+    #[test]
+    fn denylist_ignores_empty_terms_and_never_fails_open_on_large_lists() {
+        let g = DenylistGuardrail::new(&["".to_string(), "   ".to_string(), "needle".to_string()]);
+        assert_eq!(
+            spans(&g.inspect("find NEEDLE here").unwrap()),
+            vec![("denylist".to_string(), (5, 11))]
+        );
+        // Previously a large alternation overflowed fancy_regex's size limit
+        // and silently turned into `None` (fail-open).
+        let mut big: Vec<String> = (0..10_000)
+            .map(|i| format!("term-number-{i:06}-padding-to-exceed-regex-limit"))
+            .collect();
+        big.push("final-secret-needle".to_string());
+        let big_guard = DenylistGuardrail::new(&big);
+        assert_eq!(
+            spans(&big_guard.inspect("x final-secret-needle y").unwrap()),
+            vec![("denylist".to_string(), (2, 21))]
         );
     }
 
