@@ -49814,7 +49814,7 @@
     "body": {
       "decision": "deny",
       "reason": "policy_denied",
-      "layer": "region",
+      "layer": "unknown_server",
       "audit_id": "golden-pdp-mcp-tool-deny-region"
     },
     "upstream_calls": 0
@@ -49830,7 +49830,7 @@
     "body": {
       "decision": "deny",
       "reason": "policy_denied",
-      "layer": "allowlist",
+      "layer": "unknown_server",
       "audit_id": "golden-pdp-mcp-tool-deny-server-allowlist"
     },
     "upstream_calls": 0
