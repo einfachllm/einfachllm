@@ -47,6 +47,19 @@ pub fn verify_state(
     state_param: &str,
     now: i64,
 ) -> Option<(String, String)> {
+    verify_state_at(cookie, master, server_id, state_param, now)
+        .map(|(actor, verifier, _)| (actor, verifier))
+}
+
+/// Like [`verify_state`], also returning the state's `issued_at` epoch
+/// seconds so callers can compare it with an identity's revocation instant.
+pub fn verify_state_at(
+    cookie: &str,
+    master: &str,
+    server_id: &str,
+    state_param: &str,
+    now: i64,
+) -> Option<(String, String, i64)> {
     use base64::Engine;
     use subtle::ConstantTimeEq;
     let parts: Vec<&str> = cookie.split('.').collect();
@@ -75,7 +88,7 @@ pub fn verify_state(
         .decode(actor_b64)
         .ok()
         .and_then(|bytes| String::from_utf8(bytes).ok())?;
-    Some((actor, (*verifier).to_owned()))
+    Some((actor, (*verifier).to_owned(), issued_at))
 }
 
 #[cfg(test)]
