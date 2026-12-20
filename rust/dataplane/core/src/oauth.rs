@@ -596,6 +596,11 @@ pub async fn approve_device_code(
     }
     let now = db_now(is_pg(db));
     let mut tx = dbx::begin(db).await?;
+    lock_oauth_member(&mut tx, user_id, team_id).await?;
+    if !identity_active_in_tx(&mut tx, user_id, team_id).await? {
+        tx.rollback().await;
+        return Ok(false);
+    }
     let sql = format!(
         "UPDATE oauth_device_codes \
          SET status = 'approved', user_id = ?, team_id = ? \
@@ -701,6 +706,7 @@ pub async fn poll_device_code(
             };
             let scope = r.string_("scope");
             let mut tx = dbx::begin(db).await?;
+            lock_oauth_member(&mut tx, &user_id, &team_id).await?;
             let claimed = tx
                 .execute(
                     &format!(
@@ -713,6 +719,10 @@ pub async fn poll_device_code(
                 )
                 .await?;
             if claimed != 1 {
+                tx.rollback().await;
+                return Ok(DevicePollOutcome::InvalidGrant);
+            }
+            if !identity_active_in_tx(&mut tx, &user_id, &team_id).await? {
                 tx.rollback().await;
                 return Ok(DevicePollOutcome::InvalidGrant);
             }
@@ -759,6 +769,13 @@ pub async fn create_auth_code(
     let now_s = fmt_ts(now);
     let exp_s = fmt_ts(expires_at);
     let mut tx = dbx::begin(db).await?;
+    lock_oauth_member(&mut tx, user_id, team_id).await?;
+    if !identity_active_in_tx(&mut tx, user_id, team_id).await? {
+        tx.rollback().await;
+        return Err(sqlx::Error::Protocol(
+            "user or team membership inactive".to_owned(),
+        ));
+    }
     prune_expired(&mut tx, "oauth_auth_codes", "code_hash").await?;
     let ts = tx.ts_placeholder();
     let sql = format!(
@@ -843,6 +860,9 @@ pub async fn exchange_auth_code(
     let scope = r.string_("scope");
     let resource = r.opt_string("resource");
     let mut tx = dbx::begin(db).await?;
+    // Serialize with user/team deletion and membership removal (same order as
+    // revoke_for_identity: user, then team, then grant).
+    lock_oauth_member(&mut tx, &user_id, &team_id).await?;
     let claimed = tx
         .execute(
             &format!(
@@ -857,6 +877,12 @@ pub async fn exchange_auth_code(
         tx.rollback().await;
         return Err(TokenExchangeError::InvalidGrant(
             "authorization code already used or expired",
+        ));
+    }
+    if !identity_active_in_tx(&mut tx, &user_id, &team_id).await? {
+        tx.rollback().await;
+        return Err(TokenExchangeError::InvalidGrant(
+            "user or team membership inactive",
         ));
     }
     let issued = insert_token(
@@ -965,6 +991,29 @@ async fn lock_pg_advisory(tx: &mut Tx, domain: &str, key: &str) -> Result<(), sq
     Ok(())
 }
 
+/// Take the user+team advisory locks every token-minting or revocation path
+/// uses (global order: user, then team; grant locks follow).
+async fn lock_oauth_member(tx: &mut Tx, user_id: &str, team_id: &str) -> Result<(), sqlx::Error> {
+    lock_pg_advisory(tx, "oauth_member", &format!("user:{user_id}")).await?;
+    lock_pg_advisory(tx, "oauth_member", &format!("team:{team_id}")).await
+}
+
+/// Whether the user is enabled and still a member of the team, checked under
+/// the identity locks before a token/code is minted.
+async fn identity_active_in_tx(
+    tx: &mut Tx,
+    user_id: &str,
+    team_id: &str,
+) -> Result<bool, sqlx::Error> {
+    tx.exists(
+        "SELECT u.id FROM users u JOIN team_membership tm \
+         ON tm.user_id = u.id AND tm.team_id = ? \
+         WHERE u.id = ? AND u.disabled = ?",
+        &[Val::str(team_id), Val::str(user_id), Val::Bool(false)],
+    )
+    .await
+}
+
 /// Revoke every live token of a grant chain inside `tx`, queueing a
 /// `key.revoke` per access hash so peers drop their cached principals
 /// exactly when the revoke commits. Returns the revoked access hashes, for
@@ -1070,8 +1119,9 @@ pub async fn rotate_refresh_token(
 
     let mut tx = dbx::begin(db).await?;
     // Serialize against concurrent revocation, rotation, and membership removal
-    // on Postgres (lock order: member before grant, matching revoke_for_identity).
-    lock_pg_advisory(&mut tx, "oauth_member", &format!("{user_id}:{team_id}")).await?;
+    // on Postgres (lock order: user, team, then grant, matching
+    // revoke_for_identity).
+    lock_oauth_member(&mut tx, &user_id, &team_id).await?;
     lock_pg_advisory(&mut tx, "oauth_grant", &grant_id).await?;
     // The claim re-checks expiry, the user and the membership at the write,
     // on the database clock: a revoke or removal that committed after the
@@ -1222,12 +1272,19 @@ pub async fn revoke_for_identity(
     if teams.is_some_and(<[String]>::is_empty) || (user_id.is_none() && teams.is_none()) {
         return Ok(Vec::new());
     }
-    if let (Some(uid), Some(team_list)) = (user_id, teams) {
-        let mut sorted: Vec<&str> = team_list.iter().map(String::as_str).collect();
+    // Lock every dimension the caller named, in the global order (user first,
+    // then sorted teams). A user-wide sweep (user_id only) and a team-wide
+    // sweep (teams only) must serialize with exchanges/refreshes too, not
+    // only the pair case.
+    if let Some(uid) = user_id {
+        lock_pg_advisory(tx, "oauth_member", &format!("user:{uid}")).await?;
+    }
+    if let Some(team_list) = teams {
+        let mut sorted: Vec<&String> = team_list.iter().collect();
         sorted.sort_unstable();
         sorted.dedup();
         for tid in sorted {
-            lock_pg_advisory(tx, "oauth_member", &format!("{uid}:{tid}")).await?;
+            lock_pg_advisory(tx, "oauth_member", &format!("team:{tid}")).await?;
         }
     }
     let mut filter = String::new();

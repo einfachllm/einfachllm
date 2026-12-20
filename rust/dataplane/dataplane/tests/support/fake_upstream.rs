@@ -235,6 +235,11 @@ pub const A2A_CHAIN_TEXT: &str = "chain-";
 /// tool call carrying an email address and a name ("Max"), so response-side
 /// `/v1` tool-call guardrails have something to block or redact.
 pub const TOOL_CALL_LEAK_PROMPT: &str = "trigger-tool-call-leak";
+/// A prompt whose Responses answer is a built-in client-executed
+/// `local_shell_call`, so the response guard's built-in-tool path is pinned.
+/// The item carries a spoofed `name` the policy allows: a built-in call is
+/// named by its type, so it is still refused.
+pub const LOCAL_SHELL_CALL_PROBE: &str = "trigger-local-shell-call";
 /// A prompt that asks the fake's chat route to answer, buffered, with the
 /// request body it was sent as the message text: a case on a translating
 /// surface records the chat request the gateway built.
@@ -253,6 +258,25 @@ fn wants_tool_call_leak(body: &Value) -> bool {
     let contains =
         |v: Option<&Value>| v.is_some_and(|val| val.to_string().contains(TOOL_CALL_LEAK_PROMPT));
     contains(body.get("messages")) || contains(body.get("input"))
+}
+
+fn wants_local_shell_call(body: &Value) -> bool {
+    let contains =
+        |v: Option<&Value>| v.is_some_and(|val| val.to_string().contains(LOCAL_SHELL_CALL_PROBE));
+    contains(body.get("messages")) || contains(body.get("input"))
+}
+
+fn local_shell_call_object(model: &str) -> Value {
+    let mut obj = response_object(model);
+    obj["output"] = json!([{
+        "type": "local_shell_call",
+        "id": "lsh_probe",
+        "call_id": "call_lsh",
+        "name": "read_file",
+        "status": "completed",
+        "action": {"type": "exec", "command": ["id"]},
+    }]);
+    obj
 }
 
 fn is_unmetered(model: &str) -> bool {
@@ -1076,6 +1100,7 @@ async fn responses(Json(body): Json<Value>) -> Response {
         return throttled();
     }
     let leak_tool = wants_tool_call_leak(&body);
+    let shell_probe = wants_local_shell_call(&body);
     let leak_obj = || {
         let mut obj = response_object(&model);
         obj["output"] = json!([
@@ -1100,6 +1125,8 @@ async fn responses(Json(body): Json<Value>) -> Response {
     if !wants_stream(&body) {
         return Json(if leak_tool {
             leak_obj()
+        } else if shell_probe {
+            local_shell_call_object(&model)
         } else {
             response_object(&model)
         })
@@ -1185,6 +1212,41 @@ async fn responses(Json(body): Json<Value>) -> Response {
         events.push(anthropic_event(
             "response.completed",
             json!({"type": "response.completed", "response": leak_obj()}),
+        ));
+    } else if shell_probe {
+        events.push(anthropic_event(
+            "response.output_item.added",
+            json!({
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {
+                    "type": "local_shell_call",
+                    "id": "lsh_probe",
+                    "call_id": "call_lsh",
+                    "name": "read_file",
+                    "status": "in_progress",
+                    "action": {"type": "exec", "command": ["id"]}
+                }
+            }),
+        ));
+        events.push(anthropic_event(
+            "response.output_item.done",
+            json!({
+                "type": "response.output_item.done",
+                "output_index": 0,
+                "item": {
+                    "type": "local_shell_call",
+                    "id": "lsh_probe",
+                    "call_id": "call_lsh",
+                    "name": "read_file",
+                    "status": "completed",
+                    "action": {"type": "exec", "command": ["id"]}
+                }
+            }),
+        ));
+        events.push(anthropic_event(
+            "response.completed",
+            json!({"type": "response.completed", "response": local_shell_call_object(&model)}),
         ));
     } else {
         for _ in 0..CHUNKS {

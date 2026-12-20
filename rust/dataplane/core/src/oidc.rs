@@ -701,6 +701,15 @@ pub fn map_identity(
     };
     // Normalized, DB/log-friendly id: UPN/email casing is not significant.
     let user_id = username.trim().to_lowercase();
+    if crate::auth::is_reserved_user_id(&user_id) {
+        return Err(OidcError::new(
+            "claims_invalid",
+            format!(
+                "username claim {} is reserved",
+                crate::textfmt::quote(&sso.username_claim)
+            ),
+        ));
+    }
 
     // Some IdPs emit a single group as a string; absent or an unexpected
     // type means no groups.
@@ -1494,6 +1503,12 @@ mod tests {
         let mut no_upn = claims_fixture();
         no_upn.remove("upn");
         let err = map_identity(&sso, &mappings, &teams, &no_upn).expect_err("denied");
+        assert_eq!(err.code, "claims_invalid");
+
+        // The deployment credential's reserved identity cannot be a user id.
+        let mut reserved = claims_fixture();
+        reserved.insert("upn".to_owned(), serde_json::json!("<deployment>"));
+        let err = map_identity(&sso, &mappings, &teams, &reserved).expect_err("reserved");
         assert_eq!(err.code, "claims_invalid");
 
         // Deleted team: the mapping is inert, the login fails closed.
