@@ -16636,7 +16636,7 @@ async fn golden(postgres: bool) {
     // A second factor guards the password login: once the lead enrols TOTP,
     // the password alone answers `totp_required`, password + code signs in.
     let password = client
-        .post(format!("{}/admin/users/lead-user/password", server.base))
+        .post(format!("{}/admin/users/lead-user/password", &server.base))
         .bearer_auth(MASTER_KEY)
         .json(&json!({"new_password": "leads-password-1"}))
         .send()
@@ -16652,7 +16652,7 @@ async fn golden(postgres: bool) {
     let lead_cookie = einfachllm_core::session::issue_session(MASTER_KEY, "u:lead-user", None);
     // TOTP enrolment re-authenticates the primary factor (M-09).
     let setup = client
-        .post(format!("{}/admin/security/totp/setup", server.base))
+        .post(format!("{}/admin/security/totp/setup", &server.base))
         .header("Cookie", format!("einfachllm_admin={lead_cookie}"))
         .header("X-Requested-With", "einfachllm")
         .json(&json!({"password": "leads-password-1"}))
@@ -16663,7 +16663,7 @@ async fn golden(postgres: bool) {
     let setup: Value = setup.json().await.expect("totp setup json");
     let totp_secret = setup["secret"].as_str().expect("secret").to_owned();
     let confirm = client
-        .post(format!("{}/admin/security/totp/confirm", server.base))
+        .post(format!("{}/admin/security/totp/confirm", &server.base))
         .header("Cookie", format!("einfachllm_admin={lead_cookie}"))
         .header("X-Requested-With", "einfachllm")
         .json(&json!({
