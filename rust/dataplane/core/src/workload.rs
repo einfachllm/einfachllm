@@ -403,8 +403,12 @@ impl WorkloadStore {
             return Err(Refusal::Claims);
         };
         let now = jsonwebtoken::get_current_timestamp() as i64;
-        if iat > now + self.timing.leeway as i64
-            || exp - iat > state.config.max_token_lifetime_seconds
+        let Some(lifetime) = exp.checked_sub(iat) else {
+            return Err(Refusal::Lifetime);
+        };
+        if iat > now.saturating_add(self.timing.leeway as i64)
+            || lifetime < 0
+            || lifetime > state.config.max_token_lifetime_seconds
         {
             return Err(Refusal::Lifetime);
         }

@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 //! End-to-end gateway-held `/v1/responses` state on translated targets.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -42,11 +42,7 @@ fn run(cmd: &mut Command, what: &str) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-fn env_for(
-    config_dir: &PathBuf,
-    database_url: &str,
-    upstream: &str,
-) -> Vec<(&'static str, String)> {
+fn env_for(config_dir: &Path, database_url: &str, upstream: &str) -> Vec<(&'static str, String)> {
     vec![
         (
             "EINFACHLLM_CONFIG_DIR",
@@ -58,7 +54,7 @@ fn env_for(
     ]
 }
 
-fn start_server(config_dir: &PathBuf, database_url: &str, upstream: &str) -> Server {
+fn start_server(config_dir: &Path, database_url: &str, upstream: &str) -> Server {
     let env = env_for(config_dir, database_url, upstream);
     let _ = run(
         Command::new(env!("CARGO_BIN_EXE_einfachllm"))

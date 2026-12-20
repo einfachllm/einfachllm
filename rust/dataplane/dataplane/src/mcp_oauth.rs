@@ -186,6 +186,11 @@ fn forget_cached(state: &AppState, server_id: &str) {
         .lock()
         .expect("mcp token lock")
         .remove(server_id);
+    state
+        .mcp_token_failures
+        .lock()
+        .expect("mcp token failure lock")
+        .remove(server_id);
 }
 
 /// The per-user counterpart: drop that user's cached token (positive or
@@ -201,6 +206,11 @@ fn forget_user_cached(state: &AppState, server_id: &str, user_id: &str) {
         .mcp_user_token_force
         .lock()
         .expect("mcp user token lock")
+        .remove(&(server_id.to_owned(), user_id.to_owned()));
+    state
+        .mcp_user_token_failures
+        .lock()
+        .expect("mcp user token failure lock")
         .remove(&(server_id.to_owned(), user_id.to_owned()));
     // The session this user's key negotiated under their own token, and the
     // tools list cached under it: after a disconnect they fall back to the
@@ -231,6 +241,11 @@ pub(crate) fn forget_all_user_cached(state: &AppState, user_id: &str) {
         .lock()
         .expect("mcp user token lock")
         .retain(|(_, u)| u != user_id);
+    state
+        .mcp_user_token_failures
+        .lock()
+        .expect("mcp user token failure lock")
+        .retain(|(_, u), _| u != user_id);
     let suffix = format!("__{user_id}");
     state
         .mcp_sessions
@@ -290,6 +305,11 @@ pub(crate) fn apply_peer_invalidation(state: &AppState, payload: Option<&str>) {
         .expect("mcp token lock")
         .clear();
     state
+        .mcp_token_failures
+        .lock()
+        .expect("mcp token failure lock")
+        .clear();
+    state
         .mcp_user_tokens
         .lock()
         .expect("mcp user token lock")
@@ -298,6 +318,11 @@ pub(crate) fn apply_peer_invalidation(state: &AppState, payload: Option<&str>) {
         .mcp_user_token_force
         .lock()
         .expect("mcp user token lock")
+        .clear();
+    state
+        .mcp_user_token_failures
+        .lock()
+        .expect("mcp user token failure lock")
         .clear();
     state.mcp_sessions.lock().expect("mcp session lock").clear();
     state.mcp_tools.lock().expect("mcp tools lock").clear();
