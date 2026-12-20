@@ -7061,7 +7061,8 @@ mod bounds {
                 .map(drop)
                 .map_err(|e| e.render())
         };
-        let cases: [(&dyn Fn(&Value) -> Result<(), String>, &str); 17] = [
+        type Validator<'a> = &'a dyn Fn(&Value) -> Result<(), String>;
+        let cases: [(Validator<'_>, &str); 17] = [
             (&settings, "key_cache_ttl_seconds"),
             (&settings, "admin_principal_cache_ttl_seconds"),
             (&settings, "first_byte_timeout_seconds"),

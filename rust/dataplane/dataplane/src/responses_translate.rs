@@ -338,11 +338,11 @@ pub fn responses_body_to_chat(body: &Value) -> Result<Value, String> {
 /// reads (`input_tokens_details.cached_tokens`,
 /// `output_tokens_details.reasoning_tokens`).
 fn usage_to_responses(usage: &Value) -> Value {
-    let input = to_int(usage.get("prompt_tokens"));
-    let output = to_int(usage.get("completion_tokens"));
+    let input = to_int(usage.get("prompt_tokens")).max(0);
+    let output = to_int(usage.get("completion_tokens")).max(0);
     let total = match usage.get("total_tokens") {
-        Some(t) if !t.is_null() => to_int(Some(t)),
-        _ => input + output,
+        Some(t) if !t.is_null() => to_int(Some(t)).max(0),
+        _ => input.saturating_add(output),
     };
     json!({
         "input_tokens": input,
@@ -979,6 +979,9 @@ impl ResponsesStreamTranslator {
         if let Some(content) = delta.get("content").and_then(Value::as_str) {
             if !content.is_empty() {
                 out.extend(self.text_delta(content));
+                if self.done {
+                    return out;
+                }
             }
         }
         for tc in delta
@@ -989,6 +992,9 @@ impl ResponsesStreamTranslator {
         {
             if tc.is_object() {
                 out.extend(self.tool_delta(tc));
+                if self.done {
+                    return out;
+                }
             }
         }
         if let Some(finish) = choice.get("finish_reason").and_then(Value::as_str) {

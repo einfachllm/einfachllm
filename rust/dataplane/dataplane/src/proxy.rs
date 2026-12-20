@@ -5931,6 +5931,16 @@ impl ResponsesTap {
         }
     }
 
+    fn finish(&mut self) {
+        if self.disabled || self.buf.is_empty() {
+            return;
+        }
+        let rest = std::mem::take(&mut self.buf);
+        if rest.iter().any(|b| !b.is_ascii_whitespace()) {
+            self.parse_event(&rest);
+        }
+    }
+
     fn parse_event(&mut self, event: &[u8]) {
         // Only events worth parsing carry usage, or the model while it is
         // still unknown (the mismatch check) — unless content is being
@@ -6002,6 +6012,7 @@ impl ResponsesFinalizer {
             .expect("first byte lock")
             .map(|at| (at - self.ctx.started).as_millis() as i64);
         let mut tap = self.tap.lock().expect("responses tap lock");
+        tap.finish();
         let captured = tap.captured();
         warn_model_mismatch(
             &self.state,
