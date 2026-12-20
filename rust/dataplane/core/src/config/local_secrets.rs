@@ -25,7 +25,7 @@ const ERROR: &str = "local secret storage is unavailable";
 const MAX_SECRET_BYTES: usize = 16 * 1024;
 
 pub fn directory() -> Option<PathBuf> {
-    std::env::var_os("EINFACHLLM_SECRET_DIR")
+    super::loader::runtime_env_os("EINFACHLLM_SECRET_DIR")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
 }

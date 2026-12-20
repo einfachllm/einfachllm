@@ -57,6 +57,9 @@ fn validate_denylist(step: &GuardrailStep) -> Option<String> {
     if step.terms.is_empty() {
         return Some("needs at least one entry in 'terms'".to_string());
     }
+    if step.terms.iter().any(|t| t.trim().is_empty()) {
+        return Some("'terms' must not contain empty or whitespace-only entries".to_string());
+    }
     None
 }
 

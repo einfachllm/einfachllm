@@ -125,12 +125,14 @@ pub fn verify_session_issued_ms(
     };
     let issued_ms = if head == PREFIX_V2 {
         let current_secs = current_ms.div_euclid(1000);
-        if !(0..=MAX_AGE_SECONDS).contains(&(current_secs - raw_issued)) {
+        let age = current_secs.checked_sub(raw_issued)?;
+        if !(0..=MAX_AGE_SECONDS).contains(&age) {
             return None;
         }
         raw_issued.checked_mul(1000)?
     } else {
-        if !(-MAX_FUTURE_SKEW_MILLIS..=MAX_AGE_MILLIS).contains(&(current_ms - raw_issued)) {
+        let age = current_ms.checked_sub(raw_issued)?;
+        if !(-MAX_FUTURE_SKEW_MILLIS..=MAX_AGE_MILLIS).contains(&age) {
             return None;
         }
         raw_issued

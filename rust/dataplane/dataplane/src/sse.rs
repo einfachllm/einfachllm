@@ -147,12 +147,21 @@ fn event_end(buf: &[u8]) -> Option<usize> {
 
 fn event_data_json(event: &[u8]) -> Option<serde_json::Value> {
     let text = std::str::from_utf8(event).ok()?;
+    let mut joined = String::new();
+    let mut saw_data = false;
     for line in text.lines() {
         if let Some(data) = line.strip_prefix("data:") {
-            return serde_json::from_str(data.trim_start()).ok();
+            if saw_data {
+                joined.push('\n');
+            }
+            joined.push_str(data.trim_start());
+            saw_data = true;
         }
     }
-    None
+    if !saw_data {
+        return None;
+    }
+    serde_json::from_str(&joined).ok()
 }
 
 /// The model an event names, if it names one: an empty or blank `model` is an
@@ -218,7 +227,14 @@ impl SseTee {
 
     /// Any bytes still buffered when the upstream stream ends.
     pub fn finish(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.buf)
+        let rest = std::mem::take(&mut self.buf);
+        if rest.is_empty() || self.overflowed {
+            return rest;
+        }
+        let mut out = Vec::new();
+        self.handle_event(&rest, &mut out);
+        self.emitted |= !out.is_empty();
+        out
     }
 
     /// Tool names in call order (by index), one entry per tool-call slot.

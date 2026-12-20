@@ -9169,6 +9169,7 @@ async fn observe_invites(
 /// One request whose credential row changes between its read and its
 /// freshness check: the debug-only `golden_race_point` in the binary signals
 /// `point.ready`, this helper runs the row mutation, then writes `go`.
+#[allow(clippy::too_many_arguments)]
 async fn observe_race(
     client: &reqwest::Client,
     base: &str,

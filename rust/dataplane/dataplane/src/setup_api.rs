@@ -53,8 +53,8 @@ pub async fn setup_status(State(state): State<Arc<AppState>>, headers: HeaderMap
     json_response(
         json!({
             "first_run": first_run,
-            "master_key_configured": std::env::var("EINFACHLLM_MASTER_KEY")
-                .is_ok_and(|v| !v.is_empty()),
+            "master_key_configured": einfachllm_core::config::loader::runtime_env("EINFACHLLM_MASTER_KEY")
+                .is_some_and(|v| !v.is_empty()),
             "sso_enabled": config.sso_configured,
             "password_login": config.password_login,
             "master_key_login": config.master_key_login,
@@ -250,8 +250,8 @@ pub async fn setup_checks(State(state): State<Arc<AppState>>, headers: HeaderMap
             "head_revision": head_revision,
             "config_ok": config_ok,
             "config_error": config_error,
-            "master_key_configured": std::env::var("EINFACHLLM_MASTER_KEY")
-                .is_ok_and(|v| !v.is_empty()),
+            "master_key_configured": einfachllm_core::config::loader::runtime_env("EINFACHLLM_MASTER_KEY")
+                .is_some_and(|v| !v.is_empty()),
             "key_count": key_count,
             "successful_requests": successful_requests(&state.db).await.unwrap_or(false),
             "local_secrets_available": local_secrets_available,
