@@ -10,7 +10,9 @@
 //! loader's own `ConfigError`s pass through bare.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, RwLock};
 
 use super::checks::VErrs;
 use super::guardrails;
@@ -39,9 +41,43 @@ pub const TEAMS_DIR: &str = "teams";
 pub const DEFAULT_CONFIG_DIR: &str = "config";
 pub const CONFIG_DIR_ENV: &str = "EINFACHLLM_CONFIG_DIR";
 
+/// Process-local runtime overrides for bootstrap configuration variables
+/// (`EINFACHLLM_MASTER_KEY`, `DATABASE_URL`, `EINFACHLLM_CONFIG_DIR`,
+/// `EINFACHLLM_SECRET_DIR`). Stored here instead of mutating process env via
+/// `std::env::set_var` (which is UB on POSIX once any background thread exists).
+static RUNTIME_ENV: OnceLock<RwLock<HashMap<String, OsString>>> = OnceLock::new();
+
+pub fn set_runtime_env(name: &str, value: impl Into<OsString>) {
+    RUNTIME_ENV
+        .get_or_init(|| RwLock::new(HashMap::new()))
+        .write()
+        .expect("runtime env lock")
+        .insert(name.to_owned(), value.into());
+}
+
+#[cfg(test)]
+pub(crate) fn clear_runtime_env(name: &str) {
+    if let Some(map) = RUNTIME_ENV.get() {
+        map.write().expect("runtime env lock").remove(name);
+    }
+}
+
+pub fn runtime_env_os(name: &str) -> Option<OsString> {
+    if let Some(map) = RUNTIME_ENV.get() {
+        if let Some(val) = map.read().expect("runtime env lock").get(name) {
+            return Some(val.clone());
+        }
+    }
+    std::env::var_os(name)
+}
+
+pub fn runtime_env(name: &str) -> Option<String> {
+    runtime_env_os(name).and_then(|v| v.into_string().ok())
+}
+
 /// The config directory, from the environment; startup and reload share it.
 pub fn get_config_dir() -> String {
-    std::env::var(CONFIG_DIR_ENV).unwrap_or_else(|_| DEFAULT_CONFIG_DIR.to_string())
+    runtime_env(CONFIG_DIR_ENV).unwrap_or_else(|| DEFAULT_CONFIG_DIR.to_string())
 }
 
 /// One per-load secret-resolution cache key: `(scheme, locator, field, enc_scope)`.
@@ -409,7 +445,7 @@ pub fn resolve_bootstrap_secrets() -> Result<(), String> {
             continue;
         };
         let resolved = interpolate_string_scoped(&raw, &mut cache, true, None, name, true)?;
-        std::env::set_var(name, resolved);
+        set_runtime_env(name, resolved);
     }
     Ok(())
 }
@@ -1235,13 +1271,17 @@ mod tests {
         std::env::set_var("CONF_LOADER_BOOT_SRC", "postgresql://x");
         std::env::set_var("DATABASE_URL", "${env:CONF_LOADER_BOOT_SRC}");
         std::env::remove_var("EINFACHLLM_MASTER_KEY");
+        clear_runtime_env("DATABASE_URL");
+        clear_runtime_env("EINFACHLLM_MASTER_KEY");
         resolve_bootstrap_secrets().expect("resolves");
-        assert_eq!(std::env::var("DATABASE_URL").unwrap(), "postgresql://x");
+        assert_eq!(runtime_env("DATABASE_URL").unwrap(), "postgresql://x");
         std::env::set_var("DATABASE_URL", "${env:CONF_LOADER_BOOT_MISSING}");
         assert_eq!(
             resolve_bootstrap_secrets().unwrap_err(),
             "environment variable 'CONF_LOADER_BOOT_MISSING' is not set"
         );
+        clear_runtime_env("DATABASE_URL");
+        clear_runtime_env("EINFACHLLM_MASTER_KEY");
         std::env::remove_var("DATABASE_URL");
         std::env::remove_var("CONF_LOADER_BOOT_SRC");
     }
