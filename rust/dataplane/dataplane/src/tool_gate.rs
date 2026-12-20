@@ -8,6 +8,11 @@
 //!   `response_guard.rs` for both buffered and streaming responses),
 //! - registered `skills` approval + hash verification + capability attenuation,
 //! - local tool / skill authorization via `POST /v1/policy/authorize-tool`.
+//!
+//! For `mcp_tool` the PDP applies the `/mcp` `tools/call` gate itself
+//! (`mcp::reach_denial` then `mcp::tool_denial`, the helpers `/mcp` calls), so
+//! its decision matches the gateway's own; a server outside the caller's
+//! reach is reported as `unknown_server` whatever withheld it.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -227,7 +232,16 @@ fn declared_tool_name(tool: &Value) -> Option<&str> {
         return Some(name);
     }
     // Anthropic Messages / OpenAI Responses: { "name": "..." }
-    tool.get("name").and_then(Value::as_str)
+    if let Some(name) = tool.get("name").and_then(Value::as_str) {
+        return Some(name);
+    }
+    // OpenAI Responses built-in / client tools (`local_shell`,
+    // `computer_use_preview`, hosted tools) carry only a type, no name. Use
+    // the type as their policy name so an allowlist/reject mode can see them
+    // instead of passing them through as an unrecognized entry.
+    tool.get("type")
+        .and_then(Value::as_str)
+        .filter(|kind| !kind.is_empty() && *kind != "function" && *kind != "custom")
 }
 
 fn forced_tool_choice_name(payload: &Value) -> Option<&str> {
@@ -239,7 +253,52 @@ fn forced_tool_choice_name(payload: &Value) -> Option<&str> {
     {
         return Some(name);
     }
-    tc.get("name").and_then(Value::as_str)
+    if let Some(name) = tc.get("name").and_then(Value::as_str) {
+        return Some(name);
+    }
+    // A bare `type` names a built-in tool (`{"type": "local_shell"}`) unless
+    // it is a selection mode: Anthropic `auto`/`any`/`none`/`tool`, OpenAI
+    // `allowed_tools`/`function`/`custom`. A mode forces no tool.
+    tc.get("type").and_then(Value::as_str).filter(|kind| {
+        !matches!(
+            *kind,
+            "" | "function"
+                | "custom"
+                | "allowed_tools"
+                | "auto"
+                | "any"
+                | "none"
+                | "tool"
+                | "required"
+        )
+    })
+}
+
+fn legacy_function_name(function: &Value) -> Option<&str> {
+    function.get("name").and_then(Value::as_str)
+}
+
+fn forced_legacy_function_call_name(payload: &Value) -> Option<&str> {
+    payload
+        .get("function_call")
+        .and_then(|call| call.get("name"))
+        .and_then(Value::as_str)
+}
+
+/// A client-executed OpenAI Responses built-in call: its policy name (the
+/// declared tool type) and the item field that carries its payload. These
+/// carry no `name`, and the client runs them, so `llm_tools` and the active
+/// skill gate them on the response like function calls. Hosted calls
+/// (`web_search_call`, `file_search_call`, `code_interpreter_call`,
+/// `mcp_call`, ...) already ran at the provider when the response arrives:
+/// they are gated on the request declaration only, and their items and
+/// stream events pass through unchanged.
+pub(crate) fn responses_builtin_call(item_type: &str) -> Option<(&'static str, &'static str)> {
+    match item_type {
+        "local_shell_call" => Some(("local_shell", "action")),
+        "computer_call" => Some(("computer_use_preview", "action")),
+        _ => None,
+    }
 }
 
 /// A skill-header refusal before dispatch, in the shape both HTTP error
@@ -381,7 +440,13 @@ pub(crate) async fn gate_v1_request_tools(
         true
     };
 
-    if let Some(forced) = forced_tool_choice_name(&payload) {
+    for forced in [
+        forced_tool_choice_name(&payload),
+        forced_legacy_function_call_name(&payload),
+    ]
+    .into_iter()
+    .flatten()
+    {
         if !is_permitted(forced) {
             proxy::audit_denial(state, principal, "llm.tool.denied", forced, request_id);
             return Err(error_response(
@@ -396,31 +461,52 @@ pub(crate) async fn gate_v1_request_tools(
         }
     }
 
+    let mut removed = Vec::new();
     if let Some(tools) = payload.get_mut("tools").and_then(Value::as_array_mut) {
-        let mut removed = Vec::new();
         tools.retain(|tool| match declared_tool_name(tool) {
             Some(name) if !is_permitted(name) => {
                 removed.push(name.to_owned());
                 false
             }
-            _ => true,
+            Some(_) => true,
+            None => {
+                // Fail closed: an unnameable tool entry cannot be checked
+                // against the policy/skill, so it is not forwarded.
+                removed.push("<unnamed>".to_owned());
+                false
+            }
         });
-        if !removed.is_empty() {
-            if mode == LlmToolMode::Reject {
-                proxy::audit_denial(state, principal, "llm.tool.denied", &removed[0], request_id);
-                return Err(error_response(
-                    StatusCode::FORBIDDEN,
-                    "tool_access_denied",
-                    &format!(
-                        "tool {} is not permitted by policy",
-                        einfachllm_core::textfmt::quote(&removed[0])
-                    ),
-                    request_id,
-                ));
+    }
+    // Legacy Chat Completions `functions[]` are the same declarations in the
+    // older shape; leaving them alone silently bypassed reject/filter mode.
+    if let Some(functions) = payload.get_mut("functions").and_then(Value::as_array_mut) {
+        functions.retain(|function| match legacy_function_name(function) {
+            Some(name) if !is_permitted(name) => {
+                removed.push(name.to_owned());
+                false
             }
-            for name in &removed {
-                proxy::audit_denial(state, principal, "llm.tool.filtered", name, request_id);
+            Some(_) => true,
+            None => {
+                removed.push("<unnamed>".to_owned());
+                false
             }
+        });
+    }
+    if !removed.is_empty() {
+        if mode == LlmToolMode::Reject {
+            proxy::audit_denial(state, principal, "llm.tool.denied", &removed[0], request_id);
+            return Err(error_response(
+                StatusCode::FORBIDDEN,
+                "tool_access_denied",
+                &format!(
+                    "tool {} is not permitted by policy",
+                    einfachllm_core::textfmt::quote(&removed[0])
+                ),
+                request_id,
+            ));
+        }
+        for name in &removed {
+            proxy::audit_denial(state, principal, "llm.tool.filtered", name, request_id);
         }
     }
 
@@ -471,19 +557,26 @@ fn extract_response_tool_calls(value: &Value) -> Vec<(String, Option<Value>)> {
             }
         }
     }
-    // OpenAI Responses: output[] items with type == "function_call" | "custom_tool_call"
+    // OpenAI Responses: output[] items. Function/custom calls carry `name`;
+    // client-executed built-in calls (`local_shell_call`, `computer_call`)
+    // have only a type and map through `responses_builtin_call`.
     if let Some(output) = value.get("output").and_then(Value::as_array) {
+        let parse_args = |raw: Option<&Value>| match raw {
+            Some(Value::String(raw)) => serde_json::from_str::<Value>(raw).ok(),
+            Some(obj) if obj.is_object() => Some(obj.clone()),
+            _ => None,
+        };
         for item in output {
-            let kind = item.get("type").and_then(Value::as_str);
-            if matches!(kind, Some("function_call" | "custom_tool_call")) {
+            let Some(kind) = item.get("type").and_then(Value::as_str) else {
+                continue;
+            };
+            if matches!(kind, "function_call" | "custom_tool_call") {
                 if let Some(name) = item.get("name").and_then(Value::as_str) {
-                    let args = match item.get("arguments").or_else(|| item.get("input")) {
-                        Some(Value::String(raw)) => serde_json::from_str::<Value>(raw).ok(),
-                        Some(obj) if obj.is_object() => Some(obj.clone()),
-                        _ => None,
-                    };
+                    let args = parse_args(item.get("arguments").or_else(|| item.get("input")));
                     out.push((name.to_owned(), args));
                 }
+            } else if let Some((name, field)) = responses_builtin_call(kind) {
+                out.push((name.to_owned(), parse_args(item.get(field))));
             }
         }
     }
@@ -742,7 +835,7 @@ pub async fn authorize_tool(
             }
         }
         "mcp_tool" => {
-            let Some((derived_server, _)) = name
+            let Some((derived_server, bare)) = name
                 .split_once("__")
                 .filter(|(s, t)| !s.is_empty() && !t.is_empty())
             else {
@@ -758,20 +851,35 @@ pub async fn authorize_tool(
                     return deny_json("server_mismatch", None);
                 }
             }
-            let server = derived_server;
-            if let Some(layer) = crate::mcp::policy_denial(
-                &config.tool_access_policies,
-                config.default_tool_access_policy.as_deref(),
+            // Every reach refusal reads as one, like `/mcp`'s `unknown tool`:
+            // the PDP never tells a caller which servers are configured, where
+            // they run, or why one is withheld.
+            let Some(server) = config
+                .mcp_registry
+                .iter()
+                .find(|s| s.id == derived_server)
+                .filter(|s| {
+                    crate::mcp::reach_denial(&config, &principal, active_skill.as_ref(), s)
+                        .is_none()
+                })
+            else {
+                return deny_json("policy_denied", Some("unknown_server"));
+            };
+            let catalog = state.mcp_catalog.read().expect("mcp catalog lock").clone();
+            match crate::mcp::tool_denial(
+                &config,
+                &catalog,
                 &principal,
+                active_skill.as_ref(),
                 server,
+                bare,
                 name,
             ) {
-                return deny_json("policy_denied", Some(layer));
-            }
-            if let Some(skill) = &active_skill {
-                if !skill.permits_mcp_tool(server, name) {
+                None => {}
+                Some(crate::mcp::ToolDenial::SkillAttenuation) => {
                     return deny_json("skill_attenuation_denied", Some("skill_registry"));
                 }
+                Some(denial) => return deny_json("policy_denied", Some(denial.reason())),
             }
             if let Some((layer, action)) = arg_rule_verdict(
                 &config,
@@ -878,5 +986,85 @@ mod tests {
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].0, "run_command");
         assert_eq!(calls[0].1.as_ref().unwrap()["command"], "rm -rf /");
+
+        // Built-in Responses client tools carry no `name`; both their
+        // declarations and their output items map to a policy name.
+        let shell = json!({
+            "output": [{
+                "type": "local_shell_call",
+                "call_id": "call_1",
+                "action": {"type": "exec", "command": ["id"]}
+            }]
+        });
+        let calls = extract_response_tool_calls(&shell);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, "local_shell");
+        assert_eq!(calls[0].1.as_ref().unwrap()["command"], json!(["id"]));
+        let computer = json!({
+            "output": [{
+                "type": "computer_call",
+                "call_id": "call_2",
+                "action": {"type": "click", "x": 1}
+            }]
+        });
+        let calls = extract_response_tool_calls(&computer);
+        assert_eq!(calls[0].0, "computer_use_preview");
+
+        // A built-in call is named by its type: an upstream `name` on it
+        // cannot select a laxer policy entry.
+        let spoofed = json!({
+            "output": [{"type": "local_shell_call", "name": "read_file",
+                        "action": {"type": "exec", "command": ["id"]}}]
+        });
+        assert_eq!(extract_response_tool_calls(&spoofed)[0].0, "local_shell");
+
+        // Hosted calls ran at the provider; they are gated on the request
+        // declaration only, so the response check does not see them.
+        let hosted = json!({
+            "output": [
+                {"type": "web_search_call", "id": "ws", "action": {"type": "search", "query": "q"}},
+                {"type": "code_interpreter_call", "id": "ci", "code": "print(1)"},
+                {"type": "mcp_call", "id": "m", "name": "search", "server_label": "s",
+                 "arguments": "{}"}
+            ]
+        });
+        assert!(extract_response_tool_calls(&hosted).is_empty());
+    }
+
+    #[test]
+    fn tool_declarations_accept_legacy_and_builtin_shapes() {
+        let shell = json!({"type": "local_shell"});
+        assert_eq!(declared_tool_name(&shell), Some("local_shell"));
+        assert_eq!(
+            forced_tool_choice_name(&json!({"tool_choice": {"type": "local_shell"}})),
+            Some("local_shell")
+        );
+        let computer = json!({"type": "computer_use_preview", "display_width_px": 1});
+        assert_eq!(declared_tool_name(&computer), Some("computer_use_preview"));
+        assert_eq!(declared_tool_name(&json!({"type": "function"})), None);
+        // Selection modes force no tool: only a named or built-in choice does.
+        for mode in ["auto", "any", "none", "tool", "required", "allowed_tools"] {
+            assert_eq!(
+                forced_tool_choice_name(&json!({"tool_choice": {"type": mode}})),
+                None,
+                "{mode}"
+            );
+        }
+        assert_eq!(
+            forced_tool_choice_name(&json!({"tool_choice": {"type": "tool", "name": "Bash"}})),
+            Some("Bash")
+        );
+        assert_eq!(
+            forced_tool_choice_name(&json!({"tool_choice": "auto"})),
+            None
+        );
+        assert_eq!(
+            forced_legacy_function_call_name(&json!({"function_call": {"name": "Bash"}})),
+            Some("Bash")
+        );
+        assert_eq!(
+            legacy_function_name(&json!({"name": "Bash", "parameters": {}})),
+            Some("Bash")
+        );
     }
 }

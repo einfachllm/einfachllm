@@ -2227,7 +2227,7 @@ pub async fn create_user(State(state): State<Arc<AppState>>, req: Request) -> Re
     // "no user". A real user created with that id would share the deployment
     // credential's cache and session, so one of them could reuse the other's
     // upstream authorization. It is not a valid id for a user, ever.
-    if body.id == "<deployment>" {
+    if einfachllm_core::auth::is_reserved_user_id(&body.id) {
         return invalid_body(&ctx);
     }
     let config = state.current_config();
@@ -2982,6 +2982,11 @@ pub async fn delete_user(
         // Gateway OAuth grants too: a user recreated with this id must not
         // be able to refresh the old one's tokens.
         && einfachllm_core::oauth::revoke_for_identity(&mut tx, Some(&user_id), None)
+            .await
+            .is_ok()
+        // OAuth-scoped Responses transcripts belong to the old identity too;
+        // a recreated id must not resolve them with previous_response_id.
+        && einfachllm_core::response_state::purge_oauth_user(&mut tx, &user_id)
             .await
             .is_ok()
         && tx

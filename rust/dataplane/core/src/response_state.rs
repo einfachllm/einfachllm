@@ -68,17 +68,59 @@ const CIPHER_VERSION: &str = "v1";
 const SALT: &[u8] = b"einfachllm response state";
 const INFO: &[u8] = b"response state v1";
 
-/// The owner scope of a principal: its team plus its key rotation lineage.
+/// The owner scope of a principal: its team, its key rotation lineage, and a
+/// partition for delegated/chained calls so two delegators or chain roots on
+/// one broker key never share transcripts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scope {
     pub team_id: String,
     pub scope_id: String,
+    pub scope_kind: String,
+}
+
+fn scope_kind_for(principal: &Principal) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(d) = &principal.delegation {
+        parts.push(format!("deleg:{}:{}", d.user_id, d.team_id));
+    }
+    if let Some((a, b)) = &principal.delegation_client {
+        parts.push(format!("client:{a}:{b}"));
+    }
+    if !principal.delegation_teams.is_empty() {
+        let mut teams = principal.delegation_teams.clone();
+        teams.sort_unstable();
+        teams.dedup();
+        parts.push(format!("dteams:{}", teams.join("\u{1f}")));
+    }
+    if let Some(chain) = &principal.chain {
+        parts.push(format!(
+            "chain_root:{}:{}",
+            chain.delegator_id.as_deref().unwrap_or(""),
+            chain.delegation_team_id.as_deref().unwrap_or("")
+        ));
+        parts.push(format!("chain_path:{}", chain.path.join("\u{1f}")));
+        parts.push(format!("chain_keys:{}", chain.caller_keys.join("\u{1f}")));
+    }
+    for ancestor in &principal.chain_ancestors {
+        let human = ancestor
+            .delegation
+            .as_ref()
+            .map(|d| format!("{}:{}", d.user_id, d.team_id))
+            .unwrap_or_default();
+        parts.push(format!("anc:{}:{human}", ancestor.key_id));
+    }
+    if parts.is_empty() {
+        return SCOPE_KIND.to_owned();
+    }
+    let digest = Sha256::digest(parts.join("\n").as_bytes());
+    format!("{SCOPE_KIND}:{}", hex::encode(&digest[..16]))
 }
 
 pub fn scope_for(principal: &Principal) -> Scope {
     Scope {
         team_id: principal.team_id.clone(),
         scope_id: principal.lineage_id.clone(),
+        scope_kind: scope_kind_for(principal),
     }
 }
 
@@ -123,8 +165,8 @@ pub enum Lookup {
 
 fn aad(scope: &Scope, response_id: &str) -> String {
     format!(
-        "{SCOPE_KIND}\n{}\n{}\n{response_id}",
-        scope.team_id, scope.scope_id
+        "{}\n{}\n{}\n{response_id}",
+        scope.scope_kind, scope.team_id, scope.scope_id
     )
 }
 
@@ -325,7 +367,20 @@ async fn owner_live(tx: &mut dbx::Tx, scope: &Scope) -> Result<bool, sqlx::Error
         return Ok(false);
     }
     if scope.scope_id.starts_with(OAUTH_LINEAGE_PREFIX) {
-        return Ok(true);
+        // `oauth:<user>:<team>`: the user must still exist and be enabled.
+        let Some(user_id) = scope
+            .scope_id
+            .strip_prefix(OAUTH_LINEAGE_PREFIX)
+            .and_then(|rest| rest.strip_suffix(&format!(":{}", scope.team_id)))
+        else {
+            return Ok(false);
+        };
+        return tx
+            .exists(
+                "SELECT id FROM users WHERE id = ? AND disabled = ?",
+                &[Val::str(user_id), Val::Bool(false)],
+            )
+            .await;
     }
     lineage_has_live_key(tx, &scope.team_id, &scope.scope_id).await
 }
@@ -349,7 +404,7 @@ pub async fn lookup(
         return Ok(Lookup::Missing);
     };
     if row.string_("team_id") != scope.team_id
-        || row.string_("scope_kind") != SCOPE_KIND
+        || row.string_("scope_kind") != scope.scope_kind
         || row.string_("scope_id") != scope.scope_id
     {
         return Ok(Lookup::Foreign);
@@ -440,7 +495,7 @@ async fn store_with_cap(
         &[
             Val::str(response_id),
             Val::str(&scope.team_id),
-            Val::str(SCOPE_KIND),
+            Val::str(&scope.scope_kind),
             Val::str(&scope.scope_id),
             Val::str(&transcript.model),
             Val::Str(sealed),
@@ -454,7 +509,7 @@ async fn store_with_cap(
          AND expires_at <= ?",
         &[
             Val::str(&scope.team_id),
-            Val::str(SCOPE_KIND),
+            Val::str(&scope.scope_kind),
             Val::str(&scope.scope_id),
             Val::OptI64(Some(now)),
         ],
@@ -472,7 +527,7 @@ async fn store_with_cap(
              ORDER BY created_at DESC, response_id DESC LIMIT 1 OFFSET ?",
             &[
                 Val::str(&scope.team_id),
-                Val::str(SCOPE_KIND),
+                Val::str(&scope.scope_kind),
                 Val::str(&scope.scope_id),
                 Val::str(response_id),
                 Val::OptI64(Some(max_entries.max(1) - 1)),
@@ -489,7 +544,7 @@ async fn store_with_cap(
              AND response_id <> ? AND (created_at < ? OR (created_at = ? AND response_id <= ?))",
             &[
                 Val::str(&scope.team_id),
-                Val::str(SCOPE_KIND),
+                Val::str(&scope.scope_kind),
                 Val::str(&scope.scope_id),
                 Val::str(response_id),
                 Val::OptI64(Some(at)),
@@ -520,12 +575,21 @@ pub async fn purge_key(
     lineage_id: &str,
 ) -> Result<u64, sqlx::Error> {
     tx.execute(
-        "DELETE FROM response_state WHERE team_id = ? AND scope_kind = ? AND scope_id = ?",
-        &[
-            Val::str(team_id),
-            Val::str(SCOPE_KIND),
-            Val::str(lineage_id),
-        ],
+        "DELETE FROM response_state WHERE team_id = ? AND scope_id = ?",
+        &[Val::str(team_id), Val::str(lineage_id)],
+    )
+    .await
+}
+
+/// Delete every stored transcript belonging to one user's OAuth lineage(s),
+/// across every scope-kind partition. Called on user deletion so a recreated
+/// user id cannot inherit transcripts granted to the old identity.
+pub async fn purge_oauth_user(tx: &mut dbx::Tx, user_id: &str) -> Result<u64, sqlx::Error> {
+    let prefix = format!("{OAUTH_LINEAGE_PREFIX}{user_id}:");
+    tx.execute(
+        "DELETE FROM response_state \
+         WHERE substr(scope_id, 1, length(?)) = ?",
+        &[Val::str(&prefix), Val::str(&prefix)],
     )
     .await
 }
@@ -590,6 +654,13 @@ mod tests {
         .await
         .unwrap();
         sqlx::query(
+            "INSERT OR IGNORE INTO users (id, org_id, type, role, disabled) \
+             VALUES ('u', 'org', 'human', 'member', 0)",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
             "INSERT INTO api_keys (id, team_id, user_id, hashed_key, prefix, name, \
              allowed_models, spend, allow_non_eu, revoked, expires_at) \
              VALUES (?, ?, 'u', ?, 'ein_', 'n', '[]', 0.0, 0, ?, ?)",
@@ -622,7 +693,52 @@ mod tests {
         Scope {
             team_id: team.to_owned(),
             scope_id: lineage.to_owned(),
+            scope_kind: SCOPE_KIND.to_owned(),
         }
+    }
+
+    #[test]
+    fn delegated_and_chained_principals_get_separate_scope_kinds() {
+        let base = crate::auth::testutil::principal();
+        let plain = scope_for(&base);
+        assert_eq!(plain.scope_kind, SCOPE_KIND);
+        assert_eq!(plain.scope_id, base.lineage_id);
+
+        let mut alice = base.clone();
+        alice.delegation = Some(crate::auth::Delegation {
+            user_id: "alice".into(),
+            team_id: "team-a".into(),
+            user_tool_policy: None,
+            team_tool_policy: None,
+            team_guardrail_policy: None,
+            team_allowed_models: Vec::new(),
+            expires_at: None,
+        });
+        let mut bob = alice.clone();
+        bob.delegation.as_mut().unwrap().user_id = "bob".into();
+        let a = scope_for(&alice);
+        let b = scope_for(&bob);
+        assert_eq!(a.scope_id, base.lineage_id);
+        assert_eq!(b.scope_id, base.lineage_id);
+        assert_ne!(a.scope_kind, SCOPE_KIND);
+        assert_ne!(
+            a.scope_kind, b.scope_kind,
+            "delegators must not share state"
+        );
+
+        let mut chained = base.clone();
+        chained.chain = Some(crate::chain::ChainRef {
+            id: "node-1".into(),
+            depth: 1,
+            path: vec!["root".into(), "agent".into()],
+            delegator_id: Some("root-user".into()),
+            delegation_team_id: Some("team-a".into()),
+            expires_at: chrono::Utc::now(),
+            caller_keys: vec!["key-root".into()],
+            session_id: None,
+        });
+        assert_ne!(scope_for(&chained).scope_kind, plain.scope_kind);
+        assert_ne!(scope_for(&chained).scope_kind, a.scope_kind);
     }
 
     fn transcript(text: &str) -> Transcript {

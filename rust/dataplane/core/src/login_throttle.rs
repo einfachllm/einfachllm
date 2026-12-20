@@ -72,9 +72,21 @@ impl Entry {
 /// its own — defeating the block in one direction and splitting the count in
 /// the other. Unparseable values (a unix socket path, an empty host) are kept
 /// verbatim, since there is nothing to canonicalize.
+///
+/// A genuine IPv6 peer is keyed by its /64 prefix, not the full address: a
+/// /64 is the smallest block a host or VPS is routed, so its holder chooses
+/// any of 2^64 source addresses and would otherwise get a fresh IP bucket
+/// per attempt — spraying passwords across accounts without ever tripping
+/// the IP key.
 pub fn ip_key(ip: &str) -> String {
     match ip.parse::<std::net::IpAddr>() {
-        Ok(addr) => format!("ip:{}", addr.to_canonical()),
+        Ok(addr) => match addr.to_canonical() {
+            std::net::IpAddr::V4(v4) => format!("ip:{v4}"),
+            std::net::IpAddr::V6(v6) => {
+                let prefix = u128::from(v6) & !((1u128 << 64) - 1);
+                format!("ip:{}/64", std::net::Ipv6Addr::from(prefix))
+            }
+        },
         Err(_) => format!("ip:{ip}"),
     }
 }
@@ -418,7 +430,7 @@ mod tests {
         assert_eq!(ip_key("::ffff:1.2.3.4"), "ip:1.2.3.4");
         // Genuine IPv6 and unparseable values keep their own identity.
         assert_ne!(ip_key("::1"), ip_key("127.0.0.1"));
-        assert_eq!(ip_key("::1"), "ip:::1");
+        assert_eq!(ip_key("::1"), "ip:::/64");
         assert_eq!(ip_key("/run/gateway.sock"), "ip:/run/gateway.sock");
         // A block recorded under either spelling stops the other.
         let throttle = LoginThrottle::new();
@@ -427,6 +439,29 @@ mod tests {
             throttle.record_failure(&ip_key("1.2.3.4"), start);
         }
         assert!(throttle.check(&ip_key("::ffff:1.2.3.4"), start).is_some());
+    }
+
+    #[test]
+    fn ipv6_peers_share_one_key_per_64_prefix() {
+        // Every address of one routed /64 is one client to the throttle.
+        assert_eq!(ip_key("2001:db8:1:2::1"), "ip:2001:db8:1:2::/64");
+        assert_eq!(
+            ip_key("2001:db8:1:2:ffff:ffff:ffff:ffff"),
+            ip_key("2001:db8:1:2::1")
+        );
+        assert_eq!(ip_key("2001:DB8:1:2::abcd"), ip_key("2001:db8:1:2::1"));
+        // The neighbouring /64 is a different client.
+        assert_ne!(ip_key("2001:db8:1:3::1"), ip_key("2001:db8:1:2::1"));
+        // Rotating the interface identifier does not escape a block.
+        let throttle = LoginThrottle::new();
+        let start = now();
+        for i in 0..MAX_FAILURES {
+            throttle.record_failure(&ip_key(&format!("2001:db8:1:2::{:x}", i + 1)), start);
+        }
+        assert!(throttle
+            .check(&ip_key("2001:db8:1:2:dead:beef:0:1"), start)
+            .is_some());
+        assert!(throttle.check(&ip_key("2001:db8:1:3::1"), start).is_none());
     }
 
     #[test]
