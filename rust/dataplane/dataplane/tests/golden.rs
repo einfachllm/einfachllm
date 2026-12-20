@@ -13041,6 +13041,51 @@ async fn golden(postgres: bool) {
                 json!({"name": "golden-mcp__search", "arguments": {}}),
             )),
         ),
+        // The local PDP's `mcp_tool` decision applies the same gate as
+        // `/mcp tools/call`: a tool the gateway itself would refuse is never
+        // allowed here, whichever conjunct refuses it.
+        case(
+            "pdp-mcp-tool-allow",
+            "POST",
+            "/v1/policy/authorize-tool",
+            key.clone(),
+            Some(json!({"kind": "mcp_tool", "name": "golden-mcp__search"})),
+        ),
+        case(
+            "pdp-mcp-tool-deny-server-allowlist",
+            "POST",
+            "/v1/policy/authorize-tool",
+            Auth::Bearer(mcp_narrow_key.clone()),
+            Some(json!({"kind": "mcp_tool", "name": "golden-mcp__search"})),
+        ),
+        case(
+            "pdp-mcp-tool-deny-region",
+            "POST",
+            "/v1/policy/authorize-tool",
+            key.clone(),
+            Some(json!({"kind": "mcp_tool", "name": "golden-mcp-other__search"})),
+        ),
+        case(
+            "pdp-mcp-tool-deny-server-tool",
+            "POST",
+            "/v1/policy/authorize-tool",
+            key.clone(),
+            Some(json!({"kind": "mcp_tool", "name": "golden-mcp__fetch"})),
+        ),
+        case(
+            "pdp-mcp-tool-deny-key-tool",
+            "POST",
+            "/v1/policy/authorize-tool",
+            Auth::Bearer(mcp_tool_narrow_key.clone()),
+            Some(json!({"kind": "mcp_tool", "name": "golden-mcp__search"})),
+        ),
+        case(
+            "pdp-mcp-tool-deny-unknown-server",
+            "POST",
+            "/v1/policy/authorize-tool",
+            key.clone(),
+            Some(json!({"kind": "mcp_tool", "name": "ghost__search"})),
+        ),
         case(
             "mcp-tool-call-tool-narrow",
             "POST",

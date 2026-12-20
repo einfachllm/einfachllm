@@ -599,6 +599,104 @@ fn effective_servers<'a>(
         .collect()
 }
 
+/// Why a namespaced MCP `tools/call` would be refused, for the local PDP.
+/// Every variant mirrors a refusal the `/mcp` path applies to the same tool,
+/// in the same layer terms its audit rows use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum McpToolDenial {
+    UnknownServer,
+    Allowlist,
+    Region,
+    Tool,
+    SkillAttenuation,
+    CatalogPending,
+    CatalogBlocked,
+    Policy(&'static str),
+    KeyTool,
+}
+
+impl McpToolDenial {
+    /// The layer named in the PDP's deny response. `SkillAttenuation` is
+    /// reported with its own reason/layer pair by the caller.
+    pub(crate) fn layer(self) -> &'static str {
+        match self {
+            McpToolDenial::UnknownServer => "unknown_server",
+            McpToolDenial::Allowlist => "allowlist",
+            McpToolDenial::Region => "region",
+            McpToolDenial::Tool => "tool",
+            McpToolDenial::SkillAttenuation => "skill_registry",
+            McpToolDenial::CatalogPending => "catalog_pending",
+            McpToolDenial::CatalogBlocked => "catalog_blocked",
+            McpToolDenial::Policy(layer) => layer,
+            McpToolDenial::KeyTool => "key_tool",
+        }
+    }
+}
+
+/// The complete `/mcp` `tools/call` gate for one namespaced tool, shared by
+/// the local PDP so an agent hook cannot be told `allow` for a tool the
+/// gateway itself would refuse: server existence and reach (key server
+/// allowlist, open regions), the server's `allowed_tools`, active-skill
+/// attenuation, the tool catalog, the tool-access policy ladder, and the key's
+/// legacy `allowed_mcp_tools` patterns (including chain ancestors).
+pub(crate) fn tool_call_denial(
+    cfg: &DpConfig,
+    catalog: &Catalog,
+    p: &Principal,
+    active_skill: Option<&skills::SkillRow>,
+    server_id: &str,
+    bare: &str,
+    namespaced: &str,
+) -> Option<McpToolDenial> {
+    let Some(server) = cfg.mcp_registry.iter().find(|s| s.id == server_id) else {
+        return Some(McpToolDenial::UnknownServer);
+    };
+    if let Some(skill) = active_skill {
+        if !skill.permits_mcp_server(&server.id) {
+            return Some(McpToolDenial::SkillAttenuation);
+        }
+    }
+    match denial_reason(server, p, cfg.open_region_set()) {
+        "allowlist" => return Some(McpToolDenial::Allowlist),
+        "region" => return Some(McpToolDenial::Region),
+        _ => {}
+    }
+    if let Some(layer) = server_policy_denial(
+        &cfg.tool_access_policies,
+        cfg.default_tool_access_policy.as_deref(),
+        p,
+        &server.id,
+    ) {
+        return Some(McpToolDenial::Policy(layer));
+    }
+    if !server.allowed_tools.is_empty() && !server.allowed_tools.iter().any(|t| t == bare) {
+        return Some(McpToolDenial::Tool);
+    }
+    if active_skill.is_some_and(|skill| !skill.permits_mcp_tool(&server.id, namespaced)) {
+        return Some(McpToolDenial::SkillAttenuation);
+    }
+    match catalog.status(&server.id, bare) {
+        Some(ToolStatus::Approved) => {}
+        Some(ToolStatus::Pending) => return Some(McpToolDenial::CatalogPending),
+        Some(ToolStatus::Blocked) => return Some(McpToolDenial::CatalogBlocked),
+        None if server.new_tools == "pending" => return Some(McpToolDenial::CatalogPending),
+        None => {}
+    }
+    if let Some(layer) = policy_denial(
+        &cfg.tool_access_policies,
+        cfg.default_tool_access_policy.as_deref(),
+        p,
+        &server.id,
+        namespaced,
+    ) {
+        return Some(McpToolDenial::Policy(layer));
+    }
+    if !tool_allowed(p, namespaced) {
+        return Some(McpToolDenial::KeyTool);
+    }
+    None
+}
+
 /// Where in a call the guardrail runs: on the arguments before the upstream
 /// runs the tool, or on what the upstream answered (`label` names it in the
 /// refusal: "tool result", "resource", "prompt").
@@ -4872,5 +4970,168 @@ mod tests {
             .await
             .unwrap_or_else(|err| panic!("{}", err.message("s")));
         assert_eq!(unbounded["id"], "x");
+    }
+
+    fn config_with(servers: Vec<McpServer>) -> DpConfig {
+        let mut cfg = DpConfig::from_json(
+            &einfachllm_core::config::snapshot::testutil::snapshot_json("{}"),
+        )
+        .expect("snapshot");
+        cfg.open_regions = vec!["local".into(), "eu".into()];
+        cfg.mcp_registry = servers;
+        cfg
+    }
+
+    fn skill_with(servers: Option<Vec<&str>>, tools: Option<Vec<&str>>) -> skills::SkillRow {
+        skills::SkillRow {
+            id: "sk".into(),
+            kind: "agent_skill".into(),
+            version: "1".into(),
+            status: skills::SkillStatus::Approved,
+            content_hash: "h".into(),
+            approved_hash: Some("h".into()),
+            allowed_servers: servers.map(|v| v.into_iter().map(str::to_owned).collect()),
+            allowed_tools: tools.map(|v| v.into_iter().map(str::to_owned).collect()),
+            allowed_llm_tools: None,
+            decided_by: None,
+            decided_at: None,
+            note: None,
+            created_at: String::new(),
+            updated_at: String::new(),
+        }
+    }
+
+    #[test]
+    fn the_pdp_mcp_tool_gate_matches_mcp_server_and_tool_checks() {
+        let mut github = server("github", "eu");
+        github.allowed_tools = vec!["read".into()];
+        let us = server("us", "north_america");
+        let mut pending_srv = server("pending", "eu");
+        pending_srv.new_tools = "pending".into();
+        let cfg = config_with(vec![github, us, pending_srv]);
+        let mut catalog = Catalog::default();
+        let p = principal();
+
+        let check = |p: &Principal,
+                     skill: Option<&skills::SkillRow>,
+                     catalog: &Catalog,
+                     server: &str,
+                     tool: &str| {
+            tool_call_denial(
+                &cfg,
+                catalog,
+                p,
+                skill,
+                server,
+                tool,
+                &format!("{server}__{tool}"),
+            )
+        };
+
+        assert_eq!(check(&p, None, &catalog, "github", "read"), None);
+        assert_eq!(
+            check(&p, None, &catalog, "github", "write"),
+            Some(McpToolDenial::Tool)
+        );
+        assert_eq!(
+            check(&p, None, &catalog, "ghost", "read"),
+            Some(McpToolDenial::UnknownServer)
+        );
+        assert_eq!(
+            check(&p, None, &catalog, "us", "read"),
+            Some(McpToolDenial::Region)
+        );
+        assert_eq!(
+            check(&p, None, &catalog, "pending", "new"),
+            Some(McpToolDenial::CatalogPending)
+        );
+        catalog.servers.insert(
+            "pending".into(),
+            HashMap::from([("new".into(), ToolStatus::Approved)]),
+        );
+        assert_eq!(check(&p, None, &catalog, "pending", "new"), None);
+        catalog.servers.insert(
+            "github".into(),
+            HashMap::from([("write".into(), ToolStatus::Blocked)]),
+        );
+        assert_eq!(
+            check(&p, None, &catalog, "github", "write"),
+            Some(McpToolDenial::Tool),
+            "the server allowlist still runs before the catalog"
+        );
+        catalog.servers.clear();
+
+        let mut narrow_server = p.clone();
+        narrow_server.allowed_mcp_servers = vec!["bench".into()];
+        assert_eq!(
+            check(&narrow_server, None, &catalog, "github", "read"),
+            Some(McpToolDenial::Allowlist)
+        );
+        let mut narrow_tool = p.clone();
+        narrow_tool.allowed_mcp_tools = vec!["github__write".into()];
+        assert_eq!(
+            check(&narrow_tool, None, &catalog, "github", "read"),
+            Some(McpToolDenial::KeyTool)
+        );
+
+        let tool_bound = skill_with(None, Some(vec!["github__write"]));
+        assert_eq!(
+            check(&p, Some(&tool_bound), &catalog, "github", "read"),
+            Some(McpToolDenial::SkillAttenuation)
+        );
+        let server_bound = skill_with(Some(vec!["other"]), None);
+        assert_eq!(
+            check(&p, Some(&server_bound), &catalog, "github", "read"),
+            Some(McpToolDenial::SkillAttenuation)
+        );
+
+        let blocked = Catalog {
+            revision: 0,
+            servers: HashMap::from([(
+                "pending".into(),
+                HashMap::from([("new".into(), ToolStatus::Blocked)]),
+            )]),
+            high_risk: HashMap::default(),
+        };
+        assert_eq!(
+            check(&p, None, &blocked, "pending", "new"),
+            Some(McpToolDenial::CatalogBlocked)
+        );
+    }
+
+    #[test]
+    fn the_pdp_mcp_tool_gate_applies_the_tool_access_ladder() {
+        use einfachllm_core::policy::tool_access::{PatternSection, ToolAccessBody};
+        let mut cfg = config_with(vec![server("github", "eu")]);
+        cfg.tool_access_policies.insert(
+            "reader".into(),
+            ToolAccessBody {
+                servers: None,
+                tools: Some(PatternSection {
+                    allow: vec!["github__read".into()],
+                    deny: Vec::new(),
+                }),
+                ..Default::default()
+            },
+        );
+        let mut p = principal();
+        p.key_tool_policy = Some("reader".into());
+        let catalog = Catalog::default();
+        assert_eq!(
+            tool_call_denial(&cfg, &catalog, &p, None, "github", "read", "github__read"),
+            None
+        );
+        assert_eq!(
+            tool_call_denial(
+                &cfg,
+                &catalog,
+                &p,
+                None,
+                "github",
+                "delete",
+                "github__delete"
+            ),
+            Some(McpToolDenial::Policy("policy_personal"))
+        );
     }
 }
