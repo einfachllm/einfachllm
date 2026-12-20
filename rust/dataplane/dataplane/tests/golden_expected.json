@@ -527,7 +527,7 @@
       "total": 2,
       "items": [
         {
-          "id": 618,
+          "id": 622,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -538,7 +538,7 @@
           "request_id": "golden-a2a-guard-tasks-get-egress-denied"
         },
         {
-          "id": 617,
+          "id": 621,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -564,7 +564,7 @@
       "total": 1,
       "items": [
         {
-          "id": 605,
+          "id": 609,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
@@ -628,7 +628,7 @@
       "total": 1,
       "items": [
         {
-          "id": 301,
+          "id": 303,
           "ts": "<instant>",
           "request_id": "golden-a2a-guard-result-block",
           "api_key_id": "<hex32>",
@@ -55604,6 +55604,23 @@
     },
     "upstream_calls": 0
   },
+  "race-password-session-revoked": {
+    "status": 401,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-race-password-session-revoked",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "not authenticated",
+        "type": "authentication_error",
+        "request_id": "golden-race-password-session-revoked"
+      }
+    },
+    "upstream_calls": 0
+  },
   "race-reauth": {
     "status": 409,
     "headers": {
@@ -78795,6 +78812,23 @@
     },
     "upstream_calls": 0
   },
+  "v1-llm-legacy-functions-reject-shell": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-v1-llm-legacy-functions-reject-shell",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "tool 'Bash' is not permitted by policy",
+        "type": "tool_access_denied",
+        "request_id": "golden-v1-llm-legacy-functions-reject-shell"
+      }
+    },
+    "upstream_calls": 0
+  },
   "v1-llm-tools-reject-shell": {
     "status": 403,
     "headers": {
@@ -78839,6 +78873,52 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": "data: {\"id\":\"chatcmpl-bench\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"bench-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-bench\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"bench-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"running tool\"},\"finish_reason\":null}]}\n\ndata: {\"error\":{\"message\":\"tool call 'send_email' blocked by argument policy\",\"type\":\"tool_arg_denied\",\"code\":\"tool_arg_denied\",\"request_id\":\"golden-v1-resp-arg-rule-stream-block\"}}\n\n",
+    "upstream_calls": 1
+  },
+  "v1-responses-builtin-shell-reject": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-v1-responses-builtin-shell-reject",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "tool 'local_shell' is not permitted by policy",
+        "type": "tool_access_denied",
+        "request_id": "golden-v1-responses-builtin-shell-reject"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "v1-responses-local-shell-call-buffered-block": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-v1-responses-local-shell-call-buffered-block",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "tool call 'local_shell' blocked by tool access policy",
+        "type": "tool_access_denied",
+        "request_id": "golden-v1-responses-local-shell-call-buffered-block"
+      }
+    },
+    "upstream_calls": 1
+  },
+  "v1-responses-local-shell-call-stream-block": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/event-stream",
+      "x-request-id": "golden-v1-responses-local-shell-call-stream-block",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_bench\",\"object\":\"response\",\"created\": 0,\"model\":\"responses-model\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"id\":\"msg_bench\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"ok\"}]}],\"usage\":{\"input_tokens\":64,\"output_tokens\":128,\"input_tokens_details\":{\"cached_tokens\":8},\"output_tokens_details\":{\"reasoning_tokens\":4}}}}\n\nevent: error\ndata: {\"type\":\"error\",\"code\":\"tool_access_denied\",\"message\":\"tool call 'local_shell' blocked by tool access policy\",\"param\":null}\n\n",
     "upstream_calls": 1
   },
   "v1-skill-empty-header": {

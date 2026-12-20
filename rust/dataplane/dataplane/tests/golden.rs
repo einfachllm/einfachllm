@@ -5769,6 +5769,56 @@ async fn observe_unified_tool_skill_policy(
         observed.insert(n.to_owned(), got);
     }
 
+    // 4a. Legacy Chat `functions[]` declarations and OpenAI Responses
+    // built-in client tools go through the same llm_tools gate, both on the
+    // request declaration and on the model-generated call in the response.
+    for (name, path, body) in [
+        (
+            "v1-llm-legacy-functions-reject-shell",
+            "/v1/chat/completions",
+            json!({
+                "model": "bench-model",
+                "messages": [{"role": "user", "content": "hi"}],
+                "functions": [{"name": "Bash", "parameters": {"type": "object"}}],
+                "function_call": {"name": "Bash"}
+            }),
+        ),
+        (
+            "v1-responses-builtin-shell-reject",
+            "/v1/responses",
+            json!({
+                "model": "responses-declared-native-model",
+                "input": "hi",
+                "tools": [{"type": "local_shell"}]
+            }),
+        ),
+        (
+            "v1-responses-local-shell-call-buffered-block",
+            "/v1/responses",
+            json!({
+                "model": "responses-declared-native-model",
+                "stream": false,
+                "input": fake_upstream::LOCAL_SHELL_CALL_PROBE
+            }),
+        ),
+        (
+            "v1-responses-local-shell-call-stream-block",
+            "/v1/responses",
+            json!({
+                "model": "responses-declared-native-model",
+                "stream": true,
+                "input": fake_upstream::LOCAL_SHELL_CALL_PROBE
+            }),
+        ),
+    ] {
+        let (n, got) = step(
+            name,
+            case(name, "POST", path, key_secret.clone(), Some(body)),
+        )
+        .await;
+        observed.insert(n.to_owned(), got);
+    }
+
     // 4b. Live /mcp tools/call policy-level arg_rules: block, log, and clean control.
     for (name, query) in [
         ("mcp-policy-arg-rule-block", "forbidden-secret"),
@@ -9126,6 +9176,7 @@ async fn observe_credential_races(
         "race-logout",
         "race-reauth",
         "race-password",
+        "race-password-revoked",
         "race-totp",
     ] {
         let email = format!("{user}@golden.example");
@@ -9277,6 +9328,39 @@ async fn observe_credential_races(
         "guarded self-service password write: {got}"
     );
     observed.insert("race-password".into(), got);
+
+    // Revoking the session (delete/recreate, disable, logout) while the KDF
+    // runs must stop the credential write rather than mint a fresh cookie.
+    let self_change_revoked = case(
+        "race-password-session-revoked",
+        "POST",
+        "/admin/security/password",
+        cookie("race-password-revoked"),
+        Some(json!({
+            "current_password": "race-pass-12",
+            "new_password": "race-pass-13",
+        })),
+    );
+    let got = observe_race(
+        client,
+        base,
+        upstream,
+        config_dir,
+        pool,
+        race_dir,
+        &self_change_revoked,
+        "password-session-revoked",
+        "race-password-revoked",
+        &logout_mutation,
+        "2030-01-01 00:00:00",
+    )
+    .await;
+    assert_eq!(
+        got["status"],
+        json!(401),
+        "revoked session must not write a password: {got}"
+    );
+    observed.insert("race-password-session-revoked".into(), got);
 
     let totp = case(
         "race-totp",

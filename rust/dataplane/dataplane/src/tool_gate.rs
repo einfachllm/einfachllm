@@ -227,7 +227,16 @@ fn declared_tool_name(tool: &Value) -> Option<&str> {
         return Some(name);
     }
     // Anthropic Messages / OpenAI Responses: { "name": "..." }
-    tool.get("name").and_then(Value::as_str)
+    if let Some(name) = tool.get("name").and_then(Value::as_str) {
+        return Some(name);
+    }
+    // OpenAI Responses built-in / client tools (`local_shell`,
+    // `computer_use_preview`, hosted tools) carry only a type, no name. Use
+    // the type as their policy name so an allowlist/reject mode can see them
+    // instead of passing them through as an unrecognized entry.
+    tool.get("type")
+        .and_then(Value::as_str)
+        .filter(|kind| !kind.is_empty() && *kind != "function" && *kind != "custom")
 }
 
 fn forced_tool_choice_name(payload: &Value) -> Option<&str> {
@@ -239,7 +248,34 @@ fn forced_tool_choice_name(payload: &Value) -> Option<&str> {
     {
         return Some(name);
     }
-    tc.get("name").and_then(Value::as_str)
+    if let Some(name) = tc.get("name").and_then(Value::as_str) {
+        return Some(name);
+    }
+    tc.get("type")
+        .and_then(Value::as_str)
+        .filter(|kind| !matches!(*kind, "" | "function" | "custom" | "allowed_tools"))
+}
+
+fn legacy_function_name(function: &Value) -> Option<&str> {
+    function.get("name").and_then(Value::as_str)
+}
+
+fn forced_legacy_function_call_name(payload: &Value) -> Option<&str> {
+    payload
+        .get("function_call")
+        .and_then(|call| call.get("name"))
+        .and_then(Value::as_str)
+}
+
+/// Map a Responses `output[]` item type to the policy name declared for it.
+/// Built-in client-executed calls must be visible to `llm_tools` and the
+/// active skill even though they carry no `name` field.
+pub(crate) fn responses_call_name(item_type: &str) -> Option<&str> {
+    match item_type {
+        "local_shell_call" => Some("local_shell"),
+        "computer_call" => Some("computer_use_preview"),
+        other => other.strip_suffix("_call").filter(|name| !name.is_empty()),
+    }
 }
 
 /// A skill-header refusal before dispatch, in the shape both HTTP error
@@ -381,7 +417,13 @@ pub(crate) async fn gate_v1_request_tools(
         true
     };
 
-    if let Some(forced) = forced_tool_choice_name(&payload) {
+    for forced in [
+        forced_tool_choice_name(&payload),
+        forced_legacy_function_call_name(&payload),
+    ]
+    .into_iter()
+    .flatten()
+    {
         if !is_permitted(forced) {
             proxy::audit_denial(state, principal, "llm.tool.denied", forced, request_id);
             return Err(error_response(
@@ -396,31 +438,52 @@ pub(crate) async fn gate_v1_request_tools(
         }
     }
 
+    let mut removed = Vec::new();
     if let Some(tools) = payload.get_mut("tools").and_then(Value::as_array_mut) {
-        let mut removed = Vec::new();
         tools.retain(|tool| match declared_tool_name(tool) {
             Some(name) if !is_permitted(name) => {
                 removed.push(name.to_owned());
                 false
             }
-            _ => true,
+            Some(_) => true,
+            None => {
+                // Fail closed: an unnameable tool entry cannot be checked
+                // against the policy/skill, so it is not forwarded.
+                removed.push("<unnamed>".to_owned());
+                false
+            }
         });
-        if !removed.is_empty() {
-            if mode == LlmToolMode::Reject {
-                proxy::audit_denial(state, principal, "llm.tool.denied", &removed[0], request_id);
-                return Err(error_response(
-                    StatusCode::FORBIDDEN,
-                    "tool_access_denied",
-                    &format!(
-                        "tool {} is not permitted by policy",
-                        einfachllm_core::textfmt::quote(&removed[0])
-                    ),
-                    request_id,
-                ));
+    }
+    // Legacy Chat Completions `functions[]` are the same declarations in the
+    // older shape; leaving them alone silently bypassed reject/filter mode.
+    if let Some(functions) = payload.get_mut("functions").and_then(Value::as_array_mut) {
+        functions.retain(|function| match legacy_function_name(function) {
+            Some(name) if !is_permitted(name) => {
+                removed.push(name.to_owned());
+                false
             }
-            for name in &removed {
-                proxy::audit_denial(state, principal, "llm.tool.filtered", name, request_id);
+            Some(_) => true,
+            None => {
+                removed.push("<unnamed>".to_owned());
+                false
             }
+        });
+    }
+    if !removed.is_empty() {
+        if mode == LlmToolMode::Reject {
+            proxy::audit_denial(state, principal, "llm.tool.denied", &removed[0], request_id);
+            return Err(error_response(
+                StatusCode::FORBIDDEN,
+                "tool_access_denied",
+                &format!(
+                    "tool {} is not permitted by policy",
+                    einfachllm_core::textfmt::quote(&removed[0])
+                ),
+                request_id,
+            ));
+        }
+        for name in &removed {
+            proxy::audit_denial(state, principal, "llm.tool.filtered", name, request_id);
         }
     }
 
@@ -471,19 +534,31 @@ fn extract_response_tool_calls(value: &Value) -> Vec<(String, Option<Value>)> {
             }
         }
     }
-    // OpenAI Responses: output[] items with type == "function_call" | "custom_tool_call"
+    // OpenAI Responses: output[] items. Function/custom calls carry `name`;
+    // built-in client-executed calls (`local_shell_call`, `computer_call`,
+    // hosted calls) have only a type and map through `responses_call_name`.
     if let Some(output) = value.get("output").and_then(Value::as_array) {
+        let parse_args = |raw: Option<&Value>| match raw {
+            Some(Value::String(raw)) => serde_json::from_str::<Value>(raw).ok(),
+            Some(obj) if obj.is_object() => Some(obj.clone()),
+            _ => None,
+        };
         for item in output {
-            let kind = item.get("type").and_then(Value::as_str);
-            if matches!(kind, Some("function_call" | "custom_tool_call")) {
+            let Some(kind) = item.get("type").and_then(Value::as_str) else {
+                continue;
+            };
+            if matches!(kind, "function_call" | "custom_tool_call") {
                 if let Some(name) = item.get("name").and_then(Value::as_str) {
-                    let args = match item.get("arguments").or_else(|| item.get("input")) {
-                        Some(Value::String(raw)) => serde_json::from_str::<Value>(raw).ok(),
-                        Some(obj) if obj.is_object() => Some(obj.clone()),
-                        _ => None,
-                    };
+                    let args = parse_args(item.get("arguments").or_else(|| item.get("input")));
                     out.push((name.to_owned(), args));
                 }
+            } else if let Some(name) = responses_call_name(kind) {
+                let args = parse_args(
+                    item.get("action")
+                        .or_else(|| item.get("arguments"))
+                        .or_else(|| item.get("input")),
+                );
+                out.push((name.to_owned(), args));
             }
         }
     }
@@ -878,5 +953,49 @@ mod tests {
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].0, "run_command");
         assert_eq!(calls[0].1.as_ref().unwrap()["command"], "rm -rf /");
+
+        // Built-in Responses client tools carry no `name`; both their
+        // declarations and their output items map to a policy name.
+        let shell = json!({
+            "output": [{
+                "type": "local_shell_call",
+                "call_id": "call_1",
+                "action": {"type": "exec", "command": ["id"]}
+            }]
+        });
+        let calls = extract_response_tool_calls(&shell);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, "local_shell");
+        assert_eq!(calls[0].1.as_ref().unwrap()["command"], json!(["id"]));
+        let computer = json!({
+            "output": [{
+                "type": "computer_call",
+                "call_id": "call_2",
+                "action": {"type": "click", "x": 1}
+            }]
+        });
+        let calls = extract_response_tool_calls(&computer);
+        assert_eq!(calls[0].0, "computer_use_preview");
+    }
+
+    #[test]
+    fn tool_declarations_accept_legacy_and_builtin_shapes() {
+        let shell = json!({"type": "local_shell"});
+        assert_eq!(declared_tool_name(&shell), Some("local_shell"));
+        assert_eq!(
+            forced_tool_choice_name(&json!({"tool_choice": {"type": "local_shell"}})),
+            Some("local_shell")
+        );
+        let computer = json!({"type": "computer_use_preview", "display_width_px": 1});
+        assert_eq!(declared_tool_name(&computer), Some("computer_use_preview"));
+        assert_eq!(declared_tool_name(&json!({"type": "function"})), None);
+        assert_eq!(
+            forced_legacy_function_call_name(&json!({"function_call": {"name": "Bash"}})),
+            Some("Bash")
+        );
+        assert_eq!(
+            legacy_function_name(&json!({"name": "Bash", "parameters": {}})),
+            Some("Bash")
+        );
     }
 }

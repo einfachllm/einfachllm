@@ -1267,6 +1267,60 @@ struct AuthedRequest {
 /// the body is buffered: an unauthenticated caller learns nothing about body
 /// parsing, the cap or the rows the handler would touch, and cannot make the
 /// pod buffer an upload with no credential at all.
+/// Re-authenticate a user session after the request body has been read and
+/// any memory-hard verification ran. A user deleted/recreated (or disabled)
+/// while a credential-changing request was in flight carries a session
+/// issued at or before the new row's `session_revoked_at`; the original
+/// auth pass happened before that, so sensitive writes recheck it here.
+async fn ensure_session_current(
+    state: &Arc<AppState>,
+    headers: &HeaderMap,
+    principal: &Principal,
+    path: &str,
+    request_id: &str,
+) -> Result<(), Response> {
+    if principal.kind != PrincipalKind::User {
+        return Ok(());
+    }
+    let unauthorized =
+        || detail_response(StatusCode::UNAUTHORIZED, "not authenticated", request_id);
+    let cookie = adminauth::cookie_value(headers, session::COOKIE_NAME).ok_or_else(unauthorized)?;
+    let (subject, issued_ms) = session::verify_session_issued_ms(&cookie, &state.master_key, None)
+        .ok_or_else(unauthorized)?;
+    let Some(user_id) = subject.strip_prefix("u:") else {
+        return Err(unauthorized());
+    };
+    // Read the row directly (not the principal cache): the whole point is to
+    // notice a disable/delete/recreate that committed while the body/KDF ran,
+    // before any cache invalidation event is processed.
+    let sql = format!(
+        "SELECT id, disabled, {} AS session_revoked_at FROM users WHERE id = ?",
+        session_revoked_expr(&state.db)
+    );
+    let rows = match dbx::all_rows_with(&state.db, &sql, &[Val::str(user_id)]).await {
+        Ok(rows) => rows,
+        Err(_) => return Err(db_unavailable(request_id)),
+    };
+    let Some(row) = rows.first() else {
+        return Err(unauthorized());
+    };
+    let revoked = parse_revoked(row.opt_string("session_revoked_at"));
+    if row.bool_("disabled") || revoked.is_some_and(|revoked_ms| issued_ms <= revoked_ms) {
+        audit(
+            state,
+            &principal.actor(),
+            "auth.session_revoked",
+            path,
+            request_id,
+        );
+        return Err(unauthorized());
+    }
+    if principal.user_id.as_deref() != Some(user_id) {
+        return Err(unauthorized());
+    }
+    Ok(())
+}
+
 async fn authenticated_request(
     state: &Arc<AppState>,
     req: Request,
@@ -1750,6 +1804,12 @@ pub async fn set_own_password(
             return unhandled_500();
         }
     };
+    golden_race_point(&request_id, "password-session-revoked").await;
+    if let Err(resp) =
+        ensure_session_current(&state, &parts.headers, &principal, &path, &request_id).await
+    {
+        return resp;
+    }
     let mut tx = match dbx::begin(&state.db).await {
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
@@ -2100,6 +2160,11 @@ pub async fn totp_setup(
     {
         return resp;
     }
+    if let Err(resp) =
+        ensure_session_current(&state, &parts.headers, &principal, &path, &request_id).await
+    {
+        return resp;
+    }
     let mut tx = match dbx::begin(&state.db).await {
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
@@ -2227,6 +2292,11 @@ pub async fn totp_confirm(
         &request_id,
     )
     .await
+    {
+        return resp;
+    }
+    if let Err(resp) =
+        ensure_session_current(&state, &parts.headers, &principal, &path, &request_id).await
     {
         return resp;
     }
@@ -2486,6 +2556,11 @@ pub async fn totp_disable(
             Err(()) => return db_unavailable(&request_id),
         }
         golden_race_point(&request_id, "totp").await;
+        if let Err(resp) =
+            ensure_session_current(&state, &parts.headers, &principal, &path, &request_id).await
+        {
+            return resp;
+        }
         admission.succeed(&target);
         let expected_hash = expected_hash.unwrap_or_default();
         let mut tx = match dbx::begin(&state.db).await {
@@ -2955,6 +3030,11 @@ pub async fn webauthn_register_options(
     if let Err(resp) = passkey_reauth(&state, &user_id, &reauth, &ip, &path, &request_id).await {
         return resp;
     }
+    if let Err(resp) =
+        ensure_session_current(&state, &parts.headers, &principal, &path, &request_id).await
+    {
+        return resp;
+    }
     let (cookie, challenge) =
         webauthn::mint_challenge(&state.master_key, &user_id, "register", None);
     let mut tx = match dbx::begin(&state.db).await {
@@ -3072,6 +3152,12 @@ pub async fn webauthn_register(
         // Client bytes the decoder rejects outside the ceremony checks: a 500.
         Err(CeremonyFailure::Corrupt) => return unhandled_500(),
     };
+    let path = parts.uri.path().to_owned();
+    if let Err(resp) =
+        ensure_session_current(&state, &parts.headers, &principal, &path, &request_id).await
+    {
+        return resp;
+    }
     let mut tx = match dbx::begin(&state.db).await {
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
@@ -3204,6 +3290,11 @@ pub async fn webauthn_delete(
         &request_id,
     )
     .await
+    {
+        return resp;
+    }
+    if let Err(resp) =
+        ensure_session_current(&state, &parts.headers, &principal, &path, &request_id).await
     {
         return resp;
     }

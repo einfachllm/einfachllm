@@ -2916,6 +2916,39 @@ fn anything_to_settle(config: &DpConfig) -> bool {
     !config.limit_policies.is_empty()
 }
 
+/// The key's, member's and team's policies as they are *now*, like the model
+/// ceiling reads the live snapshot: a limit or policy changed while this
+/// request was in flight has already reset its bucket, and settling the
+/// admission-time figure into it would reset it again and forgive every
+/// reservation taken since. Without a live principal (the key was revoked, or
+/// the store is unreachable) those scopes settle nothing: their reservations
+/// stay charged, and no stale capacity touches a live bucket.
+async fn live_settlement_policies(
+    state: &AppState,
+    key_hash: Option<&str>,
+) -> (Option<String>, Option<String>, Option<String>) {
+    let live = match key_hash {
+        Some(hashed) => einfachllm_core::auth::principal_by_hash(&state.db, &state.cache, hashed)
+            .await
+            .ok(),
+        None => None,
+    };
+    match live.as_deref() {
+        Some(p) => (
+            p.team_limit_policy.clone(),
+            p.member_limit_policy.clone(),
+            p.org_limit_policy.clone(),
+        ),
+        // `None` here would read as "inherit the scope default", which is a
+        // *different* policy than the one admission sized these buckets with —
+        // settling into it resets them to that default's capacity and forgives
+        // every reservation taken since. The explicit `unlimited` is the only
+        // spelling that resolves to no policy at all, which is what the
+        // comment above promises.
+        None => (None, Some(UNLIMITED_POLICY.to_owned()), None),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn settle_rate_limits(
     state: &Arc<AppState>,
@@ -2949,36 +2982,8 @@ fn settle_rate_limits(
     let admitted = Arc::clone(&ctx.principal);
     let key_hash = ctx.key_hash.clone();
     tokio::spawn(async move {
-        // The key's, member's and team's policies as they are *now*, like the model ceiling reads the live snapshot: a limit or
-        // policy changed while this request was in flight has already reset
-        // its bucket, and settling the admission-time figure into it would
-        // reset it again and forgive every reservation taken since. Without
-        // a live principal (the key was revoked, or the store is unreachable)
-        // those scopes settle nothing: their reservations stay charged, and
-        // no stale capacity touches a live bucket. The model and provider
-        // scopes carry on regardless — their ceilings live in the snapshot.
-        let live = match key_hash.as_deref() {
-            Some(hashed) => {
-                einfachllm_core::auth::principal_by_hash(&state.db, &state.cache, hashed)
-                    .await
-                    .ok()
-            }
-            None => None,
-        };
-        let (team_policy, member_policy, org_policy) = match live.as_deref() {
-            Some(p) => (
-                p.team_limit_policy.clone(),
-                p.member_limit_policy.clone(),
-                p.org_limit_policy.clone(),
-            ),
-            // `None` here would read as "inherit the scope default", which
-            // is a *different* policy than the one admission sized these
-            // buckets with — settling into it resets them to that default's
-            // capacity and forgives every reservation taken since. The
-            // explicit `unlimited` is the only spelling that resolves to no
-            // policy at all, which is what the comment above promises.
-            None => (None, Some(UNLIMITED_POLICY.to_owned()), None),
-        };
+        let (team_policy, member_policy, org_policy) =
+            live_settlement_policies(&state, key_hash.as_deref()).await;
         // The live snapshot, read anew immediately before each bucket it
         // sizes and never carried across an await (see `anything_to_settle`):
         // a reload that lands while an earlier settlement is awaited has
@@ -3018,6 +3023,38 @@ fn settle_rate_limits(
                 provider_id.as_deref(),
                 tokens,
             )
+            .await;
+    });
+}
+
+/// A response-cache hit is a request relayed to the client (2xx), so it must
+/// settle the soft `successful_rpm` ceiling even though no provider was asked
+/// and no completion tokens are charged. Detached like the normal settlement;
+/// the prompt admission reservation stays as charged.
+fn settle_cached_success(state: &Arc<AppState>, ctx: &RequestCtx) {
+    let state = Arc::clone(state);
+    let model = ctx.model.clone();
+    let admitted = Arc::clone(&ctx.principal);
+    let key_hash = ctx.key_hash.clone();
+    tokio::spawn(async move {
+        let (team_policy, member_policy, org_policy) =
+            live_settlement_policies(&state, key_hash.as_deref()).await;
+        let config = state.config.read().expect("config lock").clone();
+        if !anything_to_settle(&config) {
+            return;
+        }
+        let catalog = policy_catalog(&config);
+        let attachments = Attachments {
+            user_id: &admitted.user_id,
+            team_id: &admitted.team_id,
+            org_id: admitted.org_id.as_deref().unwrap_or(""),
+            team_policy: team_policy.as_deref(),
+            member_policy: member_policy.as_deref(),
+            org_policy: org_policy.as_deref(),
+        };
+        state
+            .scoped_limiter
+            .record_success(&catalog, &attachments, &model, None)
             .await;
     });
 }
@@ -4760,6 +4797,7 @@ async fn serve_cached(
         Ok(guarded) => guarded,
         Err(refusal) => return refusal,
     };
+    settle_cached_success(state, ctx);
     state.metrics.record_response_cache(
         model,
         "hit",
