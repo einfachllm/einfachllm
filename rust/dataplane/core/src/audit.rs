@@ -88,9 +88,10 @@ pub struct AuditEvent {
 }
 
 impl AuditEvent {
-    /// An event with no team (the request path's denial rows). `success` is
-    /// the default because most emitters are admin writes that succeeded;
-    /// the denial paths use `new_error`.
+    /// An event with no team. `success` is the default because most emitters
+    /// are admin writes that succeeded; the denial paths use `new_error`.
+    /// An event about a caller's own request names their team
+    /// (`for_team`), or the team's admins cannot see it.
     pub fn new(actor: String, action: String, target: String, request_id: String) -> AuditEvent {
         AuditEvent {
             status: "success",
@@ -113,6 +114,12 @@ impl AuditEvent {
             status: "error",
             ..AuditEvent::new(actor, action, target, request_id)
         }
+    }
+
+    /// The same event, attributed to a team (empty = none).
+    pub fn for_team(mut self, team_id: &str) -> AuditEvent {
+        self.team_id = (!team_id.is_empty()).then(|| team_id.to_owned());
+        self
     }
 
     /// The event with `\r`, `\n` and `\0` removed from every recorded text

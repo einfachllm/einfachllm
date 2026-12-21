@@ -25,6 +25,9 @@ under **Changed** with a migration note.
   gateway's `/llms.txt` instead.
 
 ### Changed
+- `POST /v1/responses` with `background: true` is refused with a 400. The
+  gateway has no route to fetch the result, and its tokens were not metered.
+  **Migration:** send the request without `background`.
 - Every timeout, cooldown, interval and cache-lifetime setting that becomes a
   timer is capped at one year (`31536000` seconds), like
   `runtime.caches.budget_spend_ttl_seconds` already was: the routing
@@ -52,6 +55,16 @@ under **Changed** with a migration note.
   should keep using them needs those names on it.
 
 ### Fixed
+- On an MCP server with `on_tool_change: pending`, a changed tool definition is
+  judged before the tool list is served. It used to be checked in the
+  background, so an agent could read the unreviewed definition once. A
+  definition the database cannot confirm is left out of the list.
+- A changed `title`, `annotations` or `outputSchema` counts as a changed MCP
+  tool, like `description` and `inputSchema`. Existing approvals stay valid: the
+  first list after the upgrade records the current values.
+- Audit rows about a caller's own request (model, limit, budget, guardrail, MCP
+  and A2A decisions) carry the caller's team, so a team admin sees the refusals
+  of their team. Rows written before the upgrade keep no team.
 - `shell_call`, `apply_patch_call` and batched `computer_call` items in a
   Responses answer go through the response guardrails, `llm_tools` and
   `arg_rules`, buffered and streamed, as `local_shell_call` did. Argument rules

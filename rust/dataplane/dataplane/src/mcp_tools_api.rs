@@ -37,7 +37,11 @@ fn row_json(row: &CatalogRow, live: Option<&Value>) -> Value {
     let changed = row
         .approved_fingerprint
         .as_deref()
-        .is_some_and(|approved| approved != row.fingerprint);
+        .is_some_and(|approved| approved != row.fingerprint)
+        || row
+            .approved_surface_fingerprint
+            .as_ref()
+            .is_some_and(|approved| Some(approved) != row.surface_fingerprint.as_ref());
     json!({
         "name": row.name,
         "status": row.status.as_str(),
@@ -437,17 +441,11 @@ pub async fn refresh_tools(
         }
     };
     let prefix = format!("{}__", server.id);
-    let observed: Vec<(String, String)> = tools
+    let observed: Vec<mcp_catalog::Observed> = tools
         .iter()
         .filter_map(|tool| {
             let bare = tool.get("name")?.as_str()?.strip_prefix(&prefix)?;
-            Some((
-                bare.to_owned(),
-                mcp_catalog::fingerprint(
-                    tool.get("description").and_then(|d| d.as_str()),
-                    tool.get("inputSchema"),
-                ),
-            ))
+            Some(mcp_catalog::Observed::of(bare, tool))
         })
         .collect();
     let mut tx = match dbx::begin(&state.db).await {

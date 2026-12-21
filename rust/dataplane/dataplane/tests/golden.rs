@@ -2301,6 +2301,46 @@ async fn observe_mcp_catalog(
     )
     .await;
     observed.insert(name.to_owned(), got);
+
+    // Re-approved, then changed upstream with nobody refreshing: the very
+    // next list is the first to see the new schema, and must already leave
+    // the tool out instead of showing the agent the unreviewed definition.
+    let (name, got) = step(
+        "mcp-catalog-reapprove",
+        case(
+            "mcp-catalog-reapprove",
+            "PATCH",
+            &format!("{pending_tools}/search"),
+            master(),
+            Some(json!({"status": "approved"})),
+        ),
+    )
+    .await;
+    observed.insert(name.to_owned(), got);
+    let toggled = client
+        .post(format!("{upstream}/control/mcp-pending-schema"))
+        .send()
+        .await
+        .expect("toggle");
+    assert!(toggled.status().is_success(), "schema toggle");
+    let (name, got) = step(
+        "mcp-catalog-list-drifted",
+        case(
+            "mcp-catalog-list-drifted",
+            "POST",
+            "/mcp",
+            catalog_key.clone(),
+            Some(rpc(json!(1), "tools/list", json!({}))),
+        ),
+    )
+    .await;
+    assert!(
+        !got["body"]
+            .to_string()
+            .contains("golden-mcp-pending__search"),
+        "a drifted tool was listed before its review: {got}"
+    );
+    observed.insert(name.to_owned(), got);
 }
 
 /// Tool access policies end to end: the one-time key-allowlist import
@@ -5798,6 +5838,15 @@ async fn observe_unified_tool_skill_policy(
                 "messages": [{"role": "user", "content": "hi"}],
                 "functions": [{"name": "Bash", "parameters": {"type": "object"}}],
                 "function_call": {"name": "Bash"}
+            }),
+        ),
+        (
+            "v1-responses-background-reject",
+            "/v1/responses",
+            json!({
+                "model": "responses-declared-native-model",
+                "input": "hi",
+                "background": true
             }),
         ),
         (

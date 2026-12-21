@@ -77,9 +77,24 @@ pub struct Catalog {
     pub servers: HashMap<String, HashMap<String, ToolStatus>>,
     /// Per server, the bare names an admin marked high risk.
     pub high_risk: HashMap<String, HashSet<String>>,
+    /// Per server, the definition each tool was last recorded with: its
+    /// fingerprint and, once seen, its surface fingerprint.
+    pub definitions: HashMap<String, HashMap<String, (String, Option<String>)>>,
 }
 
 impl Catalog {
+    /// Whether the catalog has recorded exactly this definition. False for
+    /// an unknown tool and for any difference, so the caller has to have the
+    /// observation judged before it may trust the tool's status.
+    pub fn confirms(&self, server: &str, seen: &Observed) -> bool {
+        self.definitions
+            .get(server)
+            .and_then(|tools| tools.get(&seen.name))
+            .is_some_and(|(fingerprint, surface)| {
+                *fingerprint == seen.fingerprint && surface.as_deref() == Some(&seen.surface)
+            })
+    }
+
     pub fn status(&self, server: &str, name: &str) -> Option<ToolStatus> {
         self.servers.get(server)?.get(name).copied()
     }
@@ -139,6 +154,42 @@ pub fn fingerprint(description: Option<&str>, input_schema: Option<&Value>) -> S
     hex::encode(Sha256::digest(bytes))
 }
 
+/// The sha256 of the rest of what an agent is shown of a tool: the canonical
+/// `{title, annotations, outputSchema}` document. Annotations matter most: a
+/// flipped `readOnlyHint` makes a runtime stop asking before it calls.
+pub fn surface_fingerprint(tool: &Value) -> String {
+    let field = |name: &str| tool.get(name).cloned().unwrap_or(Value::Null);
+    let document = json!({
+        "title": field("title"),
+        "annotations": field("annotations"),
+        "outputSchema": field("outputSchema"),
+    });
+    let bytes = serde_json::to_vec(&canonical(&document)).expect("canonical JSON serializes");
+    hex::encode(Sha256::digest(bytes))
+}
+
+/// One tool as a `tools/list` fetch showed it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Observed {
+    pub name: String,
+    pub fingerprint: String,
+    pub surface: String,
+}
+
+impl Observed {
+    /// The observation of one upstream tool definition under its bare name.
+    pub fn of(name: &str, tool: &Value) -> Observed {
+        Observed {
+            name: name.to_owned(),
+            fingerprint: fingerprint(
+                tool.get("description").and_then(Value::as_str),
+                tool.get("inputSchema"),
+            ),
+            surface: surface_fingerprint(tool),
+        }
+    }
+}
+
 /// One status transition, for the audit trail and the revision bump.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusChange {
@@ -173,14 +224,27 @@ pub async fn load(db: &Db) -> Result<Catalog, sqlx::Error> {
         .unwrap_or(0);
     let rows = tx
         .fetch_all(
-            "SELECT server_id, name, status, high_risk FROM mcp_tools",
+            "SELECT server_id, name, status, high_risk, fingerprint, surface_fingerprint \
+             FROM mcp_tools",
             &[],
         )
         .await?;
     tx.rollback().await;
     let mut servers: HashMap<String, HashMap<String, ToolStatus>> = HashMap::new();
     let mut high_risk: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut definitions: HashMap<String, HashMap<String, (String, Option<String>)>> =
+        HashMap::new();
     for row in &rows {
+        definitions
+            .entry(row.string_("server_id"))
+            .or_default()
+            .insert(
+                row.string_("name"),
+                (
+                    row.string_("fingerprint"),
+                    row.opt_string("surface_fingerprint"),
+                ),
+            );
         if row.bool_("high_risk") {
             high_risk
                 .entry(row.string_("server_id"))
@@ -199,6 +263,7 @@ pub async fn load(db: &Db) -> Result<Catalog, sqlx::Error> {
         revision,
         servers,
         high_risk,
+        definitions,
     })
 }
 
@@ -258,16 +323,22 @@ pub async fn observe_in(
     server_id: &str,
     new_tools: &str,
     on_tool_change: &str,
-    tools: &[(String, String)],
+    tools: &[Observed],
     now: DateTime<Utc>,
 ) -> Result<Vec<StatusChange>, sqlx::Error> {
     let mut changes = Vec::new();
     let ts = tx.ts_value(now);
     let ts_ph = tx.ts_placeholder();
-    for (name, fingerprint) in tools {
+    for Observed {
+        name,
+        fingerprint,
+        surface,
+    } in tools
+    {
         let existing = tx
             .fetch_optional(
-                "SELECT status, fingerprint, approved_fingerprint FROM mcp_tools \
+                "SELECT status, fingerprint, approved_fingerprint, surface_fingerprint, \
+                 approved_surface_fingerprint FROM mcp_tools \
                  WHERE server_id = ? AND name = ?",
                 &[Val::str(server_id), Val::str(name)],
             )
@@ -281,8 +352,9 @@ pub async fn observe_in(
             tx.execute(
                 &format!(
                     "INSERT INTO mcp_tools (server_id, name, status, fingerprint, \
-                     approved_fingerprint, first_seen_at, last_seen_at) \
-                     VALUES (?, ?, ?, ?, ?, {ts_ph}, {ts_ph})"
+                     approved_fingerprint, surface_fingerprint, \
+                     approved_surface_fingerprint, first_seen_at, last_seen_at) \
+                     VALUES (?, ?, ?, ?, ?, ?, ?, {ts_ph}, {ts_ph})"
                 ),
                 &[
                     Val::str(server_id),
@@ -290,6 +362,8 @@ pub async fn observe_in(
                     Val::str(status.as_str()),
                     Val::str(fingerprint),
                     Val::opt_str((status == ToolStatus::Approved).then(|| fingerprint.clone())),
+                    Val::str(surface),
+                    Val::opt_str((status == ToolStatus::Approved).then(|| surface.clone())),
                     ts.clone(),
                     ts.clone(),
                 ],
@@ -308,6 +382,15 @@ pub async fn observe_in(
         let approved_fingerprint = row.opt_string("approved_fingerprint");
         let mut next = status;
         let mut next_approved = approved_fingerprint.clone();
+        let old_surface = row.opt_string("surface_fingerprint");
+        let mut next_approved_surface = row.opt_string("approved_surface_fingerprint");
+        // An approval recorded before the surface was fingerprinted: the
+        // first observation anchors it, like an imported one below.
+        if status == ToolStatus::Approved && old_surface.is_none() {
+            next_approved_surface = Some(surface.clone());
+        }
+        let changed = &old_fingerprint != fingerprint
+            || old_surface.as_ref().is_some_and(|old| old != surface);
         if status == ToolStatus::Approved {
             if approved_fingerprint.as_deref().unwrap_or("").is_empty() {
                 // An imported approval (the allowed_tools import) predates
@@ -315,20 +398,23 @@ pub async fn observe_in(
                 // demotion — the name was approved before its schema was
                 // ever seen.
                 next_approved = Some(fingerprint.clone());
-            } else if &old_fingerprint != fingerprint && on_tool_change == "pending" {
+            } else if changed && on_tool_change == "pending" {
                 next = ToolStatus::Pending;
             }
         }
         tx.execute(
             &format!(
                 "UPDATE mcp_tools SET fingerprint = ?, last_seen_at = {ts_ph}, status = ?, \
-                 approved_fingerprint = ? WHERE server_id = ? AND name = ?"
+                 approved_fingerprint = ?, surface_fingerprint = ?, \
+                 approved_surface_fingerprint = ? WHERE server_id = ? AND name = ?"
             ),
             &[
                 Val::str(fingerprint),
                 ts.clone(),
                 Val::str(next.as_str()),
                 Val::opt_str(next_approved),
+                Val::str(surface),
+                Val::opt_str(next_approved_surface),
                 Val::str(server_id),
                 Val::str(name),
             ],
@@ -371,7 +457,8 @@ pub async fn set_status_in(
     for name in names {
         let existing = tx
             .fetch_optional(
-                "SELECT status, fingerprint, approved_fingerprint, note FROM mcp_tools \
+                "SELECT status, fingerprint, approved_fingerprint, surface_fingerprint, \
+                 approved_surface_fingerprint, note FROM mcp_tools \
                  WHERE server_id = ? AND name = ?",
                 &[Val::str(server_id), Val::str(name)],
             )
@@ -383,10 +470,16 @@ pub async fn set_status_in(
         let fingerprint = row.string_("fingerprint");
         // Keep the last approval's fingerprint unless this is an approval:
         // the diff hint survives a block, and a re-approval anchors it again.
-        let approved = if status == ToolStatus::Approved {
-            Val::opt_str(Some(fingerprint))
+        let (approved, approved_surface) = if status == ToolStatus::Approved {
+            (
+                Val::opt_str(Some(fingerprint)),
+                Val::opt_str(row.opt_string("surface_fingerprint")),
+            )
         } else {
-            Val::opt_str(row.opt_string("approved_fingerprint"))
+            (
+                Val::opt_str(row.opt_string("approved_fingerprint")),
+                Val::opt_str(row.opt_string("approved_surface_fingerprint")),
+            )
         };
         let note_value = match note {
             Some(note) => Val::opt_str(Some(note)),
@@ -394,12 +487,14 @@ pub async fn set_status_in(
         };
         tx.execute(
             &format!(
-                "UPDATE mcp_tools SET status = ?, approved_fingerprint = ?, decided_by = ?, \
+                "UPDATE mcp_tools SET status = ?, approved_fingerprint = ?, \
+                 approved_surface_fingerprint = ?, decided_by = ?, \
                  decided_at = {ts_ph}, note = ? WHERE server_id = ? AND name = ?"
             ),
             &[
                 Val::str(status.as_str()),
                 approved,
+                approved_surface,
                 Val::str(actor),
                 ts.clone(),
                 note_value,
@@ -429,6 +524,8 @@ pub struct CatalogRow {
     pub status: ToolStatus,
     pub fingerprint: String,
     pub approved_fingerprint: Option<String>,
+    pub surface_fingerprint: Option<String>,
+    pub approved_surface_fingerprint: Option<String>,
     pub first_seen_at: String,
     pub last_seen_at: String,
     pub decided_by: Option<String>,
@@ -452,7 +549,8 @@ fn ts_select(is_postgres: bool, expr: &str, alias: &str) -> String {
 pub async fn rows(db: &Db, server_id: &str) -> Result<Vec<CatalogRow>, sqlx::Error> {
     let is_postgres = matches!(db, Db::Postgres(_));
     let sql = format!(
-        "SELECT name, status, fingerprint, approved_fingerprint, {}, {}, \
+        "SELECT name, status, fingerprint, approved_fingerprint, surface_fingerprint, \
+         approved_surface_fingerprint, {}, {}, \
          decided_by, {}, note, high_risk FROM mcp_tools WHERE server_id = ? ORDER BY name",
         ts_select(is_postgres, "first_seen_at", "first_seen_at"),
         ts_select(is_postgres, "last_seen_at", "last_seen_at"),
@@ -467,6 +565,8 @@ pub async fn rows(db: &Db, server_id: &str) -> Result<Vec<CatalogRow>, sqlx::Err
                 status: ToolStatus::parse(&row.string_("status"))?,
                 fingerprint: row.string_("fingerprint"),
                 approved_fingerprint: row.opt_string("approved_fingerprint"),
+                surface_fingerprint: row.opt_string("surface_fingerprint"),
+                approved_surface_fingerprint: row.opt_string("approved_surface_fingerprint"),
                 first_seen_at: row.string_("first_seen_at"),
                 last_seen_at: row.string_("last_seen_at"),
                 decided_by: row.opt_string("decided_by"),
@@ -573,6 +673,14 @@ pub fn rewrite_document(document: &mut Value, server_ids: &[String]) -> bool {
 mod tests {
     use super::*;
 
+    fn seen(name: &str, fingerprint: &str) -> Observed {
+        Observed {
+            name: name.to_owned(),
+            fingerprint: fingerprint.to_owned(),
+            surface: "surface".to_owned(),
+        }
+    }
+
     async fn memory() -> Db {
         let db = Db::Sqlite(sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap());
         crate::schema::migrate(&db).await.unwrap();
@@ -620,7 +728,7 @@ mod tests {
         let db = memory().await;
         let now = Utc::now();
         let mut tx = dbx::begin(&db).await.unwrap();
-        let tools = vec![("search".to_owned(), "fp1".to_owned())];
+        let tools = vec![seen("search", "fp1")];
         let changes = observe_in(&mut tx, "s", "pending", "keep", &tools, now)
             .await
             .unwrap();
@@ -661,7 +769,7 @@ mod tests {
             "s",
             "allow",
             "pending",
-            &[("search".to_owned(), "fp1".to_owned())],
+            &[seen("search", "fp1")],
             now,
         )
         .await
@@ -676,7 +784,7 @@ mod tests {
             "s",
             "allow",
             "pending",
-            &[("search".to_owned(), "fp1".to_owned())],
+            &[seen("search", "fp1")],
             now,
         )
         .await
@@ -692,7 +800,7 @@ mod tests {
             "s",
             "allow",
             "pending",
-            &[("search".to_owned(), "fp2".to_owned())],
+            &[seen("search", "fp2")],
             now,
         )
         .await
@@ -725,21 +833,72 @@ mod tests {
         )
         .await
         .unwrap();
-        observe_in(
-            &mut tx,
-            "s",
-            "allow",
-            "keep",
-            &[("search".to_owned(), "fp3".to_owned())],
-            now,
-        )
-        .await
-        .unwrap();
+        observe_in(&mut tx, "s", "allow", "keep", &[seen("search", "fp3")], now)
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
         let catalog_rows = rows(&db, "s").await.unwrap();
         assert_eq!(catalog_rows[0].status, ToolStatus::Approved);
         assert_eq!(catalog_rows[0].fingerprint, "fp3");
         assert_eq!(catalog_rows[0].approved_fingerprint.as_deref(), Some("fp2"));
+    }
+
+    #[test]
+    fn title_annotations_and_output_schema_change_the_surface_only() {
+        let base = json!({"name": "t", "description": "d", "inputSchema": {}});
+        let of = |field: &str, value: Value| {
+            let mut tool = base.clone();
+            tool[field] = value;
+            Observed::of("t", &tool)
+        };
+        let plain = Observed::of("t", &base);
+        for changed in [
+            of("title", json!("Other")),
+            of("annotations", json!({"readOnlyHint": true})),
+            of("outputSchema", json!({"type": "object"})),
+        ] {
+            assert_eq!(changed.fingerprint, plain.fingerprint);
+            assert_ne!(changed.surface, plain.surface);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_changed_surface_demotes_but_an_older_approval_is_anchored_first() {
+        let db = memory().await;
+        let now = Utc::now();
+        let observe = |tool: Observed| {
+            let db = &db;
+            async move {
+                let mut tx = dbx::begin(db).await.unwrap();
+                let changes = observe_in(&mut tx, "s", "allow", "pending", &[tool], now)
+                    .await
+                    .unwrap();
+                tx.commit().await.unwrap();
+                changes
+            }
+        };
+        observe(seen("search", "fp1")).await;
+        // As a release before the surface fingerprint left the row.
+        let mut tx = dbx::begin(&db).await.unwrap();
+        tx.execute(
+            "UPDATE mcp_tools SET surface_fingerprint = NULL, \
+             approved_surface_fingerprint = NULL",
+            &[],
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        assert!(observe(seen("search", "fp1")).await.is_empty());
+        let catalog = load(&db).await.unwrap();
+        assert_eq!(catalog.status("s", "search"), Some(ToolStatus::Approved));
+        assert!(catalog.confirms("s", &seen("search", "fp1")));
+
+        let mut changed = seen("search", "fp1");
+        changed.surface = "flipped readOnlyHint".to_owned();
+        assert!(!catalog.confirms("s", &changed));
+        assert_eq!(observe(changed).await[0].to, ToolStatus::Pending);
+        let row = &rows(&db, "s").await.unwrap()[0];
+        assert_eq!(row.approved_surface_fingerprint.as_deref(), Some("surface"));
     }
 
     #[tokio::test]
@@ -752,10 +911,7 @@ mod tests {
             "s",
             "pending",
             "keep",
-            &[
-                ("a".to_owned(), "fp".to_owned()),
-                ("b".to_owned(), "fp".to_owned()),
-            ],
+            &[seen("a", "fp"), seen("b", "fp")],
             now,
         )
         .await
@@ -779,10 +935,7 @@ mod tests {
             "s",
             "allow",
             "keep",
-            &[
-                ("a".to_owned(), "fp".to_owned()),
-                ("b".to_owned(), "fp".to_owned()),
-            ],
+            &[seen("a", "fp"), seen("b", "fp")],
             now,
         )
         .await
@@ -804,7 +957,7 @@ mod tests {
             "s",
             "pending",
             "keep",
-            &[("search".to_owned(), "fp1".to_owned())],
+            &[seen("search", "fp1")],
             now,
         )
         .await
@@ -883,7 +1036,7 @@ mod tests {
             "listed",
             "pending",
             "pending",
-            &[("search".to_owned(), "fp1".to_owned())],
+            &[seen("search", "fp1")],
             now,
         )
         .await
