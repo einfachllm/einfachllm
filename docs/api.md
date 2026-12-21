@@ -235,7 +235,9 @@ OpenAI target and refused by an Anthropic one). Guardrails scan the top-level
 - **OpenAI-protocol targets are reached through a translation.** Tool
   definitions/`tool_use`/`tool_result`, images (base64 → data URL) and
   `stop_sequences` are translated both ways; thinking has no chat shape and
-  is dropped on this path. Streaming responses use the Anthropic event
+  is dropped on this path, and so are Anthropic's server tools (web search,
+  code execution), which the `x-einfachllm-dropped-tools` response header lists
+  by type. Streaming responses use the Anthropic event
   vocabulary (`message_start` … `message_stop`), with the real
   `input_tokens`/`output_tokens` in the closing `message_delta` (a
   translated stream only knows the prompt size at the end, so
@@ -348,11 +350,18 @@ what it serves:
   — is reached through a **Responses ↔ Chat translation**, so a client
   speaking Responses (Codex) gets every configured model. `instructions`
   becomes the system message; `input` items (`message`, `function_call`,
-  `function_call_output`) become chat messages; function tools,
+  `custom_tool_call` and their outputs) become chat messages; tools,
   `tool_choice`, `max_output_tokens`, `reasoning.effort` and `text.format`
-  map to their chat fields; `reasoning` items and built-in tools (web
-  search, file search, computer use, MCP) are dropped. The chat completion
-  comes back as a Responses object (`message` and `function_call` output
+  map to their chat fields. A `custom` tool (Codex's `apply_patch`) reaches the
+  model as a function with one string argument, `input`, and the members of a
+  `namespace` as functions named `{namespace}__{tool}` (shortened past 64
+  characters); calls come back as the `custom_tool_call` or namespaced
+  `function_call` the client declared. A custom tool's grammar is put in the
+  description only: the model is asked to follow it, nothing enforces it.
+  `reasoning` items and built-in tools (web search, file search, computer use,
+  MCP) are dropped, and the `x-einfachllm-dropped-tools` response header lists
+  the dropped tools by type. The chat completion
+  comes back as a Responses object (`message` and call output
   items, `status` `completed` or `incomplete` with `max_output_tokens`, the
   usage the upstream reported) or as the `response.created` …
   `response.completed` event stream with sequence numbers
@@ -367,7 +376,8 @@ what it serves:
   `input`, which is what Codex does.
 
 Observability is at parity with chat: `output[]` items of type
-`function_call` are captured by **name** (never their `arguments`) so Responses
+`function_call` and `custom_tool_call` are captured by **name** (never their
+`arguments` or `input`) so Responses
 tool calls appear in `GET /admin/api/stats/top/tools`, `response.status` is
 normalised onto the chat `finish_reason` vocabulary (`completed` → `stop` or
 `tool_calls`; `incomplete`/`max_output_tokens` → `length`), and an opted-in

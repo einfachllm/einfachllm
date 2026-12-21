@@ -5292,7 +5292,12 @@ fn responses_tool_calls(obj: Option<&serde_json::Value>) -> Vec<String> {
         .map(|output| {
             output
                 .iter()
-                .filter(|item| item.get("type").and_then(|t| t.as_str()) == Some("function_call"))
+                .filter(|item| {
+                    matches!(
+                        item.get("type").and_then(|t| t.as_str()),
+                        Some("function_call" | "custom_tool_call")
+                    )
+                })
                 .filter_map(|item| {
                     item.get("name")
                         .and_then(|n| n.as_str())
@@ -5632,6 +5637,10 @@ pub async fn responses(
         Err(resp) => return resp,
     };
 
+    // What the translated target was given, read from the body it was built
+    // from (the tools a policy filtered out are gone from it).
+    let mut tools = crate::responses_tools::ToolMap::of(&payload);
+    let dropped = std::mem::take(&mut tools.dropped);
     match picked {
         Picked::Streaming(target, upstream) => {
             let content_type = upstream
@@ -5676,14 +5685,18 @@ pub async fn responses(
                         false,
                     ),
                 };
-                let translator = crate::responses_translate::ResponsesStreamTranslator::new(&model);
+                let translator = crate::responses_translate::ResponsesStreamTranslator::new(&model)
+                    .with_tools(tools);
                 let translator = match plan.as_ref() {
                     Some(plan) => {
                         translator.with_state(plan.persist, plan.previous_response_id.as_deref())
                     }
                     None => translator,
                 };
-                crate::messages::translate_stream(inner, translator)
+                crate::responses_tools::with_dropped_tools(
+                    crate::messages::translate_stream(inner, translator),
+                    &dropped,
+                )
             } else {
                 responses_stream_response(
                     state.clone(),
@@ -5755,7 +5768,7 @@ pub async fn responses(
                 );
             };
             let mut translated =
-                crate::responses_translate::chat_response_to_responses(&chat, &model);
+                crate::responses_translate::chat_response_to_responses(&chat, &model, &tools);
             let plan = state_plan;
             if let Some(plan) = plan.as_ref() {
                 crate::responses_state::apply_response_fields(plan, &mut translated);
@@ -5801,6 +5814,7 @@ pub async fn responses(
                 ctx.server_timing(),
                 Body::from(body),
             );
+            let resp = crate::responses_tools::with_dropped_tools(resp, &dropped);
             let resp = with_cost_headers(
                 resp,
                 &state,
@@ -6956,9 +6970,12 @@ pub(crate) async fn serve_messages(
                         true,
                         hold,
                     );
-                    crate::messages::translate_stream(
-                        inner,
-                        crate::messages::MessagesStreamTranslator::new(&model),
+                    crate::responses_tools::with_dropped_tools(
+                        crate::messages::translate_stream(
+                            inner,
+                            crate::messages::MessagesStreamTranslator::new(&model),
+                        ),
+                        &crate::messages::dropped_tools(&payload),
                     )
                 }
             };
@@ -7031,6 +7048,11 @@ pub(crate) async fn serve_messages(
         ctx.server_timing(),
         Body::from(body),
     );
+    let resp = if target.protocol.openai_wire() {
+        crate::responses_tools::with_dropped_tools(resp, &crate::messages::dropped_tools(&payload))
+    } else {
+        resp
+    };
     Ok(with_cost_headers(
         resp,
         &state,

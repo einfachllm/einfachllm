@@ -179,8 +179,8 @@ fn scrub_quoted_hex32(s: &str) -> String {
 }
 
 /// The ids the translations mint per response: `msg_` (Messages), `resp_`
-/// and `fc_` (Responses), each followed by 24 hex.
-const MINTED_ID_PREFIXES: &[&str] = &["msg_", "resp_", "fc_"];
+/// `fc_` and `ctc_` (Responses), each followed by 24 hex.
+const MINTED_ID_PREFIXES: &[&str] = &["msg_", "resp_", "fc_", "ctc_"];
 
 fn is_message_id(s: &str) -> bool {
     MINTED_ID_PREFIXES.iter().any(|prefix| {
@@ -888,6 +888,24 @@ async fn wait_l1_listener(client: &reqwest::Client, base: &str) {
     }
 }
 
+/// A Responses request with the tool kinds a coding agent declares.
+fn coding_agent_request(input: Value, stream: bool) -> Value {
+    json!({
+        "model": "chat-only-model",
+        "input": input,
+        "stream": stream,
+        "tool_choice": {"type": "custom", "name": "apply_patch"},
+        "tools": [
+            {"type": "function", "name": "shell", "parameters": {"type": "object"}},
+            {"type": "custom", "name": "apply_patch", "description": "Edit files.",
+             "format": {"type": "grammar", "syntax": "lark", "definition": "start: patch"}},
+            {"type": "namespace", "name": "agents", "description": "Sub-agents.", "tools": [
+                {"type": "function", "name": "spawn", "parameters": {"type": "object"}}]},
+            {"type": "web_search"}
+        ]
+    })
+}
+
 async fn mint(client: &reqwest::Client, base: &str, body: Value) -> Value {
     let resp = client
         .post(format!("{base}/admin/keys"))
@@ -949,6 +967,8 @@ async fn observe(
         // The response cache's verdict (`hit`, `miss`, `bypass`), set only
         // where a cache policy applies.
         "x-einfachllm-cache",
+        // The declared tools a translated target has no form for.
+        "x-einfachllm-dropped-tools",
         // The browser-hardening headers (`security_headers`): nosniff and
         // HSTS on every answer, the document policy on the HTML surfaces.
         "x-content-type-options",
@@ -5905,6 +5925,17 @@ async fn observe_unified_tool_skill_policy(
                 "model": "responses-declared-native-model",
                 "stream": true,
                 "input": fake_upstream::SHELL_CALL_PROBE
+            }),
+        ),
+        (
+            "v1-responses-namespace-member-reject",
+            "/v1/responses",
+            false,
+            json!({
+                "model": "chat-only-model",
+                "input": "hi",
+                "tools": [{"type": "namespace", "name": "local", "description": "d",
+                           "tools": [{"type": "function", "name": "Bash"}]}]
             }),
         ),
         (
@@ -11123,6 +11154,45 @@ async fn golden(postgres: bool) {
             key.clone(),
             Some(json!({"model": "chat-only-model", "input": "hello",
                         "previous_response_id": "resp_earlier"})),
+        ),
+        // A coding agent's tools on a model behind the Chat translation:
+        // what the model is given, and the calls told back as declared.
+        case(
+            "responses-translated-tools-request",
+            "POST",
+            "/v1/responses",
+            key.clone(),
+            Some(coding_agent_request(json!([
+                {"role": "user", "content": fake_upstream::ECHO_CHAT_REQUEST_PROMPT},
+                {"type": "custom_tool_call", "call_id": "c1", "name": "apply_patch", "input": "*** Old"},
+                {"type": "custom_tool_call_output", "call_id": "c1", "output": "Done!"},
+                {"type": "function_call", "call_id": "c2", "namespace": "agents", "name": "spawn", "arguments": "{}"},
+                {"type": "function_call_output", "call_id": "c2", "output": "started"}
+            ]), false)),
+        ),
+        case(
+            "responses-translated-tools-buffered",
+            "POST",
+            "/v1/responses",
+            key.clone(),
+            Some(coding_agent_request(json!(fake_upstream::CALL_DECLARED_TOOLS_PROMPT), false)),
+        ),
+        case(
+            "responses-translated-tools-stream",
+            "POST",
+            "/v1/responses",
+            key.clone(),
+            Some(coding_agent_request(json!(fake_upstream::CALL_DECLARED_TOOLS_PROMPT), true)),
+        ),
+        case(
+            "messages-translated-tools-dropped",
+            "POST",
+            "/v1/messages",
+            key.clone(),
+            Some(json!({"model": "chat-only-model", "max_tokens": 16,
+                        "messages": [{"role": "user", "content": "hello"}],
+                        "tools": [{"type": "web_search_20250305", "name": "web_search"},
+                                  {"name": "read", "input_schema": {"type": "object"}}]})),
         ),
         // Gateway-held state enabled: a translated request may opt out of
         // storage, and a model mixing native and translated targets refuses

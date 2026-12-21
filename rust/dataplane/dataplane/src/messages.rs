@@ -292,6 +292,24 @@ fn tools_to_openai(tools: Option<&serde_json::Value>) -> Vec<serde_json::Value> 
         .collect()
 }
 
+/// The declared tools [`tools_to_openai`] leaves out, by type.
+pub(crate) fn dropped_tools(body: &serde_json::Value) -> Vec<String> {
+    let mut dropped: Vec<String> = Vec::new();
+    for kind in body
+        .get("tools")
+        .and_then(|t| t.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|tool| tool.get("type")?.as_str())
+        .filter(|kind| *kind != "custom")
+    {
+        if !dropped.iter().any(|d| d == kind) {
+            dropped.push(kind.to_owned());
+        }
+    }
+    dropped
+}
+
 /// Anthropic `tool_choice` → OpenAI `tool_choice` (`_tool_choice_to_openai`).
 fn tool_choice_to_openai(choice: Option<&serde_json::Value>) -> Option<serde_json::Value> {
     let obj = choice?.as_object()?;

@@ -12,8 +12,9 @@
 //! upstream shapes.
 //!
 //! Deliberate v1 limits: `previous_response_id` is rejected (the gateway keeps
-//! no conversation state), reasoning items and non-function tools (web
-//! search, file search, computer use, MCP, …) are dropped, and the stream
+//! no conversation state), reasoning items and hosted tools (web search, file
+//! search, computer use, MCP, …) are dropped — custom and grouped tools are
+//! carried as functions, see [`crate::responses_tools`] — and the stream
 //! never relays a `[DONE]` sentinel — a Responses stream ends with
 //! `response.completed` (`response.incomplete` on a length cutoff).
 
@@ -23,6 +24,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{json, Map, Value};
 
 use einfachllm_core::metering::to_int;
+
+use crate::responses_tools::{input_to_arguments, origin_of, InputReader, Origin, ToolMap};
 
 const PREVIOUS_RESPONSE_UNSUPPORTED: &str =
     "previous_response_id is not supported for this model: send the full conversation in input";
@@ -138,10 +141,10 @@ fn message_to_chat(obj: &Map<String, Value>) -> Option<Value> {
     Some(json!({"role": role, "content": content}))
 }
 
-/// Append one `input[]` item to the Chat message list. A `function_call`
-/// rides the assistant message that precedes it (consecutive calls share
+/// Append one `input[]` item to the Chat message list. A function or custom
+/// call rides the assistant message that precedes it (consecutive calls share
 /// one message, like Chat's own `tool_calls` array).
-fn push_input_item(messages: &mut Vec<Value>, item: &Value) {
+fn push_input_item(messages: &mut Vec<Value>, item: &Value, tools: &ToolMap) {
     let Some(obj) = item.as_object() else {
         return;
     };
@@ -151,7 +154,8 @@ fn push_input_item(messages: &mut Vec<Value>, item: &Value) {
                 messages.push(message);
             }
         }
-        Some("function_call") => {
+        Some(kind @ ("function_call" | "custom_tool_call")) => {
+            let custom = kind == "custom_tool_call";
             let call = json!({
                 "id": obj
                     .get("call_id")
@@ -161,8 +165,12 @@ fn push_input_item(messages: &mut Vec<Value>, item: &Value) {
                     .unwrap_or_else(|| json!(short_id("call"))),
                 "type": "function",
                 "function": {
-                    "name": obj.get("name").cloned().unwrap_or(json!("")),
-                    "arguments": arguments_string(obj.get("arguments")),
+                    "name": tools.wire_name(&origin_of(obj, custom)),
+                    "arguments": if custom {
+                        input_to_arguments(obj.get("input"))
+                    } else {
+                        arguments_string(obj.get("arguments"))
+                    },
                 },
             });
             let preceding_assistant = messages
@@ -180,7 +188,7 @@ fn push_input_item(messages: &mut Vec<Value>, item: &Value) {
                 })),
             }
         }
-        Some("function_call_output") => messages.push(json!({
+        Some("function_call_output" | "custom_tool_call_output") => messages.push(json!({
             "role": "tool",
             "tool_call_id": obj.get("call_id").cloned().unwrap_or(json!("")),
             "content": text_of(obj.get("output").unwrap_or(&Value::Null)),
@@ -191,43 +199,21 @@ fn push_input_item(messages: &mut Vec<Value>, item: &Value) {
     }
 }
 
-/// Responses `tools` → Chat function tools; hosted tool types have no Chat
-/// equivalent and are skipped.
-fn tools_to_chat(tools: Option<&Value>) -> Vec<Value> {
-    let Some(tools) = tools.and_then(Value::as_array) else {
-        return Vec::new();
-    };
-    tools
-        .iter()
-        .filter_map(|tool| {
-            let obj = tool.as_object()?;
-            if obj.get("type").and_then(Value::as_str) != Some("function") {
-                return None;
-            }
-            let name = obj
-                .get("name")
-                .and_then(Value::as_str)
-                .filter(|n| !n.is_empty())?;
-            let mut function = Map::new();
-            function.insert("name".into(), json!(name));
-            for field in ["description", "parameters", "strict"] {
-                if let Some(value) = obj.get(field).filter(|v| !v.is_null()) {
-                    function.insert(field.into(), value.clone());
-                }
-            }
-            Some(json!({"type": "function", "function": function}))
-        })
-        .collect()
-}
-
 /// Responses `tool_choice` → Chat `tool_choice`, or None for a hosted-tool
 /// choice (`{"type":"web_search_preview"}`, …) with no Chat equivalent.
-fn tool_choice_to_chat(choice: Option<&Value>) -> Option<Value> {
+fn tool_choice_to_chat(choice: Option<&Value>, tools: &ToolMap) -> Option<Value> {
     match choice? {
         Value::String(s) if matches!(s.as_str(), "auto" | "none" | "required") => Some(json!(s)),
-        Value::Object(obj) if obj.get("type").and_then(Value::as_str) == Some("function") => {
-            let name = obj.get("name").and_then(Value::as_str)?;
-            (!name.is_empty()).then(|| json!({"type": "function", "function": {"name": name}}))
+        Value::Object(obj) => {
+            let custom = match obj.get("type").and_then(Value::as_str)? {
+                "function" => false,
+                "custom" => true,
+                _ => return None,
+            };
+            let origin = origin_of(obj, custom);
+            (!origin.name.is_empty()).then(
+                || json!({"type": "function", "function": {"name": tools.wire_name(&origin)}}),
+            )
         }
         _ => None,
     }
@@ -269,6 +255,7 @@ pub fn responses_body_to_chat(body: &Value) -> Result<Value, String> {
         return Err(PREVIOUS_RESPONSE_UNSUPPORTED.to_owned());
     }
 
+    let tools = ToolMap::of(body);
     let mut messages = Vec::new();
     if let Some(instructions) = obj
         .get("instructions")
@@ -281,7 +268,7 @@ pub fn responses_body_to_chat(body: &Value) -> Result<Value, String> {
         Some(Value::String(text)) => messages.push(json!({"role": "user", "content": text})),
         Some(Value::Array(items)) => {
             for item in items {
-                push_input_item(&mut messages, item);
+                push_input_item(&mut messages, item, &tools);
             }
         }
         _ => {}
@@ -307,10 +294,10 @@ pub fn responses_body_to_chat(body: &Value) -> Result<Value, String> {
     if let Some(max) = obj.get("max_output_tokens").filter(|v| !v.is_null()) {
         out.insert("max_completion_tokens".into(), max.clone());
     }
-    let tools = tools_to_chat(obj.get("tools"));
-    if !tools.is_empty() {
-        out.insert("tools".into(), Value::Array(tools));
-        if let Some(choice) = tool_choice_to_chat(obj.get("tool_choice")) {
+    if !tools.functions.is_empty() {
+        let choice = tool_choice_to_chat(obj.get("tool_choice"), &tools);
+        out.insert("tools".into(), Value::Array(tools.functions));
+        if let Some(choice) = choice {
             out.insert("tool_choice".into(), choice);
         }
     }
@@ -404,15 +391,35 @@ fn message_item(id: &str, text: &str, status: &str) -> Value {
     })
 }
 
-fn function_call_item(id: &str, call_id: &str, name: &str, arguments: &str, status: &str) -> Value {
-    json!({
-        "type": "function_call",
+/// The call item for a tool, in the form the client declared it. `payload` is
+/// a function's arguments or a custom tool's input.
+fn call_item(id: &str, call_id: &str, tool: &Origin, payload: &str, status: &str) -> Value {
+    let (kind, field) = if tool.custom {
+        ("custom_tool_call", "input")
+    } else {
+        ("function_call", "arguments")
+    };
+    let mut item = json!({
+        "type": kind,
         "id": id,
         "call_id": call_id,
-        "name": name,
-        "arguments": arguments,
-        "status": status,
-    })
+        "name": tool.name,
+    });
+    item[field] = json!(payload);
+    item["status"] = json!(status);
+    if let Some(namespace) = &tool.namespace {
+        item["namespace"] = json!(namespace);
+    }
+    item
+}
+
+/// The id prefix of a tool's call item.
+fn call_prefix(tool: &Origin) -> &'static str {
+    if tool.custom {
+        "ctc"
+    } else {
+        "fc"
+    }
 }
 
 /// Apply the optional `store` / `previous_response_id` fields a
@@ -469,8 +476,9 @@ fn reported_model(chat: &Value, requested_model: &str) -> String {
     }
 }
 
-/// Convert a buffered Chat completion to a Responses object.
-pub fn chat_response_to_responses(chat: &Value, requested_model: &str) -> Value {
+/// Convert a buffered Chat completion to a Responses object. `tools` is the
+/// request's, so each call is reported as the tool the client declared.
+pub fn chat_response_to_responses(chat: &Value, requested_model: &str, tools: &ToolMap) -> Value {
     let choice = chat
         .get("choices")
         .and_then(|c| c.get(0))
@@ -501,11 +509,18 @@ pub fn chat_response_to_responses(chat: &Value, requested_model: &str) -> Value 
             .filter(|i| !i.is_empty())
             .map(str::to_owned)
             .unwrap_or_else(|| short_id("call"));
-        output.push(function_call_item(
-            &short_id("fc"),
+        let tool = tools.origin(function.get("name").and_then(Value::as_str).unwrap_or(""));
+        let arguments = arguments_string(function.get("arguments"));
+        let payload = if tool.custom {
+            InputReader::default().finish(&arguments)
+        } else {
+            arguments
+        };
+        output.push(call_item(
+            &short_id(call_prefix(&tool)),
             &call_id,
-            function.get("name").and_then(Value::as_str).unwrap_or(""),
-            &arguments_string(function.get("arguments")),
+            &tool,
+            &payload,
             items,
         ));
     }
@@ -533,7 +548,7 @@ struct OpenText {
     text: String,
 }
 
-/// A function-call item still accumulating arguments. Chat may stream
+/// A tool-call item still accumulating arguments. Chat may stream
 /// several tool calls at once — fragments for indexes 0, 1 and 2 in one
 /// chunk, or alternating between chunks — so every tool item stays open
 /// until the stream ends and is closed then, in output order. Closing one
@@ -541,10 +556,18 @@ struct OpenText {
 /// and emit truncated, often invalid, JSON arguments.
 struct OpenTool {
     index: usize,
-    id: String,
     call_id: String,
-    name: String,
     arguments: String,
+    /// The item as announced. `None` until the function's name has arrived:
+    /// it decides which kind of item this is.
+    item: Option<OpenCall>,
+}
+
+struct OpenCall {
+    id: String,
+    tool: Origin,
+    /// A custom tool's input, read out of the arguments.
+    input: InputReader,
 }
 
 /// Hard ceiling on total text + tool-argument bytes accumulated in memory
@@ -587,6 +610,8 @@ pub struct ResponsesStreamTranslator {
     open_tools: HashMap<i64, OpenTool>,
     finish: Option<String>,
     usage: Option<Value>,
+    /// The request's tools: what the function names stand for.
+    tools: ToolMap,
 }
 
 impl crate::sse::StreamRewriter for ResponsesStreamTranslator {
@@ -659,7 +684,14 @@ impl ResponsesStreamTranslator {
             open_tools: HashMap::new(),
             finish: None,
             usage: None,
+            tools: ToolMap::default(),
         }
+    }
+
+    /// Report each call as the tool the client declared.
+    pub fn with_tools(mut self, tools: ToolMap) -> Self {
+        self.tools = tools;
+        self
     }
 
     /// Report the gateway-state fields on every response object this stream
@@ -739,18 +771,39 @@ impl ResponsesStreamTranslator {
     }
 
     fn close_tool(&mut self, tool: OpenTool, status: &str) -> Vec<u8> {
+        let mut tool = tool;
+        // A call the upstream never named is still reported.
+        let mut out = self.announce_tool(&mut tool, "");
         let OpenTool {
             index,
-            id,
             call_id,
-            name,
             arguments,
+            item,
         } = tool;
-        let mut out = self.emit(
-            "response.function_call_arguments.done",
-            json!({"item_id": id, "output_index": index, "arguments": arguments}),
-        );
-        let item = function_call_item(&id, &call_id, &name, &arguments, status);
+        let OpenCall { id, tool, input } = item.expect("announced above");
+        let payload = if tool.custom {
+            // Input the reader could not hand out as it came is one delta.
+            let streamed = input.started();
+            let input = input.finish(&arguments);
+            if !streamed && !input.is_empty() {
+                out.extend(self.emit(
+                    "response.custom_tool_call_input.delta",
+                    json!({"item_id": id, "output_index": index, "delta": input}),
+                ));
+            }
+            out.extend(self.emit(
+                "response.custom_tool_call_input.done",
+                json!({"item_id": id, "output_index": index, "input": input}),
+            ));
+            input
+        } else {
+            out.extend(self.emit(
+                "response.function_call_arguments.done",
+                json!({"item_id": id, "output_index": index, "arguments": arguments}),
+            ));
+            arguments
+        };
+        let item = call_item(&id, &call_id, &tool, &payload, status);
         out.extend(self.emit(
             "response.output_item.done",
             json!({"output_index": index, "item": item}),
@@ -839,6 +892,57 @@ impl ResponsesStreamTranslator {
         out
     }
 
+    /// Open the item of a call whose function name is now known, with the
+    /// arguments that arrived before the name.
+    fn announce_tool(&mut self, open: &mut OpenTool, function: &str) -> Vec<u8> {
+        if open.item.is_some() {
+            return Vec::new();
+        }
+        let tool = self.tools.origin(function);
+        let id = short_id(call_prefix(&tool));
+        let mut out = self.emit(
+            "response.output_item.added",
+            json!({
+                "output_index": open.index,
+                "item": call_item(&id, &open.call_id, &tool, "", "in_progress"),
+            }),
+        );
+        open.item = Some(OpenCall {
+            id,
+            tool,
+            input: InputReader::default(),
+        });
+        let early = open.arguments.clone();
+        out.extend(self.arguments_delta(open, &early));
+        out
+    }
+
+    /// The delta event for `fragment`, already appended to the arguments.
+    fn arguments_delta(&mut self, open: &mut OpenTool, fragment: &str) -> Vec<u8> {
+        let Some(call) = &mut open.item else {
+            return Vec::new();
+        };
+        let (event, delta) = if call.tool.custom {
+            (
+                "response.custom_tool_call_input.delta",
+                call.input.read(&open.arguments),
+            )
+        } else {
+            (
+                "response.function_call_arguments.delta",
+                fragment.to_owned(),
+            )
+        };
+        if delta.is_empty() {
+            return Vec::new();
+        }
+        let id = call.id.clone();
+        self.emit(
+            event,
+            json!({"item_id": id, "output_index": open.index, "delta": delta}),
+        )
+    }
+
     fn tool_delta(&mut self, tc: &Value) -> Vec<u8> {
         let mut out = Vec::new();
         let chat_index = tc.get("index").and_then(Value::as_i64).unwrap_or(0);
@@ -856,60 +960,44 @@ impl ResponsesStreamTranslator {
                 );
             }
         }
-        if !self.open_tools.contains_key(&chat_index) {
-            // Text before the tool calls takes no more deltas once they
-            // start (text after them opens a new message), but its item
-            // closes with the stream, under the response's status.
-            if let Some(text) = self.open_text.take() {
-                self.sealed_texts.push(text);
-            }
-            let index = self.output.len();
-            self.output.push(None);
-            let id = short_id("fc");
-            let call_id = tc
-                .get("id")
-                .and_then(Value::as_str)
-                .filter(|i| !i.is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| short_id("call"));
-            out.extend(self.emit(
-                "response.output_item.added",
-                json!({
-                    "output_index": index,
-                    "item": function_call_item(&id, &call_id, fragment_name, "", "in_progress"),
-                }),
-            ));
-            self.open_tools.insert(
-                chat_index,
+        let mut open = match self.open_tools.remove(&chat_index) {
+            Some(open) => open,
+            None => {
+                // Text before the tool calls takes no more deltas once they
+                // start (text after them opens a new message), but its item
+                // closes with the stream, under the response's status.
+                if let Some(text) = self.open_text.take() {
+                    self.sealed_texts.push(text);
+                }
+                let index = self.output.len();
+                self.output.push(None);
+                let call_id = tc
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .filter(|i| !i.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| short_id("call"));
                 OpenTool {
                     index,
-                    id,
                     call_id,
-                    name: fragment_name.to_owned(),
                     arguments: String::new(),
-                },
-            );
-        }
-        let tool = self
-            .open_tools
-            .get_mut(&chat_index)
-            .expect("inserted above");
-        if tool.name.is_empty() && !fragment_name.is_empty() {
-            tool.name = fragment_name.to_owned();
+                    item: None,
+                }
+            }
+        };
+        if !fragment_name.is_empty() {
+            out.extend(self.announce_tool(&mut open, fragment_name));
         }
         if let Some(fragment) = function
             .get("arguments")
             .and_then(Value::as_str)
             .filter(|a| !a.is_empty())
         {
-            tool.arguments.push_str(fragment);
+            open.arguments.push_str(fragment);
             self.accumulated_bytes += fragment.len();
-            let (index, id) = (tool.index, tool.id.clone());
-            out.extend(self.emit(
-                "response.function_call_arguments.delta",
-                json!({"item_id": id, "output_index": index, "delta": fragment}),
-            ));
+            out.extend(self.arguments_delta(&mut open, fragment));
         }
+        self.open_tools.insert(chat_index, open);
         out
     }
 
@@ -1279,7 +1367,7 @@ mod tests {
                       "prompt_tokens_details": {"cached_tokens": 5},
                       "completion_tokens_details": {"reasoning_tokens": 2}},
         });
-        let out = chat_response_to_responses(&chat, "bench-model");
+        let out = chat_response_to_responses(&chat, "bench-model", &ToolMap::default());
         assert!(is_id(&out["id"], "resp"), "{}", out["id"]);
         assert_eq!(out["object"], "response");
         assert!(out["created_at"].as_u64().unwrap() > 0);
@@ -1317,6 +1405,7 @@ mod tests {
         let out = chat_response_to_responses(
             &json!({"model": "up", "choices": [{"message": {"content": "x"}, "finish_reason": "stop"}]}),
             "",
+            &ToolMap::default(),
         );
         assert!(out.get("usage").is_none());
         assert_eq!(out["model"], "up");
@@ -1330,6 +1419,7 @@ mod tests {
                 "usage": {"prompt_tokens": 1, "completion_tokens": 2},
             }),
             "m",
+            &ToolMap::default(),
         );
         assert_eq!(out["status"], "incomplete");
         assert_eq!(
@@ -1344,6 +1434,7 @@ mod tests {
         let filtered = chat_response_to_responses(
             &json!({"choices": [{"message": {"content": "par"}, "finish_reason": "content_filter"}]}),
             "m",
+            &ToolMap::default(),
         );
         assert_eq!(filtered["status"], "incomplete");
         assert_eq!(
@@ -1860,6 +1951,58 @@ mod tests {
         assert!(evs
             .iter()
             .any(|(e, v)| e == "error" && v["code"] == "upstream_error"));
+    }
+
+    /// A custom tool's input streams as it arrives, whatever the fragments
+    /// cut through, and the closing item repeats exactly what was streamed. A
+    /// name that arrives late still decides the item's kind.
+    #[test]
+    fn a_custom_call_streams_its_input() {
+        let tools = ToolMap::of(&json!({"tools": [
+            {"type": "custom", "name": "apply_patch"},
+            {"type": "namespace", "name": "crm", "tools": [{"type": "function", "name": "find"}]},
+        ]}));
+        let mut t = ResponsesStreamTranslator::new("m").with_tools(tools);
+        let mut out = Vec::new();
+        for call in [
+            json!({"index": 0, "id": "c0", "function": {"arguments": "{\"input\": \"a\\"}}),
+            json!({"index": 0, "function": {"name": "apply_patch", "arguments": "nb"}}),
+            json!({"index": 1, "id": "c1", "function": {"name": "crm__find", "arguments": "{}"}}),
+            json!({"index": 0, "function": {"arguments": "c\"}"}}),
+        ] {
+            let chunk = json!({"choices": [{"delta": {"tool_calls": [call]}}]});
+            out.extend(t.feed(&data_event(&chunk.to_string())));
+        }
+        out.extend(t.finalize());
+        let evs = events(&out);
+        let added: Vec<_> = evs
+            .iter()
+            .filter(|(e, _)| e == "response.output_item.added")
+            .map(|(_, v)| (v["item"]["type"].clone(), v["item"]["name"].clone()))
+            .collect();
+        assert_eq!(
+            added,
+            [
+                (json!("custom_tool_call"), json!("apply_patch")),
+                (json!("function_call"), json!("find")),
+            ]
+        );
+        let deltas: Vec<_> = evs
+            .iter()
+            .filter(|(e, _)| e == "response.custom_tool_call_input.delta")
+            .map(|(_, v)| v["delta"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(deltas, ["a", "\nb", "c"]);
+        let output = &evs.last().unwrap().1["response"]["output"];
+        assert_eq!(output[0]["input"], "a\nbc");
+        assert!(output[0].get("arguments").is_none());
+        assert_eq!(output[1]["namespace"], "crm");
+        assert_eq!(output[1]["arguments"], "{}");
+        for (event, value) in &evs {
+            if event == "response.custom_tool_call_input.done" {
+                assert_eq!(value["input"], "a\nbc");
+            }
+        }
     }
 
     /// An upstream that closes right after its last `data:` line, without
