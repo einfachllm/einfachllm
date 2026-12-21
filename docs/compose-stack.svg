@@ -65,7 +65,7 @@
   <rect class="box-accent" x="376" y="92" width="184" height="138" rx="3"/>
   <text x="390" y="114" class="title">gateway</text>
   <text x="390" y="130" class="mono">einfachllm (Rust)</text>
-  <text x="390" y="152" class="sub">Auth, RBAC, EU ceiling</text>
+  <text x="390" y="152" class="sub">Auth, RBAC, regions</text>
   <text x="390" y="166" class="sub">Routing, fallback, limits</text>
   <text x="390" y="180" class="sub">Guardrails, metering, UI</text>
   <rect class="badge-bg" x="390" y="196" width="118" height="18" rx="2"/>
@@ -84,8 +84,8 @@
   <rect class="box" x="770" y="84" width="166" height="128" rx="3"/>
   <text x="784" y="106" class="kicker-muted">Upstreams</text>
   <text x="784" y="128" class="title">LLM Providers</text>
-  <text x="784" y="144" class="sub">Local Ollama · EU Cloud</text>
-  <text x="784" y="158" class="sub">Non-EU (explicit opt-in)</text>
+  <text x="784" y="144" class="sub">Local Ollama · Cloud</text>
+  <text x="784" y="158" class="sub">Regions can be closed</text>
   <line x1="784" y1="170" x2="922" y2="170" stroke="#201e1d14"/>
   <text x="784" y="188" class="title">MCP &amp; A2A</text>
   <text x="784" y="202" class="sub">Tool servers &amp; agents</text>

@@ -184,9 +184,10 @@ The **Setup guide** walks through four steps — no YAML editing required:
 1. Choose a **Provider type** preset (**Ollama**, **Mistral**, or **Custom OpenAI-compatible provider**).
 2. Enter a **Provider ID** (e.g. `ollama`, `mistral`, `openai`) and the **Provider URL** without a trailing `/v1` (a trailing `/v1` is stripped automatically). From Docker, use `http://host.docker.internal:11434` to reach Ollama on the host.
 3. Select the actual **Provider location**:
-   - `Local` — self-hosted / on-prem runtime
-   - `EU` — cloud endpoint hosted in the EU
-   - `Outside the EU` — non-EU cloud endpoint (blocked by default until you explicitly opt in during Step 3)
+   - `On-prem` — self-hosted runtime on your own servers
+   - `Europe`, `North America`, `Asia`, … — the continent the cloud endpoint runs in
+
+   All regions are open by default. You can close regions later under **Settings → Open regions (default)** or per organization.
 4. Provide the **Provider API key** (optional for local runtimes):
    - By default, the gateway stores the key encrypted in the database (or in its private local secret store on single-node SQLite) — never in browser storage or YAML.
    - Alternatively, switch **Provider credential source** to **Environment or secret reference** and enter `${MY_PROVIDER_KEY}` if the secret is already exported in the gateway environment.
@@ -205,7 +206,7 @@ The **Setup guide** walks through four steps — no YAML editing required:
 ### Step 3 — Application access
 
 1. Choose the **Team** and **Key owner** (on a fresh `serve` install, `Default` and `me` are preselected; if no team exists yet, the wizard lets you create a workspace right here) and give the key a name (e.g. `first-app`).
-2. **If your provider is outside the EU (`Outside the EU`):** non-EU traffic is blocked by default on both the `Local` organization and new API keys. Tick **Allow non-EU routing for this key and organization "Local"** so the wizard enables it for you — otherwise Step 4 will be rejected with `403`.
+2. **Only if you have closed the provider's region:** the wizard shows **Region not open** and offers to open it for the key's organization. Tick that box, otherwise Step 4 is rejected with `403`. On a fresh install all regions are open and there is nothing to do.
 3. Click **Create application key**. The new `ein_…` key is restricted to the selected model and kept only in page memory (copy it on the next step; it cannot be shown again after leaving or reloading).
 
 ### Step 4 — Test connection

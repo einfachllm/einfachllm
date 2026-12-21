@@ -43,12 +43,13 @@ that definitively. If it is, treat your prompts like archived documents.
 ## Where your data goes
 
 The gateway forwards your request to a model provider — the one configured for
-the model you picked. That can be a server in your own data centre, a European
-provider, or, where permitted, a provider outside the EU.
+the model you picked. That can be a server in your own data centre or a cloud
+provider anywhere in the world.
 
 The decisive point: every provider runs in a named region — your own servers
 or a continent — and a request **cannot** reach one whose region is not open to
-your organization. By default only your own servers and the EU are open. Instead of a silent redirect you get
+your organization. **All regions are open by default**, so data can leave the EU
+unless your operator has closed the other regions. If a region is closed, you get
 [403 `region_blocked`](./errors). The rule is enforced in the gateway, not in
 the application — no header and no request field can work around it.
 

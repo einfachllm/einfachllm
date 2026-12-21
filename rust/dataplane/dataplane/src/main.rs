@@ -1,4 +1,4 @@
-//! einfachllm — the EU-sovereign, OpenAI-compatible LLM gateway, as one
+//! einfachllm — the self-hosted, OpenAI-compatible LLM gateway, as one
 //! binary. Serves the `/v1` surface, the MCP and A2A gateways, the admin API
 //! and SPA, `/metrics` and `/health`, against one SQLite or Postgres
 //! database. See the sibling modules for the pieces: `auth` (principal +
