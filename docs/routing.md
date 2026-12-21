@@ -1,0 +1,204 @@
+# Routing and fallback
+
+> Put several models behind one name, decide which one answers each request,
+> and fall through to the next one when a provider fails, is full or is
+> throttled.
+
+## Overview
+
+Clients request a **model name**. That name is either a **model** (one
+provider, one upstream model) or an **alias** (a virtual model with an ordered
+list of target models). An alias is where routing happens: on every request the
+gateway orders its targets, and with **fallback** on it walks that list until a
+target answers.
+
+Take an alias `chat` with three targets:
+
+| Target | Provider | Price (in + out per 1M tokens) |
+| --- | --- | --- |
+| `qwen-local` | your GPU server (`type: local`) | unpriced |
+| `mistral-eu` | EU cloud | 0.40 |
+| `gpt-eu` | EU cloud | 2.50 |
+
+Which target is tried first depends on the alias's **routing strategy**:
+
+| Strategy | Who leads | Typical use |
+| --- | --- | --- |
+| `round_robin` (default) | Rotates per request: `qwen-local`, then `mistral-eu`, then `gpt-eu`, … | Spread load evenly over equals |
+| `priority` | Always `qwen-local`; the next only when it is skipped or fails | A primary with backups |
+| `weighted` | Random draw by `weight`, e.g. 95 / 5 | Canary a new model |
+| `least_busy` | Fewest requests in flight on this pod | Local runners with very uneven request lengths |
+| `cost` | `qwen-local` (an unpriced **local** target counts as free), then `mistral-eu`, then `gpt-eu` | Cheapest first |
+| `latency` | Fastest measured time-to-first-byte; unmeasured targets lead until measured | The same model on interchangeable hosts |
+
+With **fallback** off (the default), only the leader is tried: a failure is
+returned to the client. With fallback on, a `5xx`, a transport error, a `429` or
+a timeout moves the request to the next target. The client sees one response
+and never learns a fallback happened; the request log shows the chain.
+
+Everything here is off or neutral by default: a fresh alias round-robins its
+first eligible target, without fallback.
+
+## Configure an alias
+
+Aliases are database records. Edit them in the admin UI or the API and
+publish with a reload; no restart is needed. YAML only seeds an empty database
+on first start.
+
+### Admin UI
+
+**Models → + alias**. The form has:
+
+- **targets (tried in this order)**: the models behind the alias. With
+  `weighted`, each target gets a **weight** (relative traffic share).
+- **routing**: one of the six strategies above.
+- **fallback**: try the next target on a transient failure.
+- **local first**: local providers lead; cloud serves only as overflow.
+- **allow non-EU**: let `region: other` targets serve. Also needs the key and
+  its organization to allow non-EU traffic.
+
+**Save and apply** publishes it. **Session affinity** is not on the form;
+set it through the API (below).
+
+### Admin API
+
+Create the alias, then publish the draft:
+
+```bash
+curl -X POST https://gateway.example/admin/api/config/items/aliases \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"entry": {
+        "name": "chat",
+        "routing": "cost",
+        "targets": ["qwen-local", "mistral-eu", "gpt-eu"],
+        "policy": {"fallback": true, "local_first": true}
+      }}'
+
+curl -X POST https://gateway.example/admin/reload \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Change one field later with `PATCH /admin/api/config/items/aliases/chat`;
+nested objects merge, so this turns on session affinity and keeps the rest of
+`policy`:
+
+```bash
+curl -X PATCH https://gateway.example/admin/api/config/items/aliases/chat \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"entry": {"policy": {"session_affinity": true}}}'
+```
+
+The writes need `config:write`; the reload needs the global `reload:write`. The whole draft
+is validated on every write, so an unknown target or a non-default `weight`
+without `routing: weighted` is refused before anything is published. Full
+endpoint reference: [api.md](api.md#structured-config-items-api).
+
+### Seed YAML (first start only)
+
+```yaml
+# einfachllm.yaml: imported once into an empty database
+routing:
+  aliases:
+    - name: canary
+      routing: weighted
+      targets:
+        - { model: prod-model, weight: 95 }
+        - { model: new-model, weight: 5 }
+      policy:
+        fallback: true
+```
+
+All alias fields with types and defaults:
+[configuration.md](configuration.md#routingmodels-and-routingaliases).
+
+## How a request is routed
+
+The gateway decides in this order. Each step only reorders or narrows what the
+previous one left.
+
+1. **Region.** `region: other` targets are dropped unless the alias *and* the
+   key/organization allow non-EU. Nothing left is a `403 region_blocked`.
+2. **Local first.** With `local_first`, the list splits into a local tier and a
+   cloud tier; the cloud tier only ever comes after the local one.
+3. **Strategy.** Each tier is ordered by the routing strategy. With **session
+   affinity**, a request carrying a session id instead pins its leader (below).
+4. **Fallback off?** The list is cut to its leader.
+5. **Demotions.** Targets move to the back, never out: a provider that is
+   currently slow (`degraded_after_seconds`), a target whose `context_length`
+   cannot hold the request, a target that declares capabilities and lacks one
+   the request needs (images, tools, …). The last of these weighs most.
+6. **Walk.** Targets are tried in order. A provider with an open circuit
+   breaker, a `429` park, a failed health check or a full `max_concurrency` is
+   skipped without a call.
+
+Because step 4 comes before step 5, a no-fallback alias serves exactly one
+target per request; a demotion cannot hand that request to another target.
+
+## What falls back
+
+| Upstream outcome | With fallback | Effect on the provider |
+| --- | --- | --- |
+| Transport error, `5xx` | Retried per `retries.per_target`, then next target | Counts toward the circuit breaker |
+| `408`, `409` | Retried in place, then next target | One breaker failure once retries are spent |
+| `429` | Next target at once, no retry in place | Parked for the cooldown (or its shorter `Retry-After`); not a breaker failure |
+| No first byte within `first_byte_timeout_seconds` | Next target | Counts as a failure |
+| Any other `4xx` | **Terminal**: returned to the client | None |
+| Body breaks off, non-streaming | Retried, then next target (the body is buffered) | Counts as a failure |
+| Stream breaks after bytes reached the client | Not retried: the client already has part of the answer | Counts as a failure |
+
+When every target is parked, the client gets a `429` whose `Retry-After` is the
+shortest remaining park. `request_deadline_seconds` bounds the whole walk with
+a `504`. Details and every knob:
+[configuration.md › Upstream rate limits](configuration.md#upstream-rate-limits-429),
+[Provider health](configuration.md#provider-health) and
+[Request pacing](configuration.md#request-pacing).
+
+## Session affinity
+
+Providers bill a repeated prompt prefix cheaper, but that cache lives inside
+one provider, and `round_robin` moves every other turn of a conversation away
+from it. With `policy.session_affinity: true` the leader is chosen by hashing
+the session id, so a conversation stays on one target across turns, pods and
+restarts.
+
+The session id is the `X-EinfachLLM-Session` header (`runtime.headers.session`),
+or, without it, one the gateway recognises from common agent clients (their
+session headers, Claude Code's `metadata.user_id`, a `prompt_cache_key`). A
+request with neither uses the alias's normal strategy.
+
+Only the leader is pinned. A pinned target that is full, broken, parked, too
+small for the request or lacking a needed capability still fails over. One
+that is merely slow keeps the session, since it still holds the cache.
+
+## Local first
+
+`local_first` keeps cloud targets as **overflow**: a cloud target serves only
+when every local one is skipped (breaker open, parked, at `max_concurrency`) or
+fails. It outranks the strategy: with `routing: cost`, the cheapest local
+target leads even when a cloud one is cheaper.
+
+For overflow on load rather than only on failure, give the local provider a
+`max_concurrency` (how many requests the GPU serves at once). Pair `latency`
+with `local_first` to pick the faster of two local machines while the cloud
+stays the last resort. More:
+[configuration.md › Local-first](configuration.md#local-first--cloud-overflow-local_first).
+
+## Limits
+
+- `round_robin` only rotates when fallback is on. Without fallback it always
+  serves the first eligible target, the same as `priority`.
+- `least_busy` counts in-flight requests **per pod**, and `latency` and the
+  slow-provider demotion use per-pod measurements; replicas can disagree.
+  Circuit breakers and health checks are per pod too. Only `429` parks and
+  breaker opens are shared, and only with Redis configured.
+- Context fit is an estimate (characters ÷ 4 plus the client's completion
+  ceiling) against hand-maintained `context_length` values, so it demotes and
+  never refuses.
+- Prices on an alias come from whichever target served the request; an alias
+  has no price of its own.
+- An alias's `limit_policy` caps the alias name, not its targets. Rate limits
+  and budgets are checked before the first dispatch (a provider's own limit
+  policy per candidate, as it is tried), and the budget hold is sized for the
+  most expensive candidate, so a fallback to a pricier target is already
+  covered: see
+  [budgets-and-rate-limits.md](budgets-and-rate-limits.md).
