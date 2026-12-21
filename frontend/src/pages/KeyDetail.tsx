@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import { EffectiveLimitsPanel } from "../components/EffectiveLimitsPanel";
 import { CachePolicySelect, canChangeCache } from "../components/CachePolicySelect";
+import { ConnectClient } from "../components/ConnectClient";
 import { McpAccessPanel } from "../components/McpAccessPanel";
 import { ToolPolicySelect, useToolPolicyNames } from "../components/ToolPolicySelect";
 import { Card, Kpi, Seg } from "../components/ui";
@@ -246,6 +247,11 @@ export function KeyDetail() {
           />
         </div>
       </Card>
+      {!k.revoked && k.credential !== "workload" && (
+        <Card>
+          <ConnectClient models={k.allowed_models} />
+        </Card>
+      )}
       <McpAccessPanel keyId={k.id} />
     </div>
   );
