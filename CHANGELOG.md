@@ -11,6 +11,9 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- **Connect a client** on a new key and on the key page: ready-to-copy settings
+  for Claude Code, Codex, Gemini CLI, Cursor, Python and MCP with this
+  gateway's URL and a model the key may use. The key itself is never in them.
 - Gemini-native ingress for Gemini CLI and the Google Gen AI SDKs:
   `POST /v1beta/models/{model}:generateContent`, `:streamGenerateContent`
   (`alt=sse` or a streamed JSON array) and `:countTokens`, plus
