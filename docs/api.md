@@ -572,6 +572,9 @@ allowance.
 6. The team's guardrails on the result. A blocked result is still billed,
    because the tool ran.
 
+The guardrails also inspect `resources/read` contents and `prompts/get`
+messages before they leave the gateway.
+
 Only `tools/call` is metered; lists and reads are free. MCP calls show up in
 `einfachllm_audit_events_total{action="mcp.*"}` and the usage records, not in
 `einfachllm_requests_total`.
