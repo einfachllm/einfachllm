@@ -55,6 +55,34 @@ pub struct InferenceAuditRecord {
     pub ts: chrono::DateTime<chrono::Utc>,
 }
 
+impl InferenceAuditRecord {
+    /// Remove `\0` from every text field: Postgres refuses the byte, and one
+    /// refused row would fail the whole flush, other tenants' records
+    /// included. Prompt and response are client and upstream text.
+    fn strip_nul(&mut self) {
+        use crate::textfmt::strip_nul;
+        strip_nul(&mut self.api_key_id);
+        strip_nul(&mut self.model);
+        for text in [
+            &mut self.request_id,
+            &mut self.team_id,
+            &mut self.org_id,
+            &mut self.risk_class,
+            &mut self.use_case,
+            &mut self.upstream_model,
+            &mut self.protocol,
+            &mut self.prompt,
+            &mut self.response,
+            &mut self.finish_reason,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            strip_nul(text);
+        }
+    }
+}
+
 /// The prompt and response a request captured, exactly as `inference_audit`
 /// stores them — already post-redaction.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,6 +109,7 @@ impl InferenceAudit {
     pub fn record(&self, mut record: InferenceAuditRecord) {
         record.prompt = self.redact(record.prompt);
         record.response = self.redact(record.response);
+        record.strip_nul();
         if let Err(
             mpsc::error::TrySendError::Full(Msg::Record(record))
             | mpsc::error::TrySendError::Closed(Msg::Record(record)),

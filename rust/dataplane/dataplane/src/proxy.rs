@@ -4013,18 +4013,23 @@ fn infer_session(headers: &HeaderMap, payload: &serde_json::Value) -> Option<Str
         .and_then(|m| m.get("user_id"))
         .and_then(|u| u.as_str())
         .and_then(|user_id| user_id.rsplit_once("session_").map(|(_, s)| s))
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| s.chars().take(HEADER_TAG_MAX_CHARS).collect::<String>());
-    let session = match user_id {
-        Some(session) => return Some(session),
-        None => payload
+        .and_then(session_tag);
+    user_id.or_else(|| {
+        payload
             .get("prompt_cache_key")
             .and_then(|k| k.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())?,
-    };
-    Some(session.chars().take(HEADER_TAG_MAX_CHARS).collect())
+            .and_then(session_tag)
+    })
+}
+
+/// A session label taken from a body field: trimmed, without `\0` (a header
+/// cannot carry one, a JSON string can, and the usage row is stored without
+/// it, so the tag the session budget is checked under has to match), capped;
+/// `None` when nothing is left.
+fn session_tag(raw: &str) -> Option<String> {
+    let clean = raw.replace('\0', "");
+    let clean = clean.trim();
+    (!clean.is_empty()).then(|| clean.chars().take(HEADER_TAG_MAX_CHARS).collect())
 }
 
 /// What ties one gateway call (an MCP `tools/call`, an A2A send) to the run it
@@ -4051,11 +4056,7 @@ pub(crate) fn resolve_call_session(
 ) -> Option<String> {
     header_tag(headers, &config.session_header)
         .or_else(|| infer_session(headers, &serde_json::Value::Null))
-        .or_else(|| {
-            context
-                .map(|c| c.chars().take(HEADER_TAG_MAX_CHARS).collect::<String>())
-                .filter(|c| !c.trim().is_empty())
-        })
+        .or_else(|| context.and_then(session_tag))
         .or_else(|| principal.chain.as_ref().and_then(|c| c.session_id.clone()))
 }
 
@@ -4081,11 +4082,7 @@ impl CallMeta {
     ) -> CallMeta {
         let session_id = header_tag(headers, &config.session_header)
             .or_else(|| infer_session(headers, &serde_json::Value::Null))
-            .or_else(|| {
-                context
-                    .map(|c| c.chars().take(HEADER_TAG_MAX_CHARS).collect::<String>())
-                    .filter(|c| !c.trim().is_empty())
-            });
+            .or_else(|| context.and_then(session_tag));
         let agent = header_tag(headers, &config.agent_header)
             .filter(|s| !s.trim().is_empty())
             .or_else(|| infer_agent(headers));
