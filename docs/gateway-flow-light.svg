@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 340" width="880" height="340" role="img" aria-labelledby="t d">
 <title id="t">einfachllm: one front door for all AI traffic</title>
-<desc id="d">Requests from teams' apps, agents and tools pass through einfachllm, which applies keys, budgets, limits, audit and EU rules and routes them to local or cloud LLMs; one request is blocked by its budget.</desc>
+<desc id="d">Requests from teams' apps, agents and tools pass through einfachllm, which applies keys, budgets, limits, audit and region rules and routes them to local or cloud LLMs; one request is blocked by its budget.</desc>
 <style>
 text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 @keyframes in{0%{offset-distance:0%;opacity:0}6%{opacity:1}40%{offset-distance:100%;opacity:1}44%,100%{offset-distance:100%;opacity:0}}
@@ -77,5 +77,5 @@ text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Ar
 <rect class="pill" x="484" y="294" width="70" height="30" rx="15" fill="#ffffff" stroke="#d5e6ee" stroke-width="1.5" style="animation-delay:3s"/>
 <text x="519" y="313" text-anchor="middle" font-size="12.5" font-weight="500" fill="#201e1d">audit</text>
 <rect class="pill" x="564" y="294" width="84" height="30" rx="15" fill="#ffffff" stroke="#d5e6ee" stroke-width="1.5" style="animation-delay:4s"/>
-<text x="606" y="313" text-anchor="middle" font-size="12.5" font-weight="500" fill="#201e1d">EU only</text>
+<text x="606" y="313" text-anchor="middle" font-size="12.5" font-weight="500" fill="#201e1d">regions</text>
 </svg>
