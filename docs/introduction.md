@@ -166,8 +166,7 @@ Start here: **[Quickstart](quickstart.md)**. For step 3, see
 
 **Does it slow requests down?** Barely. Answers are streamed through as they
 arrive; the gateway's own overhead is around a millisecond in the project's
-load tests ([performance report](performance/v0.3.0.md)) — small next to the
-seconds a model takes to answer.
+load tests — small next to the seconds a model takes to answer.
 
 **Does einfachllm read or store our prompts?** It has to pass them through,
 but it does not write prompt or response content to its logs or database by

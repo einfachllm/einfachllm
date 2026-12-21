@@ -1,7 +1,7 @@
 # Target "portkey": Portkey AI Gateway OSS v1.15.2, pinned by digest.
 # Node/Hono, single process, no Portkey cloud involved.
 #
-# Caveats recorded in docs/performance/v0.3.0.md: the OSS build has no
+# Caveats: the OSS build has no
 # inbound auth, and the client selects provider + upstream via headers
 # (TRUSTED_CUSTOM_HOSTS below allowlists the rig's fake-llm). The headers
 # come from TARGET_K6_ENV / TARGET_SMOKE_HEADERS in target.sh.
