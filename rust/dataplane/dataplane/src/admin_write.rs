@@ -1015,6 +1015,14 @@ pub async fn create_key(State(state): State<Arc<AppState>>, req: Request) -> Res
         Ok(tx) => tx,
         Err(_) => return ctx.db_error(),
     };
+    // Held until the commit, so a membership removal either precedes the
+    // check below or finds the new key.
+    if einfachllm_core::oauth::lock_user_credentials(&mut tx, &body.user_id)
+        .await
+        .is_err()
+    {
+        return abort(tx, ctx.db_error()).await;
+    }
     match tx
         .exists(
             "SELECT id FROM teams WHERE id = ?",
@@ -1869,6 +1877,15 @@ pub async fn rotate_key(
         Err(Ok(resp)) => return abort(tx, resp).await,
         Err(Err(())) => return abort(tx, ctx.db_error()).await,
     };
+    // A membership removal lists the keys to revoke under this lock: it either
+    // revoked this key already (the re-read below sees it) or finds the
+    // successor.
+    if einfachllm_core::oauth::lock_user_credentials(&mut tx, &old.user_id)
+        .await
+        .is_err()
+    {
+        return abort(tx, ctx.db_error()).await;
+    }
     // Under the lineage lock a concurrent revoke has either committed (and
     // the re-read below sees it) or waits for this rotation: a revoked key is
     // never rotated into a live successor, and the revoke's live-key check

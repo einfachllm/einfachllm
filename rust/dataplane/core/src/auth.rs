@@ -249,6 +249,7 @@ const SQLITE_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.r
      COALESCE(ag.chain_only, 0) AS chain_only \
      FROM api_keys k \
      JOIN users u ON u.id = k.user_id \
+     JOIN team_membership tm ON tm.user_id = k.user_id AND tm.team_id = k.team_id \
      LEFT JOIN agents ag ON ag.user_id = u.id \
      LEFT JOIN users ow ON ow.id = ag.owner_id \
      JOIN teams t ON t.id = k.team_id \
@@ -359,6 +360,7 @@ const PG_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.revok
      COALESCE(ag.chain_only, false) AS chain_only \
      FROM api_keys k \
      JOIN users u ON u.id = k.user_id \
+     JOIN team_membership tm ON tm.user_id = k.user_id AND tm.team_id = k.team_id \
      LEFT JOIN agents ag ON ag.user_id = u.id \
      LEFT JOIN users ow ON ow.id = ag.owner_id \
      JOIN teams t ON t.id = k.team_id \

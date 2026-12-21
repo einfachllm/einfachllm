@@ -276,6 +276,13 @@ pub async fn put_agent(
         Ok(tx) => tx,
         Err(_) => return ctx.db_error(),
     };
+    // Before the membership is read: a re-run may mint a key (see `create_key`).
+    if einfachllm_core::oauth::lock_user_credentials(&mut tx, &agent_id)
+        .await
+        .is_err()
+    {
+        return abort(tx, ctx.db_error()).await;
+    }
     let existing = match load_existing(&mut tx, &agent_id, &team_id).await {
         Ok(existing) => existing,
         Err(_) => return abort(tx, ctx.db_error()).await,
