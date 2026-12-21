@@ -155,6 +155,8 @@ main() {
     say ""
     say "Start it with:"
     say "  $run serve"
+    say "Or choose the admin pages and the first provider beforehand:"
+    say "  $run init"
     say "It creates its data directory, writes the master key to a private file (path shown on startup) and opens the admin UI."
 }
 
