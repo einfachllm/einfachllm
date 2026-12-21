@@ -746,7 +746,9 @@ pub(crate) fn tool_denial(
 /// refusal: "tool result", "resource", "prompt").
 #[derive(Clone, Copy)]
 enum GuardStage {
-    Arguments,
+    /// What the client sends, before the upstream sees it: "tool call" or
+    /// "prompt arguments".
+    Arguments(&'static str),
     Result(&'static str),
 }
 
@@ -794,7 +796,7 @@ async fn guard(
 ) -> Result<Value, Refusal> {
     use einfachllm_core::guardrails::pipeline::Pipeline;
     let data = match stage {
-        GuardStage::Arguments => None,
+        GuardStage::Arguments(_) => None,
         GuardStage::Result(_) => Some(json!({"stage": "result"})),
     };
     let refuse = |code: i64, message: String| Refusal {
@@ -851,8 +853,7 @@ async fn guard(
         proxy::record_guardrail_events(state, principal, &outcome.events, request_id);
         if let Some(blocked) = outcome.blocked {
             let what = match stage {
-                GuardStage::Arguments => "tool call",
-                GuardStage::Result(label) => label,
+                GuardStage::Arguments(label) | GuardStage::Result(label) => label,
             };
             return Err(refuse(
                 GUARDRAIL_ERROR,
@@ -865,6 +866,40 @@ async fn guard(
         current = outcome.body;
     }
     Ok(current)
+}
+
+/// The team's guardrail policy over the `arguments` of a request about to go
+/// upstream: the params to send instead when something was redacted, `None`
+/// when they go as they came.
+async fn guard_arguments(
+    state: &AppState,
+    config: &DpConfig,
+    principal: &Principal,
+    target: &str,
+    params: &Value,
+    label: &'static str,
+    request_id: &str,
+) -> Result<Option<Value>, Refusal> {
+    let Some(arguments) = params.get("arguments") else {
+        return Ok(None);
+    };
+    let guarded = guard(
+        state,
+        &state.guardrail_pipeline(config),
+        principal,
+        target,
+        arguments,
+        einfachllm_core::guardrails::Extractor::McpArguments,
+        GuardStage::Arguments(label),
+        request_id,
+    )
+    .await?;
+    if &guarded == arguments {
+        return Ok(None);
+    }
+    let mut redacted = params.clone();
+    redacted["arguments"] = guarded;
+    Ok(Some(redacted))
 }
 
 /// The extractor and refusal label for a method whose answer reaches the
@@ -2573,28 +2608,19 @@ pub async fn endpoint(
             // argument rules (which saw them as sent) and before the
             // ceilings, so a blocked call spends nothing; a redaction is
             // what the upstream receives.
-            let redacted_params = match params.get("arguments") {
-                None => None,
-                Some(arguments) => match guard(
-                    &state,
-                    &state.guardrail_pipeline(&config),
-                    &principal,
-                    target,
-                    arguments,
-                    einfachllm_core::guardrails::Extractor::McpArguments,
-                    GuardStage::Arguments,
-                    &request_id,
-                )
-                .await
-                {
-                    Err(refusal) => return refusal.response(rpc_id),
-                    Ok(guarded) if &guarded == arguments => None,
-                    Ok(guarded) => {
-                        let mut redacted = params.clone();
-                        redacted["arguments"] = guarded;
-                        Some(redacted)
-                    }
-                },
+            let redacted_params = match guard_arguments(
+                &state,
+                &config,
+                &principal,
+                target,
+                &params,
+                "tool call",
+                &request_id,
+            )
+            .await
+            {
+                Ok(redacted) => redacted,
+                Err(refusal) => return refusal.response(rpc_id),
             };
             let call_params = redacted_params.as_ref().unwrap_or(&params);
             if let Some(denial) = rate_limited(
@@ -2660,13 +2686,47 @@ pub async fn endpoint(
             .await
         }
         "prompts/get" => {
+            // Prompt arguments leave for the upstream like a tool call's. A
+            // missing or unreachable prompt is refused first, as it always
+            // was, so the guardrail only runs for one that would be sent.
+            let mut redacted_params = None;
+            if let Some(target) = params.get("name").and_then(Value::as_str) {
+                if let Err(denial) = resolve(
+                    &state,
+                    &config,
+                    &principal,
+                    &servers,
+                    active_skill.as_deref(),
+                    method,
+                    "prompt",
+                    target,
+                    &rpc_id,
+                    &request_id,
+                ) {
+                    return denial;
+                }
+                redacted_params = match guard_arguments(
+                    &state,
+                    &config,
+                    &principal,
+                    target,
+                    &params,
+                    "prompt arguments",
+                    &request_id,
+                )
+                .await
+                {
+                    Ok(redacted) => redacted,
+                    Err(refusal) => return refusal.response(rpc_id),
+                };
+            }
             proxy_call(
                 &state,
                 &config,
                 &principal,
                 rpc_id,
                 method,
-                &params,
+                redacted_params.as_ref().unwrap_or(&params),
                 "name",
                 "prompt",
                 &servers,

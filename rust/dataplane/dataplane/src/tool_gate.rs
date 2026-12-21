@@ -3,7 +3,8 @@
 //!
 //! Enforces the same `tool_access` policy ladder as `/mcp` (org ceiling, team
 //! ceiling, personal layer, delegated human, and chain ancestors) over:
-//! - `/v1` request `tools[]` declarations (`filter` or `reject`),
+//! - `/v1` request tool declarations, in `tools[]` and wherever else a wire
+//!   format takes them (`filter` or `reject`),
 //! - `/v1` response model-generated tool calls & argument rules (plugged into
 //!   `response_guard.rs` for both buffered and streaming responses),
 //! - registered `skills` approval + hash verification + capability attenuation,
@@ -285,20 +286,137 @@ fn forced_legacy_function_call_name(payload: &Value) -> Option<&str> {
         .and_then(Value::as_str)
 }
 
-/// A client-executed OpenAI Responses built-in call: its policy name (the
-/// declared tool type) and the item field that carries its payload. These
-/// carry no `name`, and the client runs them, so `llm_tools` and the active
-/// skill gate them on the response like function calls. Hosted calls
-/// (`web_search_call`, `file_search_call`, `code_interpreter_call`,
-/// `mcp_call`, ...) already ran at the provider when the response arrives:
-/// they are gated on the request declaration only, and their items and
-/// stream events pass through unchanged.
-pub(crate) fn responses_builtin_call(item_type: &str) -> Option<(&'static str, &'static str)> {
-    match item_type {
-        "local_shell_call" => Some(("local_shell", "action")),
-        "computer_call" => Some(("computer_use_preview", "action")),
-        _ => None,
+/// A client-executed Responses built-in call as the tool policy sees it: its
+/// name and one set of arguments per thing the client will run. These items
+/// carry no `name` of their own (one an upstream adds is ignored: it must not
+/// pick a laxer policy entry). Argument rules match string values, so the
+/// commands, which are lists on the wire, are offered as the string `command`:
+/// a `local_shell_call`'s argv joined by spaces, a `shell_call`'s commands one
+/// by one.
+fn responses_builtin_calls(item: &Value) -> Vec<(String, Option<Value>)> {
+    let Some((fields, name)) = item
+        .get("type")
+        .and_then(Value::as_str)
+        .and_then(einfachllm_core::guardrails::responses_client_call)
+    else {
+        return Vec::new();
+    };
+    let mut calls = Vec::new();
+    for field in fields {
+        let (name, payloads) = match item.get(*field) {
+            None | Some(Value::Null) => continue,
+            // The batched form belongs to the tool declared as `computer`.
+            Some(Value::Array(actions)) if *field == "actions" => ("computer", actions.clone()),
+            Some(payload) => (name, vec![payload.clone()]),
+        };
+        for payload in payloads {
+            for arguments in command_variants(payload) {
+                calls.push((name.to_owned(), Some(arguments)));
+            }
+        }
     }
+    if calls.is_empty() {
+        // Nothing to run yet, or a shape this gateway does not know: the
+        // name is still checked, and a block rule on it fails closed.
+        calls.push((name.to_owned(), None));
+    }
+    calls
+}
+
+fn command_variants(payload: Value) -> Vec<Value> {
+    let strings = |key: &str| -> Option<Vec<String>> {
+        payload
+            .get(key)?
+            .as_array()?
+            .iter()
+            .map(|part| part.as_str().map(str::to_owned))
+            .collect()
+    };
+    let commands = match (strings("command"), strings("commands")) {
+        (Some(argv), _) => vec![argv.join(" ")],
+        (None, Some(commands)) if !commands.is_empty() => commands,
+        _ => return vec![payload],
+    };
+    commands
+        .into_iter()
+        .map(|command| {
+            let mut arguments = payload.clone();
+            arguments["command"] = Value::String(command);
+            arguments
+        })
+        .collect()
+}
+
+/// Drop the declarations `is_permitted` refuses from a tool list, recording
+/// each name in `removed`. An entry that cannot be named cannot be checked,
+/// so it is not forwarded either.
+fn retain_permitted(
+    tools: &mut Vec<Value>,
+    name_of: fn(&Value) -> Option<&str>,
+    is_permitted: &dyn Fn(&str) -> bool,
+    removed: &mut Vec<String>,
+) {
+    tools.retain(|tool| match name_of(tool) {
+        Some(name) if is_permitted(name) => true,
+        name => {
+            removed.push(name.unwrap_or("<unnamed>").to_owned());
+            false
+        }
+    });
+}
+
+/// Request fields that hand the model a provider-hosted tool without a
+/// `tools[]` entry, and the name the same tool has when declared there:
+/// Anthropic's MCP connector and Chat Completions web search.
+const HOSTED_TOOL_FIELDS: [(&str, &str); 2] = [
+    ("mcp_servers", "mcp_toolset"),
+    ("web_search_options", "web_search"),
+];
+
+/// Remove every tool declaration of a `/v1` body that `is_permitted` refuses,
+/// wherever the wire formats allow one, and return the names removed.
+fn remove_denied_tools(payload: &mut Value, is_permitted: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let mut removed = Vec::new();
+    if let Some(tools) = payload.get_mut("tools").and_then(Value::as_array_mut) {
+        retain_permitted(tools, declared_tool_name, is_permitted, &mut removed);
+    }
+    // Legacy Chat Completions `functions[]` are the same declarations in the
+    // older shape; leaving them alone silently bypassed reject/filter mode.
+    if let Some(functions) = payload.get_mut("functions").and_then(Value::as_array_mut) {
+        retain_permitted(functions, legacy_function_name, is_permitted, &mut removed);
+    }
+    // Responses input items that add tools mid-conversation
+    // (`additional_tools`, `tool_search_output`).
+    if let Some(items) = payload.get_mut("input").and_then(Value::as_array_mut) {
+        items.retain_mut(|item| {
+            let kind = item.get("type").and_then(Value::as_str);
+            let additional = kind == Some("additional_tools");
+            if !additional && kind != Some("tool_search_output") {
+                return true;
+            }
+            let Some(tools) = item.get_mut("tools").and_then(Value::as_array_mut) else {
+                return true;
+            };
+            let before = removed.len();
+            retain_permitted(tools, declared_tool_name, is_permitted, &mut removed);
+            // A search output answers a call and stays, empty or not.
+            !(additional && tools.is_empty() && removed.len() > before)
+        });
+    }
+    for (field, name) in HOSTED_TOOL_FIELDS {
+        let declared = match payload.get(field) {
+            None | Some(Value::Null) => false,
+            Some(Value::Array(entries)) => !entries.is_empty(),
+            Some(_) => true,
+        };
+        if declared && !is_permitted(name) {
+            if let Some(body) = payload.as_object_mut() {
+                body.remove(field);
+            }
+            removed.push(name.to_owned());
+        }
+    }
+    removed
 }
 
 /// A skill-header refusal before dispatch, in the shape both HTTP error
@@ -400,7 +518,7 @@ pub(crate) async fn load_active_skill(
     }
 }
 
-/// Gate `/v1` request `tools[]` definitions (and optional `EinfachLLM-Skill`
+/// Gate `/v1` request tool declarations (and optional `EinfachLLM-Skill`
 /// header attenuation) before forwarding to the upstream provider.
 pub(crate) async fn gate_v1_request_tools(
     state: &AppState,
@@ -461,37 +579,7 @@ pub(crate) async fn gate_v1_request_tools(
         }
     }
 
-    let mut removed = Vec::new();
-    if let Some(tools) = payload.get_mut("tools").and_then(Value::as_array_mut) {
-        tools.retain(|tool| match declared_tool_name(tool) {
-            Some(name) if !is_permitted(name) => {
-                removed.push(name.to_owned());
-                false
-            }
-            Some(_) => true,
-            None => {
-                // Fail closed: an unnameable tool entry cannot be checked
-                // against the policy/skill, so it is not forwarded.
-                removed.push("<unnamed>".to_owned());
-                false
-            }
-        });
-    }
-    // Legacy Chat Completions `functions[]` are the same declarations in the
-    // older shape; leaving them alone silently bypassed reject/filter mode.
-    if let Some(functions) = payload.get_mut("functions").and_then(Value::as_array_mut) {
-        functions.retain(|function| match legacy_function_name(function) {
-            Some(name) if !is_permitted(name) => {
-                removed.push(name.to_owned());
-                false
-            }
-            Some(_) => true,
-            None => {
-                removed.push("<unnamed>".to_owned());
-                false
-            }
-        });
-    }
+    let removed = remove_denied_tools(&mut payload, &is_permitted);
     if !removed.is_empty() {
         if mode == LlmToolMode::Reject {
             proxy::audit_denial(state, principal, "llm.tool.denied", &removed[0], request_id);
@@ -558,8 +646,8 @@ fn extract_response_tool_calls(value: &Value) -> Vec<(String, Option<Value>)> {
         }
     }
     // OpenAI Responses: output[] items. Function/custom calls carry `name`;
-    // client-executed built-in calls (`local_shell_call`, `computer_call`)
-    // have only a type and map through `responses_builtin_call`.
+    // client-executed built-in calls have only a type and map through
+    // `responses_builtin_calls`.
     if let Some(output) = value.get("output").and_then(Value::as_array) {
         let parse_args = |raw: Option<&Value>| match raw {
             Some(Value::String(raw)) => serde_json::from_str::<Value>(raw).ok(),
@@ -575,8 +663,8 @@ fn extract_response_tool_calls(value: &Value) -> Vec<(String, Option<Value>)> {
                     let args = parse_args(item.get("arguments").or_else(|| item.get("input")));
                     out.push((name.to_owned(), args));
                 }
-            } else if let Some((name, field)) = responses_builtin_call(kind) {
-                out.push((name.to_owned(), parse_args(item.get(field))));
+            } else {
+                out.extend(responses_builtin_calls(item));
             }
         }
     }
@@ -999,7 +1087,7 @@ mod tests {
         let calls = extract_response_tool_calls(&shell);
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].0, "local_shell");
-        assert_eq!(calls[0].1.as_ref().unwrap()["command"], json!(["id"]));
+        assert_eq!(calls[0].1.as_ref().unwrap()["command"], "id");
         let computer = json!({
             "output": [{
                 "type": "computer_call",
@@ -1029,6 +1117,76 @@ mod tests {
             ]
         });
         assert!(extract_response_tool_calls(&hosted).is_empty());
+    }
+
+    #[test]
+    fn builtin_calls_offer_what_the_client_runs_to_the_argument_rules() {
+        let calls = |item: Value| extract_response_tool_calls(&json!({"output": [item]}));
+        let argv = calls(json!({"type": "local_shell_call",
+            "action": {"type": "exec", "command": ["rm", "-rf", "/"]}}));
+        assert_eq!(argv.len(), 1);
+        assert_eq!(argv[0].1.as_ref().unwrap()["command"], "rm -rf /");
+        let shell = calls(json!({"type": "shell_call",
+            "action": {"commands": ["ls", "rm -rf /"], "timeout_ms": 1}}));
+        let seen: Vec<_> = shell
+            .iter()
+            .map(|(name, args)| (name.as_str(), args.as_ref().unwrap()["command"].clone()))
+            .collect();
+        assert_eq!(seen, [("shell", json!("ls")), ("shell", json!("rm -rf /"))]);
+        let patch = calls(json!({"type": "apply_patch_call",
+            "operation": {"type": "delete_file", "path": "/etc/passwd"}}));
+        assert_eq!(patch[0].0, "apply_patch");
+        assert_eq!(patch[0].1.as_ref().unwrap()["path"], "/etc/passwd");
+        let batched = calls(json!({"type": "computer_call",
+            "actions": [{"type": "click", "x": 1}, {"type": "type", "text": "hi"}]}));
+        assert_eq!(batched.len(), 2);
+        assert_eq!(batched[1].0, "computer");
+        assert_eq!(batched[1].1.as_ref().unwrap()["text"], "hi");
+        // Named, but with nothing readable to run: a block rule fails closed.
+        assert_eq!(
+            calls(json!({"type": "shell_call"})),
+            [("shell".to_owned(), None)]
+        );
+    }
+
+    #[test]
+    fn tools_declared_outside_the_tools_list_are_gated_like_the_rest() {
+        let body = json!({
+            "tools": [{"type": "function", "function": {"name": "ok"}}],
+            "mcp_servers": [{"type": "url", "url": "https://x.example/mcp", "name": "x"}],
+            "web_search_options": {},
+            "input": [
+                {"type": "additional_tools", "role": "developer", "tools": [{"type": "shell"}]},
+                {"type": "additional_tools", "role": "developer",
+                 "tools": [{"type": "shell"}, {"type": "function", "name": "ok"}]},
+                {"type": "tool_search_output", "call_id": "c", "tools": [{"type": "mcp"}]},
+                {"role": "user", "content": "hi"}
+            ]
+        });
+        let mut gated = body.clone();
+        let removed = remove_denied_tools(&mut gated, &|name| name == "ok");
+        assert_eq!(
+            removed,
+            ["shell", "shell", "mcp", "mcp_toolset", "web_search"]
+        );
+        assert_eq!(
+            gated,
+            json!({
+                "tools": [{"type": "function", "function": {"name": "ok"}}],
+                "input": [
+                    {"type": "additional_tools", "role": "developer",
+                     "tools": [{"type": "function", "name": "ok"}]},
+                    {"type": "tool_search_output", "call_id": "c", "tools": []},
+                    {"role": "user", "content": "hi"}
+                ]
+            })
+        );
+        let mut open = body.clone();
+        assert!(remove_denied_tools(&mut open, &|_| true).is_empty());
+        assert_eq!(open, body);
+        // An absent connector is not a declaration.
+        let mut none = json!({"mcp_servers": [], "web_search_options": null});
+        assert!(remove_denied_tools(&mut none, &|_| false).is_empty());
     }
 
     #[test]

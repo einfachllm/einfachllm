@@ -16,6 +16,11 @@ tool traffic an agent exchanges on every turn: the calls the model makes
 Responses `function_call` arguments and `custom_tool_call` input) and the
 results the client sends back (Chat `role: "tool"` content, Anthropic
 `tool_result`, Responses `function_call_output` / `custom_tool_call_output`).
+Of a Responses `input[]` item that is not a message, everything is inspected
+except ids, names, tool declarations, encrypted content, screenshots and
+generated images: shell and patch calls with their output, hosted-tool
+results, and item types newer than this gateway. The `variables` of a stored
+`prompt` are inspected too; the stored prompt itself is not visible here.
 
 **Model tool calls on `/v1` responses.** In addition to scanning replayed
 conversation history on the next request, the caller's policy also inspects
@@ -26,7 +31,9 @@ buffered and streamed):
 - **Regular assistant text** continues to stream unbuffered and is never
   inspected.
 - **Tool-call payloads** (`tool_calls`, `tool_use`, `function_call`,
-  `custom_tool_call`) are held only until the call's arguments/input JSON is
+  `custom_tool_call`, and the Responses calls the client executes itself:
+  `local_shell_call`, `shell_call`, `apply_patch_call`, `computer_call`) are
+  held only until the call's arguments/input JSON is
   complete (bounded by `settings.max_request_body_bytes`), then inspected:
   - **block**: non-streaming responses return `400 content_policy_violation`;
     streaming responses suppress the tool call, emit a terminal protocol
@@ -40,7 +47,8 @@ buffered and streamed):
     uninspected.
 
 **MCP tool calls.** The same policy also runs at the MCP gateway: on the
-arguments of every `tools/call` before the upstream runs the tool, and on
+arguments of every `tools/call` and `prompts/get` before the upstream sees
+them, and on
 what comes back — tool results, `resources/read` contents and `prompts/get`
 messages — before it leaves (see [MCP tool calls](#mcp-tool-calls)).
 
@@ -63,6 +71,10 @@ keys, numbers and booleans are never touched. It runs after the server's
 - **redact**: the upstream receives the arguments with the matched spans
   replaced by `[REDACTED:<category>]`;
 - **log**: the call passes and the hit is audited.
+
+The `arguments` of a `prompts/get` are inspected the same way; a block there
+reads `prompt arguments blocked by guardrail (…)`. The `uri` of a
+`resources/read` is a locator and is not inspected.
 
 The fail-closed rules are those of `/v1`, answered in-band with `-32603`: a
 dangling policy reference, an egress step whose region is closed, or a step
@@ -201,7 +213,7 @@ the official `mcr.microsoft.com/presidio-analyzer` image next to the gateway
 (a sidecar or an in-cluster Service). The gateway calls its REST API
 (`POST {endpoint}/analyze`) once per text segment and gets back entity types
 with character spans, so `redact` works; the request fails closed (502) when
-the analyzer is unreachable. It is not an egress guardrail: where the text goes
+the analyzer is unreachable or answers with anything but a result list. It is not an egress guardrail: where the text goes
 is where you placed the analyzer. Keep it in-cluster.
 
 ```yaml

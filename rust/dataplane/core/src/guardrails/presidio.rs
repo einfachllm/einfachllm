@@ -32,7 +32,8 @@ impl PresidioGuardrail {
     }
 
     /// One `POST /analyze` per segment, like the gateway's per-text
-    /// `analyze` call. Any transport error or non-200 fails closed.
+    /// `analyze` call. Any transport error, non-200 or
+    /// answer that is not a result list fails closed.
     pub async fn inspect(
         &self,
         texts: &[String],
@@ -84,7 +85,10 @@ impl PresidioGuardrail {
             }
             let data: serde_json::Value = serde_json::from_slice(&body)
                 .map_err(|_| "guardrail 'presidio' unavailable (DecodingError)".to_owned())?;
-            out.push(findings(&data, self.score_threshold));
+            out.push(
+                findings(&data, self.score_threshold)
+                    .ok_or("guardrail 'presidio' unavailable (UnexpectedResponse)")?,
+            );
         }
         Ok(out)
     }
@@ -92,26 +96,25 @@ impl PresidioGuardrail {
 
 /// The analyzer's result list -> findings: entity type as the category, the
 /// `[start, end)` character span, only results at or above the threshold
-/// (the analyzer filters too; the check here keeps the contract local). A
-/// result missing any of the three is skipped — nothing else in it is read,
-/// so the matched text can never reach a finding.
-fn findings(data: &serde_json::Value, score_threshold: f64) -> Vec<Finding> {
-    let Some(results) = data.as_array() else {
-        return Vec::new();
-    };
-    results
-        .iter()
-        .filter_map(|result| {
-            let entity = result.get("entity_type")?.as_str()?;
-            let start = result.get("start")?.as_u64()? as usize;
-            let end = result.get("end")?.as_u64()? as usize;
-            let score = result.get("score").and_then(|s| s.as_f64()).unwrap_or(0.0);
-            if entity.is_empty() || end <= start || score < score_threshold {
-                return None;
-            }
-            Some(Finding::new(entity, Some((start, end))))
-        })
-        .collect()
+/// (the analyzer filters too; the check here keeps the contract local).
+/// `None` for anything that is not such a list, an entry missing one of the
+/// four fields included: it is no verdict, and reading it as "nothing found"
+/// would switch the guardrail off without notice.
+fn findings(data: &serde_json::Value, score_threshold: f64) -> Option<Vec<Finding>> {
+    let mut found = Vec::new();
+    for result in data.as_array()? {
+        let entity = result.get("entity_type")?.as_str()?;
+        let start = result.get("start")?.as_u64()? as usize;
+        let end = result.get("end")?.as_u64()? as usize;
+        let score = result.get("score")?.as_f64()?;
+        if entity.is_empty() {
+            return None;
+        }
+        if end > start && score >= score_threshold {
+            found.push(Finding::new(entity, Some((start, end))));
+        }
+    }
+    Some(found)
 }
 
 #[cfg(test)]
@@ -125,22 +128,30 @@ mod tests {
             {"entity_type": "DATE_TIME", "start": 12, "end": 16, "score": 0.3},
             {"entity_type": "PHONE_NUMBER", "start": 20, "end": 31, "score": 0.5},
             {"entity_type": "LOCATION", "start": 9, "end": 9, "score": 0.9},
-            {"start": 0, "end": 1, "score": 0.9},
         ]);
-        let found = findings(&data, 0.5);
+        let found = findings(&data, 0.5).expect("a verdict");
         assert_eq!(
             found,
             vec![
                 Finding::new("PERSON", Some((5, 8))),
                 Finding::new("PHONE_NUMBER", Some((20, 31))),
             ],
-            "below-threshold, empty and nameless results are dropped"
+            "below-threshold and empty results are dropped"
         );
     }
 
     #[test]
-    fn a_non_list_body_finds_nothing() {
-        assert!(findings(&serde_json::json!({"error": "x"}), 0.5).is_empty());
+    fn a_body_that_is_no_verdict_is_not_a_clean_one() {
+        for body in [
+            serde_json::json!({"error": "x"}),
+            serde_json::json!(null),
+            serde_json::json!(["PERSON"]),
+            serde_json::json!([{"start": 0, "end": 1, "score": 0.9}]),
+            serde_json::json!([{"entity_type": "PERSON", "start": 0, "end": 1}]),
+        ] {
+            assert_eq!(findings(&body, 0.5), None, "{body}");
+        }
+        assert_eq!(findings(&serde_json::json!([]), 0.5), Some(Vec::new()));
     }
 
     #[test]

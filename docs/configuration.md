@@ -1482,6 +1482,22 @@ every catalog tool with allowed/denied and which layer decided; pending and
 blocked rows are deployment configuration, shown only to readers with
 `config:write`. See [api.md](api.md#tool-access-policies) for the routes.
 
+A third section, `llm_tools`, applies the same allow/deny patterns to the
+tools of `/v1` requests: `llm_tool_mode` `filter` drops a declaration that is
+not permitted, `reject` refuses the request with 403 `tool_access_denied`.
+A built-in tool goes by its declared type (`shell`, `apply_patch`,
+`web_search`, `mcp`). Tools handed over outside `tools[]` are held to the same
+patterns: legacy `functions[]`, tools in Responses `additional_tools` and
+`tool_search_output` items, Anthropic `mcp_servers` (as `mcp_toolset`) and
+Chat `web_search_options` (as `web_search`). A tool configured inside a prompt
+stored at the provider (`prompt.id`) is not visible to the gateway.
+
+The calls the model makes are checked again on the response, with `arg_rules`
+of scope `llm_tool`. For the calls a client executes itself, the rule's
+`argument` is a field of the item's `action` or `operation`: `command` for
+`local_shell` (its arguments joined by spaces) and for `shell` (each command
+on its own), `path` and `diff` for `apply_patch`.
+
 ## `upstreams.a2a`
 
 Upstream [A2A](https://a2a-protocol.org) agents fronted by the `/a2a` gateway.

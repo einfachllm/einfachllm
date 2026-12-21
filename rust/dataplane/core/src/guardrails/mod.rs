@@ -108,15 +108,93 @@ fn decode_json_payload(text: &str) -> Option<Value> {
     }
 }
 
+/// The Responses calls the client executes itself: item type, the fields that
+/// carry what it will run, and the name a tool policy knows the call by (the
+/// declared tool type, since the items carry none). The one list behind the
+/// response guardrail, the tool gate and the stream filter, so a call cannot
+/// be known to one of them only. Hosted calls (`web_search_call`,
+/// `code_interpreter_call`, `mcp_call`, ...) already ran at the provider when
+/// the response arrives and are not listed.
+const RESPONSES_CLIENT_CALLS: &[(&str, &[&str], &str)] = &[
+    ("local_shell_call", &["action"], "local_shell"),
+    ("shell_call", &["action"], "shell"),
+    ("apply_patch_call", &["operation"], "apply_patch"),
+    (
+        "computer_call",
+        &["action", "actions"],
+        "computer_use_preview",
+    ),
+];
+
+/// The payload fields and policy name of a client-executed Responses call
+/// ([`RESPONSES_CLIENT_CALLS`]), `None` for every other item type.
+pub fn responses_client_call(item_type: &str) -> Option<(&'static [&'static str], &'static str)> {
+    RESPONSES_CLIENT_CALLS
+        .iter()
+        .find(|(kind, ..)| *kind == item_type)
+        .map(|(_, fields, name)| (*fields, *name))
+}
+
+/// How `key` of a Responses `input[]` item other than a message, reasoning or
+/// a bare content part is inspected: `None` for those. Everything such an
+/// item carries is text the model reads (a command, its output, a diff, a
+/// search result) unless the key is known to be structure or binary, so an
+/// item type this gateway has never heard of is inspected, not waved through.
+fn input_item_mode(key: &str, object: &serde_json::Map<String, Value>) -> Option<TextMode> {
+    let kind = object.get("type").and_then(Value::as_str)?;
+    if matches!(
+        kind,
+        "message"
+            | "reasoning"
+            | "text"
+            | "input_text"
+            | "output_text"
+            | "image"
+            | "image_url"
+            | "input_image"
+            | "input_file"
+            | "input_audio"
+    ) {
+        return None;
+    }
+    let structure = matches!(
+        key,
+        "type"
+            | "id"
+            | "call_id"
+            | "status"
+            | "role"
+            | "name"
+            | "namespace"
+            | "server_label"
+            | "approval_request_id"
+            | "caller"
+            | "created_by"
+            | "fingerprint"
+            | "encrypted_content"
+            | "environment"
+            | "container_id"
+            | "execution"
+            | "tools"
+    ) || matches!(
+        // A screenshot and a generated image.
+        (kind, key),
+        ("computer_call_output", "output") | ("image_generation_call", "result")
+    );
+    Some(if structure {
+        TextMode::Structure
+    } else {
+        TextMode::AllStrings
+    })
+}
+
 /// How `key` of `object` holds content text. The plain keys above are
 /// content wherever they sit; the text a conversation replays through tools
 /// is content only in its documented shape — chat
 /// `messages[].tool_calls[].function.arguments` and the legacy
-/// `messages[].function_call.arguments`, the Responses `input[]`
-/// items `function_call` (its `arguments`, the call the model made — what
-/// Codex replays for every shell command), `custom_tool_call` (its `input`,
-/// string or object form) and `function_call_output` /
-/// `custom_tool_call_output` (their `output`), the Anthropic Messages
+/// `messages[].function_call.arguments`, the Responses `input[]` items that
+/// are calls, their outputs or anything else but a message
+/// ([`input_item_mode`]) and `prompt.variables`, the Anthropic Messages
 /// `tool_use` block's `input` (`messages[].content[].input`), which the chat
 /// translation used to serialize into `arguments` and which is scanned in
 /// full, every string beneath it whatever its key, the `thinking` text of
@@ -127,6 +205,16 @@ fn decode_json_payload(text: &str) -> Option<Value> {
 /// stay untouched. `path` is the chain of keys above `object` (arrays are
 /// transparent).
 fn key_text_mode(key: &str, path: &[&str], object: &serde_json::Map<String, Value>) -> TextMode {
+    if path == ["input"] {
+        if let Some(mode) = input_item_mode(key, object) {
+            return mode;
+        }
+    }
+    // The values a stored Responses prompt is filled in with, whatever the
+    // variables are called: strings, or content parts.
+    if path == ["prompt", "variables"] {
+        return TextMode::Structured;
+    }
     match key {
         "system" => {
             if path.is_empty() {
@@ -159,10 +247,7 @@ fn key_text_mode(key: &str, path: &[&str], object: &serde_json::Map<String, Valu
             }
         }
         "input" => {
-            if path == ["messages", "content"]
-                || (path == ["input"]
-                    && object.get("type").and_then(Value::as_str) == Some("custom_tool_call"))
-            {
+            if path == ["messages", "content"] {
                 TextMode::AllStrings
             } else {
                 TextMode::Structured
@@ -183,20 +268,6 @@ fn key_text_mode(key: &str, path: &[&str], object: &serde_json::Map<String, Valu
         "arguments" => {
             if path == ["messages", "tool_calls", "function"]
                 || path == ["messages", "function_call"]
-                || (path == ["input"]
-                    && object.get("type").and_then(Value::as_str) == Some("function_call"))
-            {
-                TextMode::AllStrings
-            } else {
-                TextMode::Structure
-            }
-        }
-        "output" => {
-            if path == ["input"]
-                && matches!(
-                    object.get("type").and_then(Value::as_str),
-                    Some("function_call_output" | "custom_tool_call_output")
-                )
             {
                 TextMode::AllStrings
             } else {
@@ -399,9 +470,10 @@ pub enum Extractor {
     /// and structural fields stay untouched.
     MessagesResponseToolCalls,
     /// A buffered OpenAI Responses object: `arguments` of each `output[]`
-    /// item with `type == "function_call"` and `input` of each `output[]`
-    /// item with `type == "custom_tool_call"`. Message text and structural
-    /// fields stay untouched.
+    /// item with `type == "function_call"`, `input` of each `output[]` item
+    /// with `type == "custom_tool_call"` and the payload of each
+    /// client-executed built-in call ([`responses_client_call`]). Message
+    /// text and structural fields stay untouched.
     ResponsesOutputToolCalls,
     /// One assembled `/v1` tool call's argument/input payload (either a
     /// JSON-encoded string or an arbitrary JSON object/array): every string
@@ -558,14 +630,16 @@ fn visit_structured(extractor: Extractor, value: &mut Value, visit: &mut dyn FnM
                             every_string_json(input, visit);
                         }
                     }
-                    // Client-executed built-in calls (the set `tool_gate`
-                    // gates): the command or action the client will run.
-                    Some("local_shell_call" | "computer_call") => {
-                        if let Some(action) = fields.get_mut("action") {
-                            every_string_json(action, visit);
+                    // The command, diff or action the client will run.
+                    Some(kind) => {
+                        let payload = responses_client_call(kind).map_or(&[][..], |(f, _)| f);
+                        for field in payload {
+                            if let Some(value) = fields.get_mut(*field) {
+                                every_string_json(value, visit);
+                            }
                         }
                     }
-                    _ => {}
+                    None => {}
                 }
             }
         }
@@ -885,6 +959,65 @@ mod tests {
         let mut mapped = body.clone();
         mapped["messages"][0]["content"] = json!("HI");
         assert_eq!(map(&body, &["HI".into()]), mapped);
+    }
+
+    #[test]
+    fn every_responses_input_item_is_content_unless_known_to_be_structure() {
+        let secret = "a@b.c";
+        for item in [
+            json!({"type": "local_shell_call", "action": {"type": "exec", "command": ["cat", secret]}}),
+            json!({"type": "local_shell_call_output", "output": secret}),
+            json!({"type": "shell_call", "action": {"commands": [secret]}}),
+            json!({"type": "shell_call_output", "output": [
+                {"stdout": secret, "stderr": "", "outcome": {"type": "exit", "exit_code": 0}}]}),
+            json!({"type": "apply_patch_call",
+                   "operation": {"type": "create_file", "path": "a", "diff": secret}}),
+            json!({"type": "apply_patch_call_output", "status": "completed", "output": secret}),
+            json!({"type": "computer_call", "actions": [{"type": "type", "text": secret}]}),
+            json!({"type": "mcp_call", "name": "n", "arguments": "{\"q\":\"a\\u0040b.c\"}"}),
+            json!({"type": "mcp_call", "name": "n", "arguments": "{}", "output": secret}),
+            json!({"type": "code_interpreter_call", "code": "x", "outputs": [{"logs": secret}]}),
+            json!({"type": "a_type_of_next_year", "payload": {"deep": [secret]}}),
+        ] {
+            let body = json!({"input": [item]});
+            let texts = collect(&body);
+            assert!(texts.iter().any(|t| t == secret), "{body}: {texts:?}");
+            let upper: Vec<String> = texts.iter().map(|t| t.replace(secret, "[E]")).collect();
+            let mapped = map(&body, &upper).to_string();
+            assert!(
+                mapped.contains("[E]") && !mapped.contains(secret),
+                "{mapped}"
+            );
+        }
+        let structure = json!({"input": [
+            {"type": "shell_call_output", "id": secret, "call_id": secret, "status": secret},
+            {"type": "computer_call_output", "output": {"image_url": "data:image/png;base64,AA"}},
+            {"type": "image_generation_call", "result": "iVBORw0KGgo="},
+            {"type": "additional_tools", "role": "developer",
+             "tools": [{"type": "function", "name": "f", "description": secret}]},
+            {"type": "input_image", "image_url": "data:image/png;base64,AA"},
+            {"type": "reasoning", "encrypted_content": secret}
+        ]});
+        assert!(collect(&structure).is_empty(), "{:?}", collect(&structure));
+        let prompt = json!({"prompt": {"id": "pmpt_1", "version": "2", "variables": {
+            "system": secret, "part": {"type": "input_text", "text": "hi"}}}});
+        assert_eq!(collect(&prompt), vec![secret, "hi"]);
+    }
+
+    #[test]
+    fn every_client_executed_responses_call_is_inspected() {
+        let output = json!({"output": [
+            {"type": "local_shell_call", "action": {"command": ["a"]}},
+            {"type": "shell_call", "action": {"commands": ["b", "c"]}},
+            {"type": "apply_patch_call", "operation": {"diff": "d"}},
+            {"type": "computer_call", "action": {"text": "e"}},
+            {"type": "computer_call", "actions": [{"text": "f"}]},
+            {"type": "web_search_call", "action": {"query": "ran at the provider"}}
+        ]});
+        assert_eq!(
+            Extractor::ResponsesOutputToolCalls.collect(&output),
+            vec!["a", "b", "c", "d", "e", "f"]
+        );
     }
 
     #[test]
