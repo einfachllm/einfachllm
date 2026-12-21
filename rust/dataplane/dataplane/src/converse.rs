@@ -1222,4 +1222,36 @@ mod tests {
             "bedrock stream exception throttlingException: slow down"
         );
     }
+
+    #[test]
+    fn stream_exceptions_cover_bedrock_error_types() {
+        for exception in [
+            "validationException",
+            "internalServerException",
+            "modelStreamErrorException",
+            "serviceUnavailableException",
+            "throttlingException",
+        ] {
+            let mut headers = string_header(":message-type", "exception");
+            headers.extend(string_header(":exception-type", exception));
+            let payload = br#"{"message": "  stop   now  "}"#;
+            let total = (12 + headers.len() + payload.len() + 4) as u32;
+            let mut raw = Vec::new();
+            raw.extend_from_slice(&total.to_be_bytes());
+            raw.extend_from_slice(&(headers.len() as u32).to_be_bytes());
+            let prelude_crc = crc32fast::hash(&raw);
+            raw.extend_from_slice(&prelude_crc.to_be_bytes());
+            raw.extend_from_slice(&headers);
+            raw.extend_from_slice(payload);
+            let crc = crc32fast::hash(&raw);
+            raw.extend_from_slice(&crc.to_be_bytes());
+            let mut decoder = StreamDecoder::new("m");
+            let mut translator = anthropic::StreamTranslator::native("m");
+            let err = decoder.feed(&raw, &mut translator).unwrap_err();
+            assert_eq!(
+                err,
+                format!("bedrock stream exception {exception}: stop now")
+            );
+        }
+    }
 }
