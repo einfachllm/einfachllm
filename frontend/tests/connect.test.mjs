@@ -7,7 +7,7 @@ const odd = `it's "$(id)" \\ odd`;
 
 for (const client of CLIENTS) {
   const text = connectSnippets(client, origin, "team/model:7b").map((s) => s.code).join("\n");
-  const urls = text.split(/['"\s]+/).filter((word) => word.startsWith("http"));
+  const urls = text.split(/['"\s]+/).filter((word) => word.includes("://"));
   assert.ok(urls.length > 0, client);
   assert.ok(urls.every((url) => ["", "/v1", "/mcp"].some((path) => url === origin + path)), `${client}: ${urls}`);
   assert.ok(client === "mcp" || text.includes("team/model:7b"), client);
