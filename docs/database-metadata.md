@@ -15,7 +15,7 @@ and SQLite (local installations) use this model.
 | Models | `models` | Models page, structured config items API |
 | Aliases | `model_aliases` | Models page, structured config items API |
 | MCP servers | `metadata_sections` (`upstreams`) | MCP servers page, structured config items API |
-| Other configuration | `metadata_sections` | Settings page and advanced Config editor |
+| Other configuration | `metadata_sections` | Settings page (common switches); everything else with `einfachllm admin config-edit metadata.json` |
 | Limit policies | `policies`, `policy_versions`, `policy_state`, `policy_defaults` | Policies page (the policy list, type Limits), policy API; `governance.limit_policies` / `governance.defaults` / `governance.model_rate_limits` seed them once (markers `limit_policies`, `inline_limits`, `model_rate_limits` in `config_imports`) |
 
 Providers, models and aliases have individual keyed rows. A model has a
@@ -74,10 +74,10 @@ published version through Postgres notifications with a five-second polling
 fallback. SIGHUP refreshes the published database version; it does not import
 local files or publish an unsaved draft.
 
-The advanced Config page exposes a generated `metadata.json` view of records.
-This view is assembled on read and split into entity rows on save. The existing
-`/admin/api/config/files` URL is retained for this editor; YAML filenames cannot
-be saved. A whole-document save must send the `revision` it was read at, so it
+The **Config** page shows a generated `metadata.json` view of the records,
+read-only. To edit that document, use `einfachllm admin config-edit metadata.json`
+or `PUT /admin/api/config/files/metadata.json`. The view is assembled on read and
+split into entity rows on save; YAML filenames cannot be saved. A whole-document save must send the `revision` it was read at, so it
 never overwrites an edit made in between; `einfachllm admin config-edit`
 forwards it, `config-set` saves over the revision it reads just before writing.
 Only the master key or a full admin session (every permission, global scope)

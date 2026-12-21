@@ -63,7 +63,7 @@ The config loader resolves every placeholder through a small backend registry
     `token`, `secret`, `password`, `cookie` or `credential` (split on `-`
     and `_`, case-insensitive — `X-Api-Key`, `Authorization`);
   - an MCP server's `env` values, an alert `webhook.url`, and
-    `settings.rate_limit_redis_url`.
+    `routing.resilience.redis.url`.
 - **Exception:** the client-visible fields `description`, `id`, `name`,
   `currency`, `upstream_model`, `app_name` and a `headers.session` entry must
   be literals. Their values are returned to clients (a model's `description`,
@@ -269,7 +269,7 @@ api_key: ${vault:secret/data/einfachllm/mistral#api_key}
   setting, not a secret. A failure of the connection itself stays generic
   (`could not reach Vault`); its cause (TLS, DNS, the HTTP status and Vault's
   `errors`) is printed to stderr.
-- Sovereignty: Vault is self-hostable / EU-aligned.
+- Sovereignty: Vault can run on your own servers.
 
 ### GCP Secret Manager (`gcpsm`)
 
@@ -294,7 +294,7 @@ api_key: ${gcpsm:projects/my-proj/secrets/providers/versions/latest#mistral_api_
   `type` is refused with a message that names the type, not the file.
 
 > **Sovereignty caveat.** GCP is US-controlled under the CLOUD Act even in EU
-> regions — opt-in, the operator's choice. Vault is the EU-aligned option.
+> regions — opt-in, the operator's choice. Vault and Infisical can be self-hosted.
 
 ### Infisical (`infisical`)
 
@@ -309,15 +309,15 @@ api_key: ${infisical:MISTRAL_API_KEY}
   the ambient environment, as do the machine-identity (Universal Auth) creds —
   never the configuration:
   - `INFISICAL_HOST` (default `https://app.infisical.com`; point at your
-    self-hosted EU instance for sovereignty),
+    self-hosted instance),
   - `INFISICAL_CLIENT_ID` / `INFISICAL_CLIENT_SECRET` (Universal Auth),
   - `INFISICAL_PROJECT_ID`, `INFISICAL_ENVIRONMENT` (e.g. `prod`),
   - `INFISICAL_SECRET_PATH` (default `/`).
 - The gateway logs in with the machine identity, caches the token, re-logs in once
   on a 401, and reads each referenced secret. `#field` parses the value as JSON (like AWS/GCP).
 
-> Infisical is open-source and self-hostable, so — like Vault — it can stay fully
-> in-region (EU-aligned).
+> Infisical is open-source and self-hostable, so — like Vault — it can stay on
+> your own servers.
 
 ### Adding a backend
 

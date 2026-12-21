@@ -3,7 +3,8 @@
 Native Responses targets relay `previous_response_id` opaquely and the upstream
 provider owns the conversation. Translated Chat-Completions targets keep no
 server-side response state, so the gateway can own it instead when
-`settings.responses_state_enabled` is on.
+`runtime.responses_state.enabled` is on. While it is off (the default), such a
+model refuses `previous_response_id` with a `400`.
 
 ## Configuration
 

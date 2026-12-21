@@ -27,30 +27,27 @@ views above.
 
 ## Budgets
 
-Budgets are hierarchical: organization, team, key and individual member can each
-carry a ceiling, sometimes additionally per model. All apply at the same time —
-only what fits into every one of them gets through.
+Organization, team and individual team member can each carry a ceiling,
+sometimes additionally the model or the provider. All apply at the same time —
+only what fits into every one of them gets through. A key has no budget of its
+own: all your keys in a team share your budget there.
 
-A budget entered directly on the key, team or organization is a total amount; it
-does not reset automatically. Additional budgets per period (day, week, month)
-are set by your operator through policies; there the period rolls over on its
-own.
+A budget is either a total amount, which does not reset, or an amount per period
+(day, week, month), which frees up again on its own.
 
 When a budget is exhausted the gateway answers **429 `insufficient_quota`**.
 Retrying does **not** help — the money is spent until your operator raises the
 budget or, for a per-period budget, the period rolls over.
 
-Before that happens the gateway notifies the responsible people — via webhook
-(Slack, for instance) or email — once a configured threshold is crossed. It
-evaluates the total budgets of key, team and organization; per-period budgets
-send no alert. If you hit a budget unexpectedly, your operators usually know
-already.
+Your operator can set up alerts — via webhook (Slack, for instance) or email —
+that go out before a budget is empty. They are off by default, so tell your
+operator if you hit a budget unexpectedly.
 
 ## Rate limits
 
 Independent of money there are throughput ceilings: requests per minute (RPM)
-and tokens per minute (TPM) — per key, per team and per team member, sometimes
-additionally per model.
+and tokens per minute (TPM) — per team member, team and organization, sometimes
+additionally per model or provider.
 
 Exceeding them returns **429 `rate_limit_exceeded`**. The limits are defined per
 minute and refill continuously; the `Retry-After` header, when the gateway knows

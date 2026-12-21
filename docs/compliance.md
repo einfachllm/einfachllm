@@ -15,17 +15,7 @@ Each row is `ts, actor, action, target`, plus the optional `team_id` and
   of the presented key's SHA-256 hash (for auth failures; `unknown` when the
   request carried no bearer), `user:<id>`, `operator:<id>` (an operator token),
   `master`, or `system` (the retention purge).
-- **action** — the event slug, e.g. `key.mint`, `key.revoke`,
-  `auth.invalid_key`, `auth.expired`, `auth.fail.ip`, `authz.denied.*`,
-  `model.denied`, `region.denied`, `budget.*`, `ratelimit.*`, `config.edit`,
-  `auth.sso_login`, `upstream.model_mismatch`, `audit.export`, `audit.purge`,
-  `inference_audit.export`, `inference_audit.purge`, and the gateway surfaces'
-  own slugs — `mcp.*` (`call`, `denied.<reason>` with the reason `allowlist`,
-  `region`, `tool` or `key_tool` — plus a defensive `reach` fallback no
-  current filter produces — `arg.denied`, `arg.log`, `budget.*`,
-  `ratelimit.*`, and the OAuth flow's `oauth.start|connect|disconnect|error`
-  plus its `oauth.user.*` variants) and `a2a.*` (`call`, `denied`, `refused`,
-  `budget.*`, `ratelimit.*`).
+- **action** — the event slug; see [Audit actions](#audit-actions).
 - **target** — the object acted on: a key id, model name, request path, an MCP
   server's namespaced tool, an A2A `{agent}/{method}[/{task}]` locator, …
 
@@ -34,12 +24,33 @@ tokens. Audit events are content-free by construction — the payload the audit
 sink receives does not contain request/response bodies (see `AGENTS.md`:
 "Logging prompt or response content by default" is forbidden).
 
-The one place the gateway stores response content is the opt-in response
-cache ([response-cache.md](response-cache.md)): only for a team or key an
-admin attached a `cache` policy to, encrypted at rest, kept for the policy's
-TTL (an expired answer is no longer served and is deleted by the next
-successful ten-minute sweep while the gateway is running), and purgeable on
-demand. Nothing is stored without that attachment.
+### Where content can be stored
+
+The gateway stores prompt or response content in three places. All are off by
+default:
+
+| Table | Turned on by | Kept for |
+| --- | --- | --- |
+| `inference_audit` | `audit_content` on a team or key ([below](#inference-content-audit-trail-opt-in-inference_audit)) | `inference_retention_days`; absent = forever |
+| `response_cache` | a `cache` policy attached to a team or key; encrypted at rest, purgeable on demand ([response-cache.md](response-cache.md)) | the policy's TTL; expired answers are deleted by a ten-minute sweep |
+| `response_state` | `runtime.responses_state.enabled` for the deployment; encrypted at rest ([stateful-responses.md](stateful-responses.md)) | `runtime.responses_state.ttl_seconds` (default one day) |
+
+### Audit actions
+
+Filter the Audit page or your SIEM on these slugs:
+
+| Area | Actions |
+| --- | --- |
+| Sign-in and credentials | `auth.*`, e.g. `auth.invalid_key`, `auth.expired`, `auth.fail.ip`, `auth.sso_login`, `auth.sso_denied`, `auth.suspended`; `oauth.*` |
+| Refused requests | `authz.denied.*`, `model.denied`, `region.denied`, `budget.*`, `ratelimit.*` |
+| Content checks | `guardrail.block`, `guardrail.redact`, `guardrail.log`, `guardrail.error`, `guardrail.misconfigured`, `guardrail.egress.denied` |
+| Tools in `/v1` requests | `llm.tool.*`, `skill.*` |
+| MCP gateway | `mcp.call`, `mcp.denied.<reason>` ([reasons](configuration.md#how-agents-reach-the-tools)), `mcp.arg.denied`, `mcp.arg.log`, `mcp.budget.*`, `mcp.ratelimit.*`, `mcp.oauth.*`, `mcp.input_required`, `mcp.state.denied`, `mcp.tool.*` (approvals and risk marks) |
+| A2A gateway | `a2a.call`, `a2a.denied`, `a2a.refused`, `a2a.budget.*`, `a2a.ratelimit.*`, `a2a.chain_*` |
+| Keys and tokens | `key.*` (`mint`, `update`, `rotate`, `revoke`, `delete`, and `revoke.*` for automatic revocation), `operator_token.*` |
+| People and teams | `team.*`, `org.*`, `user.*` (including suspend, resume, disable), `scim.*`, `agent.*` |
+| Configuration | `config.edit`, `config.reload`, `policy.*`, `upstream.model_mismatch` |
+| Exports, reads and purges | `audit.export`, `audit.verify`, `audit.archive`, `audit.purge`, `inference_audit.export`, `inference_audit.view`, `inference_audit.purge`, `usage.export`, `usage.purge`, `tool_calls.purge`, `tool_results.purge`, `a2a_chains.purge`, `a2a_tasks.pseudonymize`, `response_cache.purge` |
 
 ## Retention (`observability.audit.retention_days`)
 
@@ -206,13 +217,9 @@ completely stripped. An entirely hashless or empty table returns `ok: false`,
 `checked: 0`, and `first_break: null`: integrity is **unverifiable**, not valid.
 Only hashed events contribute to a successful verification's checked count.
 
-Verify at any time (requires **org-wide** `audit:read` — the walk reads the
-whole table):
-
-The admin SPA's **Audit → Verify integrity** runs this check on demand and
-shows the checked count, unverified pre-chain count, first break and a copyable
-head hash. Its export links include all retained events within the viewer's
-permissions; the actor/action table filters do not restrict the export.
+Verify at any time with **Audit → Verify integrity** in the admin UI,
+`einfachllm admin audit-verify`, or the API. It requires **org-wide**
+`audit:read`, because the walk reads the whole table:
 
 ```
 GET /admin/api/audit/verify
@@ -340,8 +347,8 @@ dependency.
 
 ## Inference content audit trail (opt-in, `inference_audit`)
 
-Everything above is content-free. The **only** place the gateway ever stores
-prompt/response content is the separate `inference_audit` table, and only for
+The audit log is content-free. Complete prompt/response records go to the
+separate `inference_audit` table, and only for
 tenants that explicitly opt in — the path for EU AI Act **Annex III high-risk**
 operators who are legally required to retain complete inference logs.
 Enable it per team or per key with `audit_content` (default `false`); a request
@@ -445,10 +452,3 @@ Otherwise the detail view reports that content exists (`content_state:
 audited as `inference_audit.view`, exactly like an export. Unlike the retention
 and SIEM settings in this block, this flag is read per request, so
 `POST /admin/reload` switches it immediately.
-
-## Gaps & roadmap
-
-Known compliance gaps against the EU AI Act (applicable since 2026-08) and the
-GDPR — data-subject requests, retention defaults, plaintext identifiers,
-field-level encryption, chain hardening, transfer basis, transparency — are
-tracked as issues in the GitHub milestones.

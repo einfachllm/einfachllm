@@ -18,6 +18,9 @@ A chain does two things:
 For an agent that is not chain-only the chain is attribution only: its
 rights stay its own key's, and the chain is no security boundary for it.
 
+How this compares with the other ways to authenticate:
+[Which credential for an agent](api.md#which-credential-for-an-agent).
+
 ## How it works
 
 1. Agent A sends to `/a2a/b`. The A2A agent `b` has a linked identity, a
@@ -301,10 +304,10 @@ Every field is optional; the defaults above apply.
 
 | Where | Answer | Audit action | Cause |
 | --- | --- | --- | --- |
-| any surface | 403 `chain not valid for this agent` | `auth.chain_invalid` | the handle is unknown, expired or ended, or was made for another identity (one message for all) |
-| any surface | 403 `a chain handle and a delegation token cannot be combined` | `auth.chain_ambiguous` | both headers on one call: a handle already carries its person |
-| any surface | 403 `this agent acts only within a chain` | `auth.chain_required` | a chain-only agent's key without a handle |
-| any surface | 403 `chain not valid for this agent` | `auth.chain_invalid` | for a chain-only agent also: a key before it was revoked, or the chain's person was disabled or left the delegating team |
+| any surface | 403 `chain not valid for this agent` (type `chain_not_valid`) | `auth.chain_invalid` | the handle is unknown, expired or ended, or was made for another identity (one message for all) |
+| any surface | 403 `a chain handle and a delegation token cannot be combined` (type `chain_with_delegation`) | `auth.chain_ambiguous` | both headers on one call: a handle already carries its person |
+| any surface | 403 `this agent acts only within a chain` (type `chain_required`) | `auth.chain_required` | a chain-only agent's key without a handle |
+| any surface | 403 `chain not valid for this agent` (type `chain_not_valid`) | `auth.chain_invalid` | for a chain-only agent also: a key before it was revoked, or the chain's person was disabled or left the delegating team |
 | `/a2a` send | 404 `unknown A2A agent` | `a2a.chain_foreign` | the called agent is chain-only and in another organization |
 | `/a2a` send | JSON-RPC `-32012` `agent chain loop: the agent is already on this chain` | `a2a.chain_loop` | the called agent's identity is already on the chain's path |
 | `/a2a` send | JSON-RPC `-32012` `agent chain too deep` | `a2a.chain_depth` | the new node would be deeper than `max_depth` |

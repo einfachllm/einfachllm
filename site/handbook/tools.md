@@ -40,9 +40,12 @@ shell profile.
 
 ## Claude Code, Codex and Gemini CLI
 
-The web UI has ready-made settings: open **Keys**, choose your key and copy the
-block under **Connect a client**. By hand, with the key in
-`EINFACHLLM_API_KEY`:
+The web UI has ready-made settings for these three, Cursor, Python and MCP: open
+**Keys**, choose your key and copy the block under **Connect a client**. It also
+appears right after you create a key. The key itself is not in the block; put it
+in the environment variable `EINFACHLLM_API_KEY` first.
+
+By hand:
 
 ```bash
 # Claude Code
@@ -69,6 +72,25 @@ base_url = "https://llm.your-org.example/v1"
 env_key = "EINFACHLLM_API_KEY"
 wire_api = "responses"
 ```
+
+- **Gemini CLI** accepts plain `http://` only for localhost. Choose **Use Gemini
+  API key** when it asks how to sign in.
+- **Codex** works with local models too, including its file-editing tool. Tools
+  that OpenAI runs itself, such as web search, are not available on models the
+  gateway has to translate for.
+
+## MCP tools
+
+If your operator has connected MCP servers (external tools for AI assistants),
+your key also opens them, at `/mcp` without `/v1`. In Claude Code:
+
+```bash
+claude mcp add --transport http einfachllm "https://llm.your-org.example/mcp" \
+  --header "Authorization: Bearer $EINFACHLLM_API_KEY"
+```
+
+You see only the tools your key may use. Clients that speak MCP `2025-06-18` or
+`2026-07-28` both work; there is nothing to configure.
 
 ## LangChain (Python)
 
@@ -104,6 +126,12 @@ Continue configuration:
 }
 ```
 
+::: warning Cursor goes through the internet
+Cursor calls the gateway from its own servers. The gateway must be reachable
+from the internet, and your prompts pass through Cursor. Ask your operator
+before you use it.
+:::
+
 For aider, `OPENAI_API_BASE` and `OPENAI_API_KEY` plus
 `--model openai/mistral-large-eu` are enough.
 
@@ -119,6 +147,6 @@ For aider, `OPENAI_API_BASE` and `OPENAI_API_KEY` plus
 ## Before you roll it out to a team
 
 If you configure a tool for a whole team, **do not hand out your personal
-key**. It is attached to your budget and the spend is attributed to you. Ask
-for a key issued to the team or the service instead — it can be limited
-separately and revoked on its own.
+key**. It uses your budget and the spend is attributed to you. Ask for a key
+issued to a service user instead — its spend is shown separately and it can be
+revoked on its own.

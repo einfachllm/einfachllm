@@ -89,12 +89,13 @@ web console (the admin UI); no YAML editing is needed after the first start.
 | Your question | What einfachllm does | Read more |
 | --- | --- | --- |
 | Who is using AI, and with which keys? | One `ein_…` key per app or person, stored hashed; revoke one without touching the others. Provider keys stay in the gateway. | [Admin login](admin-auth.md) · [Secrets](secrets.md) |
-| How much are we spending? | Cost per key, person, team and model on a dashboard; budgets that stop requests when they run out; alerts by email or Slack before that. | [Budgets & rate limits](budgets-and-rate-limits.md) · [Alerts](alerts.md) |
-| Can one runaway script burn the budget? | Rate limits (requests and tokens per minute) per key, team or model. | [Budgets & rate limits](budgets-and-rate-limits.md) |
+| How much are we spending? | Cost per key, person, team and model on a dashboard; budgets that stop requests when they run out; optional alerts by email or Slack before that. | [Budgets & rate limits](budgets-and-rate-limits.md) · [Alerts](alerts.md) |
+| Can one runaway script burn the budget? | Rate limits (requests and tokens per minute) per team member, team or model. | [Budgets & rate limits](budgets-and-rate-limits.md) |
+| A key leaked or an agent runs wild. What now? | Revoke the one key, or stop a whole team or organization with one button and resume it later. | [Emergency stop](operations.md#emergency-stop) |
 | Where does our data go? | Every provider is marked with its region: on-prem or a continent. All regions are open by default. To keep data in the EU, for example, leave only on-prem and Europe open, for everyone or per organization; the gateway then refuses every other region, and no key can widen that. | [Configuration](configuration.md) |
 | What happens when someone leaves? | Sign-in with your existing company login (Entra ID, Okta, Keycloak, …) via SSO; with SCIM, disabling the user in your directory revokes their keys. | [SSO](sso.md) · [SCIM](scim.md) |
 | Can we prove who changed what? | A tamper-evident audit log of every security-relevant change. Prompt and response content is **not** logged by default. | [Compliance](compliance.md) |
-| What if a provider is down? | Model aliases with fallback and retries across providers. | [Configuration](configuration.md) |
+| What if a provider is down? | Model aliases with fallback and retries across providers. | [Routing](routing.md) |
 | Can we keep personal data out of prompts? | Optional guardrails that redact or block PII before it reaches a model. | [Guardrails](guardrails.md) |
 | We are starting with AI agents and tools. | The same keys, limits and audit for MCP tool servers and A2A agents. | [API](api.md) |
 
@@ -148,14 +149,13 @@ more service to run; it pays off once there is something to govern.
 
 | Step | Goal | Setup | Time |
 | --- | --- | --- | --- |
-| **1. Try it** | See the console, send one request | Your laptop or any Linux machine, one command; local SQLite database | ~15 minutes |
+| **1. Try it** | See the console, send one request | Your laptop or any server, one or two commands; local SQLite database | ~15 minutes |
 | **2. Pilot** | One team uses it for real work | Docker Compose on one VM: gateway + Postgres + load balancer; add HTTPS in front | an afternoon |
 | **3. Production** | Everyone uses it | Kubernetes (Helm chart) or Compose with a managed Postgres, SSO, backups and monitoring | a few days, mostly your own processes |
 
 What you need before step 1:
 
-- a Linux machine, or any machine with Docker (on macOS and Windows, Docker
-  is the easy path);
+- a Linux, macOS or Windows machine, or any machine with Docker;
 - **either** a provider API key (for example from Mistral or OpenAI) **or** a
   local Ollama with one model pulled (`ollama pull llama3.2`).
 
@@ -197,7 +197,7 @@ security reports: [SECURITY.md](../SECURITY.md).
 | **`ein_…` API key** | The key an application or person uses to call the gateway. Shown once, stored only as a hash. |
 | **Master key** | The setup password for the very first sign-in to the console. Keep it out of application code; retire it once you have SSO or admin accounts. |
 | **Organization / team / member** | Who belongs where. Limits and permissions apply down this chain and can only get stricter on the way down. |
-| **Budget** | A spend limit (in money) for a period, per key, team or organization. |
+| **Budget** | A spend limit (in money), in total or for a period, per team member, team or organization. |
 | **Rate limit (RPM / TPM)** | Requests per minute / tokens per minute. |
 | **Guardrail** | A check on prompts or answers, for example PII redaction. |
 | **Region** | Where a provider runs: on-prem (`local`) or a continent. All regions are open by default; close them for the whole deployment, or give an organization its own list. |

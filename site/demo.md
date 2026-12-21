@@ -63,7 +63,7 @@ import { withBase } from "vitepress";
       </div>
     </div>
     <div class="landing-actions">
-      <a class="landing-btn landing-btn-brand" href="reference/quickstart">Start in 5 minutes</a>
+      <a class="landing-btn landing-btn-brand" href="reference/quickstart">Start with the quickstart</a>
       <a class="landing-btn" href="https://github.com/einfachllm/einfachllm">GitHub</a>
       <a class="landing-btn" href="./">Overview</a>
     </div>

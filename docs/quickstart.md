@@ -1,9 +1,8 @@
 # Quickstart: deploy and send your first request
 
 Get einfachllm running, sign in with your master key, connect a model provider,
-create your first model and API key, and send a real request in under five
-minutes. You need an existing model runtime (such as Ollama) or a provider API
-key — the gateway routes to LLMs, it does not host weights itself.
+create your first model and API key, and send a real request. Plan about
+15 minutes.
 
 > New to einfachllm or to LLM gateways in general? Read
 > [What is einfachllm?](introduction.md) first — ten minutes, no prior
@@ -21,7 +20,9 @@ You need two things:
 2. **A model to talk to** — one of:
    - a local [Ollama](https://ollama.com) with at least one model pulled
      (`ollama pull llama3.2`), or
-   - an API key from a provider such as Mistral, OpenAI or Anthropic.
+   - an API key from a provider with an OpenAI-compatible API, such as Mistral
+     or OpenAI. Anthropic, Azure, Bedrock and Vertex are added after the setup,
+     on the **Providers** page.
 
 What happens in this guide:
 
@@ -47,10 +48,17 @@ If unsure, start with A or B; you can move to C or Kubernetes later.
 ### Option A: Local app (fastest, single machine, SQLite)
 
 On Linux or macOS, install the checksum-verified release archive (no root,
-into `~/.local`) and start:
+into `~/.local`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/einfachllm/einfachllm/main/install.sh | sh
+```
+
+Then start the gateway. If you would rather pick the first provider in the
+terminal, do the [guided setup](#optional-guided-setup-in-the-terminal) first;
+it only works before the first start.
+
+```bash
 einfachllm serve
 ```
 
@@ -76,8 +84,9 @@ secret directory is a unix feature), and a config reload is
 On first run, `einfachllm serve` creates a per-user data directory, generates a
 master key file (`master-key`, mode `0600` on Linux and macOS), migrates SQLite, detects local
 Ollama models (or `MISTRAL_API_KEY` if set), mints one initial `ein_…` API key
-(printed once in the terminal), and opens the admin UI at
-`http://127.0.0.1:8000/admin/app`. Later starts leave existing files untouched.
+(printed once in the terminal; use it right away or let the setup guide create
+another), and opens the admin UI at `http://127.0.0.1:8000/admin/app`. Later
+starts leave existing files untouched.
 
 - **Data directory:** `~/.local/share/einfachllm` (Linux, or `$XDG_DATA_HOME/einfachllm`), `~/Library/Application Support/einfachllm` (macOS), `%APPDATA%\einfachllm` (Windows). Override with `--data-dir` or `EINFACHLLM_HOME`.
 - **Flags:** `--host`, `--port` (auto-picks a free port if taken), `--data-dir`, `--no-browser`. Explicit `EINFACHLLM_CONFIG_DIR`, `DATABASE_URL`, and `EINFACHLLM_MASTER_KEY` always override defaults.
@@ -96,11 +105,14 @@ einfachllm serve
 It asks for the pages (everything, personal, team, or page by page), one
 provider (Ollama, LM Studio, OpenRouter or OpenCode Zen) and its models. Local
 providers are detected; a cloud key is typed hidden, checked with the provider
-and stored in an owner-only file, never in the config. OpenRouter and OpenCode
-run in North America, and their prices are taken over in USD.
+and stored in an owner-only file, never in the config. On Windows, put the key
+in an environment variable, pass its name with `--provider-key-env`, and keep
+the variable set for `serve`. OpenRouter and OpenCode run in North America, and
+their prices are taken over in USD.
 
 `init` only prepares a new install. Once `serve` has run, add providers in the
-admin UI. For scripts, every answer has a flag:
+admin UI. The browser setup in section 3 then starts with your provider and
+models already there. For scripts, every answer has a flag:
 
 ```bash
 einfachllm init --pages personal --provider openrouter \
@@ -145,20 +157,26 @@ git clone https://github.com/einfachllm/einfachllm.git
 cd einfachllm
 ```
 
-Create a `.env` file next to `docker-compose.yml` with a strong master key (at
-least 32 characters; generate with `head -c 32 /dev/urandom | base64`):
+Write a strong master key (at least 32 characters) to a `.env` file next to
+`docker-compose.yml`. If you want to use OpenAI, add `OPENAI_API_KEY=sk-...` to
+the same file:
 
 ```bash
-EINFACHLLM_MASTER_KEY=<output of: head -c 32 /dev/urandom | base64>
-# Optional provider keys referenced via ${...}:
-# OPENAI_API_KEY=sk-...
+grep -qs ^EINFACHLLM_MASTER_KEY= .env ||
+  echo "EINFACHLLM_MASTER_KEY=$(head -c 32 /dev/urandom | base64)" >> .env
 ```
 
-Start the stack (Postgres 16 + locally built gateway + nginx load balancer on `:8000`):
+Start the stack (Postgres 16 + locally built gateway + nginx load balancer on
+`:8000`). The first start compiles the gateway, so it takes a while:
 
 ```bash
 docker compose up --build
 ```
+
+The sample configuration creates an example organization (Acme GmbH, with two
+teams), the provider `openai` and the model `cloud-large`. It also puts a
+**Sign in with your organization** button on the login page; that button works
+only with the Keycloak overlay, so ignore it for now.
 
 For optional overlays (Redis, Keycloak SSO, Prometheus/Grafana, Vault, Langfuse)
 or scaling, see [Docker Compose overlays](operations.md#docker-compose-overlays).
@@ -192,7 +210,7 @@ Where to read your master key:
 Now sign in to the admin console:
 
 1. Verify the gateway is up (`curl http://127.0.0.1:8000/health`) and open `http://127.0.0.1:8000/admin/app`.
-2. On the login page, click the **Master key** tab (the default tab is username/password for regular users).
+2. On the login page, choose the **Master key** tab. On a fresh install it is already selected.
 3. Paste the master key and click **Sign in**. On a fresh install, the console opens the guided **Setup guide** (`/admin/app/setup`) automatically.
 
 > Keep the master key for admin console access only — never put it in
@@ -201,12 +219,19 @@ Now sign in to the admin console:
 
 ## 3. Set up your first provider, model, and API key
 
-The **Setup guide** walks through four steps — no YAML editing required:
+The **Setup guide** walks through four steps — no YAML editing required.
 
 ### Step 1 — Provider
 
-1. Choose a **Provider type** preset (**Ollama**, **Mistral**, or **Custom OpenAI-compatible provider**).
-2. Enter a **Provider ID** (e.g. `ollama`, `mistral`, `openai`) and the **Provider URL** without a trailing `/v1` (a trailing `/v1` is stripped automatically). From Docker, use `http://host.docker.internal:11434` to reach Ollama on the host.
+The first start already created a provider, so one is selected under **Existing
+provider**. If it is the one you want, for example the Ollama that `serve` found
+or the provider you chose in `init`, click **Next →** and go to Step 2.
+
+Otherwise pick **Add a provider…** in that list:
+
+1. Choose a **Provider type** (**Ollama**, **vLLM**, or **Custom OpenAI-compatible provider** for Mistral, OpenAI and others).
+2. Enter a **Provider ID** that is not in the list yet (e.g. `mistral`) and the **Provider URL**, e.g. `https://api.mistral.ai`. A trailing `/v1` is removed automatically.
+   - **Gateway in Docker, Ollama on the host:** `localhost` is the container itself, so the existing `ollama` entry does not work. Add a provider with the ID `ollama-host` and the URL `http://host.docker.internal:11434`. On Linux, also start the container with `--add-host=host.docker.internal:host-gateway`, and let Ollama listen on an address the container can reach (`OLLAMA_HOST`; by default it only listens on `127.0.0.1`).
 3. Select the actual **Provider location**:
    - `On-prem` — self-hosted runtime on your own servers
    - `Europe`, `North America`, `Asia`, … — the continent the cloud endpoint runs in
@@ -219,6 +244,10 @@ The **Setup guide** walks through four steps — no YAML editing required:
 
 ### Step 2 — Model
 
+If the right model is already selected under **Existing gateway model**, click
+**Next →**. Otherwise pick **Add a model…** there (a new provider shows the form
+right away):
+
 1. Click **Check connection and discover models** to test the provider connection and fetch its available model IDs.
 2. Pick a discovered model (or type the exact **Upstream model name** manually) and choose a **Gateway model name** (the model ID your apps will send in requests, e.g. `llama-local` or `gpt-4o-mini`).
 3. Configure billing / pricing:
@@ -229,7 +258,7 @@ The **Setup guide** walks through four steps — no YAML editing required:
 
 ### Step 3 — Application access
 
-1. Choose the **Team** and **Key owner** (on a fresh `serve` install, `Default` and `me` are preselected; if no team exists yet, the wizard lets you create a workspace right here) and give the key a name (e.g. `first-app`).
+1. Choose the **Team** and **Key owner** (on a fresh `serve` install, `Default` and `me` are preselected; with Docker Compose, the example teams are listed; if no team exists yet, the wizard lets you create a workspace right here) and give the key a name (e.g. `first-app`).
 2. **Only if you have closed the provider's region:** the wizard shows **Region not open** and offers to open it for the key's organization. Tick that box, otherwise Step 4 is rejected with `403`. On a fresh install all regions are open and there is nothing to do.
 3. Click **Create application key**. The new `ein_…` key is restricted to the selected model and kept only in page memory (copy it on the next step; it cannot be shown again after leaving or reloading).
 
@@ -276,7 +305,13 @@ for chunk in resp:
     print(chunk.choices[0].delta.content or "", end="")
 ```
 
-Other built-in surfaces (same auth, sovereignty, budgets, and metering):
+To connect Claude Code, Codex, Gemini CLI, Cursor or an MCP client, open
+**Keys**, choose the key and copy the settings under **Connect a client**. The
+same block appears when you create a key there. When you give a key to a
+colleague, also send them the base URL and the
+[end-user handbook](../site/handbook/index.md).
+
+Other built-in surfaces (same auth, region rules, budgets, and metering):
 
 - `GET /v1/models` — lists only the models and aliases your key may call.
 - `POST /v1/messages` — Anthropic Messages API (Claude Code: `ANTHROPIC_BASE_URL=http://localhost:8000`, `ANTHROPIC_AUTH_TOKEN=ein_…`).
@@ -292,7 +327,7 @@ Other built-in surfaces (same auth, sovereignty, budgets, and metering):
 - **Provider auth rejected:** fix the provider credential on the **Providers** page, not the gateway `ein_…` key.
 - **No models returned:** ensure at least one model is installed/enabled on the provider.
 - **Model not found (`404`) or not allowed (`403`) on your first request:** `model` must be a name from `GET /v1/models` for your key — the **Gateway model name** from the wizard, not the provider's upstream name.
-- **Request denied (`403` / `429`):** if a provider's region is closed to your organization, open it for the organization (**Organizations** page) — or, if the organization follows the deployment default (no explicit `allowed_regions` list), open it deployment-wide (**Settings → Open regions**) or clear the organization's list first; also check model allowlists, budgets, expiry, and rate limits (see [api.md](api.md#error-envelope)).
+- **Request denied (`403` / `429`):** if a provider's region is closed to your organization, open it for the organization (**Organizations** page) — or, if the organization follows the deployment default (no explicit `allowed_regions` list), open it deployment-wide (**Settings → Open regions (default)**) or clear the organization's list first; also check model allowlists, budgets, and rate limits (see [api.md](api.md#error-envelope)). `access_suspended` means an admin stopped the team or organization: **Resume access** on its page lifts it.
 - **Configuration is read-only (`409`):** `EINFACHLLM_CONFIG_EDITOR=off` is set. A read-only YAML mount is *not* the cause.
 - **Unresolved `${VAR}` reference:** export the variable in the gateway process/container environment.
 
@@ -307,4 +342,5 @@ Before exposing the gateway beyond localhost:
 | **Admin access & SSO** | Enable HTTPS (`session_cookie_secure: true`), set up OIDC SSO / passkeys / TOTP, retire master-key UI login, add SCIM offboarding | [admin-auth.md](admin-auth.md) · [sso.md](sso.md) · [scim.md](scim.md) |
 | **Secrets** | Supply `${…}` secrets via K8s Secrets or an external secret manager | [secrets.md](secrets.md) |
 | **Budgets, pricing & alerts** | Set model prices, org/team/member policies, `access.max_key_lifetime_days`, and budget alerts | [budgets-and-rate-limits.md](budgets-and-rate-limits.md) · [alerts.md](alerts.md) |
+| **Emergencies** | Know the **Stop access** button on the team and organization pages: it refuses every key there at once and revokes nothing | [operations.md](operations.md#emergency-stop) |
 | **Observability & audit** | Enable Prometheus (with auth token), OTLP/Langfuse, audit retention, and backups | [observability.md](observability.md) · [compliance.md](compliance.md) · [operations.md](operations.md) |

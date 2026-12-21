@@ -11,6 +11,9 @@ Without the header nothing changes: the agent acts with its own rights. With a
 header that does not check out, the call is refused; it never falls back to
 the agent's own rights.
 
+Not sure this is what you need? See
+[Which credential for an agent](api.md#which-credential-for-an-agent).
+
 ## How it fits together
 
 1. A person uses an app that calls the agent with the person's token.
@@ -128,11 +131,11 @@ teams. The first matching team (by id) is the **delegating team**.
 
 ## Refusals
 
-| Status | Message | Audit action | Cause |
-| --- | --- | --- | --- |
-| 401 | `invalid delegation token` | `auth.delegation_<reason>` | not a token of a configured issuer (`issuer`), or it fails verification (`signature`, `audience`, `expired`, `lifetime`, `claims`, `unknown_kid`, `algorithm`, `issuer_unavailable`) |
-| 403 | `delegation not bound to this agent` | `auth.delegation_unbound` | the token's actor is not the client id bound to the key, or the key has no binding |
-| 403 | `delegation not permitted` | `auth.delegation_denied` | the person is unknown, disabled, of another organization, not a human, or in none of the agent's delegation teams (one message for all) |
+| Status | `type` | Message | Audit action | Cause |
+| --- | --- | --- | --- | --- |
+| 401 | `authentication_error` | `invalid delegation token` | `auth.delegation_<reason>` | not a token of a configured issuer (`issuer`), or it fails verification (`signature`, `audience`, `expired`, `lifetime`, `claims`, `unknown_kid`, `algorithm`, `issuer_unavailable`) |
+| 403 | `delegation_not_bound` | `delegation not bound to this agent` | `auth.delegation_unbound` | the token's actor is not the client id bound to the key, or the key has no binding |
+| 403 | `delegation_not_permitted` | `delegation not permitted` | `auth.delegation_denied` | the person is unknown, disabled, of another organization, not a human, or in none of the agent's delegation teams (one message for all) |
 
 The audit actor is the agent's key id.
 

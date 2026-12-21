@@ -1,88 +1,220 @@
 # API reference
 
-Quick jump by surface:
+## Overview
 
-| Surface | Path prefix | Auth | Jump to |
+**Calling models, tools or agents.** Pick the row of your client:
+
+| Client | Base URL | Endpoint | Section |
 | --- | --- | --- | --- |
-| **LLM & health** | `/health*`, `/v1/*` | API key (`ein_…`) | [OpenAI-compatible API](#openai-compatible-api) |
-| **Agent gateways** | `/mcp`, `/a2a/*` | API key (`ein_…`) | [MCP](#mcp-gateway-mcp) · [A2A](#a2a-gateway-a2a) |
-| **Admin** | `/admin/*` | Session / Master key / Operator token | [Admin API](#admin-api-admin) · [Tenancy & Agents](#tenancy-api-adminapiorgsteamsusers) |
-| **Usage, sessions & ops** | `/admin/api/{usage,sessions,alerts,hardware,stats}/*` | Session / Master key / Operator token | [Usage](#self-service-usage-api-adminapiusage) · [Sessions](#agent-sessions-api-adminapisessions) · [Stats](#stats-api-adminapistats) |
+| OpenAI SDKs, most tools and frameworks | `<gateway>/v1` | `POST /v1/chat/completions` | [Chat](#post-v1chatcompletions) |
+| Codex, OpenAI Responses clients | `<gateway>/v1` | `POST /v1/responses` | [Responses](#post-v1responses) |
+| Claude Code, Anthropic SDKs | `<gateway>` | `POST /v1/messages` | [Messages](#post-v1messages) |
+| Gemini CLI, Google Gen AI SDKs | `<gateway>` | `/v1beta/models/…` | [Gemini](#gemini-api-v1betamodels) |
+| Embeddings, rerank, audio, images | `<gateway>/v1` | one endpoint each | [Other model endpoints](#embeddings-rerank-audio-and-images) |
+| MCP clients | `<gateway>/mcp` | `POST /mcp` | [MCP gateway](#mcp-gateway-mcp) |
+| A2A agents | `<gateway>/a2a/{id}` | `POST /a2a/{id}` | [A2A gateway](#a2a-gateway-a2a) |
+| An agent hook asking "may I run this tool?" | `<gateway>/v1` | `POST /v1/policy/authorize-tool` | [Tool policy check](#post-v1policyauthorize-tool) |
 
-The admin SPA at `/admin/app` consumes `/admin/api/*`. Operational CLI and
-workflows live in [operations.md](operations.md).
+**Administering the gateway.** The admin UI at `/admin/app` uses the same API:
+
+| Task | Section |
+| --- | --- |
+| Keys, users, reload, config, policies, audit | [Admin API](#admin-api-admin) |
+| Organizations, teams, users, agents | [Tenancy API](#tenancy-api-adminapiorgsteamsusers) |
+| Spend, request log, agent sessions, dashboards | [Usage](#self-service-usage-api-adminapiusage) · [Sessions](#agent-sessions-api-adminapisessions) · [Stats](#stats-api-adminapistats) |
+| Tokens for CI | [Operator tokens](#operator-tokens-adminoperator-tokens) |
+| Endpoints without a section of their own | [More admin endpoints](#more-admin-endpoints) |
+
+CLI and operational workflows are in [operations.md](operations.md), SCIM in
+[scim.md](scim.md), `GET /metrics` in [observability.md](observability.md).
+`einfachllm routes` prints every route with its access class as JSON.
 
 ## Authentication
 
-- **Per-key** (`/v1/*`, `/v1beta/*`, `/mcp`, `/a2a/*`): `Authorization: Bearer <ein_…>` (or
-  `x-api-key` on `/v1/messages`, `x-goog-api-key` on `/v1beta/*`), SHA-256
-  hashed and checked against the DB.
-- **Master key** (`/admin/*`): `Authorization: Bearer <EINFACHLLM_MASTER_KEY>`
-  (every permission at `all` scope). Required for `einfachllm gateway`;
-  generated on first run by `einfachllm serve`.
-- **Admin session cookie**: `POST /admin/login` (master key, or username +
-  password with optional TOTP — see [admin-auth.md](admin-auth.md); API keys
-  authenticate `/v1` only and cannot log into the admin UI), WebAuthn passkeys
-  (`POST /admin/login/webauthn/options` → `POST /admin/login/webauthn`), or
-  OIDC SSO (`/admin/sso/*`, [sso.md](sso.md)). Retire master-key UI login via
-  `access.login.master_key: false`.
-- **Scoped operator token** (`ein_op_…`): Bearer credential carrying a subset
-  of RBAC permissions (`rust/dataplane/core/src/rbac.rs`).
+A missing, malformed or unknown credential is a `401`. The `Bearer` scheme is
+case-insensitive.
 
-The `Bearer` scheme is case-insensitive. Missing or malformed headers return `401`.
+**Model, tool and agent calls** (`/v1/*`, `/v1beta/*`, `/mcp`, `/a2a/*`) take
+one of these as `Authorization: Bearer …`:
+
+- an API key (`ein_…`), stored only as a SHA-256 hash. `/v1/messages*` also
+  reads it from `x-api-key`, and `/v1beta/*` from `x-goog-api-key`;
+- an OAuth access token (`eoa_…`) from a login;
+- a workload token, i.e. a Kubernetes ServiceAccount token.
+
+**Admin calls** (`/admin/*`) take one of these:
+
+- the **master key** as Bearer: every permission at `all` scope. Required for
+  `einfachllm gateway`; generated on first run by `einfachllm serve`;
+- an **operator token** (`ein_op_…`) as Bearer: a subset of permissions, for CI
+  ([Operator tokens](#operator-tokens-adminoperator-tokens));
+- the **session cookie** of a signed-in person: password, passkey
+  ([admin-auth.md](admin-auth.md)) or SSO ([sso.md](sso.md)). API keys cannot
+  sign in.
+
+### Which credential for an agent
+
+| Your agent | Use | Rights and budget | Set up |
+| --- | --- | --- | --- |
+| runs unattended, anywhere | an API key of its own service user | the agent's own | [Agents](#agents) |
+| runs on Kubernetes | its ServiceAccount token, so there is no secret to store | the agent's own | [workload-identity.md](workload-identity.md) |
+| is a tool on a developer's machine | OAuth login in the browser: `einfachllm login`, or the MCP client's own login | the developer's, in the chosen team | [sso.md](sso.md#developer-sso--mcp-oauth-21) |
+
+Two headers can be added to the agent's own key or workload token. They never
+replace it, and a call carries one or the other, not both:
+
+| Situation | Add | Effect | Set up |
+| --- | --- | --- | --- |
+| the agent works for a person who is signed in to your app | `EinfachLLM-On-Behalf-Of: <the person's token>` | only what the agent **and** the person may do; the agent's team pays | [delegation.md](delegation.md) |
+| the agent was called by another agent through `/a2a` | `EinfachLLM-Chain: <the handle it received>` | the calls count to the same run; a chain-only agent is also limited to what its callers may do | [agent-chains.md](agent-chains.md) |
+
+Give each agent its own service user instead of sharing a person's key: usage
+and audit then name the agent, and it can be stopped alone.
+
+### OAuth endpoints
+
+Off by default; every route here is a 404 until `access.oauth.enabled` is on.
+Clients find the endpoints through the metadata documents, so you rarely type
+them.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/.well-known/oauth-protected-resource` | resource metadata (RFC 9728) |
+| `GET` | `/.well-known/oauth-authorization-server` | server metadata (RFC 8414) |
+| `POST` | `/oauth/register` | dynamic client registration; 403 `registration_not_supported` when switched off |
+| `POST` | `/oauth/device/authorize` | start a device login |
+| `GET` | `/oauth/device` · `/oauth/authorize` | browser pages; they hand over to `/admin/oauth/*`, where the user signs in and approves |
+| `POST` | `/oauth/token` | exchange a device code, authorization code or refresh token |
+| `POST` | `/oauth/revoke` | revoke a token and its grant |
+| `GET` | `/admin/api/oauth-tokens` | list tokens (`keys:read`; filters `team_id`, `user_id`, `include_revoked`) |
+| `POST` | `/admin/api/oauth-tokens/{id}/revoke` | revoke one (`keys:write`) |
+
+- Clients are public (no client secret). The authorization-code flow requires
+  PKCE with S256.
+- Scopes: `llm` for `/v1` and `/v1beta`, `mcp` for `/mcp`, `a2a` for `/a2a`. The
+  device flow defaults to `llm mcp`, the authorization flow to `mcp`. The wrong
+  scope is a 403 `insufficient_scope`.
+- Only a human user in a team can approve; the master key cannot.
+- Errors are OAuth's own `{"error", "error_description"}`.
+- `/claude_code_gateway` is a second base path with the same metadata document
+  and the same `/v1/models`, `/v1/messages` and `/v1/messages/count_tokens`.
 
 ## Error envelope
 
-Errors on `/v1/*` (except the Messages surface, `/v1/messages` and
-`/v1/messages/count_tokens`, which use the Anthropic envelope), the admin API
-and the stats API are an OpenAI-style object (the Gemini surface,
-`/v1beta/*`, uses the Google envelope — see [Gemini API](#gemini-api-v1betamodels)):
+`/v1/*` and the admin API answer errors as an OpenAI-style object:
 
 ```json
 { "error": { "message": "…", "type": "…", "request_id": "…" } }
 ```
 
-`/mcp` / `/a2a` answer JSON-RPC in-band errors at HTTP 200 — see those
-sections.
+Three surfaces use the format their clients expect:
 
-`request_id` echoes the request's correlation id. Most responses also carry
-an `X-Request-Id` header: a client-supplied one is sanitized and echoed,
-otherwise the gateway generates a UUID — quote it when reporting a problem.
-Bare 404s outside `/v1`, MCP/A2A in-band errors and the MCP SSE stream carry
-neither the envelope nor the header.
+| Surface | Format |
+| --- | --- |
+| `/v1/messages`, `/v1/messages/count_tokens` | Anthropic: `{"type": "error", "error": {"type", "message"}}` |
+| `/v1beta/*` | Google: `{"error": {"code", "message", "status"}}` |
+| `/mcp`, `/a2a/{id}` | JSON-RPC errors in the body, mostly at HTTP 200: [MCP codes](#mcp-error-codes), [A2A codes](#a2a-error-codes). A refused credential is still a 401 or 403 with the object above |
 
-Successful inference responses (chat, messages, responses, embeddings and
-rerank; streaming and non-streaming) additionally carry
-`X-EinfachLLM-Routed-Provider` (provider id) and `X-EinfachLLM-Routed-Model`
-(upstream model name): the target that actually served the request, after any
-alias routing and fallback — so with `routing: round_robin` or a failover you
-can see which target answered. Content-free metadata only. Error responses
-that no upstream served carry neither header, and so do the routes that serve
-no target: `GET /v1/models`, `GET /v1/models/{model}`,
-`POST /v1/messages/count_tokens` and their Gemini counterparts
-(`GET /v1beta/models[/{model}]`, `:countTokens`).
+### Error types
 
-`type` values: `invalid_request_error`, `authentication_error`,
-`permission_error`, `not_found_error`, `model_not_allowed`, `model_not_found`,
-`region_blocked`, `rate_limit_exceeded`, `insufficient_quota`, `upstream_error`,
-`service_unavailable`, `ip_not_allowed`, `content_policy_violation`,
-`server_error`, `api_error`, and `error` (the default for admin-surface
-statuses the map does not name: 400, 409, 422, 502). Auth/permission/not-found/503 types are applied by
-the global handler from the HTTP status; the chat route sets the more specific types
-directly (`content_policy_violation` on a guardrail block, `server_error` on an
-unreadable key allowlist).
+| Status | `type` | When |
+| --- | --- | --- |
+| 400 | `invalid_request_error` | malformed JSON, a missing or invalid field |
+| 400 | `content_policy_violation` | a guardrail blocked the request or a tool call in the answer |
+| 401 | `authentication_error` | credential missing, unknown, revoked or expired; an invalid delegation token |
+| 403 | `permission_error` | the credential lacks the permission |
+| 403 | `ip_not_allowed` | the source IP is outside the key's `ip_allowlist` |
+| 403 | `insufficient_scope` | the OAuth token lacks the scope for this surface |
+| 403 | `access_suspended` | the team or organization is [suspended](#emergency-stop) |
+| 403 | `model_not_allowed` | the model is outside the key's allowlist or the team's grant |
+| 403 | `region_blocked` | no target, or a guardrail service, runs in a region open to the organization |
+| 403 | `tool_access_denied`, `tool_arg_denied` | a tool in the request or answer is refused by a [tool access policy](#tool-access-policies) or its argument rules |
+| 403 | `skill_not_approved`, `skill_access_denied`, `skill_attenuation_denied` | the [declared skill](#skills) is not approved, not permitted, or does not cover the tool |
+| 403 | `delegation_not_bound`, `delegation_not_permitted` | see [delegation.md](delegation.md#refusals) |
+| 403 | `chain_not_valid`, `chain_required`, `chain_with_delegation` | see [agent-chains.md](agent-chains.md#refusals) |
+| 404 | `model_not_found` | the model or alias is not configured |
+| 404 | `not_found_error` | unknown path or object, or an object you may not see |
+| 413 | `invalid_request_error` | the body exceeds `max_request_body_bytes` |
+| 429 | `rate_limit_exceeded` | a request or token limit; carries `Retry-After` |
+| 429 | `insufficient_quota` | a budget is used up; no `Retry-After` |
+| 4xx, 5xx | `upstream_error` | the provider refused (terminal 4xx, no fallback), or every target failed; the status is the last target's |
+| 500 | `server_error` | the key's allowlist could not be read |
+| 502 | `api_error` | a guardrail or the credential check could not run |
+| 503 | `service_unavailable` | a needed part is missing or down, e.g. a deleted guardrail policy |
+| 400, 409, 422, 429, 500, 502 | `error` | any other refusal of the admin API |
 
 ### 404 semantics
 
-An unknown `/v1/...` path answers **404 with the OpenAI envelope**
-(`{"error":{"message":"Not Found","type":"not_found_error","request_id":"…"}}`),
-not a bare body. An unsupported method on a mounted `/v1` path (e.g. `GET
-/v1/chat/completions`) is answered by the same 404 — there is no 405. Outside
-`/v1`, unknown paths answer a bare 404 with no body. A configured-but-forbidden
-model name is a `404 model_not_found`, exactly like an unknown one — a direct
-id lookup must not confirm existence.
+An unknown `/v1/...` path is a **404 with the envelope**, and so is an
+unsupported method on a known `/v1` path: there is no 405. Outside `/v1`, an
+unknown path is a bare 404 without a body.
+
+An object that exists but is outside your reach answers like one that does not
+exist, so ids cannot be probed.
+
+### 429 semantics
+
+All limits and their scopes are explained in
+[budgets-and-rate-limits.md](budgets-and-rate-limits.md). What a client needs
+to know:
+
+- **`rate_limit_exceeded`**: wait for `Retry-After` (seconds), then repeat.
+- **`insufficient_quota`**: waiting a moment does not help. A budget has to be
+  raised, or its window has to pass.
+- **A provider's own 429** reaches the client only when every eligible target
+  is throttled. Until then the gateway falls back to the next target
+  ([configuration.md](configuration.md#upstream-rate-limits-429)). It can come
+  without `Retry-After` when there is nothing left to wait for.
+
+### Response headers
+
+| Header | On | Meaning |
+| --- | --- | --- |
+| `X-Request-Id` | most responses | the correlation id: yours if you sent one (sanitized, at most 64 characters), else a UUID. Quote it when reporting a problem; it finds the request in the [request log](#self-service-usage-api-adminapiusage). Missing on bare 404s and the MCP event stream |
+| `X-EinfachLLM-Routed-Provider`, `X-EinfachLLM-Routed-Model` | successful model calls | the provider and upstream model that actually answered, after routing and fallback |
+| `EinfachLLM-Request-Cost`, `EinfachLLM-Currency` | non-streamed chat, messages and responses; MCP `tools/call` | cost of this call |
+| `EinfachLLM-Pricing-Status` | same | `exact`, or `unpriced` when the model has no price |
+| `EinfachLLM-Session-Cost` | same, with a session id | cost of the session so far |
+| `EinfachLLM-Session-Budget-Remaining` | same, when a [session budget](budgets-and-rate-limits.md#session-budgets) applies | what the session may still spend |
+| `X-EinfachLLM-Cache` | chat, with a cache policy | `hit`, `miss` or `bypass` ([Caching](#caching)) |
+| `X-EinfachLLM-Dropped-Tools` | translated messages and responses | built-in tools the target cannot run, by type |
+| `X-EinfachLLM-Response-State` | responses | who holds the conversation ([stateful-responses.md](stateful-responses.md)) |
+| `Server-Timing` | opt-in | gateway and upstream time ([observability.md](observability.md#latency-split)) |
+
+### Attribution headers
+
+Optional request headers that label usage. They are labels only and never grant
+or limit access. The one place a label counts is the session id, which session
+affinity and [session budgets](budgets-and-rate-limits.md#session-budgets) use.
+The names are configurable ([configuration.md](configuration.md)).
+
+| Header | Labels |
+| --- | --- |
+| `X-EinfachLLM-End-User` | the end user of your app |
+| `X-EinfachLLM-Agent` | the agent software |
+| `X-EinfachLLM-Session` | one agent run or conversation |
+
+Known coding agents need no setup. Without the header, the gateway infers:
+
+- **the agent** from Codex's `originator` header or a known `User-Agent`
+  (`claude-cli`, `codex_cli_rs`, `opencode`, `deepseek-harness`, Kilo Code,
+  `cline`, `aider`, Gemini CLI, `roo-code`, `goose`, `openhands`);
+- **the session** from the first of: the agent's own session header (Codex
+  `session_id`, OpenCode `x-session-id` / `x-session-affinity`, Kilo Code
+  `x-kilo-session`, OpenCode Go `x-opencode-session`, DeepSeek Harness
+  `x-deepseek-harness-session-id`), the `session_<id>` in Claude Code's
+  `metadata.user_id`, the body's `prompt_cache_key`.
+
+Traffic of a known agent without a session id appears in the session views as
+**one bucket per agent**: `session_id` is `null` and `untagged` is `true`.
+Requests with neither an agent nor a session are not in those views.
 
 ## OpenAI-compatible API
+
+Every model endpoint below runs the same checks in front of the provider: key,
+model allowlists, the regions open to the organization, guardrails, rate limits
+and budgets. Each call is metered and audited the same way, and errors are those
+of [Error types](#error-types). The sections only describe what differs.
 
 ### `GET /health`
 Unauthenticated. → `{"status": "ok", "version": "<version>"}`. Static by
@@ -153,56 +285,11 @@ Response: the upstream completion, streamed back unbuffered (SSE when
 `stream: true`, otherwise the JSON body). For an Anthropic-protocol provider the
 response is translated back to OpenAI shape.
 
-Failure statuses:
-
-| Status | `type` | When |
-| --- | --- | --- |
-| 400 | `invalid_request_error` | malformed JSON, non-object body, or missing/empty `model` |
-| 413 | `invalid_request_error` | body exceeds `max_request_body_bytes` |
-| 403 | `model_not_allowed` | model outside the key's allowlist or the team's grant |
-| 404 | `model_not_found` | model/alias not configured |
-| 403 | `region_blocked` | no target runs in a region open to the key's organization (no upstream call) |
-| 400 | `content_policy_violation` | a guardrail blocked the request (no upstream call) |
-| 502 | `api_error` | the guardrail pipeline itself failed (fails closed) |
-| 429 | `rate_limit_exceeded` | an RPM (hard, pre-call) or TPM (soft) ceiling hit at key, member, team, model or provider — or every eligible provider is over **its own** upstream quota |
-| 429 | `insufficient_quota` | a budget is exhausted at key, team, org, or a windowed cost policy |
-| 4xx (the upstream's) | `upstream_error` | the upstream refused the request (a terminal 4xx such as 400/404/422 — no fallback) |
-| 5xx / the last target's status | `upstream_error` | every fallback target failed; the status is the last target's (e.g. 500, 502 unreachable, 503 unavailable, 504 deadline) |
-
-Optional attribution headers (names configurable, see
-[configuration.md](configuration.md)): `X-EinfachLLM-End-User`,
-`X-EinfachLLM-Agent`, `X-EinfachLLM-Session`. These are recorded as usage tags
-only. When the agent or session header is absent, the tag is inferred from
-what coding agents already send, so `GET /admin/api/stats/top/{agents,sessions}`
-work without any client configuration: the agent from Codex's `originator`
-header or a known `User-Agent` product (`claude-cli`, `codex_cli_rs`,
-`opencode`, `deepseek-harness`, `kilo`/`Kilo-Code` → `kilo-code`, `cline`,
-`aider`, `gemini-cli`/`GeminiCLI` → `gemini-cli`, `roo-code`, `goose`, `openhands`), the session from the
-session header the agent sends (Codex's `session_id`, OpenCode's
-`x-session-id`/`x-session-affinity`, Kilo Code's `x-kilo-session`, OpenCode
-Go's `x-opencode-session`, DeepSeek Harness's
-`x-deepseek-harness-session-id`), the `session_<id>` Claude Code embeds in the
-Anthropic `metadata.user_id`, or — last resort — the top-level
-`prompt_cache_key` some clients put on chat and responses bodies. An explicit
-header always wins. The inferred session also drives an alias's
-`session_affinity`, so an agent's conversation keeps hitting the target that
-holds its prompt cache.
-
-Session-less traffic from a known agent has no session id to group under. The
-`GET /admin/api/sessions` and `GET /admin/api/usage/sessions` views therefore
-return it as ONE clearly-labeled bucket per agent: `session_id` is `null`, the
-agent name is on the row and `untagged` is `true` — a display label only,
-never a session id a client sent (real sessions carry `untagged: false`).
-Rows with neither a session nor an agent are not shown.
-
 ### `POST /v1/messages`
 Auth: API key — as `Authorization: Bearer` **or** Anthropic's `x-api-key`
 header, so Anthropic SDKs and Claude Code work by pointing
 `ANTHROPIC_BASE_URL` at the gateway. Accepts an [Anthropic Messages](https://docs.anthropic.com/en/api/messages)
-request (streaming + non-streaming) for **any** configured model, admitted
-through the exact same pipeline as `/v1/chat/completions` — model allowlists,
-team entitlement, sovereignty ceiling, rate limits, budgets, guardrails,
-metering, audit. `messages` and a positive `max_tokens` are required (400
+request (streaming + non-streaming) for **any** configured model. `messages` and a positive `max_tokens` are required (400
 otherwise, before any target is picked, so the same body is not served by an
 OpenAI target and refused by an Anthropic one). Guardrails scan the top-level
 `system`, the text blocks, tool-result contents and every string of a
@@ -247,11 +334,9 @@ OpenAI target and refused by an Anthropic one). Guardrails scan the top-level
   event over the 4 MiB relay cap. `cache_control` markers are stripped for
   these targets (they may reject the unknown key).
 
-Errors use the Anthropic envelope (`{"type": "error", "error": {"type",
-"message"}}`) with the same statuses as chat, keeping `Retry-After` and
-`x-request-id`. Usage rows come from the same pipeline as chat: `model` is the
-requested public name, `protocol` the target's, and tokens/cost are metered as
-usual.
+Errors use the Anthropic envelope with Anthropic's own types (e.g.
+`rate_limit_error`) and the same statuses as chat, keeping `Retry-After` and
+`x-request-id`.
 
 ### `POST /v1/messages/count_tokens`
 Auth as above. The same admission as a Messages request (auth, allowlists,
@@ -292,11 +377,8 @@ main session model and does not change those internal utility calls.
   `POST /v1beta/models/{model}:streamGenerateContent` (`?alt=sse` for
   server-sent events, as the SDKs send it; otherwise one streamed JSON
   array). The `GenerateContentRequest` is translated into a chat completion
-  request and served by the **chat pipeline itself** — model allowlists, team
-  entitlement, sovereignty ceiling, rate limits, budgets, guardrails, the
-  response cache, metering and audit are exactly the chat route's, and every
-  target protocol is reachable (an Anthropic or Bedrock target through the
-  chat pipeline's own translation). `systemInstruction`, the `user`/`model`
+  request and served by the **chat pipeline itself**, response cache included,
+  so every target protocol is reachable. `systemInstruction`, the `user`/`model`
   turns, `functionCall`/`functionResponse` parts (paired by `id`, or by name
   and order when the client sends none), inline images/audio/documents,
   `functionDeclarations` (`parameters` in Gemini `Schema` form or
@@ -333,9 +415,7 @@ and `x-request-id`.
 ### `POST /v1/responses`
 Auth: API key. OpenAI [Responses API](https://platform.openai.com/docs/api-reference/responses)
 request. `input` is required (400 otherwise). `background: true` is refused
-with a 400: the gateway serves no route to fetch the result later. Same auth / allowlist /
-sovereignty / rate-limit / budget / metering path as chat; failure statuses
-match `/v1/chat/completions` above. How the target is reached depends on
+with a 400: the gateway serves no route to fetch the result later. How the target is reached depends on
 what it serves:
 
 - **A target that serves `/v1/responses` natively** — an OpenAI-protocol
@@ -370,10 +450,9 @@ what it serves:
   filter; an in-band error object the upstream streams after its 200, or
   an event over the 4 MiB relay cap, closes it with `response.failed`
   carrying the error and the `error` event).
-  The one feature
-  this cannot serve is `previous_response_id`: the gateway keeps no
-  conversation state, so it answers 400 — send the full conversation in
-  `input`, which is what Codex does.
+  `previous_response_id` is refused with a 400 here by default: send the
+  full conversation in `input`, which is what Codex does, or let the gateway
+  keep the conversation ([stateful-responses.md](stateful-responses.md)).
 
 Observability is at parity with chat: `output[]` items of type
 `function_call` and `custom_tool_call` are captured by **name** (never their
@@ -385,96 +464,52 @@ tenant's `input` / `output_text` are stored to `inference_audit` under the same
 `audit_content` flag. None of this changes the passthrough — the body is still
 forwarded opaquely.
 
-#### 429 semantics
+### Embeddings, rerank, audio and images
 
-Summary — the full reference (per-model ceilings, named limit policies,
-member/windowed budgets, per-pod caveats) is in
-[budgets-and-rate-limits.md](budgets-and-rate-limits.md).
+Auth: API key. All take JSON with `model` and the required fields below; every
+other field is forwarded as sent. A target is eligible when its provider's
+`capabilities` include the listed one, or declare none.
 
-- **RPM** (requests/min) is a **hard** limit: checked before the upstream call
-  and rejected when the allowance is spent. Sourced from the limit policies the
-  key, the member, the team, the model and the provider reference (`rpm`), plus
-  the global per-model ceiling. Token buckets (burst up to one minute's allowance,
-  then `limit/60` per second); per pod by default, exact fleet-wide with the
-  optional [Redis store](budgets-and-rate-limits.md#exact-cross-pod-limits-with-redis-optional).
-- **TPM** (tokens/min) is **soft**: the request that crosses the line still
-  completes (token count is only known after); follow-ups are blocked until the
-  overdraft refills. Sourced from the same policies (`tpm`).
-- **Budget** is **soft** and hierarchical (key → team → org): checked before the
-  call against persisted spend + the per-pod unflushed delta; over → 429
-  `insufficient_quota`, no upstream call.
-- **Upstream 429s** (the provider's own quota, not yours) do not reach the
-  client while another target could serve the request: the gateway falls over to
-  the next alias target and parks the throttled provider for
-  `routing.resilience.provider_cooldown.seconds` (or its shorter `Retry-After`). Only when every
-  eligible provider is throttled does the client see a 429, with `Retry-After`
-  set to the shortest remaining park. See
-  [configuration.md](configuration.md#upstream-rate-limits-429).
-- **`Retry-After`**: a `rate_limit_exceeded` 429 carries a `Retry-After`
-  header (seconds until enough allowance refills for one request) so SDKs back
-  off for the right duration; the one exception is a 429 relayed from an
-  upstream whose park has already expired, which carries none because there is
-  nothing left to wait for. `insufficient_quota` 429s carry none — waiting
-  does not refill a budget.
+| Endpoint | Required besides `model` | Capability | Answer |
+| --- | --- | --- | --- |
+| `POST /v1/embeddings` | `input` (non-empty string or list) | `embeddings` | OpenAI embeddings list |
+| `POST /v1/rerank` | `query`, `documents` (list of strings) | `rerank` | Jina-style: `data[]` of `{object: "rerank", index, relevance_score}` |
+| `POST /v1/audio/transcriptions` | `file` (string: base64 audio, or the name of a file the upstream holds) | `transcriptions` | the upstream's object, `text` and `usage` |
+| `POST /v1/audio/speech` | `input` (the text to speak) | `speech`, OpenAI-protocol targets only | the upstream's audio bytes and `Content-Type` |
+| `POST /v1/images/generations` | `prompt` | `images` | the upstream's object, `data[]` with `b64_json` or `url` |
 
-### `POST /v1/embeddings`
-Auth: API key. OpenAI-compatible embeddings. Body requires `input` (a non-empty
-string or list) and `model`; the remaining body is forwarded as sent, like
-chat. Same auth /
-allowlist / sovereignty / rate-limit / budget / metering path as chat; failure
-statuses match `/v1/chat/completions`. Only providers whose `capabilities`
-include `embeddings` (or that declare none) are eligible targets. →
-`{"object": "list", "data": [{"object": "embedding", "embedding": [...],
-"index": …}], "model": "…", "usage": {"prompt_tokens": …, "total_tokens": …}}`.
+- Transcriptions take **no multipart upload**, unlike OpenAI's API.
+- The gateway passes audio and images through; it does not create or transcribe
+  them itself.
+- Tokens are metered from the upstream's `usage`. Speech without one is estimated
+  from `input` and `instructions`.
 
-### `POST /v1/rerank`
-Auth: API key. Jina-style rerank. Body requires `query` (non-empty string),
-`documents` (non-empty list of
-strings) and `model`. Same pipeline as embeddings. Only providers whose
-`capabilities` include `rerank` (or that declare none) are eligible targets.
-→ `{"object": "list", "data": [{"object": "rerank",
-"index": …, "relevance_score": …}], "model": "…", "usage": {"prompt_tokens": …,
-"total_tokens": …}}`.
+### `POST /v1/policy/authorize-tool`
 
-### `POST /v1/audio/transcriptions`
-Auth: API key. Audio passthrough: the gateway does not transcribe. Body
-requires `file` (a non-empty string — the base64 audio payload or the name of
-a file the upstream already holds) and `model`; the remaining body is
-forwarded as sent, the same way chat is. Same auth / allowlist / sovereignty /
-rate-limit / budget / metering path as chat; failure statuses match
-`/v1/chat/completions`. Only providers whose `capabilities` include
-`transcriptions` (or that declare none) are eligible targets. Metering reads
-the upstream's own `usage` when present. Multipart form uploads are not
-supported — the body is JSON, like the rest of the `/v1` surface. →
-`{"text": "…", "usage": {"prompt_tokens": …, "completion_tokens": …,
-"total_tokens": …}}` (the upstream's own transcription object, relayed as
-answered — fields other than `usage` are the upstream's and relayed as they
-arrive).
+Auth: API key (an OAuth token needs the `llm` scope). For agent hooks, such as
+Claude Code's `PreToolUse`: asks whether the key may run a tool the agent
+executes itself. Nothing is run or billed.
 
-### `POST /v1/audio/speech`
-Auth: API key. Text-to-speech passthrough: the gateway does not synthesise
-audio. Body requires `input` (a non-empty string — the text to speak) and
-`model`; the remaining body (`voice`, `response_format`, `speed`,
-`instructions`, etc.) is forwarded as sent, `model` substituted. Same auth /
-allowlist / sovereignty / rate-limit / budget / guardrails / metering path as
-chat; failure statuses match `/v1/chat/completions`. Only OpenAI-protocol
-targets whose `capabilities` include `speech` (or that declare none) are
-eligible targets. Metering estimates input tokens from `input` (and
-`instructions`, if present) when the upstream returns raw audio without a
-JSON `usage` object. → the upstream's audio bytes relayed verbatim with its
-`Content-Type` header (e.g. `audio/mpeg`, `audio/wav`, `audio/opus`).
+| Field | Meaning |
+| --- | --- |
+| `kind` | `local_tool`, `mcp_tool` or `skill` |
+| `name` | the tool or skill, 1–256 characters |
+| `server` | optional: the MCP server the tool belongs to |
+| `arguments` | optional: checked against the argument rules |
+| `skill`, `skill_hash` | optional: the active skill and its content hash |
 
-### `POST /v1/images/generations`
-Auth: API key. Image-generation passthrough: the gateway does not generate
-images. Body requires `prompt` (a non-empty string) and `model`; the remaining
-body is forwarded as sent. Same auth / allowlist / sovereignty / rate-limit /
-budget / metering path as chat; failure statuses match
-`/v1/chat/completions`. Only providers whose `capabilities` include `images`
-(or that declare none) are eligible targets. Metering reads the upstream's own
-`usage` when present. → `{"created": …, "data": [{"b64_json": "…",
-"revised_prompt": …, "url": …}], "model": "…", "usage": {"prompt_tokens": …,
-"completion_tokens": …, "total_tokens": …}}` (the upstream's own
-`image_generation` object, relayed as answered).
+The answer is always HTTP 200 for a valid body:
+
+```json
+{ "decision": "deny", "reason": "policy_denied", "layer": "…", "audit_id": "…" }
+```
+
+`decision` is `allow` or `deny`. Denial reasons: `policy_denied`,
+`arg_rule_blocked`, `skill_not_approved`, `skill_hash_mismatch`,
+`skill_attenuation_denied`, `invalid_mcp_tool_name`, `server_mismatch`. An
+invalid body or an unknown field is a 422. Let your hook treat an error or a
+timeout as a denial. Rules come from the
+[tool access policies](#tool-access-policies).
 
 ### Caching
 
@@ -502,44 +537,61 @@ Prompt caching is the provider's and works through the gateway:
 
 ## MCP gateway (`/mcp`)
 
-Auth: an API key, like `/v1`. Answers 404 while `upstreams.mcp` configures
-no server. Two routes, both **sessionless toward the client** — the gateway
-issues no `Mcp-Session-Id`, so any pod serves any request:
+Auth: like `/v1`. Answers 404 while `upstreams.mcp` configures no server. The
+gateway issues no `Mcp-Session-Id`, so any pod serves any request.
 
 - `POST /mcp` — one MCP Streamable HTTP JSON-RPC message per request, under
-  revision `2025-06-18` or `2026-07-28` ([below](#mcp-revisions)). A JSON-RPC
-  batch is refused with `-32600`. A
-  notification, or a posted *response*, is accepted with 202 and dropped.
-  Tools, resources, resource templates and prompts of every server the key
-  may reach are listed under the namespace `{server_id}__{name}` — a resource
-  `uri` and a `uriTemplate` are prefixed the same way, so a strict URI parser
-  sees the prefix — and a `tools/call`, `resources/read` or `prompts/get`
-  names its target the same way. A `tools/call` whose upstream answers with
-  an event stream is relayed event by event as `text/event-stream`; a stream
-  that ends without the reply still carries a final `-32603` for the
-  request's id. Every denial — a server that is not configured, one outside
-  the key's reach or region, a tool outside the server's or the key's
-  allowlist — is the same in-band `-32602 unknown tool` (`resource`,
-  `prompt`), so the configured set cannot be probed. A call whose arguments
-  match the server's `arg_rules`
-  ([configuration.md](configuration.md#argument-rules-arg_rules)) is refused
-  in-band `-32002 tool call denied by argument policy` — authorization-shaped,
-  so it runs before the ceilings and spends nothing; a `log` rule passes and
-  is audited. The team's guardrail policy then inspects the arguments
-  ([guardrails.md](guardrails.md#mcp-tool-calls)): a block is in-band
-  `-32003 tool call blocked by guardrail (…)`, also before the ceilings, and a
-  redaction is what the upstream receives; a policy that cannot be applied is
-  `-32603`. The same policy runs over a tool result, a `resources/read`
-  content and a `prompts/get` message before it leaves: a block replaces it
-  with `-32003 … blocked by guardrail (…)` and `data: {"stage": "result"}`
-  (the call is billed, the tool ran). `-32000` is a budget
-  refusal and `-32001` a rate-limit refusal (`data.retry_after` in seconds);
-  authorization runs before either, so a denied call spends nothing.
-- `GET /mcp` — the server→client SSE stream: a `: connected` comment, then
-  the `list_changed` notifications of the servers the key may reach, with
-  keep-alive comments every 15 s. Pod-local: each pod holds its own upstream
-  stream per server while it has a connected client, and drops it when the
-  last one leaves.
+  revision `2025-06-18` or `2026-07-28` ([below](#mcp-revisions)). Batches are
+  refused; a notification or a posted *response* is accepted with 202 and
+  dropped.
+- `GET /mcp` — the server→client SSE stream: a `: connected` comment, then the
+  `list_changed` notifications of the servers the key may reach, with keep-alive
+  comments every 15 s. Pod-local: each pod holds its own upstream stream per
+  server while it has a connected client.
+
+**Names.** Tools, resources, resource templates and prompts of all reachable
+servers are listed together as `{server_id}__{name}`, and called by that name.
+A resource `uri` and a `uriTemplate` are prefixed the same way, so a strict URI
+parser sees the prefix.
+
+**Order of checks for `tools/call`.** A call refused in steps 1–3 spends no
+allowance.
+
+1. Reach: server, region, tool approval, allowlists and
+   [tool access policies](#tool-access-policies). Every refusal reads
+   `unknown tool`, so the configured set cannot be probed.
+2. The server's argument rules
+   ([configuration.md](configuration.md#argument-rules-arg_rules)). A `log` rule
+   passes and is audited.
+3. The team's guardrails on the arguments
+   ([guardrails.md](guardrails.md#mcp-tool-calls)). A redaction is what the
+   upstream receives.
+4. Rate limits and budgets
+   ([budgets-and-rate-limits.md](budgets-and-rate-limits.md#mcp-tool-calls)).
+5. The upstream call. An event-stream answer is relayed event by event.
+6. The team's guardrails on the result. A blocked result is still billed,
+   because the tool ran.
+
+Only `tools/call` is metered; lists and reads are free. MCP calls show up in
+`einfachllm_audit_events_total{action="mcp.*"}` and the usage records, not in
+`einfachllm_requests_total`.
+
+### MCP error codes
+
+| Code | Meaning |
+| --- | --- |
+| `-32600` | not a JSON-RPC request, or a batch |
+| `-32602` | `unknown tool` / `resource` / `prompt`: not configured or not allowed for this key; also invalid parameters |
+| `-32603` | the upstream is unavailable, a stream ended without a reply, or a guardrail could not be applied |
+| `-32000` | budget exceeded |
+| `-32001` | rate limit exceeded; `data.retry_after` in seconds |
+| `-32002` | refused by an argument rule |
+| `-32003` | blocked by a guardrail; `data: {"stage": "result"}` when the tool already ran |
+| `-32004` | the [declared skill](#skills) is not approved or not permitted |
+| `-32020`, `-32021`, `-32022` | only revision `2026-07-28`, see below |
+
+An upstream server's own JSON-RPC error is passed on and may use the same
+numbers.
 
 ### MCP revisions
 
@@ -581,22 +633,22 @@ limits and budgets all run again.
 - The question is audited as `mcp.input_required` and not billed. The call that
   finishes is billed.
 
-Only `tools/call` is metered (`docs/budgets-and-rate-limits.md`,
-[MCP tool calls](budgets-and-rate-limits.md#mcp-tool-calls)); lists and reads
-are free. MCP calls show up in `einfachllm_audit_events_total{action="mcp.*"}`
-and in the usage sink, not in `einfachllm_requests_total`. The one-time admin
-connect flow for an `authorization_code` upstream is
-`GET /admin/mcp/{id}/oauth/authorize` plus its
-`GET /admin/mcp/{id}/oauth/callback` (`config:write`; the callback itself is
-unauthenticated), torn down with `DELETE /admin/mcp/{id}/oauth/token`. The
-per-user variant is `GET …/oauth/user/authorize` + `DELETE …/oauth/user/token`
-(`keys:read`) ([configuration.md](configuration.md#upstreamsmcp)). The
-unauthenticated callback answers every unknown, unsuitable or unsigned request
-with the same page.
+### Connecting an MCP server that needs OAuth
+
+| Method | Path | Permission | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/admin/mcp/{id}/oauth/authorize` | `config:write` | connect the server once for everybody |
+| `DELETE` | `/admin/mcp/{id}/oauth/token` | `config:write` | disconnect it |
+| `GET` | `/admin/mcp/{id}/oauth/user/authorize` | `keys:read` | connect your own account |
+| `DELETE` | `/admin/mcp/{id}/oauth/user/token` | `keys:read` | disconnect your own account |
+| `GET` | `/admin/mcp/{id}/oauth/callback` | none | where the provider returns to; every unsuitable request gets the same page |
+
+Which of the two a server uses is part of its entry
+([configuration.md](configuration.md#upstreamsmcp)).
 
 ## A2A gateway (`/a2a`)
 
-Auth: an API key, like `/v1`. Answers 404 while `upstreams.a2a` configures
+Auth: like `/v1`. Answers 404 while `upstreams.a2a` configures
 no agent. Agents are not aggregated: each keeps its own endpoint and card
 ([configuration.md](configuration.md#upstreamsa2a)):
 
@@ -618,22 +670,29 @@ no agent. Agents are not aggregated: each keeps its own endpoint and card
   extensions headers (`A2A-Extensions`, 0.3 `X-A2A-Extensions`) cross to the
   upstream; the message is forwarded as it came (modulo guardrail redaction).
 
-In-band codes beyond JSON-RPC's own: `-32001 TaskNotFound` (a task or
-context the caller's team does not own is indistinguishable from an unknown
-one, under the camelCase and the proto spellings of `taskId`, `contextId` and
-`referenceTaskIds` alike), `-32003` for every push-notification config
-(inline in `configuration`, either spelling, or as a method), `-32004` for
-`ListTasks`, `-32010` budget exceeded, `-32011` rate limit exceeded
-(`data.retry_after` in seconds), `-32012` agent chain refused (a loop or too
-deep, [agent-chains.md](agent-chains.md)), `-32013` blocked by a guardrail
-([guardrails.md](guardrails.md#a2a-messages); result-stage blocks carry
-`data: {"stage": "result"}`). Authorization, the task ownership check, the
-push refusals and outgoing message guardrails all precede every ceiling, so a
-refused send spends nothing. Only sends are metered ([A2A message
-sends](budgets-and-rate-limits.md#a2a-message-sends)); a send the client
-abandons mid-stream is still audited, and billed once the upstream had
-delivered a result. Sends show up in `einfachllm_audit_events_total
-{action="a2a.*"}` and the usage sink, not in `einfachllm_requests_total`.
+Authorization, task ownership and the guardrails on the message all come before
+the rate limits and budgets, so a refused send spends nothing. Only sends are
+metered ([A2A message sends](budgets-and-rate-limits.md#a2a-message-sends)); a
+send the client abandons mid-stream is still audited, and billed once the
+upstream had delivered a result. Sends show up in
+`einfachllm_audit_events_total{action="a2a.*"}` and the usage records, not in
+`einfachllm_requests_total`.
+
+### A2A error codes
+
+| Code | Meaning |
+| --- | --- |
+| `-32600`, `-32602` | a batch, a body without `id`, or `params` that is no object |
+| `-32603` | the agent is unavailable, a stream ended without a result, or a guardrail could not be applied |
+| `-32001` | task not found; a task or context of another team reads the same |
+| `-32003` | push notification configs are not supported |
+| `-32004` | listing tasks is not supported |
+| `-32010` | budget exceeded |
+| `-32011` | rate limit exceeded; `data.retry_after` in seconds |
+| `-32012` | agent chain refused: a loop, or too deep ([agent-chains.md](agent-chains.md)) |
+| `-32013` | blocked by a guardrail ([guardrails.md](guardrails.md#a2a-messages)); `data: {"stage": "result"}` when the agent already ran |
+
+An upstream agent's own JSON-RPC error is passed on.
 
 ## Admin API (`/admin/*`)
 
@@ -660,7 +719,7 @@ Auth: `keys:write`. Body (`CreateKeyRequest`):
 | `use_case` | str \| null | `null` (compliance classification) |
 | `expires_at` | datetime \| null | `null` |
 | `workload` | `{issuer, subject}` \| absent | absent: a secret is minted. Present: a **workload key**, see below |
-| `delegation_client` | `{issuer, client_id}` \| absent | absent. Stage B: the agent's client id at a delegation issuer (by id); a person's token must name it as its actor ([delegation.md](delegation.md)). 422 for an unknown issuer or a bad client id. `PATCH` sets it or clears it with `null`; a rotation keeps it; keys carry it (`null` when unset) |
+| `delegation_client` | `{issuer, client_id}` \| absent | absent. Stage B: the agent's client id at a delegation issuer (by id); a person's token must name it as its actor ([delegation.md](delegation.md)). 422 for an unknown issuer or a bad client id. `PATCH` sets it or clears it with `null`; a rotation keeps it |
 
 `ip_allowlist` restricts the key to bare IPs or CIDRs (`403 ip_not_allowed` + `auth.fail.ip` audit event; empty = unrestricted). Matches the real TCP peer (or trusted proxy `X-Forwarded-For` — see [configuration.md](configuration.md#source-ip--the-ip-allowlist)).
 
@@ -698,7 +757,7 @@ their secret. Partial update: an absent field is unchanged.
 
 Updatable: `name`, `allowed_models`, `allowed_mcp_servers`,
 `allowed_mcp_tools`, `allowed_a2a_agents`, `ip_allowlist`, `audit_content`,
-`risk_class`, `use_case`, `expires_at`. The allowlists are validated against the
+`risk_class`, `use_case`, `expires_at`, `delegation_client`. The allowlists are validated against the
 live config exactly as at mint — a name rejected there is rejected here.
 `tool_policy` is **not** a body field: it attaches through
 `PUT /admin/api/keys/{key_id}/tool-policy` (team-wide `keys:write`), so the
@@ -710,7 +769,7 @@ refused on mint and update alike: regions are opened per organization
 (`allowed_regions`) or deployment-wide (`governance.open_regions`).
 
 Null semantics: an explicit `null` clears a classification (`risk_class` /
-`use_case` = inherit the team's). It is rejected
+`use_case` = inherit the team's) and `delegation_client`. It is rejected
 (400) for `name`, `audit_content`, the list fields (`[]` already means "no
 restriction") and `expires_at` — an unbounded key would defeat the offboarding
 backstop. `expires_at` is bounded by `access.max_key_lifetime_days` like a
@@ -729,7 +788,7 @@ without hand-copying a key's settings into a fresh mint. Body (optional):
 "name": …, "replaces": "<old key_id>", "previous_valid_until": …}`.
 
 The new key inherits the old key's model/MCP/A2A allowlists, IP allowlist, tool
-policy, region flag, content-audit flag, AI Act classification **and its
+and cache policy, delegation binding, content-audit flag, AI Act classification **and its
 accumulated spend**, and joins its rotation chain (`lineage_id`). A key carries
 no limits of its own (they belong to the team member), so a rotation hands back
 no fresh allowance. Its expiry is the old key's, bounded by the
@@ -833,60 +892,40 @@ environment variable. With neither storage available (see
 a plaintext Entra ID client secret staged the same way: the server stores it
 in the credential store and writes only the `${local:…}` / `${enc:…}`
 reference into `entry.azure_client_secret`, so an Azure provider's whole
-service principal is settable from the admin UI. The same body parameter
-exists on `POST /admin/api/setup/provider`.
+service principal is settable from the admin UI.
+`google_service_account_json` does the same for the service-account key of a
+`protocol: vertex` provider. All three parameters also exist on
+`POST /admin/api/setup/provider`.
 
 ### Limit policies
-Versioned, database-backed policies of four kinds: `rate` (the default
-`kind`), `budget`, `tool_access` and `cache` (the response cache:
-`{ttl_seconds, max_entries, share: key|team}`, attached as `cache_policy` on a
-team or key — see [response-cache.md](response-cache.md)). A **rate** policy attaches by name from
-the entity (`limit_policy` on a team, org, model, alias, provider, MCP server
-or A2A agent; `member_limit_policy` on a team); its version body is
-`{rpm?, tpm?, successful_rpm?}` (`successful_rpm`: a soft per-minute ceiling
-on requests relayed to their end, settled on a 2xx), at least one required.
-`cost` and `period` were removed from it — a body naming either is a 422
-pointing at the budget kind. A **budget** policy (`"kind": "budget"`) carries
-`{windows: [{amount, period}]}` with `period` one of `lifetime` | `day` |
-`week` | `month` | `calendar_month`, at least one window and at most one per
-period; it attaches as `budget_policy` on a team, org, model, alias or
-provider and `member_budget_policy` on a team, and a `lifetime` window is
-refused on a model, alias or provider. Every applicable scope must pass. `rpm` counts **every**
-metered request — `/v1`, MCP `tools/call` and A2A sends — and at an MCP-server
-or A2A-agent scope it means calls to that upstream across all callers. The
-former `mcp_rpm`/`a2a_rpm` fields were removed; a body naming one is refused
-with a 422 naming `rpm`. Auth: `policies:read` for
-the list, all-scope `policies:read` for the version and impact reads,
-`policies:write` (builtin `admin` or the master key) for writes.
+Versioned, database-backed policies. An entity names a policy; the policy's
+**active** version is what counts. What the limits mean and which scopes they
+apply to is in [budgets-and-rate-limits.md](budgets-and-rate-limits.md).
 
-- `GET /admin/api/policies` — `{budgets, limit_policies, budget_policies,
-  limit_policy_defaults: {member, member_budget}, tool_access_policies,
-  tool_access_default, cache_policies, guardrail_policies, roles}`: the
-  budgets, the named policies and the RBAC matrix. (The former `rate_limits`
-  list is gone: the per-model ceilings it showed are limit policies now.)
-  Each policy carries its `id`,
-  `name`, `description`, the **active** version's values (`null` without
-  one), the entities referencing it (`attachments`: `{scope, id}` with scope
-  `team`, `member`, `org`, `default`, `provider`, `model`, `alias`,
-  `mcp_server`, `a2a_agent`; the `org` attachment is listed for all-scope
-  readers only)
-  and `key_count` (live keys naming it). All-scope readers also get `active`,
-  `draft`, `created_by` and `created_at`; a team-scoped reader gets the
-  definitions without the version records. Each `budget_policies` entry
-  carries `origin` (`null`, `import`, `custom`), the active and draft
-  `windows`, `is_default` (the member budget default) and its attachments —
-  org, model and provider attachments for all-scope readers only. Each
-  `cache_policies` entry carries `id`, `name`, `description`, `body` (the
-  active `{ttl_seconds, max_entries, share}`, `null` without an active
-  version) and `attachments` with scope `team` or `key` — no `key_count`:
-  key attachments are listed one by one; all-scope readers also get
-  `active`, `draft`, `created_by` and `created_at`. `budgets` is
-  the overview: one row per budgeted entity (`level` `org` / `team` / `member`
-  / `model` / `provider`; a member row's `id` is `<team>/<user>` and carries
-  `team_id`, `team_name`, `user_id`, `service_user`) with `policy`, `source`
-  and every window with `spend` (`null` when the read failed), `spent_share`,
-  `remaining`, `rolling`, `lifetime`, `starts_at` and `resets_at`. A
-  team-scoped reader gets its teams and their members only.
+| `kind` | Version body | Attached as |
+| --- | --- | --- |
+| `rate` (default) | `{rpm?, tpm?, successful_rpm?}`, at least one | `limit_policy` on a team, org, model, alias, provider, MCP server or A2A agent; `member_limit_policy` on a team |
+| `budget` | `{windows: [{amount, period}]}`, `period` one of `session`, `lifetime`, `day`, `week`, `month`, `calendar_month`, each at most once | `budget_policy` on a team, org, model, alias or provider; `member_budget_policy` on a team. `session` and `lifetime` are refused on a model, alias or provider |
+| `tool_access` | see [Tool access policies](#tool-access-policies) | `PUT …/tool-policy` |
+| `cache` | `{ttl_seconds, max_entries, share: key\|team}` | `PUT …/cache-policy` on a team or key ([response-cache.md](response-cache.md)) |
+
+The removed fields `cost`, `period`, `mcp_rpm` and `a2a_rpm` are a 422 that
+names the replacement. Auth: `policies:read` for the list, all-scope
+`policies:read` for the version and impact reads, `policies:write` (builtin
+`admin` or the master key) for writes.
+
+- `GET /admin/api/policies` — everything the Policies page shows. An all-scope
+  reader also gets the version records (`active`, `draft`, `created_by`,
+  `created_at`) and org attachments; a team-scoped reader gets the definitions,
+  and budgets of its own teams only.
+
+  | Key | Content |
+  | --- | --- |
+  | `limit_policies`, `budget_policies`, `tool_access_policies`, `cache_policies` | the policies of each kind: `id`, `name`, `description`, the active values (`null` without an active version), `attachments` (`{scope, id}`) and, where they apply, `key_count`, `origin` and `is_default` |
+  | `limit_policy_defaults`, `tool_access_default` | the scope defaults (`member`, `member_budget`; tool access) |
+  | `budgets` | one row per budgeted entity (`level` `org`, `team`, `member`, `model` or `provider`) with `policy`, `source` and every window: `spend` (`null` when the read failed), `spent_share`, `remaining`, `starts_at`, `resets_at` |
+  | `guardrail_policies`, `roles` | the guardrail policies and the RBAC matrix |
+
 - `GET /admin/api/policies/{id}` — `{policy, versions}`, oldest first.
 - `POST /admin/api/policies` — `{name, description?, …body}`. The id is
   derived from the unique name, and the call creates version 1 as a draft;
@@ -948,24 +987,29 @@ the list, all-scope `policies:read` for the version and impact reads,
   minute (LLM scopes; `null` for MCP/A2A targets, whose per-server counts are
   not in the usage rows).
 
-`rpm` is enforced at the key, member, team, org, model and provider scopes for
-LLM requests and at the same caller scopes for MCP `tools/call` and A2A sends
-— one counter for all three — plus once more at the MCP server or A2A agent
-being called (that upstream's own cap, shared by every caller). `tpm`,
-`successful_rpm` and `cost` describe LLM traffic and apply at the request
-scopes only.
-
 ### Tool access policies
-Versioned, database-backed tool access policies (`kind = "tool_access"`) in the
-same `policies` / `policy_versions` storage: who may use which **approved** MCP
-tools. A version body is two optional pattern sections,
-`{servers?: {allow, deny}, tools?: {allow, deny}}` — fnmatch patterns over the
-server id and over the namespaced `server__tool`. **Deny wins** within a
-section; an **absent** section does not restrict that dimension, a section
-present with an **empty allow permits nothing** (explicit `["*"]` is "all").
-Authoring and activation are `policies:write`, like the rate kind; a pattern
-that matches no known catalog entry is a `warnings` list in the response, not
-an error (servers can be added later).
+Who may use which tools: a policy of kind `tool_access`. A version body has only
+optional fields:
+
+| Field | Shape | Restricts |
+| --- | --- | --- |
+| `servers` | `{allow, deny}` | MCP servers, by id |
+| `tools` | `{allow, deny}` | MCP tools, by namespaced `server__tool` |
+| `llm_tools` | `{allow, deny}` | tools offered to the model on `/v1` |
+| `skills` | `{allow, deny}` | [skills](#skills) |
+| `llm_tool_mode` | `filter` (default) or `reject` | whether a refused `/v1` tool is taken out of the request or the request is a 403 `tool_access_denied` |
+| `arg_rules` | list of `{scope: any\|llm_tool\|mcp_tool, tool, argument, pattern, action: block\|log}` | the arguments of a call |
+
+- `allow` and `deny` are lists of fnmatch patterns. **Deny wins.** An **absent**
+  section does not restrict; a section with an **empty `allow` permits
+  nothing**. `["*"]` is everything.
+- In `tools` and `llm_tools`, the names `@shell`, `@file_write`, `@file_read`,
+  `@web` and `@git` stand for the usual tool names of that kind.
+- At most 256 patterns, 256 characters each, and 128 argument rules.
+- A pattern that matches no known tool is a `warnings` entry in the answer, not
+  an error: servers can be added later.
+
+Authoring and activating need `policies:write`, like the other kinds.
 
 Attachment is by name, through one route per scope — `PUT …/tool-policy` with
 `{"policy": "<name>" | null}` (null detaches):
@@ -1010,6 +1054,21 @@ On the first boot of a policy-aware binary, the key columns are imported once
 import never resurrects or overwrites admin edits on re-boot. Making the
 columns read-only and dropping them is a later release.
 
+### Skills
+
+A skill is an instruction package an agent loads. The registry says which ones
+are approved and what they may use. An agent declares its active skill in the
+`EinfachLLM-Skill` request header on `/v1` and `/mcp`; the call is then refused
+unless the skill is approved, and its tools are narrowed to the skill's own
+lists. Auth: `config:write`.
+
+| Method | Path | Body |
+| --- | --- | --- |
+| `GET` | `/admin/api/skills` | → `{skills: […]}` |
+| `PUT` | `/admin/api/skills/{id}` | `{kind?, version?, content_hash, allowed_servers?, allowed_tools?, allowed_llm_tools?, note?}`; `kind` is `agent_skill` (default) or `a2a_skill` |
+| `PATCH` | `/admin/api/skills/{id}/decision` | `{status: approved\|blocked\|pending, note?, expected_hash?}`; 409 when the hash changed since you read it |
+| `DELETE` | `/admin/api/skills/{id}` | → `{deleted: true, id}` |
+
 ### `GET /admin/api/audit` — audit viewer
 Auth: `audit:read`. An `all`-scoped grant (`auditor`, `admin`, master key) sees
 every row; a `team`-scoped one (`team_admin`) sees only rows carrying one of its
@@ -1051,6 +1110,49 @@ Retention and the SIEM feed: [compliance.md](compliance.md).
 `GET /admin/sso/callback` completes it and sets the same admin session cookie
 as `POST /admin/login`. Both 404 unless an `access.sso` block is configured.
 Full reference: [sso.md](sso.md).
+
+### More admin endpoints
+
+| Method | Path | Permission | Purpose |
+| --- | --- | --- | --- |
+| | **Keys** | | |
+| `GET` | `/admin/api/keys` · `/admin/api/keys/{id}` | `keys:read` | list keys / one key with its usage |
+| `GET` | `/admin/api/keys/{id}/timeseries` | `keys:read` | usage per bucket (`window`, `bucket`) |
+| `GET` | `/admin/api/key-options` | `keys:write` | teams and owners you may choose ([admin-auth.md](admin-auth.md)) |
+| `PUT` | `/admin/api/teams/{id}/cache-policy` | `policies:write` | attach a cache policy ([response-cache.md](response-cache.md)) |
+| `PUT` | `/admin/api/keys/{id}/cache-policy` | `keys:write` | the same for one key |
+| `DELETE` | `/admin/api/{teams,keys}/{id}/response-cache` | see [response-cache.md](response-cache.md) | empty the cache |
+| | **Sign-in and own account** ([admin-auth.md](admin-auth.md)) | | |
+| `POST` | `/admin/login` · `/admin/logout` · `/admin/sso/logout` | none | sign in / out |
+| `GET` | `/admin/session` | none | whether you are signed in, and your permissions |
+| `GET` | `/admin/security` | signed in | own second factors |
+| `POST` | `/admin/security/password` | signed in | change the own password |
+| `POST` | `/admin/users/{id}/password` | `tenancy:write` | set a user's password |
+| `POST` | `/admin/security/totp/setup` · `…/confirm` | signed in | enrol TOTP |
+| `DELETE` | `/admin/security/totp` | signed in | remove TOTP |
+| `POST` | `/admin/security/webauthn/register/options` · `/admin/security/webauthn/register` | signed in | add a passkey |
+| `DELETE` | `/admin/security/webauthn/{credential_id}` | signed in | remove a passkey |
+| | **Configuration** | | |
+| `GET` | `/admin/api/config/export` | `config:write` | the published config; `draft=true` the draft; `seed=true` as a seed file (also needs global `tenancy:read` and `policies:read`) |
+| `GET` · `PATCH` | `/admin/api/config/values` | `config:write` | the scalar settings of the Settings page: `{values: {path: value}, reset: [path], revision?}`; any other path is a 400 |
+| `POST` | `/admin/api/config/items/{section}/bulk` | `config:write` | add many entries: `{entries, revision?}`; existing keys are skipped |
+| `GET` | `/admin/api/setup` | `reload:write` | state of the first-run wizard |
+| `POST` | `/admin/api/setup/provider` | `config:write` | the wizard's provider step |
+| `GET` | `/admin/setup-status` | none | which sign-in methods the login page shows |
+| `GET` | `/admin/api/meta` | signed in | version, currency, open regions, token issuers |
+| | **Providers and catalogs** | | |
+| `GET` | `/admin/api/providers` | `providers:read` | configured providers and models, without credentials |
+| `GET` | `/admin/api/catalog` | `providers:read` | reference list of known providers |
+| `GET` | `/admin/api/{model,mcp,a2a}-catalog` | `catalog:read` | models, MCP servers and A2A agents to pick from |
+| | **MCP server tools** ([configuration.md](configuration.md#upstreamsmcp)) | | |
+| `GET` | `/admin/api/mcp-servers` | `providers:read` | servers; `probe=true` also contacts them |
+| `GET` | `/admin/api/mcp-servers/{id}/tools` | `config:write` | the server's tools and their approval |
+| `PATCH` | `/admin/api/mcp-servers/{id}/tools/{name}` | `config:write` | `{status?, high_risk?, note?}`; `status` is `pending`, `approved` or `blocked` |
+| `POST` | `/admin/api/mcp-servers/{id}/tools/bulk` · `…/tools/refresh` | `config:write` | set many at once (`{names, status}`) / read the tools again |
+| `POST` | `/admin/api/mcp-servers/{id}/arg-rules/test` | `config:write` | try rules on a sample call; nothing is stored |
+| | **Audit** ([compliance.md](compliance.md)) | | |
+| `GET` | `/admin/api/audit/verify` | `audit:read`, org-wide | check the hash chain |
+| `GET` | `/admin/api/audit/inference/export` | `audit:read`, org-wide | captured prompts and answers; itself audited |
 
 ## Tenancy API (`/admin/api/{orgs,teams,users}`)
 
@@ -1235,11 +1337,9 @@ principal (`own` for members, `team` for team admins, `all` for finops/admin).
 - `GET /admin/api/usage/sessions?window=&limit=` — per-session breakdown,
   grouped by the recorded session tag (the configurable session header,
   default `X-EinfachLLM-Session`, or an inferred agent session), so one tagged
-  agent run (or one ticket id) is one row. Served requests with no session id
-  but a known agent come back as ONE labeled bucket per agent: `session_id`
-  is `null`, the agent is on the row and `untagged` is `true` (real sessions
-  carry `untagged: false`); rows with neither a session nor an agent stay
-  excluded. The tag is a client-set label, never a scope: two users tagging
+  agent run (or one ticket id) is one row, plus one bucket per agent for
+  traffic without a session id ([Attribution headers](#attribution-headers)).
+  The tag is a client-set label, never a scope: two users tagging
   the same id each see only their own rows.
 - `GET /admin/api/usage/export?since=&until=&format=csv|jsonl` — raw usage
   rows for chargeback, assembled in memory like the audit export, scoped like
@@ -1285,9 +1385,7 @@ principal (`own` for members, `team` for team admins, `all` for finops/admin).
   the viewer holds org-wide `audit:read`; each such view is audited
   (`inference_audit.view`). 404 when the id resolves to nothing in reach.
 
-The correlation id is the client's `X-Request-Id` when it sent one (sanitized,
-64 chars max) and a generated UUID otherwise; it is echoed on every response,
-appears in error envelopes, and is stored on `usage_logs`, `audit_logs` and
+The correlation id ([Response headers](#response-headers)) is stored on `usage_logs`, `audit_logs` and
 `inference_audit`. Rows written before the column was added carry `null`.
 
 ## Agent sessions API (`/admin/api/sessions*`)
@@ -1329,11 +1427,8 @@ Every read below (`/sessions`, `/sessions/detail`, `/sessions/agents`,
 it matches nothing.
 
 - `GET /admin/api/sessions?window=&since=&until=&agent=&team_id=&sort=&limit=&offset=`
-  — one row per session tag over served requests, plus ONE labeled bucket per
-  agent for the window's session-less agent traffic (`session_id` is `null`,
-  the agent is on the row and the additive `untagged` flag is `true`; real
-  sessions carry `untagged: false` — see the attribution section above; rows
-  with neither a session id nor an agent stay excluded), `sort` ∈ `recent`
+  — one row per session tag over served requests, plus one bucket per agent for
+  traffic without a session id ([Attribution headers](#attribution-headers)); `sort` ∈ `recent`
   (default, last activity) `| cost | requests | duration`, unknown → 422;
   `limit` 1–200 (default 50). Each item: `session_id` (null on an untagged
   bucket), `agent` (one representative tag) and
@@ -1519,13 +1614,16 @@ key appears.
 `GET /admin/setup-status` carries `model_catalog` and `show_providers` so the
 page knows whether to ask and what to draw.
 
-### `GET /admin/api/stats/summary?window=`
+### `GET /admin/api/stats/summary` and `/timeseries`
 → `{"requests": int, "tokens": int, "cost": float, "tool_calls": int,
 "avg_latency_ms": float, "errors": int, "error_rate": float, …}`. `requests`
 counts successful requests; `errors` counts failed ones (upstream failures /
 exhausted fallbacks — policy denials are audit events, not usage), and
-`error_rate = errors / (requests + errors)`. `timeseries` carries
-the same `errors` / `error_rate` per bucket.
+`error_rate = errors / (requests + errors)`.
+
+`GET /admin/api/stats/timeseries?window=&bucket=` →
+`{"window", "bucket", "points"}`, with the same `errors` / `error_rate` per
+bucket.
 
 ### `GET /admin/api/stats/performance?window=&since=&until=&model=&provider=&limit=`
 Per provider / model: the same `errors` / `error_rate` split, plus an

@@ -12,7 +12,7 @@ one front door, on your own server, for all of your organization's AI traffic.
 | Doc | What it covers |
 | --- | --- |
 | [introduction.md](introduction.md) | Plain-language introduction for newcomers: what an LLM gateway is, what einfachllm solves, fit, cost, adoption path, glossary |
-| [quickstart.md](quickstart.md) | Install (local binary, Docker Compose, or standalone image), complete browser setup, mint a key, and make your first request |
+| [quickstart.md](quickstart.md) | Install (local binary, Docker Compose, or standalone image), optional terminal setup with `einfachllm init`, browser setup, first key, and first request |
 | [deploy-kubernetes.md](deploy-kubernetes.md) | Production deployment with the Helm chart, external Postgres, HPA, Redis, and tenancy sync |
 
 ## Configure & govern
@@ -26,6 +26,7 @@ one front door, on your own server, for all of your organization's AI traffic.
 | [budgets-and-rate-limits.md](budgets-and-rate-limits.md) | Budget policies, RPM/TPM limit policies, enforcement semantics, and optional Redis sharing |
 | [guardrails.md](guardrails.md) | On-prem PII redaction/DLP, MCP tool-call guardrails, and gated SaaS moderation |
 | [response-cache.md](response-cache.md) | Opt-in exact-match response cache per team or key: cache policies, storage, purge, metrics |
+| [stateful-responses.md](stateful-responses.md) | Opt-in: the gateway stores conversations for `previous_response_id` in the Responses API, encrypted |
 
 ## Access & identity
 
@@ -47,7 +48,7 @@ one front door, on your own server, for all of your organization's AI traffic.
 
 | Doc | What it covers |
 | --- | --- |
-| [operations.md](operations.md) | CLI commands, Docker Compose overlays/resets, backups, upgrades/rollbacks, key lifecycle, and health checks |
+| [operations.md](operations.md) | CLI commands, Docker Compose overlays/resets, backups, upgrades/rollbacks, key lifecycle, emergency stop, and health checks |
 | [migrations.md](migrations.md) | Schema ledger (`einfachllm migrate`), Kubernetes init/job modes, and adding migrations |
 | [observability.md](observability.md) | OTLP, Langfuse, Prometheus `/metrics`, latency split, rollups, and S3 usage export |
 | [alerts.md](alerts.md) | Budget threshold notifications via Slack-compatible webhooks or SMTP email |

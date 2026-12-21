@@ -13,6 +13,7 @@ Related: [alerts.md](alerts.md) (budget notifications),
 | --- | --- | --- | --- | --- |
 | Lifetime budget | team / member / org | `budget` policy `lifetime` window | soft | yes (Postgres) |
 | Windowed budget | team / member / org / model / alias / provider | `budget` policy `day`/`week`/`month`/`calendar_month` window | soft | yes (Postgres) |
+| Session budget | one agent session (key + session id) | `budget` policy `session` window on team / member / org | soft | yes (Postgres) |
 | Requests/min (`rpm`) | member / team / org / model / alias / provider | `limit` policy (`rpm`) | hard | per-pod; exact with [Redis](#exact-cross-pod-limits-with-redis-optional) |
 | Tokens/min (`tpm`) | member / team / org / model / alias / provider | `limit` policy (`tpm`) | soft | per-pod; exact with [Redis](#exact-cross-pod-limits-with-redis-optional) |
 | Successful requests/min | member / team / org / model / alias / provider | `limit` policy (`successful_rpm`) | soft | per-pod; exact with [Redis](#exact-cross-pod-limits-with-redis-optional) |
@@ -51,8 +52,14 @@ named, versioned **`budget` policies** on the **Policies** page
 }
 ```
 
-- `period`: `lifetime` | `day` | `week` | `month` (rolling 30d) | `calendar_month` (at most one window per period). Every window must hold.
-- `lifetime` is allowed on team, member, and org only (not model or provider).
+At most one window per period, and every window must hold:
+
+| `period` | Measures | Allowed on |
+| --- | --- | --- |
+| `session` | one agent session, see [below](#session-budgets) | team, member, org |
+| `lifetime` | everything, never resets | team, member, org |
+| `day` / `week` / `month` | the last 24 hours / 7 days / 30 days, rolling | every scope |
+| `calendar_month` | since the 1st, 00:00 UTC | every scope |
 - **Templates, not shared pots:** two teams naming the same policy each get
   their own allowance.
 - **Attachments:** `budget_policy` on org, team, model/alias, or provider;
@@ -63,6 +70,22 @@ named, versioned **`budget` policies** on the **Policies** page
 - **Provider budget:** checked inside the dispatch loop per candidate; an
   over-budget provider is skipped for fallback, returning `429` only if every
   candidate is exhausted.
+
+### Session budgets
+
+A `session` window caps what one agent run may cost, so a loop stops before it
+uses up the team's month.
+
+- The session id comes from the `X-EinfachLLM-Session` header, or from what
+  known coding agents send themselves ([api.md](api.md#attribution-headers)).
+- Spend is counted per API key and session id. When member, team and org
+  policies each set a `session` window, the smallest amount applies.
+- A request without a session id is not covered, and the client chooses the id.
+  Use it against runaway runs, next to a `day` or `calendar_month` window that
+  no client can avoid.
+- Non-streamed responses show the state in `EinfachLLM-Session-Cost` and
+  `EinfachLLM-Session-Budget-Remaining`
+  ([api.md](api.md#response-headers)).
 
 ### Spend reads & in-flight reservations
 
@@ -116,7 +139,7 @@ batches increment `einfachllm_stranded_spend` until restart.
 
 ## Rate limits
 
-Named, versioned **`limit` policies** carry any combination of `rpm`, `tpm`,
+Named, versioned **`limit` policies** (kind `rate` in the API) carry any combination of `rpm`, `tpm`,
 and `successful_rpm` (authored on the **Policies** page / `/admin/api/policies`).
 Activating a version automatically triggers a reload across pods; deleting a
 policy referenced by any entity returns `409`.

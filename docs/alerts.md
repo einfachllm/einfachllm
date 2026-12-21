@@ -12,7 +12,8 @@ window and a €1500 lifetime window on the same team each alert on their own
 thresholds. A **team member** (`user × team`) is a scope of its own, resolved
 like the enforcement does: the team's `member_budget_policy`, else the member
 budget default; a team that names `unlimited` has no member alerts. Its spend
-is per (user, team). The spend is the enforcement's own read — a team's or
+is per (user, team). A `session` window never raises an alert: it ends with its
+session and only refuses. The spend is the enforcement's own read — a team's or
 org's lifetime window reads its running counter — and a window whose spend
 cannot be read is skipped for that evaluation, never compared as zero.
 

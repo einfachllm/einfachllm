@@ -4,10 +4,32 @@ Day-two operations for einfachllm: CLI commands, Docker Compose overlays and
 resets, backups, Kubernetes upgrades/rollbacks, key lifecycle, hot reload, and
 health monitoring.
 
+**Something is wrong right now?** [Emergency stop](#emergency-stop) ·
+[Rollback](#rollback) · [Restore](#backup--restore) · [What to watch](#what-to-watch)
+
 - First-time install: [quickstart.md](quickstart.md)
 - Kubernetes / Helm deployment: [deploy-kubernetes.md](deploy-kubernetes.md)
 - Schema migrations: [migrations.md](migrations.md)
 - Live metadata vs. YAML seed: [database-metadata.md](database-metadata.md)
+
+## Emergency stop
+
+A key leaked, or an agent is running wild: stop the whole team, or the whole
+organization, on its page in the admin UI (**Stop access**), or with
+
+```bash
+curl -X POST -H "Authorization: Bearer $EINFACHLLM_MASTER_KEY" \
+  "$EINFACHLLM_BASE_URL/admin/api/teams/TEAM_ID/suspend"   # .../resume lifts it
+# a whole organization: /admin/api/orgs/ORG_ID/suspend
+```
+
+Every API key, OAuth token, workload identity and delegated or chained call of
+the team is refused with 403 `access_suspended` on `/v1`, `/v1beta`, `/mcp` and
+`/a2a`, on every pod. Nothing is revoked, so **Resume access** restores exactly
+what was there. A leaked key still has to be revoked or rotated before that.
+
+Answers already being streamed run to their end; only new requests are refused.
+Restart the pods if those must stop as well.
 
 ## CLI commands
 
@@ -19,7 +41,7 @@ running gateway.
 | Command | What it does |
 | --- | --- |
 | `einfachllm serve [--host 127.0.0.1] [--port 8000] [--data-dir DIR] [--no-browser]` | Local single-machine mode (SQLite, auto-seeded config & master key). |
-| `einfachllm init [--pages P] [--provider ID] [--provider-key-env NAME] [--model ID …] [--data-dir DIR]` | Guided first setup for `serve`: admin pages, one provider, models. Refuses an existing setup. |
+| `einfachllm init [--pages P] [--provider ID] [--provider-url URL] [--provider-key-env NAME] [--model ID …] [--data-dir DIR]` | Guided first setup for `serve`: admin pages, one provider, models. Refuses an existing setup. |
 | `einfachllm gateway [--host 0.0.0.0] [--port 8000]` | Container entry point: migrate, seed if empty, serve. Requires `EINFACHLLM_MASTER_KEY`. |
 | `einfachllm migrate` | Bring `DATABASE_URL` to the binary's schema and exit (for init containers / Jobs). |
 | `einfachllm admin <subcommand>` | Operator CLI against `EINFACHLLM_BASE_URL` (see [Key lifecycle](#key-lifecycle-einfachllm-admin)). |
@@ -27,8 +49,10 @@ running gateway.
 | `einfachllm routes` | Print every mounted path, method, and access class as static JSON. |
 | `einfachllm health [--url http://127.0.0.1:8000/health]` | Exit `0` when `/health` answers (used by Docker `HEALTHCHECK`). |
 | `einfachllm rollup [--lag-seconds S]` | Run one usage-rollup cycle against `DATABASE_URL` (for external cron). |
+| `einfachllm login [--url URL] [--no-browser]` / `token` / `logout` | Sign a coding agent in through the browser; print or drop its token. Needs `access.oauth` ([sso.md](sso.md)). |
+| `einfachllm mcp-bridge [--url URL]` | Offer the gateway's `/mcp` to an agent that only starts local (stdio) MCP servers. Reads `EINFACHLLM_API_KEY`. |
 | `einfachllm docs check [PATH …]` | Validate relative Markdown links and `#anchors` (default `docs/`). |
-| `einfachllm --listen ADDR [--trusted-proxies a,b]` | Bare server against a pre-migrated database (never runs migrations). |
+| `einfachllm --listen ADDR [--trusted-proxies a,b]` | Bare server against a pre-migrated database (never runs migrations). Default address `127.0.0.1:18100` (`DP_LISTEN`). |
 
 `FORWARDED_ALLOW_IPS` lists proxy IPs/CIDRs trusted for `X-Forwarded-*` headers
 on `serve` and `gateway` (loopback is always included). Never set it to `*` —
@@ -37,7 +61,8 @@ that would let clients spoof IP allowlists.
 ### Transport, auth and failure mode
 
 * `serve` creates its config, database and master key under `--data-dir`
-  (default: per-user OS path) on first run and prints the master key once.
+  (default: per-user OS path) on first run. It prints the path of the master
+  key file, not the key, and prints the first API key once.
   `gateway` and `migrate` work against `DATABASE_URL` (default
   `sqlite://./einfachllm.db`); `gateway` additionally requires
   `EINFACHLLM_MASTER_KEY` and migrates plus seeds an empty database before
@@ -84,6 +109,32 @@ never dial the gateway:
   split sources must be deleted afterwards — the gateway refuses to start with
   both formats present.
 
+## Environment variables
+
+Settings live in the database ([configuration.md](configuration.md)); the
+process itself reads only these:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `EINFACHLLM_MASTER_KEY` | — | Admin credential; also encrypts credentials stored in the database. Required by `gateway`: at least 32 characters, 8 of them distinct. |
+| `DATABASE_URL` | `sqlite://./einfachllm.db` | Database for `gateway`, `migrate`, `rollup`. |
+| `EINFACHLLM_CONFIG_DIR` | `config` | Seed directory. |
+| `EINFACHLLM_CONFIG_EDITOR` | on | `off` disables every metadata write. |
+| `EINFACHLLM_HOME` | per-user OS path | Data directory of `serve`. |
+| `EINFACHLLM_SECRET_DIR` | unset; under the data directory for `serve` | Directory for credentials pasted into the admin UI. See [secrets.md](secrets.md). |
+| `EINFACHLLM_ENABLE_MCP_STDIO` | unset | `1` allows MCP servers that run as child processes ([configuration.md](configuration.md#the-stdio-transport)). |
+| `FORWARDED_ALLOW_IPS` | loopback only | Proxies whose `X-Forwarded-*` headers `serve` and `gateway` trust ([configuration.md](configuration.md#source-ip--the-ip-allowlist)). |
+| `DP_DB_MAX_CONNECTIONS` | `8` | Database connections per pod. |
+| `DP_DB_METERING_CONNECTIONS` | `2` | Extra Postgres connections per pod for the usage writer; `0` shares the main pool. |
+| `DP_DB_STATEMENT_CACHE_CAPACITY` | driver default | Set `0` behind PgBouncer before 1.21 in transaction pooling mode. |
+| `DP_HEADER_READ_TIMEOUT_SECS` | `75` | Closes a client connection that sends no complete request head ([deploy-kubernetes.md](deploy-kubernetes.md#production-hardening)). |
+| `DP_MAX_RESPONSE_BYTES` | `67108864` | Largest buffered (non-streaming) upstream answer. |
+| `EINFACHLLM_SPA_DIR`, `EINFACHLLM_DOCS_DIR` | built-in paths | Where the admin UI and the `/docs` site are served from. |
+
+The command line reads `EINFACHLLM_BASE_URL` and `EINFACHLLM_OPERATOR_TOKEN`
+(`admin`), and `EINFACHLLM_URL` and `EINFACHLLM_AUTH_FILE` (`login`, `token`,
+`logout`). Every `${NAME}` a setting references must be set as well.
+
 ## Docker Compose overlays
 
 ![einfachllm Docker Compose stack](compose-stack.svg)
@@ -94,11 +145,15 @@ the ones you need to their gitignored live names and pass them with `-f`:
 
 | Overlay | Adds | Enable via |
 | --- | --- | --- |
-| `docker-compose.redis.yml.example` | Redis for exact cross-pod rate limits ([docs](budgets-and-rate-limits.md#exact-cross-pod-limits-with-redis-optional)) | `routing.resilience.redis.url` on Settings page |
+| `docker-compose.redis.yml.example` | Redis for exact cross-pod rate limits ([docs](budgets-and-rate-limits.md#exact-cross-pod-limits-with-redis-optional)) | Set `routing.resilience.redis.url`, then restart |
 | `docker-compose.sso.yml.example` | Keycloak dev IdP with ready realm ([docs](sso.md)) | Works out of the box |
-| `docker-compose.observability.yml.example` | Prometheus + Grafana wired to `/metrics` ([docs](observability.md)) | `observability.exporters.prometheus.enabled` on Settings page |
+| `docker-compose.observability.yml.example` | Prometheus + Grafana wired to `/metrics` ([docs](observability.md)) | Set `observability.exporters.prometheus` to `enabled: true` and `require_auth: false` (the bundled scrape sends no token), then restart |
 | `docker-compose.vault.yml.example` | HashiCorp Vault (dev mode) ([docs](secrets.md)) | Works out of the box (`${vault:…}` refs) |
 | `docker-compose.langfuse.yml.example` | Self-hosted Langfuse v3 tracing stack on `:3001` ([docs](observability.md)) | Set `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` and enable `observability.exporters.langfuse` (restart required) |
+
+On a stack that already seeded its database, change these settings with
+`einfachllm admin config-edit metadata.json` and `einfachllm admin reload`; the
+Settings page does not offer them.
 
 ```bash
 # Copy overlays once, then combine with -f:
@@ -154,7 +209,7 @@ pg_restore --clean --if-exists --dbname="$POSTGRES_DSN" einfachllm.dump
 ### In-cluster Postgres (bitnami subchart)
 
 A PVC is not a backup — schedule off-cluster dumps (or WAL archiving via
-`wal-g`/pgBackRest), stored encrypted and EU-resident:
+`wal-g`/pgBackRest), stored encrypted and in a region your data may be in:
 
 ```bash
 kubectl exec einfachllm-postgresql-0 -- env PGPASSWORD=einfachllm \
@@ -208,10 +263,8 @@ helm rollback einfachllm && kubectl rollout status deploy/einfachllm
 ## Key lifecycle (`einfachllm admin`)
 
 `einfachllm admin` manages a running gateway: keys, the database-backed config
-draft, tenancy, operator tokens and audit. It talks to `EINFACHLLM_BASE_URL`
-(default `http://localhost:8000`) using `EINFACHLLM_MASTER_KEY`; the three
-audit reads also accept a scoped `EINFACHLLM_OPERATOR_TOKEN` where the
-endpoint allows it. `tenancy-sync` validates its desired-state file before
+draft, tenancy, operator tokens and audit (credentials and errors:
+[Transport, auth and failure mode](#transport-auth-and-failure-mode)). `tenancy-sync` validates its desired-state file before
 the first request, so a bad file makes zero calls.
 
 ```bash
@@ -324,24 +377,6 @@ them only with the master key.
   written atomically (temp sibling + rename, so a mid-stream disconnect leaves
   any previous archive intact) and `wrote <path>` goes to stderr.
 
-## Emergency stop
-
-A key leaked, or an agent is running wild: stop the whole team, or the whole
-organization, on its page in the admin UI (**Stop access**), or with
-
-```bash
-curl -X POST -H "Authorization: Bearer $EINFACHLLM_ADMIN_TOKEN" \
-  "$EINFACHLLM_URL/admin/api/teams/TEAM_ID/suspend"     # .../resume lifts it
-```
-
-Every API key, OAuth token, workload identity and delegated or chained call of
-the team is refused with 403 `access_suspended` on `/v1`, `/v1beta`, `/mcp` and
-`/a2a`, on every pod. Nothing is revoked, so **Resume access** restores exactly
-what was there. A leaked key still has to be revoked or rotated before that.
-
-Answers already being streamed run to their end; only new requests are refused.
-Restart the pods if those must stop as well.
-
 ## Hot reload vs. restart
 
 Publishing metadata (`POST /admin/reload`, `einfachllm admin reload`, or
@@ -357,7 +392,12 @@ response and require a process restart:
 
 - `DATABASE_URL` and `runtime.http` (`upstream_pool`)
 - `observability` (including `audit`, `alerts.channels`, `alerts.thresholds`)
-- `routing.resilience.redis` (`rate_limit_redis`) and `routing.resilience.health_check.interval_seconds`
+- `routing.resilience.redis` (`rate_limit_redis`) and `routing.resilience.health_check.interval_seconds` (`health_check`)
+- `routing.resilience.provider_cooldown.sync_seconds` (needs a restart, but the reload does not report it)
+
+Two switches inside `observability` do apply on reload, although the section is
+still reported: `audit.expose_content_in_admin` and
+`exporters.langfuse.include_content`.
 
 Per-provider `first_byte_timeout_seconds` / `read_timeout_seconds` live under
 `routing.providers` and hot-reload normally.

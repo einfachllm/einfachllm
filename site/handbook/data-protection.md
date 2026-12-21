@@ -22,22 +22,24 @@ For billing, numbers are recorded in addition: model, token counts, cost,
 timestamp. On top of that come the attribution tags you set yourself in the
 `X-EinfachLLM-*` headers (end user, agent, session). Also without content.
 
-## The one exception you should know about
+## When content is stored
 
-There is exactly one place where the gateway can store content: a separate
-inference log, for organizations that are **legally required** to keep one —
-operators of high-risk systems under Annex III of the EU AI Act, for instance.
+The gateway can store prompts and answers in three places. All three are **off by
+default**, and your operator decides about them:
 
-For it:
-
-- it is **off by default**;
-- it is switched on **per team or per key**, never globally;
-- when it is on for your key or team, prompt and response are stored, with
-  their own retention period, independent of the security audit log.
+- **Content audit** (`audit_content`): a separate log of prompts and answers, for
+  organizations that are legally required to keep one, such as operators of
+  high-risk systems under Annex III of the EU AI Act. It is switched on per team
+  or per key and has its own retention period. If your operator allows it for
+  the team, this content can also be exported to a Langfuse server.
+- **Response cache**: keeps answers for a team or key, so that an identical
+  request does not have to be paid for twice.
+- **Conversation state** for the Responses API: keeps earlier turns, encrypted
+  and for a limited time, so that an application can refer back to them.
 
 ::: tip A question worth asking
-"Is `audit_content` active for my key or my team?" Your operator can answer
-that definitively. If it is, treat your prompts like archived documents.
+"Is content audit, the response cache or conversation state active for my key or
+my team?" If so, treat your prompts like archived documents.
 :::
 
 ## Where your data goes
@@ -77,6 +79,6 @@ When in doubt, ask your operator which of the following applies to your access:
 | Question | Why it matters |
 | --- | --- |
 | Which regions are open to my organization? | determines the data region |
-| Is content logging active? | determines whether prompts are stored |
+| Is any content stored? | determines whether prompts are kept, and for how long |
 | Which guardrails run on my requests? | explains unexpected blocks |
 | How long is usage data retained? | relevant for subject access requests |
