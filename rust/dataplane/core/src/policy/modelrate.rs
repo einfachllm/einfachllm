@@ -478,6 +478,8 @@ mod tests {
         tx.commit().await.expect("commit");
         assert!(report.ran);
         assert_eq!(report.edits.len(), 1);
-        assert_eq!(marker_count(&db).await, 2);
+        // The third is the budget policy seed, which the limit policy import
+        // runs before it writes the scope defaults.
+        assert_eq!(marker_count(&db).await, 3);
     }
 }

@@ -29,6 +29,13 @@ pub fn quote(value: &str) -> String {
     out
 }
 
+/// Remove `\0`, which Postgres refuses in a text value.
+pub fn strip_nul(text: &mut String) {
+    if text.contains('\0') {
+        text.retain(|c| c != '\0');
+    }
+}
+
 /// A list of values quoted for a message: `['a', 'b']`.
 pub fn quote_list<S: AsRef<str>>(items: &[S]) -> String {
     let quoted: Vec<String> = items.iter().map(|item| quote(item.as_ref())).collect();

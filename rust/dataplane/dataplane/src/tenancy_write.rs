@@ -658,6 +658,9 @@ async fn revoke_keys(
     user_id: &str,
     teams: Option<&[String]>,
 ) -> Result<Vec<RevokedKey>, sqlx::Error> {
+    // Before the listing: a key minted or rotated by a transaction still open
+    // would be missing from it and outlive the membership.
+    einfachllm_core::oauth::lock_user_credentials(tx, user_id).await?;
     let mut sql = "SELECT id, team_id, hashed_key, COALESCE(lineage_id, id) AS lineage_id \
          FROM api_keys WHERE user_id = ? AND revoked = ?"
         .to_owned();
@@ -2900,6 +2903,15 @@ pub async fn delete_user(
                 quote_list(&owned)
             ),
         );
+    }
+    // Before the count: a key being minted right now must be seen here, or it
+    // would stay live under an id that can be created again.
+    if einfachllm_core::oauth::lock_user_credentials(&mut tx, &user_id)
+        .await
+        .is_err()
+    {
+        tx.rollback().await;
+        return ctx.db_error();
     }
     let live = match tx
         .fetch_all(

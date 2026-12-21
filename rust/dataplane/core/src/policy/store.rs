@@ -232,14 +232,21 @@ pub async fn get(db: &Db, id: &str) -> Result<(PolicyRecord, Vec<VersionRecord>)
 
 /// The active versions only, parsed for the request path.
 pub async fn active(db: &Db) -> Result<Vec<ActivePolicy>, PolicyError> {
-    let rows = dbx::all_rows_with(
-        db,
-        "SELECT p.id, p.kind, p.name, v.version, v.body FROM policies p \
-         JOIN policy_versions v ON v.policy_id = p.id AND v.status = 'active' \
-         ORDER BY p.name",
-        &[],
-    )
-    .await?;
+    let mut tx = dbx::begin(db).await?;
+    let active = active_in(&mut tx).await;
+    tx.rollback().await;
+    active
+}
+
+async fn active_in(tx: &mut dbx::Tx) -> Result<Vec<ActivePolicy>, PolicyError> {
+    let rows = tx
+        .fetch_all(
+            "SELECT p.id, p.kind, p.name, v.version, v.body FROM policies p \
+             JOIN policy_versions v ON v.policy_id = p.id AND v.status = 'active' \
+             ORDER BY p.name",
+            &[],
+        )
+        .await?;
     rows.iter()
         .map(|row| {
             let body = PolicyBody::parse(&row.string_("kind"), &row.string_("body"))
@@ -801,14 +808,20 @@ pub async fn defaults(db: &Db) -> Result<DefaultLimitPolicies, PolicyError> {
 /// Everything the serving snapshot reads, in one transaction so the active
 /// set, the names and the defaults describe the same moment.
 pub async fn snapshot(db: &Db) -> Result<PolicySnapshot, PolicyError> {
-    let active = active(db).await?;
     let mut tx = dbx::begin(db).await?;
-    let names = names_in(&mut tx).await?;
-    let tool_access_names = tool_access_names_in(&mut tx).await?;
-    let budget_names = budget_names_in(&mut tx).await?;
-    let cache_names = cache_names_in(&mut tx).await?;
-    let (defaults, tool_access_default) = defaults_in(&mut tx).await?;
+    let snapshot = snapshot_in(&mut tx).await;
     tx.rollback().await;
+    snapshot
+}
+
+/// [`snapshot`] inside the caller's transaction, its own writes included.
+pub async fn snapshot_in(tx: &mut dbx::Tx) -> Result<PolicySnapshot, PolicyError> {
+    let active = active_in(tx).await?;
+    let names = names_in(tx).await?;
+    let tool_access_names = tool_access_names_in(tx).await?;
+    let budget_names = budget_names_in(tx).await?;
+    let cache_names = cache_names_in(tx).await?;
+    let (defaults, tool_access_default) = defaults_in(tx).await?;
     Ok(PolicySnapshot {
         active,
         names,

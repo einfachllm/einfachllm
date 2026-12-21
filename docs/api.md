@@ -227,6 +227,11 @@ OpenAI target and refused by an Anthropic one). Guardrails scan the top-level
   are not sent; an image or document named by URL is a 400
   ([configuration.md](configuration.md#amazon-bedrock-converse-every-model)).
   The response's `model` is the upstream model id.
+- **Roles.** A `system` turn inside `messages` keeps its place on an
+  OpenAI-protocol target and joins the system prompt on a Converse target. On
+  every translated path, chat's `developer` role counts as `system`, and a
+  message with a role the target has no form for (the legacy `function`, say)
+  is a 400 rather than left out.
 - **OpenAI-protocol targets are reached through a translation.** Tool
   definitions/`tool_use`/`tool_result`, images (base64 → data URL) and
   `stop_sequences` are translated both ways; thinking has no chat shape and

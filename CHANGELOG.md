@@ -34,8 +34,33 @@ under **Changed** with a migration note.
   and the rollup / S3 export `interval_seconds` and `lag_seconds`.
   **Migration:** a stored value above one year is now refused at load; lower
   it before upgrading.
+- An API key authenticates only while its owner is a member of the key's team,
+  as OAuth tokens already did. **Migration:** a key left behind by a membership
+  that was removed without revoking it stops working with this release; add the
+  owner back to the team or mint a new key.
+- A message role the target's protocol has no form for (the legacy `function`,
+  a typo) is a 400 on the translated chat and Messages paths. It used to be
+  left out of the upstream request without notice.
 
 ### Fixed
+- On Postgres, a NUL character in a client- or upstream-supplied usage field
+  (a session tag, a tool name) no longer discards the usage rows flushed with
+  it. The character is removed, in the retained prompts and responses too, and
+  a batch the database refuses is split until only the refused row is lost.
+- A stream from an Anthropic-protocol or Bedrock upstream that ends before the
+  final usage event bills the reported prompt plus an estimated completion,
+  marked `estimated`, instead of zero output tokens.
+- On Postgres, an API key minted or rotated while its owner was being removed
+  from the team stayed live. The two are now serialized.
+- A first start that failed while importing the limit policies left a database
+  the next start served from without them. The first start now stores
+  everything or nothing. `governance.defaults.member_budget` may name a policy
+  of the same file, as documented. **Check** a deployment whose very first
+  start failed once: its limits may be missing and are set on the Policies
+  page.
+- `developer` messages reach Anthropic and Bedrock models as system
+  instructions, and `system` turns inside a `/v1/messages` conversation reach
+  OpenAI-protocol and Converse models. Both were silently left out.
 - A finite but huge duration setting (`1e300`, say) passed validation and then
   panicked `Duration::from_secs_f64`: on every proxied request for the breaker,
   cooldown, deadline and first-byte settings, on every start for

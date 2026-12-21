@@ -1949,6 +1949,22 @@ async fn dispatch_target<'a>(
     // are written for (a marker on an Anthropic `system` block would
     // otherwise survive into the chat body).
     let translate_responses = endpoint == Endpoint::Responses && !responses_native(target);
+    // A message the translation has no form for is the client's error, not
+    // something to leave out: the model would answer without it. (A Converse
+    // target checks a Messages body where it re-shapes it.)
+    let refused_role = match (endpoint, target.protocol.openai_wire()) {
+        (Endpoint::Messages, true) => crate::messages::untranslatable_role(payload),
+        (Endpoint::Chat, false) => anthropic::untranslatable_role(payload),
+        _ => None,
+    };
+    if let Some(detail) = refused_role {
+        return Attempt::Terminal {
+            target,
+            status: StatusCode::BAD_REQUEST,
+            kind: "invalid_request_error",
+            detail,
+        };
+    }
     let shaped: std::borrow::Cow<'_, serde_json::Value> =
         if endpoint == Endpoint::Messages && target.protocol.openai_wire() {
             std::borrow::Cow::Owned(crate::messages::messages_body_to_openai(payload))
@@ -4013,18 +4029,23 @@ fn infer_session(headers: &HeaderMap, payload: &serde_json::Value) -> Option<Str
         .and_then(|m| m.get("user_id"))
         .and_then(|u| u.as_str())
         .and_then(|user_id| user_id.rsplit_once("session_").map(|(_, s)| s))
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| s.chars().take(HEADER_TAG_MAX_CHARS).collect::<String>());
-    let session = match user_id {
-        Some(session) => return Some(session),
-        None => payload
+        .and_then(session_tag);
+    user_id.or_else(|| {
+        payload
             .get("prompt_cache_key")
             .and_then(|k| k.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())?,
-    };
-    Some(session.chars().take(HEADER_TAG_MAX_CHARS).collect())
+            .and_then(session_tag)
+    })
+}
+
+/// A session label taken from a body field: trimmed, without `\0` (a header
+/// cannot carry one, a JSON string can, and the usage row is stored without
+/// it, so the tag the session budget is checked under has to match), capped;
+/// `None` when nothing is left.
+fn session_tag(raw: &str) -> Option<String> {
+    let clean = raw.replace('\0', "");
+    let clean = clean.trim();
+    (!clean.is_empty()).then(|| clean.chars().take(HEADER_TAG_MAX_CHARS).collect())
 }
 
 /// What ties one gateway call (an MCP `tools/call`, an A2A send) to the run it
@@ -4051,11 +4072,7 @@ pub(crate) fn resolve_call_session(
 ) -> Option<String> {
     header_tag(headers, &config.session_header)
         .or_else(|| infer_session(headers, &serde_json::Value::Null))
-        .or_else(|| {
-            context
-                .map(|c| c.chars().take(HEADER_TAG_MAX_CHARS).collect::<String>())
-                .filter(|c| !c.trim().is_empty())
-        })
+        .or_else(|| context.and_then(session_tag))
         .or_else(|| principal.chain.as_ref().and_then(|c| c.session_id.clone()))
 }
 
@@ -4081,11 +4098,7 @@ impl CallMeta {
     ) -> CallMeta {
         let session_id = header_tag(headers, &config.session_header)
             .or_else(|| infer_session(headers, &serde_json::Value::Null))
-            .or_else(|| {
-                context
-                    .map(|c| c.chars().take(HEADER_TAG_MAX_CHARS).collect::<String>())
-                    .filter(|c| !c.trim().is_empty())
-            });
+            .or_else(|| context.and_then(session_tag));
         let agent = header_tag(headers, &config.agent_header)
             .filter(|s| !s.trim().is_empty())
             .or_else(|| infer_agent(headers));
@@ -6599,7 +6612,7 @@ impl AnthropicFinalizer {
         // delivered, though the feeder never saw it go.
         let mut finished_content = false;
         let mut status = status;
-        let (ttft_ms, usage) = {
+        let (ttft_ms, usage, output_unreported) = {
             let mut translator = self.translator.lock().expect("anthropic translator lock");
             if status == "success" {
                 match translator.finish() {
@@ -6643,7 +6656,8 @@ impl AnthropicFinalizer {
                 translator.tool_names.clone(),
                 translator.captured(),
             );
-            (ttft, usage)
+            let output_unreported = translator.content_seen && !translator.output_reported;
+            (ttft, usage, output_unreported)
         };
         let (tokens_in, tokens_out, cached, cache_write, finish_reason, tool_calls, captured) =
             usage;
@@ -6666,14 +6680,18 @@ impl AnthropicFinalizer {
             ..ParsedUsage::default()
         }
         .floored();
-        let translated = (counters != ParsedUsage::default()).then_some(counters);
-        meter_usage(
-            &mut event,
-            &self.ctx,
-            &self.target,
-            translated,
-            self.delivered.load(Ordering::Relaxed) || finished_content,
-        );
+        let delivered = self.delivered.load(Ordering::Relaxed) || finished_content;
+        let mut translated = (counters != ParsedUsage::default()).then_some(counters);
+        // A stream cut short after `message_start` reported its prompt and
+        // not its output. The prompt figure stands; the output is estimated
+        // like any other the upstream never stated, or a client could read an
+        // answer and close before its last event to have it for free.
+        let output_estimated = output_unreported && delivered && translated.is_some();
+        if let Some(usage) = translated.as_mut().filter(|_| output_estimated) {
+            usage.tokens_out = completion_ceiling(&self.ctx, &self.target);
+        }
+        meter_usage(&mut event, &self.ctx, &self.target, translated, delivered);
+        event.estimated |= output_estimated;
         event.ttft_ms = ttft_ms;
         event.latency_ms = self.ctx.started.elapsed().as_millis() as i64;
         let cost = event.cost;

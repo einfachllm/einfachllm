@@ -147,6 +147,102 @@ pub struct UsageEvent {
     pub ts: chrono::DateTime<chrono::Utc>,
 }
 
+impl UsageEvent {
+    /// Remove `\0` from every text field. Postgres refuses the byte in a text
+    /// value, and one refused row fails the statement its whole batch, every
+    /// tenant's rows, is written with. Several fields carry client or upstream
+    /// text (session, tool names and call ids, finish reason).
+    fn strip_nul(&mut self) {
+        use crate::textfmt::strip_nul;
+        // Destructured, so a new field has to be placed here too.
+        let UsageEvent {
+            key_id,
+            request_id,
+            team_id,
+            org_id,
+            user_id,
+            model,
+            provider_id,
+            upstream_model,
+            provider_type,
+            protocol: _,
+            status: _,
+            status_code: _,
+            stream: _,
+            tokens_in: _,
+            tokens_out: _,
+            cached_tokens: _,
+            cache_write_tokens: _,
+            reasoning_tokens: _,
+            cost: _,
+            reference_cost: _,
+            price_input: _,
+            price_output: _,
+            price_cache_ratio: _,
+            price_cached_input: _,
+            price_cache_write: _,
+            price_reasoning_output: _,
+            currency,
+            config_hash,
+            // Config-owned ids, serialized as JSON.
+            tried: _,
+            latency_ms: _,
+            ttft_ms: _,
+            gateway_overhead_ms: _,
+            upstream_ttfb_ms: _,
+            trace: _,
+            finish_reason,
+            end_user,
+            delegator_id,
+            chain_id,
+            chain_depth: _,
+            agent,
+            session_id,
+            tool_calls,
+            tool_results,
+            usage_row: _,
+            risk_class,
+            use_case,
+            estimated: _,
+            response_cache_hit: _,
+            response_cache_saved_tokens: _,
+            response_cache_saved_cost: _,
+            ts: _,
+        } = self;
+        for text in [key_id, request_id, team_id, user_id, model] {
+            strip_nul(text);
+        }
+        for text in [
+            org_id,
+            provider_id,
+            upstream_model,
+            provider_type,
+            currency,
+            config_hash,
+            finish_reason,
+            end_user,
+            delegator_id,
+            chain_id,
+            agent,
+            session_id,
+            risk_class,
+            use_case,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            strip_nul(text);
+        }
+        tool_calls.iter_mut().for_each(strip_nul);
+        for outcome in tool_results {
+            strip_nul(&mut outcome.name);
+            if let Some(call_id) = &mut outcome.call_id {
+                strip_nul(call_id);
+            }
+        }
+    }
+}
+
 /// The price rule of one model entry, per 1M tokens (`ModelMapping`'s price
 /// fields plus the effective cache ratio).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -963,6 +1059,7 @@ impl Meter {
 
     /// Queue an event for the flusher and account its cost as pending spend.
     pub fn record(&self, mut event: UsageEvent) {
+        event.strip_nul();
         self.stamp_turn(&mut event);
         if let Some(sinks) = self.spans.get() {
             for sink in sinks {
@@ -1319,6 +1416,16 @@ fn is_pg_retryable_contention(err: &sqlx::Error) -> bool {
     )
 }
 
+/// SQLSTATE class 22 (data exception): a value the database refuses. The same
+/// rows fail the same way on every retry, so only splitting the batch helps.
+fn is_pg_data_error(err: &sqlx::Error) -> bool {
+    matches!(
+        err,
+        sqlx::Error::Database(db_err)
+            if db_err.code().is_some_and(|code| code.len() == 5 && code.starts_with("22"))
+    )
+}
+
 fn contention_retry_backoff(attempt: usize) -> Duration {
     use rand::Rng;
     let mut byte = [0u8; 1];
@@ -1489,9 +1596,29 @@ async fn flush(
     unconfirmed: &mut Vec<(String, Vec<UsageEvent>)>,
 ) {
     reconcile(db, meter, unconfirmed).await;
-    let events = std::mem::take(batch);
+    // A batch holding a row the database refuses comes back unwritten and is
+    // halved until that row stands alone, so it costs itself and not the rows
+    // of every other tenant that happened to share the flush.
+    let mut pending = vec![std::mem::take(batch)];
+    while let Some(events) = pending.pop() {
+        if let Some(mut head) = flush_events(db, meter, events, unconfirmed).await {
+            let tail = head.split_off(head.len() / 2);
+            pending.push(tail);
+            pending.push(head);
+        }
+    }
+}
+
+/// Write one batch, with retries. Returns the events when the database
+/// refused a value in them and there is more than one row to split.
+async fn flush_events(
+    db: &Db,
+    meter: &Meter,
+    events: Vec<UsageEvent>,
+    unconfirmed: &mut Vec<(String, Vec<UsageEvent>)>,
+) -> Option<Vec<UsageEvent>> {
     if events.is_empty() {
-        return;
+        return None;
     }
     let started = Instant::now();
     // Mark the flush active against SpendCache before the first write attempt
@@ -1531,6 +1658,9 @@ async fn flush(
         attempts += 1;
         outcome = write_batch(db, &events, &batch_id).await;
         let Err(err) = &outcome else { break };
+        if is_pg_data_error(err) {
+            break;
+        }
         let last_was_contention = is_pg_retryable_contention(err);
         let delay = if last_was_contention {
             contention_failures += 1;
@@ -1561,6 +1691,9 @@ async fn flush(
             Ok(false) => {}
             Err(_) => unanswered = true,
         }
+    }
+    if !unanswered && events.len() > 1 && outcome.as_ref().is_err_and(is_pg_data_error) {
+        return Some(events);
     }
     let elapsed = started.elapsed();
     match outcome {
@@ -1610,6 +1743,7 @@ async fn flush(
             }
         }
     }
+    None
 }
 
 /// Per-scope spend deltas: (key, team, org), one UPDATE each per batch.
@@ -3937,6 +4071,59 @@ mod tests {
         let db = Db::Postgres(pool.clone());
         a_batch_larger_than_one_statement_round_trips(&db).await;
         drop_postgres(admin, name, pool).await;
+    }
+
+    /// `record` strips the one byte Postgres is known to refuse; whatever else
+    /// it may refuse costs its own row only. Flushed directly, past `record`.
+    #[tokio::test]
+    #[ignore = "needs POSTGRES_URL"]
+    async fn a_refused_row_is_split_out_of_its_batch_on_postgres() {
+        let (admin, name, pool) = fresh_postgres("metering_split").await;
+        let db = Db::Postgres(pool.clone());
+        let meter = Meter::detached();
+        let mut batch: Vec<UsageEvent> = (0..9)
+            .map(|i| {
+                let mut event = turn(chrono::Utc::now(), i);
+                event.request_id = format!("r{i}");
+                event.team_id = "t".to_owned();
+                event.status = "success";
+                event.usage_row = true;
+                if i == 4 {
+                    event.finish_reason = Some("a\0b".to_owned());
+                }
+                event
+            })
+            .collect();
+        flush(&db, &meter, &mut batch, &mut Vec::new()).await;
+        let stored: Vec<String> =
+            sqlx::query_scalar("SELECT request_id FROM usage_logs ORDER BY request_id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(stored, ["r0", "r1", "r2", "r3", "r5", "r6", "r7", "r8"]);
+        assert_eq!(meter.sink_stats().1, 1, "the refused row is counted");
+        drop_postgres(admin, name, pool).await;
+    }
+
+    #[test]
+    fn a_recorded_event_carries_no_nul() {
+        let (meter, mut rx) = Meter::queued();
+        let mut event = turn(chrono::Utc::now(), 0);
+        event.session_id = Some("a\0b".to_owned());
+        event.finish_reason = Some("st\0op".to_owned());
+        event.tool_calls = vec!["re\0ad".to_owned()];
+        let mut result = outcome("re\0ad", false, 1);
+        result.call_id = Some("c\0".to_owned());
+        event.tool_results = vec![result];
+        meter.record(event);
+        let Ok(MeterMsg::Event(event)) = rx.try_recv() else {
+            panic!("an event is queued");
+        };
+        assert_eq!(event.session_id.as_deref(), Some("ab"));
+        assert_eq!(event.finish_reason.as_deref(), Some("stop"));
+        assert_eq!(event.tool_calls, ["read"]);
+        assert_eq!(event.tool_results[0].name, "read");
+        assert_eq!(event.tool_results[0].call_id.as_deref(), Some("c"));
     }
 
     /// The claim the bulk spend statements exist for: flushes from several

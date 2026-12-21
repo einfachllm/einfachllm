@@ -628,7 +628,7 @@
       "total": 1,
       "items": [
         {
-          "id": 305,
+          "id": 307,
           "ts": "<instant>",
           "request_id": "golden-a2a-guard-result-block",
           "api_key_id": "<hex32>",
@@ -6518,9 +6518,9 @@
       "last_used": "<instant>",
       "usage": {
         "requests": 170,
-        "tokens": 1094782,
+        "tokens": 1100926,
         "tokens_in": 7541,
-        "tokens_out": 1087241,
+        "tokens_out": 1093385,
         "cached_tokens": 120,
         "cache_write_tokens": 8,
         "reasoning_tokens": 100,
@@ -6530,9 +6530,9 @@
         "avg_ttft_ms": "<volatile>",
         "local_savings": 0.0,
         "tokens_local": 384,
-        "tokens_cloud": 1094398,
-        "errors": 25,
-        "error_rate": 0.1282051282051282,
+        "tokens_cloud": 1100542,
+        "errors": 27,
+        "error_rate": 0.13705583756345177,
         "response_cache_hits": 0,
         "response_cache_saved_tokens": 0,
         "response_cache_saved_cost": 0.0
@@ -22863,9 +22863,9 @@
       "window": "all",
       "summary": {
         "requests": 208,
-        "tokens": 1099402,
+        "tokens": 1105546,
         "tokens_in": 9089,
-        "tokens_out": 1090313,
+        "tokens_out": 1096457,
         "cached_tokens": 136,
         "cache_write_tokens": 8,
         "reasoning_tokens": 108,
@@ -22875,9 +22875,9 @@
         "avg_ttft_ms": "<volatile>",
         "local_savings": 0.0,
         "tokens_local": 384,
-        "tokens_cloud": 1099018,
-        "errors": 26,
-        "error_rate": 0.1111111111111111,
+        "tokens_cloud": 1105162,
+        "errors": 28,
+        "error_rate": 0.11864406779661016,
         "response_cache_hits": 0,
         "response_cache_saved_tokens": 0,
         "response_cache_saved_cost": 0.0
@@ -25643,7 +25643,7 @@
       "total": 6,
       "items": [
         {
-          "id": 264,
+          "id": 266,
           "ts": "<instant>",
           "request_id": "golden-cache-chat-other-question",
           "api_key_id": "<hex32>",
@@ -25691,7 +25691,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 259,
+          "id": 261,
           "ts": "<instant>",
           "request_id": "golden-cache-chat-no-cache",
           "api_key_id": "<hex32>",
@@ -25739,7 +25739,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 258,
+          "id": 260,
           "ts": "<instant>",
           "request_id": "golden-cache-chat-hit-stream",
           "api_key_id": "<hex32>",
@@ -25787,7 +25787,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 257,
+          "id": 259,
           "ts": "<instant>",
           "request_id": "golden-cache-chat-case-differs",
           "api_key_id": "<hex32>",
@@ -25835,7 +25835,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 256,
+          "id": 258,
           "ts": "<instant>",
           "request_id": "golden-cache-chat-hit",
           "api_key_id": "<hex32>",
@@ -25883,7 +25883,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 255,
+          "id": 257,
           "ts": "<instant>",
           "request_id": "golden-cache-chat-miss",
           "api_key_id": "<hex32>",
@@ -26225,7 +26225,7 @@
       "total": 1,
       "items": [
         {
-          "id": 277,
+          "id": 279,
           "ts": "<instant>",
           "request_id": "golden-ch-b-chat",
           "api_key_id": "<hex32>",
@@ -26289,7 +26289,7 @@
       "total": 1,
       "items": [
         {
-          "id": 278,
+          "id": 280,
           "ts": "<instant>",
           "request_id": "golden-ch-b-send-next-hop",
           "api_key_id": "<hex32>",
@@ -26582,6 +26582,23 @@
     },
     "body": "data: {\"id\":\"<msg-id>\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"stream-error-eof-anthropic-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"<msg-id>\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"stream-error-eof-anthropic-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"<msg-id>\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"stream-error-eof-anthropic-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"<msg-id>\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"stream-error-eof-anthropic-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":null}]}\n\n",
     "upstream_calls": 1
+  },
+  "chat-anthropic-unknown-role": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-chat-anthropic-unknown-role",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "messages[1]: role 'function' cannot be translated for this model's provider",
+        "type": "invalid_request_error",
+        "request_id": "golden-chat-anthropic-unknown-role"
+      }
+    },
+    "upstream_calls": 0
   },
   "chat-anthropic-unread-ceiling-unmetered": {
     "status": 200,
@@ -29288,7 +29305,7 @@
       "total": 1,
       "items": [
         {
-          "id": 282,
+          "id": 284,
           "ts": "<instant>",
           "request_id": "golden-chat-tool-resp-guard-block",
           "api_key_id": "<hex32>",
@@ -30818,7 +30835,7 @@
       "total": 1,
       "items": [
         {
-          "id": 272,
+          "id": 274,
           "ts": "<instant>",
           "request_id": "golden-dg-chat-delegated",
           "api_key_id": "<hex32>",
@@ -33464,7 +33481,7 @@
       "total": 1,
       "items": [
         {
-          "id": 73,
+          "id": 75,
           "ts": "<instant>",
           "request_id": "golden-images",
           "api_key_id": "<hex32>",
@@ -36619,7 +36636,7 @@
       "total": 1,
       "items": [
         {
-          "id": 237,
+          "id": 239,
           "ts": "<instant>",
           "request_id": "golden-mcp-guard-result-block",
           "api_key_id": "<hex32>",
@@ -44084,6 +44101,23 @@
       }
     },
     "upstream_calls": 1
+  },
+  "messages-openai-unknown-role": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-messages-openai-unknown-role",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "type": "error",
+      "error": {
+        "type": "invalid_request_error",
+        "message": "messages[1]: role 'tool' cannot be translated for this model's provider"
+      }
+    },
+    "upstream_calls": 0
   },
   "messages-stream": {
     "status": 200,
@@ -64059,7 +64093,7 @@
       "total": 1,
       "items": [
         {
-          "id": 71,
+          "id": 73,
           "ts": "<instant>",
           "request_id": "golden-speech",
           "api_key_id": "<hex32>",
@@ -64477,9 +64511,9 @@
     },
     "body": {
       "requests": 206,
-      "tokens": 1099018,
+      "tokens": 1105162,
       "tokens_in": 8961,
-      "tokens_out": 1090057,
+      "tokens_out": 1096201,
       "cached_tokens": 136,
       "cache_write_tokens": 8,
       "reasoning_tokens": 108,
@@ -64489,9 +64523,9 @@
       "avg_ttft_ms": "<volatile>",
       "local_savings": 0.0,
       "tokens_local": 384,
-      "tokens_cloud": 1098634,
-      "errors": 26,
-      "error_rate": 0.11206896551724138,
+      "tokens_cloud": 1104778,
+      "errors": 28,
+      "error_rate": 0.11965811965811966,
       "response_cache_hits": 0,
       "response_cache_saved_tokens": 0,
       "response_cache_saved_cost": 0.0
@@ -64508,9 +64542,9 @@
     },
     "body": {
       "requests": 206,
-      "tokens": 1099018,
+      "tokens": 1105162,
       "tokens_in": 8961,
-      "tokens_out": 1090057,
+      "tokens_out": 1096201,
       "cached_tokens": 136,
       "cache_write_tokens": 8,
       "reasoning_tokens": 108,
@@ -64520,9 +64554,9 @@
       "avg_ttft_ms": "<volatile>",
       "local_savings": 0.0,
       "tokens_local": 384,
-      "tokens_cloud": 1098634,
-      "errors": 26,
-      "error_rate": 0.11206896551724138,
+      "tokens_cloud": 1104778,
+      "errors": 28,
+      "error_rate": 0.11965811965811966,
       "response_cache_hits": 0,
       "response_cache_saved_tokens": 0,
       "response_cache_saved_cost": 0.0
@@ -64539,9 +64573,9 @@
     },
     "body": {
       "requests": 172,
-      "tokens": 1094974,
+      "tokens": 1101118,
       "tokens_in": 7605,
-      "tokens_out": 1087369,
+      "tokens_out": 1093513,
       "cached_tokens": 120,
       "cache_write_tokens": 8,
       "reasoning_tokens": 100,
@@ -64551,9 +64585,9 @@
       "avg_ttft_ms": "<volatile>",
       "local_savings": 0.0,
       "tokens_local": 384,
-      "tokens_cloud": 1094590,
-      "errors": 25,
-      "error_rate": 0.12690355329949238,
+      "tokens_cloud": 1100734,
+      "errors": 27,
+      "error_rate": 0.135678391959799,
       "response_cache_hits": 0,
       "response_cache_saved_tokens": 0,
       "response_cache_saved_cost": 0.0
@@ -67670,7 +67704,7 @@
       "total": 1,
       "items": [
         {
-          "id": 69,
+          "id": 71,
           "ts": "<instant>",
           "request_id": "golden-transcriptions",
           "api_key_id": "<hex32>",
@@ -67808,10 +67842,10 @@
     },
     "body": {
       "scope": "all",
-      "total": 232,
+      "total": 234,
       "items": [
         {
-          "id": 232,
+          "id": 234,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-agent-policy-first",
           "api_key_id": "<hex32>",
@@ -67859,7 +67893,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 231,
+          "id": 233,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-own-reference",
           "api_key_id": "<hex32>",
@@ -67907,7 +67941,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 230,
+          "id": 232,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-own-task",
           "api_key_id": "<hex32>",
@@ -67955,7 +67989,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 229,
+          "id": 231,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-new-context",
           "api_key_id": "<hex32>",
@@ -68003,7 +68037,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 228,
+          "id": 230,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-trace-echo",
           "api_key_id": "<hex32>",
@@ -68051,7 +68085,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 227,
+          "id": 229,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-own-context",
           "api_key_id": "<hex32>",
@@ -68099,7 +68133,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 226,
+          "id": 228,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-cost-policy-first",
           "api_key_id": "<hex32>",
@@ -68147,7 +68181,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 225,
+          "id": 227,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-budget-first",
           "api_key_id": "<hex32>",
@@ -68195,7 +68229,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 224,
+          "id": 226,
           "ts": "<instant>",
           "request_id": "golden-a2a-v1-send",
           "api_key_id": "<hex32>",
@@ -68243,7 +68277,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 223,
+          "id": 225,
           "ts": "<instant>",
           "request_id": "golden-a2a-v1-send-streaming",
           "api_key_id": "<hex32>",
@@ -68291,7 +68325,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 222,
+          "id": 224,
           "ts": "<instant>",
           "request_id": "golden-a2a-message-stream",
           "api_key_id": "<hex32>",
@@ -68339,7 +68373,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 221,
+          "id": 223,
           "ts": "<instant>",
           "request_id": "golden-a2a-message-stream-plain",
           "api_key_id": "<hex32>",
@@ -68387,7 +68421,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 220,
+          "id": 222,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-extensions-v03",
           "api_key_id": "<hex32>",
@@ -68435,7 +68469,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 219,
+          "id": 221,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-extensions",
           "api_key_id": "<hex32>",
@@ -68483,7 +68517,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 218,
+          "id": 220,
           "ts": "<instant>",
           "request_id": "golden-a2a-send-agent-b",
           "api_key_id": "<hex32>",
@@ -68531,7 +68565,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 217,
+          "id": 219,
           "ts": "<instant>",
           "request_id": "golden-a2a-foreign-send",
           "api_key_id": "<hex32>",
@@ -68579,7 +68613,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 216,
+          "id": 218,
           "ts": "<instant>",
           "request_id": "golden-a2a-message-send",
           "api_key_id": "<hex32>",
@@ -68627,7 +68661,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 215,
+          "id": 217,
           "ts": "<instant>",
           "request_id": "golden-mcp-stdio-env-isolated",
           "api_key_id": "<hex32>",
@@ -68675,7 +68709,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 214,
+          "id": 216,
           "ts": "<instant>",
           "request_id": "golden-mcp-stdio-tool-call",
           "api_key_id": "<hex32>",
@@ -68723,7 +68757,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 213,
+          "id": 215,
           "ts": "<instant>",
           "request_id": "golden-mcp-oauth-user-call",
           "api_key_id": "<hex32>",
@@ -68771,7 +68805,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 212,
+          "id": 214,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-tight-first",
           "api_key_id": "<hex32>",
@@ -68819,7 +68853,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 211,
+          "id": 213,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-team-first",
           "api_key_id": "<hex32>",
@@ -68867,7 +68901,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 210,
+          "id": 212,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-server-policy-first",
           "api_key_id": "<hex32>",
@@ -68915,7 +68949,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 209,
+          "id": 211,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-member-policy-other-user",
           "api_key_id": "<hex32>",
@@ -68963,7 +68997,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 208,
+          "id": 210,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-member-policy-first",
           "api_key_id": "<hex32>",
@@ -69011,7 +69045,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 207,
+          "id": 209,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-team-policy-first",
           "api_key_id": "<hex32>",
@@ -69059,7 +69093,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 206,
+          "id": 208,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-policy-first",
           "api_key_id": "<hex32>",
@@ -69107,7 +69141,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 205,
+          "id": 207,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-cost-policy-first",
           "api_key_id": "<hex32>",
@@ -69155,7 +69189,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 204,
+          "id": 206,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-budget-first",
           "api_key_id": "<hex32>",
@@ -69203,7 +69237,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 203,
+          "id": 205,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-stream",
           "api_key_id": "<hex32>",
@@ -69251,7 +69285,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 202,
+          "id": 204,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-tool-wide",
           "api_key_id": "<hex32>",
@@ -69299,7 +69333,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 201,
+          "id": 203,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-trace-echo",
           "api_key_id": "<hex32>",
@@ -69347,7 +69381,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 200,
+          "id": 202,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-arg-log",
           "api_key_id": "<hex32>",
@@ -69395,7 +69429,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 199,
+          "id": 201,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-arg-clean",
           "api_key_id": "<hex32>",
@@ -69443,7 +69477,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 198,
+          "id": 200,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call",
           "api_key_id": "<hex32>",
@@ -69491,7 +69525,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 197,
+          "id": 199,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-oauth-cached",
           "api_key_id": "<hex32>",
@@ -69539,7 +69573,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 196,
+          "id": 198,
           "ts": "<instant>",
           "request_id": "golden-mcp-tool-call-oauth-first",
           "api_key_id": "<hex32>",
@@ -69587,7 +69621,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 195,
+          "id": 197,
           "ts": "<instant>",
           "request_id": "golden-chat-throttled",
           "api_key_id": "<hex32>",
@@ -69646,7 +69680,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 194,
+          "id": 196,
           "ts": "<instant>",
           "request_id": "golden-embeddings-provider-cost-fallback",
           "api_key_id": "<hex32>",
@@ -69700,7 +69734,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 193,
+          "id": 195,
           "ts": "<instant>",
           "request_id": "golden-chat-provider-rpm-fallback",
           "api_key_id": "<hex32>",
@@ -69754,7 +69788,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 192,
+          "id": 194,
           "ts": "<instant>",
           "request_id": "golden-chat-unmetered-dead-stream",
           "api_key_id": "<hex32>",
@@ -69802,7 +69836,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 191,
+          "id": 193,
           "ts": "<instant>",
           "request_id": "golden-responses-crlf-usage",
           "api_key_id": "<hex32>",
@@ -69850,7 +69884,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 190,
+          "id": 192,
           "ts": "<instant>",
           "request_id": "golden-messages-non-json-body",
           "api_key_id": "<hex32>",
@@ -69898,7 +69932,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 189,
+          "id": 191,
           "ts": "<instant>",
           "request_id": "golden-chat-non-json-body",
           "api_key_id": "<hex32>",
@@ -69946,7 +69980,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 188,
+          "id": 190,
           "ts": "<instant>",
           "request_id": "golden-chat-dropped-first-ceiling-unmetered",
           "api_key_id": "<hex32>",
@@ -69994,7 +70028,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 187,
+          "id": 189,
           "ts": "<instant>",
           "request_id": "golden-chat-anthropic-unread-ceiling-unmetered",
           "api_key_id": "<hex32>",
@@ -70042,7 +70076,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 186,
+          "id": 188,
           "ts": "<instant>",
           "request_id": "golden-messages-unmetered-broken-stream",
           "api_key_id": "<hex32>",
@@ -70090,7 +70124,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 185,
+          "id": 187,
           "ts": "<instant>",
           "request_id": "golden-chat-anthropic-stream-error-capped-again",
           "api_key_id": "<hex32>",
@@ -70106,12 +70140,108 @@
           "status_code": null,
           "stream": true,
           "tokens_in": 64,
-          "tokens_out": 0,
+          "tokens_out": 1024,
           "cached_tokens": 0,
           "cache_write_tokens": 0,
           "reasoning_tokens": 0,
           "cost": 0.0,
-          "estimated": false,
+          "estimated": true,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": 1.0,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": "<measured>",
+          "upstream_ttfb_ms": "<measured>",
+          "finish_reason": null,
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 186,
+          "ts": "<instant>",
+          "request_id": "golden-chat-anthropic-stream-error-capped",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "stream-error-capped-anthropic-model",
+          "provider_id": "fake-stream-error-capped-anthropic",
+          "upstream_model": "stream-error-model",
+          "protocol": "anthropic",
+          "provider_type": "cloud",
+          "status": "error",
+          "status_code": null,
+          "stream": true,
+          "tokens_in": 64,
+          "tokens_out": 1024,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": true,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": 1.0,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": "<measured>",
+          "upstream_ttfb_ms": "<measured>",
+          "finish_reason": null,
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 185,
+          "ts": "<instant>",
+          "request_id": "golden-chat-anthropic-stream-error-eof",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "stream-error-eof-anthropic-model",
+          "provider_id": "fake-stream-error-anthropic",
+          "upstream_model": "stream-error-eof-model",
+          "protocol": "anthropic",
+          "provider_type": "cloud",
+          "status": "error",
+          "status_code": null,
+          "stream": true,
+          "tokens_in": 64,
+          "tokens_out": 1024,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": true,
           "price_input": null,
           "price_output": null,
           "price_cache_ratio": 1.0,
@@ -70140,13 +70270,13 @@
         {
           "id": 184,
           "ts": "<instant>",
-          "request_id": "golden-chat-anthropic-stream-error-capped",
+          "request_id": "golden-chat-anthropic-stream-error",
           "api_key_id": "<hex32>",
           "team_id": "golden-team",
           "org_id": "golden",
           "user_id": "golden-user",
-          "model": "stream-error-capped-anthropic-model",
-          "provider_id": "fake-stream-error-capped-anthropic",
+          "model": "stream-error-anthropic-model",
+          "provider_id": "fake-stream-error-anthropic",
           "upstream_model": "stream-error-model",
           "protocol": "anthropic",
           "provider_type": "cloud",
@@ -70154,12 +70284,12 @@
           "status_code": null,
           "stream": true,
           "tokens_in": 64,
-          "tokens_out": 0,
+          "tokens_out": 1024,
           "cached_tokens": 0,
           "cache_write_tokens": 0,
           "reasoning_tokens": 0,
           "cost": 0.0,
-          "estimated": false,
+          "estimated": true,
           "price_input": null,
           "price_output": null,
           "price_cache_ratio": 1.0,
@@ -70187,102 +70317,6 @@
         },
         {
           "id": 183,
-          "ts": "<instant>",
-          "request_id": "golden-chat-anthropic-stream-error-eof",
-          "api_key_id": "<hex32>",
-          "team_id": "golden-team",
-          "org_id": "golden",
-          "user_id": "golden-user",
-          "model": "stream-error-eof-anthropic-model",
-          "provider_id": "fake-stream-error-anthropic",
-          "upstream_model": "stream-error-eof-model",
-          "protocol": "anthropic",
-          "provider_type": "cloud",
-          "status": "error",
-          "status_code": null,
-          "stream": true,
-          "tokens_in": 64,
-          "tokens_out": 0,
-          "cached_tokens": 0,
-          "cache_write_tokens": 0,
-          "reasoning_tokens": 0,
-          "cost": 0.0,
-          "estimated": false,
-          "price_input": null,
-          "price_output": null,
-          "price_cache_ratio": 1.0,
-          "price_cached_input": null,
-          "price_cache_write": null,
-          "price_reasoning_output": null,
-          "currency": "EUR",
-          "config_hash": "<hex64>",
-          "tried_targets": null,
-          "latency_ms": "<volatile>",
-          "ttft_ms": "<volatile>",
-          "gateway_overhead_ms": "<measured>",
-          "upstream_ttfb_ms": "<measured>",
-          "finish_reason": null,
-          "tool_call_count": 0,
-          "end_user": null,
-          "delegator": null,
-          "agent": null,
-          "session_id": null,
-          "chain_id": null,
-          "chain_depth": null,
-          "response_cache_hit": false,
-          "response_cache_saved_tokens": 0,
-          "response_cache_saved_cost": 0.0
-        },
-        {
-          "id": 182,
-          "ts": "<instant>",
-          "request_id": "golden-chat-anthropic-stream-error",
-          "api_key_id": "<hex32>",
-          "team_id": "golden-team",
-          "org_id": "golden",
-          "user_id": "golden-user",
-          "model": "stream-error-anthropic-model",
-          "provider_id": "fake-stream-error-anthropic",
-          "upstream_model": "stream-error-model",
-          "protocol": "anthropic",
-          "provider_type": "cloud",
-          "status": "error",
-          "status_code": null,
-          "stream": true,
-          "tokens_in": 64,
-          "tokens_out": 0,
-          "cached_tokens": 0,
-          "cache_write_tokens": 0,
-          "reasoning_tokens": 0,
-          "cost": 0.0,
-          "estimated": false,
-          "price_input": null,
-          "price_output": null,
-          "price_cache_ratio": 1.0,
-          "price_cached_input": null,
-          "price_cache_write": null,
-          "price_reasoning_output": null,
-          "currency": "EUR",
-          "config_hash": "<hex64>",
-          "tried_targets": null,
-          "latency_ms": "<volatile>",
-          "ttft_ms": "<volatile>",
-          "gateway_overhead_ms": "<measured>",
-          "upstream_ttfb_ms": "<measured>",
-          "finish_reason": null,
-          "tool_call_count": 0,
-          "end_user": null,
-          "delegator": null,
-          "agent": null,
-          "session_id": null,
-          "chain_id": null,
-          "chain_depth": null,
-          "response_cache_hit": false,
-          "response_cache_saved_tokens": 0,
-          "response_cache_saved_cost": 0.0
-        },
-        {
-          "id": 181,
           "ts": "<instant>",
           "request_id": "golden-responses-unmetered-broken-stream",
           "api_key_id": "<hex32>",
@@ -70330,7 +70364,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 180,
+          "id": 182,
           "ts": "<instant>",
           "request_id": "golden-chat-unmetered-broken-stream",
           "api_key_id": "<hex32>",
@@ -70378,7 +70412,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 179,
+          "id": 181,
           "ts": "<instant>",
           "request_id": "golden-messages-unmetered-stream",
           "api_key_id": "<hex32>",
@@ -70426,7 +70460,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 178,
+          "id": 180,
           "ts": "<instant>",
           "request_id": "golden-messages-unmetered-buffered",
           "api_key_id": "<hex32>",
@@ -70474,7 +70508,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 177,
+          "id": 179,
           "ts": "<instant>",
           "request_id": "golden-chat-unmetered-anthropic-stream",
           "api_key_id": "<hex32>",
@@ -70522,7 +70556,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 176,
+          "id": 178,
           "ts": "<instant>",
           "request_id": "golden-chat-unmetered-anthropic-buffered",
           "api_key_id": "<hex32>",
@@ -70570,7 +70604,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 175,
+          "id": 177,
           "ts": "<instant>",
           "request_id": "golden-chat-huge-ceiling-unmetered",
           "api_key_id": "<hex32>",
@@ -70618,7 +70652,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 174,
+          "id": 176,
           "ts": "<instant>",
           "request_id": "golden-chat-dropped-ceiling-unmetered",
           "api_key_id": "<hex32>",
@@ -70666,7 +70700,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 173,
+          "id": 175,
           "ts": "<instant>",
           "request_id": "golden-chat-forced-ceiling-unmetered",
           "api_key_id": "<hex32>",
@@ -70714,7 +70748,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 172,
+          "id": 174,
           "ts": "<instant>",
           "request_id": "golden-chat-negative-usage-anthropic-buffered",
           "api_key_id": "<hex32>",
@@ -70762,7 +70796,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 171,
+          "id": 173,
           "ts": "<instant>",
           "request_id": "golden-chat-negative-usage-anthropic-stream",
           "api_key_id": "<hex32>",
@@ -70810,7 +70844,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 170,
+          "id": 172,
           "ts": "<instant>",
           "request_id": "golden-chat-negative-usage",
           "api_key_id": "<hex32>",
@@ -70858,7 +70892,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 169,
+          "id": 171,
           "ts": "<instant>",
           "request_id": "golden-chat-empty-usage-stream",
           "api_key_id": "<hex32>",
@@ -70906,7 +70940,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 168,
+          "id": 170,
           "ts": "<instant>",
           "request_id": "golden-chat-empty-model-preface-diverged",
           "api_key_id": "<hex32>",
@@ -70954,7 +70988,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 167,
+          "id": 169,
           "ts": "<instant>",
           "request_id": "golden-responses-native-empty-model-preface-stream",
           "api_key_id": "<hex32>",
@@ -71002,7 +71036,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 166,
+          "id": 168,
           "ts": "<instant>",
           "request_id": "golden-responses-empty-model-preface-stream",
           "api_key_id": "<hex32>",
@@ -71050,7 +71084,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 165,
+          "id": 167,
           "ts": "<instant>",
           "request_id": "golden-chat-empty-model-preface-stream",
           "api_key_id": "<hex32>",
@@ -71098,7 +71132,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 164,
+          "id": 166,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-forced-ceiling",
           "api_key_id": "<hex32>",
@@ -71146,7 +71180,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 163,
+          "id": 165,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-unmetered-ceiling",
           "api_key_id": "<hex32>",
@@ -71194,7 +71228,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 162,
+          "id": 164,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-declared-openai-stream",
           "api_key_id": "<hex32>",
@@ -71242,7 +71276,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 161,
+          "id": 163,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-content-filter-buffered",
           "api_key_id": "<hex32>",
@@ -71290,7 +71324,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 160,
+          "id": 162,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-content-filter-stream",
           "api_key_id": "<hex32>",
@@ -71338,7 +71372,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 159,
+          "id": 161,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-bedrock-stream-error",
           "api_key_id": "<hex32>",
@@ -71354,12 +71388,12 @@
           "status_code": null,
           "stream": true,
           "tokens_in": 64,
-          "tokens_out": 0,
+          "tokens_out": 1024,
           "cached_tokens": 0,
           "cache_write_tokens": 0,
           "reasoning_tokens": 0,
           "cost": 0.0,
-          "estimated": false,
+          "estimated": true,
           "price_input": null,
           "price_output": null,
           "price_cache_ratio": 1.0,
@@ -71386,7 +71420,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 158,
+          "id": 160,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-anthropic-stream-error",
           "api_key_id": "<hex32>",
@@ -71402,12 +71436,12 @@
           "status_code": null,
           "stream": true,
           "tokens_in": 64,
-          "tokens_out": 0,
+          "tokens_out": 1024,
           "cached_tokens": 0,
           "cache_write_tokens": 0,
           "reasoning_tokens": 0,
           "cost": 0.0,
-          "estimated": false,
+          "estimated": true,
           "price_input": null,
           "price_output": null,
           "price_cache_ratio": 1.0,
@@ -71434,7 +71468,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 157,
+          "id": 159,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-inband-error-stream",
           "api_key_id": "<hex32>",
@@ -71482,7 +71516,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 156,
+          "id": 158,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-tail-stream",
           "api_key_id": "<hex32>",
@@ -71530,7 +71564,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 155,
+          "id": 157,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-length-cutoff-tools-stream",
           "api_key_id": "<hex32>",
@@ -71578,7 +71612,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 154,
+          "id": 156,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-length-cutoff-buffered",
           "api_key_id": "<hex32>",
@@ -71626,7 +71660,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 153,
+          "id": 155,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-length-cutoff-stream",
           "api_key_id": "<hex32>",
@@ -71674,7 +71708,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 152,
+          "id": 154,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-bedrock-converse-stream",
           "api_key_id": "<hex32>",
@@ -71722,7 +71756,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 151,
+          "id": 153,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-bedrock-converse-buffered",
           "api_key_id": "<hex32>",
@@ -71770,7 +71804,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 150,
+          "id": 152,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-bedrock-buffered",
           "api_key_id": "<hex32>",
@@ -71818,7 +71852,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 149,
+          "id": 151,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-anthropic-stream",
           "api_key_id": "<hex32>",
@@ -71866,7 +71900,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 148,
+          "id": 150,
           "ts": "<instant>",
           "request_id": "golden-responses-translated-anthropic-buffered",
           "api_key_id": "<hex32>",
@@ -71914,7 +71948,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 147,
+          "id": 149,
           "ts": "<instant>",
           "request_id": "golden-responses-unmetered-stream",
           "api_key_id": "<hex32>",
@@ -71962,7 +71996,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 146,
+          "id": 148,
           "ts": "<instant>",
           "request_id": "golden-responses-unmetered-buffered",
           "api_key_id": "<hex32>",
@@ -72010,7 +72044,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 145,
+          "id": 147,
           "ts": "<instant>",
           "request_id": "golden-embeddings-unmetered",
           "api_key_id": "<hex32>",
@@ -72058,7 +72092,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 144,
+          "id": 146,
           "ts": "<instant>",
           "request_id": "golden-chat-unmetered-stream",
           "api_key_id": "<hex32>",
@@ -72106,7 +72140,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 143,
+          "id": 145,
           "ts": "<instant>",
           "request_id": "golden-chat-unmetered-buffered",
           "api_key_id": "<hex32>",
@@ -72154,7 +72188,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 142,
+          "id": 144,
           "ts": "<instant>",
           "request_id": "golden-chat-priced-kinds-anthropic",
           "api_key_id": "<hex32>",
@@ -72202,7 +72236,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 141,
+          "id": 143,
           "ts": "<instant>",
           "request_id": "golden-chat-priced-kinds-stream",
           "api_key_id": "<hex32>",
@@ -72250,7 +72284,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 140,
+          "id": 142,
           "ts": "<instant>",
           "request_id": "golden-chat-priced-kinds",
           "api_key_id": "<hex32>",
@@ -72298,7 +72332,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 139,
+          "id": 141,
           "ts": "<instant>",
           "request_id": "golden-chat-probe-flaky-restored",
           "api_key_id": "<hex32>",
@@ -72346,7 +72380,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 138,
+          "id": 140,
           "ts": "<instant>",
           "request_id": "golden-chat-probe-flaky-skipped",
           "api_key_id": "<hex32>",
@@ -72400,7 +72434,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 137,
+          "id": 139,
           "ts": "<instant>",
           "request_id": "golden-chat-probe-flaky-served",
           "api_key_id": "<hex32>",
@@ -72448,7 +72482,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 136,
+          "id": 138,
           "ts": "<instant>",
           "request_id": "golden-chat-probe-down",
           "api_key_id": "<hex32>",
@@ -72502,7 +72536,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 135,
+          "id": 137,
           "ts": "<instant>",
           "request_id": "golden-chat-breaker-closed",
           "api_key_id": "<hex32>",
@@ -72556,7 +72590,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 134,
+          "id": 136,
           "ts": "<instant>",
           "request_id": "golden-chat-breaker-trial",
           "api_key_id": "<hex32>",
@@ -72604,7 +72638,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 133,
+          "id": 135,
           "ts": "<instant>",
           "request_id": "golden-chat-breaker-open-fallback",
           "api_key_id": "<hex32>",
@@ -72658,7 +72692,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 132,
+          "id": 134,
           "ts": "<instant>",
           "request_id": "golden-chat-breaker-open-sibling",
           "api_key_id": "<hex32>",
@@ -72712,7 +72746,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 131,
+          "id": 133,
           "ts": "<instant>",
           "request_id": "golden-chat-breaker-open",
           "api_key_id": "<hex32>",
@@ -72766,7 +72800,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 130,
+          "id": 132,
           "ts": "<instant>",
           "request_id": "golden-chat-breaker-failure-second",
           "api_key_id": "<hex32>",
@@ -72820,7 +72854,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 129,
+          "id": 131,
           "ts": "<instant>",
           "request_id": "golden-chat-breaker-failure-first",
           "api_key_id": "<hex32>",
@@ -72874,7 +72908,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 128,
+          "id": 130,
           "ts": "<instant>",
           "request_id": "golden-chat-model-policy-second",
           "api_key_id": "<hex32>",
@@ -72922,7 +72956,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 127,
+          "id": 129,
           "ts": "<instant>",
           "request_id": "golden-chat-model-policy-first",
           "api_key_id": "<hex32>",
@@ -72970,7 +73004,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 126,
+          "id": 128,
           "ts": "<instant>",
           "request_id": "golden-chat-model-successful-first",
           "api_key_id": "<hex32>",
@@ -73018,7 +73052,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 125,
+          "id": 127,
           "ts": "<instant>",
           "request_id": "golden-chat-model-successful-failed",
           "api_key_id": "<hex32>",
@@ -73072,7 +73106,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 124,
+          "id": 126,
           "ts": "<instant>",
           "request_id": "golden-chat-model-total-second",
           "api_key_id": "<hex32>",
@@ -73120,7 +73154,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 123,
+          "id": 125,
           "ts": "<instant>",
           "request_id": "golden-chat-model-total-first",
           "api_key_id": "<hex32>",
@@ -73168,7 +73202,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 122,
+          "id": 124,
           "ts": "<instant>",
           "request_id": "golden-chat-tpm-non-json",
           "api_key_id": "<hex32>",
@@ -73216,7 +73250,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 121,
+          "id": 123,
           "ts": "<instant>",
           "request_id": "golden-responses-tpm-first",
           "api_key_id": "<hex32>",
@@ -73264,7 +73298,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 120,
+          "id": 122,
           "ts": "<instant>",
           "request_id": "golden-chat-tpm-first",
           "api_key_id": "<hex32>",
@@ -73312,7 +73346,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 119,
+          "id": 121,
           "ts": "<instant>",
           "request_id": "golden-chat-key-rpm-first",
           "api_key_id": "<hex32>",
@@ -73360,7 +73394,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 118,
+          "id": 120,
           "ts": "<instant>",
           "request_id": "golden-chat-team-rpm-third",
           "api_key_id": "<hex32>",
@@ -73408,7 +73442,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 117,
+          "id": 119,
           "ts": "<instant>",
           "request_id": "golden-chat-team-rpm-second",
           "api_key_id": "<hex32>",
@@ -73456,7 +73490,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 116,
+          "id": 118,
           "ts": "<instant>",
           "request_id": "golden-chat-team-rpm-first",
           "api_key_id": "<hex32>",
@@ -73504,7 +73538,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 115,
+          "id": 117,
           "ts": "<instant>",
           "request_id": "golden-chat-blank-agent-header-falls-back-to-inferred",
           "api_key_id": "<hex32>",
@@ -73552,7 +73586,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 114,
+          "id": 116,
           "ts": "<instant>",
           "request_id": "golden-chat-explicit-agent-over-inferred",
           "api_key_id": "<hex32>",
@@ -73600,7 +73634,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 113,
+          "id": 115,
           "ts": "<instant>",
           "request_id": "golden-chat-explicit-session-over-inferred",
           "api_key_id": "<hex32>",
@@ -73648,7 +73682,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 112,
+          "id": 114,
           "ts": "<instant>",
           "request_id": "golden-responses-tools-session-results",
           "api_key_id": "<hex32>",
@@ -73696,7 +73730,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 111,
+          "id": 113,
           "ts": "<instant>",
           "request_id": "golden-messages-tools-session-results",
           "api_key_id": "<hex32>",
@@ -73744,7 +73778,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 110,
+          "id": 112,
           "ts": "<instant>",
           "request_id": "golden-chat-tools-session-results",
           "api_key_id": "<hex32>",
@@ -73792,7 +73826,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 109,
+          "id": 111,
           "ts": "<instant>",
           "request_id": "golden-chat-tools-session-first-turn",
           "api_key_id": "<hex32>",
@@ -73840,7 +73874,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 108,
+          "id": 110,
           "ts": "<instant>",
           "request_id": "golden-chat-prompt-cache-key-session",
           "api_key_id": "<hex32>",
@@ -73888,7 +73922,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 107,
+          "id": 109,
           "ts": "<instant>",
           "request_id": "golden-chat-opencode-tagged",
           "api_key_id": "<hex32>",
@@ -73936,7 +73970,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 106,
+          "id": 108,
           "ts": "<instant>",
           "request_id": "golden-chat-kilo-code-tagged",
           "api_key_id": "<hex32>",
@@ -73984,7 +74018,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 105,
+          "id": 107,
           "ts": "<instant>",
           "request_id": "golden-messages-kilo-untagged",
           "api_key_id": "<hex32>",
@@ -74032,7 +74066,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 104,
+          "id": 106,
           "ts": "<instant>",
           "request_id": "golden-chat-dsh-tagged",
           "api_key_id": "<hex32>",
@@ -74080,7 +74114,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 103,
+          "id": 105,
           "ts": "<instant>",
           "request_id": "golden-chat-dsh-untagged",
           "api_key_id": "<hex32>",
@@ -74128,7 +74162,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 102,
+          "id": 104,
           "ts": "<instant>",
           "request_id": "golden-chat-kilo-session-tag",
           "api_key_id": "<hex32>",
@@ -74176,7 +74210,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 101,
+          "id": 103,
           "ts": "<instant>",
           "request_id": "golden-chat-opencode-session-tag",
           "api_key_id": "<hex32>",
@@ -74224,7 +74258,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 100,
+          "id": 102,
           "ts": "<instant>",
           "request_id": "golden-chat-codex-tags",
           "api_key_id": "<hex32>",
@@ -74272,7 +74306,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 99,
+          "id": 101,
           "ts": "<instant>",
           "request_id": "golden-messages-claude-code-tags",
           "api_key_id": "<hex32>",
@@ -74320,7 +74354,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 98,
+          "id": 100,
           "ts": "<instant>",
           "request_id": "golden-gemini-stream-inband-error",
           "api_key_id": "<hex32>",
@@ -74368,7 +74402,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 97,
+          "id": 99,
           "ts": "<instant>",
           "request_id": "golden-gemini-generate-anthropic-target",
           "api_key_id": "<hex32>",
@@ -74416,7 +74450,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 96,
+          "id": 98,
           "ts": "<instant>",
           "request_id": "golden-gemini-stream-function-call",
           "api_key_id": "<hex32>",
@@ -74464,7 +74498,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 95,
+          "id": 97,
           "ts": "<instant>",
           "request_id": "golden-gemini-stream-array",
           "api_key_id": "<hex32>",
@@ -74512,7 +74546,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 94,
+          "id": 96,
           "ts": "<instant>",
           "request_id": "golden-gemini-stream-sse",
           "api_key_id": "<hex32>",
@@ -74560,7 +74594,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 93,
+          "id": 95,
           "ts": "<instant>",
           "request_id": "golden-gemini-generate-buffered",
           "api_key_id": "<hex32>",
@@ -74608,7 +74642,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 92,
+          "id": 94,
           "ts": "<instant>",
           "request_id": "golden-gemini-generate-translated-request",
           "api_key_id": "<hex32>",
@@ -74656,7 +74690,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 91,
+          "id": 93,
           "ts": "<instant>",
           "request_id": "golden-messages-translated-inband-error-stream",
           "api_key_id": "<hex32>",
@@ -74704,7 +74738,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 90,
+          "id": 92,
           "ts": "<instant>",
           "request_id": "golden-messages-translated-tail-stream",
           "api_key_id": "<hex32>",
@@ -74752,7 +74786,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 89,
+          "id": 91,
           "ts": "<instant>",
           "request_id": "golden-messages-translated-stream",
           "api_key_id": "<hex32>",
@@ -74800,7 +74834,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 88,
+          "id": 90,
           "ts": "<instant>",
           "request_id": "golden-messages-translated-buffered",
           "api_key_id": "<hex32>",
@@ -74848,7 +74882,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 87,
+          "id": 89,
           "ts": "<instant>",
           "request_id": "golden-messages-bedrock-converse-stream",
           "api_key_id": "<hex32>",
@@ -74896,7 +74930,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 86,
+          "id": 88,
           "ts": "<instant>",
           "request_id": "golden-messages-bedrock-converse-buffered",
           "api_key_id": "<hex32>",
@@ -74944,7 +74978,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 85,
+          "id": 87,
           "ts": "<instant>",
           "request_id": "golden-messages-native-bedrock-stream",
           "api_key_id": "<hex32>",
@@ -74992,7 +75026,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 84,
+          "id": 86,
           "ts": "<instant>",
           "request_id": "golden-messages-native-bedrock-beta",
           "api_key_id": "<hex32>",
@@ -75040,7 +75074,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 83,
+          "id": 85,
           "ts": "<instant>",
           "request_id": "golden-messages-native-bedrock-buffered",
           "api_key_id": "<hex32>",
@@ -75088,7 +75122,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 82,
+          "id": 84,
           "ts": "<instant>",
           "request_id": "golden-messages-native-thinking-stream",
           "api_key_id": "<hex32>",
@@ -75136,7 +75170,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 81,
+          "id": 83,
           "ts": "<instant>",
           "request_id": "golden-messages-native-thinking-buffered",
           "api_key_id": "<hex32>",
@@ -75184,7 +75218,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 80,
+          "id": 82,
           "ts": "<instant>",
           "request_id": "golden-messages-stream",
           "api_key_id": "<hex32>",
@@ -75232,7 +75266,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 79,
+          "id": 81,
           "ts": "<instant>",
           "request_id": "golden-messages-buffered",
           "api_key_id": "<hex32>",
@@ -75280,7 +75314,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 78,
+          "id": 80,
           "ts": "<instant>",
           "request_id": "golden-responses-state-store-false",
           "api_key_id": "<hex32>",
@@ -75328,7 +75362,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 77,
+          "id": 79,
           "ts": "<instant>",
           "request_id": "golden-responses-declared-native-previous-id",
           "api_key_id": "<hex32>",
@@ -75376,7 +75410,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 76,
+          "id": 78,
           "ts": "<instant>",
           "request_id": "golden-responses-stream",
           "api_key_id": "<hex32>",
@@ -75424,7 +75458,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 75,
+          "id": 77,
           "ts": "<instant>",
           "request_id": "golden-responses-buffered",
           "api_key_id": "<hex32>",
@@ -75472,7 +75506,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 74,
+          "id": 76,
           "ts": "<instant>",
           "request_id": "golden-images-unmetered",
           "api_key_id": "<hex32>",
@@ -75520,7 +75554,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 73,
+          "id": 75,
           "ts": "<instant>",
           "request_id": "golden-images",
           "api_key_id": "<hex32>",
@@ -75568,7 +75602,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 72,
+          "id": 74,
           "ts": "<instant>",
           "request_id": "golden-speech-wav",
           "api_key_id": "<hex32>",
@@ -75616,7 +75650,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 71,
+          "id": 73,
           "ts": "<instant>",
           "request_id": "golden-speech",
           "api_key_id": "<hex32>",
@@ -75664,7 +75698,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 70,
+          "id": 72,
           "ts": "<instant>",
           "request_id": "golden-transcriptions-unmetered",
           "api_key_id": "<hex32>",
@@ -75712,7 +75746,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 69,
+          "id": 71,
           "ts": "<instant>",
           "request_id": "golden-transcriptions",
           "api_key_id": "<hex32>",
@@ -75760,7 +75794,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 68,
+          "id": 70,
           "ts": "<instant>",
           "request_id": "golden-rerank",
           "api_key_id": "<hex32>",
@@ -75808,7 +75842,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 67,
+          "id": 69,
           "ts": "<instant>",
           "request_id": "golden-embeddings",
           "api_key_id": "<hex32>",
@@ -75856,7 +75890,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 66,
+          "id": 68,
           "ts": "<instant>",
           "request_id": "golden-chat-invalid-body",
           "api_key_id": "<hex32>",
@@ -75904,7 +75938,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 65,
+          "id": 67,
           "ts": "<instant>",
           "request_id": "golden-chat-team-group-granted",
           "api_key_id": "<hex32>",
@@ -75952,7 +75986,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 64,
+          "id": 66,
           "ts": "<instant>",
           "request_id": "golden-chat-presidio-redact",
           "api_key_id": "<hex32>",
@@ -76000,7 +76034,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 63,
+          "id": 65,
           "ts": "<instant>",
           "request_id": "golden-chat-guardrail-nested-metadata-untouched",
           "api_key_id": "<hex32>",
@@ -76048,7 +76082,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 62,
+          "id": 64,
           "ts": "<instant>",
           "request_id": "golden-chat-guardrail-tool-schema-text-untouched",
           "api_key_id": "<hex32>",
@@ -76096,7 +76130,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 61,
+          "id": 63,
           "ts": "<instant>",
           "request_id": "golden-responses-guardrail-text-format-untouched",
           "api_key_id": "<hex32>",
@@ -76144,7 +76178,7 @@
           "response_cache_saved_cost": 0.0
         },
         {
-          "id": 60,
+          "id": 62,
           "ts": "<instant>",
           "request_id": "golden-chat-guardrail-metadata-untouched",
           "api_key_id": "<hex32>",
@@ -76180,6 +76214,102 @@
           "gateway_overhead_ms": "<measured>",
           "upstream_ttfb_ms": "<measured>",
           "finish_reason": "stop",
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 61,
+          "ts": "<instant>",
+          "request_id": "golden-messages-openai-unknown-role",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "bench-model",
+          "provider_id": "fake",
+          "upstream_model": "bench-model",
+          "protocol": "openai",
+          "provider_type": "cloud",
+          "status": "error",
+          "status_code": 400,
+          "stream": false,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": false,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": 1.0,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": null,
+          "upstream_ttfb_ms": null,
+          "finish_reason": null,
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 60,
+          "ts": "<instant>",
+          "request_id": "golden-chat-anthropic-unknown-role",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "anthropic-model",
+          "provider_id": "fake-anthropic",
+          "upstream_model": "anthropic-model",
+          "protocol": "anthropic",
+          "provider_type": "cloud",
+          "status": "error",
+          "status_code": 400,
+          "stream": false,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": false,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": 1.0,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": null,
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": null,
+          "upstream_ttfb_ms": null,
+          "finish_reason": null,
           "tool_call_count": 0,
           "end_user": null,
           "delegator": null,
@@ -77364,102 +77494,6 @@
           "org_id": "golden",
           "user_id": "golden-user",
           "model": "weighted-alias",
-          "provider_id": "fake",
-          "upstream_model": "bench-model",
-          "protocol": "openai",
-          "provider_type": "cloud",
-          "status": "success",
-          "status_code": null,
-          "stream": false,
-          "tokens_in": 64,
-          "tokens_out": 128,
-          "cached_tokens": 0,
-          "cache_write_tokens": 0,
-          "reasoning_tokens": 0,
-          "cost": 0.0,
-          "estimated": false,
-          "price_input": null,
-          "price_output": null,
-          "price_cache_ratio": 1.0,
-          "price_cached_input": null,
-          "price_cache_write": null,
-          "price_reasoning_output": null,
-          "currency": "EUR",
-          "config_hash": "<hex64>",
-          "tried_targets": null,
-          "latency_ms": "<volatile>",
-          "ttft_ms": "<volatile>",
-          "gateway_overhead_ms": "<measured>",
-          "upstream_ttfb_ms": "<measured>",
-          "finish_reason": "stop",
-          "tool_call_count": 0,
-          "end_user": null,
-          "delegator": null,
-          "agent": null,
-          "session_id": null,
-          "chain_id": null,
-          "chain_depth": null,
-          "response_cache_hit": false,
-          "response_cache_saved_tokens": 0,
-          "response_cache_saved_cost": 0.0
-        },
-        {
-          "id": 34,
-          "ts": "<instant>",
-          "request_id": "golden-chat-local",
-          "api_key_id": "<hex32>",
-          "team_id": "golden-team",
-          "org_id": "golden",
-          "user_id": "golden-user",
-          "model": "local-model",
-          "provider_id": "fake-local",
-          "upstream_model": "bench-model",
-          "protocol": "openai",
-          "provider_type": "local",
-          "status": "success",
-          "status_code": null,
-          "stream": false,
-          "tokens_in": 64,
-          "tokens_out": 128,
-          "cached_tokens": 0,
-          "cache_write_tokens": 0,
-          "reasoning_tokens": 0,
-          "cost": 0.0,
-          "estimated": false,
-          "price_input": null,
-          "price_output": null,
-          "price_cache_ratio": 1.0,
-          "price_cached_input": null,
-          "price_cache_write": null,
-          "price_reasoning_output": null,
-          "currency": "EUR",
-          "config_hash": "<hex64>",
-          "tried_targets": null,
-          "latency_ms": "<volatile>",
-          "ttft_ms": "<volatile>",
-          "gateway_overhead_ms": "<measured>",
-          "upstream_ttfb_ms": "<measured>",
-          "finish_reason": "stop",
-          "tool_call_count": 0,
-          "end_user": null,
-          "delegator": null,
-          "agent": null,
-          "session_id": null,
-          "chain_id": null,
-          "chain_depth": null,
-          "response_cache_hit": false,
-          "response_cache_saved_tokens": 0,
-          "response_cache_saved_cost": 0.0
-        },
-        {
-          "id": 33,
-          "ts": "<instant>",
-          "request_id": "golden-chat-tuned",
-          "api_key_id": "<hex32>",
-          "team_id": "golden-team",
-          "org_id": "golden",
-          "user_id": "golden-user",
-          "model": "tuned-model",
           "provider_id": "fake",
           "upstream_model": "bench-model",
           "protocol": "openai",
@@ -78766,9 +78800,9 @@
       "window": "all",
       "summary": {
         "requests": 206,
-        "tokens": 1099018,
+        "tokens": 1105162,
         "tokens_in": 8961,
-        "tokens_out": 1090057,
+        "tokens_out": 1096201,
         "cached_tokens": 136,
         "cache_write_tokens": 8,
         "reasoning_tokens": 108,
@@ -78778,9 +78812,9 @@
         "avg_ttft_ms": "<volatile>",
         "local_savings": 0.0,
         "tokens_local": 384,
-        "tokens_cloud": 1098634,
-        "errors": 26,
-        "error_rate": 0.11206896551724138,
+        "tokens_cloud": 1104778,
+        "errors": 28,
+        "error_rate": 0.11965811965811966,
         "response_cache_hits": 0,
         "response_cache_saved_tokens": 0,
         "response_cache_saved_cost": 0.0

@@ -290,6 +290,21 @@ fn tool_config(
     Ok(Some(config))
 }
 
+/// A Messages `system` value (or a system turn's content) as Converse system
+/// blocks; blank text is left out, Converse refuses it.
+fn system_blocks(content: Option<&Value>) -> Vec<Value> {
+    match content {
+        Some(Value::String(text)) if !text.trim().is_empty() => vec![json!({"text": text})],
+        Some(Value::Array(blocks)) => blocks
+            .iter()
+            .filter_map(|b| b.get("text").and_then(Value::as_str))
+            .filter(|text| !text.trim().is_empty())
+            .map(|text| json!({"text": text}))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// Convert an Anthropic Messages body into a Converse body. The model id
 /// travels in the URL and streaming is chosen by the endpoint, so neither
 /// appears in the body.
@@ -306,6 +321,12 @@ pub fn messages_body_to_converse(body: &Value) -> Result<Value, String> {
     // them): consecutive same-role turns are merged, and a turn with nothing
     // Converse can carry is left out rather than sent empty.
     let mut messages: Vec<Value> = Vec::new();
+    // Converse has no system turn inside `messages`: a mid-conversation
+    // instruction joins the system prompt instead of being left out.
+    let mut system = system_blocks(obj.get("system"));
+    if let Some(detail) = crate::messages::untranslatable_role(body) {
+        return Err(detail);
+    }
     for msg in obj
         .get("messages")
         .and_then(Value::as_array)
@@ -316,6 +337,10 @@ pub fn messages_body_to_converse(body: &Value) -> Result<Value, String> {
         let role = match msg.get("role").and_then(Value::as_str) {
             Some("assistant") => "assistant",
             Some("user") => "user",
+            Some("system") => {
+                system.extend(system_blocks(msg.get("content")));
+                continue;
+            }
             _ => continue,
         };
         let blocks = content_blocks(msg.get("content"), &mut documents)?;
@@ -339,16 +364,6 @@ pub fn messages_body_to_converse(body: &Value) -> Result<Value, String> {
         })
     });
     out.insert("messages".into(), Value::Array(messages));
-    let system: Vec<Value> = match obj.get("system") {
-        Some(Value::String(text)) if !text.trim().is_empty() => vec![json!({"text": text})],
-        Some(Value::Array(blocks)) => blocks
-            .iter()
-            .filter_map(|b| b.get("text").and_then(Value::as_str))
-            .filter(|text| !text.trim().is_empty())
-            .map(|text| json!({"text": text}))
-            .collect(),
-        _ => Vec::new(),
-    };
     if !system.is_empty() {
         out.insert("system".into(), Value::Array(system));
     }
@@ -753,6 +768,24 @@ impl StreamDecoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_system_turn_joins_the_system_prompt_and_an_unknown_role_is_refused() {
+        let body = json!({"system": "be brief", "messages": [
+            {"role": "user", "content": "hi"},
+            {"role": "system", "content": "answer in German"},
+            {"role": "user", "content": "go on"}]});
+        let out = messages_body_to_converse(&body).expect("convertible");
+        assert_eq!(
+            out["system"],
+            json!([{"text": "be brief"}, {"text": "answer in German"}])
+        );
+        assert_eq!(out["messages"].as_array().unwrap().len(), 1);
+        let body = json!({"messages": [{"role": "function", "content": "x"}]});
+        assert!(messages_body_to_converse(&body)
+            .unwrap_err()
+            .contains("messages[0]"));
+    }
 
     fn converse(body: Value) -> Value {
         messages_body_to_converse(&body).expect("convertible")

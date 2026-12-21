@@ -991,10 +991,19 @@ async fn lock_pg_advisory(tx: &mut Tx, domain: &str, key: &str) -> Result<(), sq
     Ok(())
 }
 
+/// Serialize a user's credential minting (API keys here, OAuth grants through
+/// `lock_oauth_member`) with the loss of their memberships. The mint takes it
+/// before it checks the membership, the removal before it lists the keys to
+/// revoke: whichever comes second sees what the first committed. Taken before
+/// any key-lineage or grant lock.
+pub async fn lock_user_credentials(tx: &mut Tx, user_id: &str) -> Result<(), sqlx::Error> {
+    lock_pg_advisory(tx, "oauth_member", &format!("user:{user_id}")).await
+}
+
 /// Take the user+team advisory locks every token-minting or revocation path
 /// uses (global order: user, then team; grant locks follow).
 async fn lock_oauth_member(tx: &mut Tx, user_id: &str, team_id: &str) -> Result<(), sqlx::Error> {
-    lock_pg_advisory(tx, "oauth_member", &format!("user:{user_id}")).await?;
+    lock_user_credentials(tx, user_id).await?;
     lock_pg_advisory(tx, "oauth_member", &format!("team:{team_id}")).await
 }
 
