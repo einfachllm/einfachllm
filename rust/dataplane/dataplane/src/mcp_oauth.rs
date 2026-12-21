@@ -171,16 +171,17 @@ fn forget_cached(state: &AppState, server_id: &str) {
     // The deployment identity's session — under either key spelling, since
     // whether the server is delegated decides how the key was built. A
     // user's own session was negotiated under their own token and survives.
-    state
-        .mcp_sessions
-        .lock()
-        .expect("mcp session lock")
-        .remove(server_id);
-    state
-        .mcp_sessions
-        .lock()
-        .expect("mcp session lock")
-        .remove(&format!("{server_id}__<deployment>"));
+    let deployment_key = crate::mcp::deployment_identity_key(server_id);
+    {
+        let mut sessions = state.mcp_sessions.lock().expect("mcp session lock");
+        sessions.remove(server_id);
+        sessions.remove(&deployment_key);
+    }
+    {
+        let mut tools = state.mcp_tools.lock().expect("mcp tools lock");
+        tools.remove(server_id);
+        tools.remove(&deployment_key);
+    }
     state
         .mcp_token_force
         .lock()
@@ -215,16 +216,17 @@ fn forget_user_cached(state: &AppState, server_id: &str, user_id: &str) {
     // The session this user's key negotiated under their own token, and the
     // tools list cached under it: after a disconnect they fall back to the
     // deployment credential, whose tool set may differ.
+    let user_key = crate::mcp::user_identity_key(server_id, user_id);
     state
         .mcp_sessions
         .lock()
         .expect("mcp session lock")
-        .remove(&format!("{server_id}__{user_id}"));
+        .remove(&user_key);
     state
         .mcp_tools
         .lock()
         .expect("mcp tools lock")
-        .remove(&format!("{server_id}__{user_id}"));
+        .remove(&user_key);
 }
 
 /// Drop every cached MCP OAuth token, forced-refresh flag, session and tools
@@ -246,17 +248,16 @@ pub(crate) fn forget_all_user_cached(state: &AppState, user_id: &str) {
         .lock()
         .expect("mcp user token failure lock")
         .retain(|(_, u), _| u != user_id);
-    let suffix = format!("__{user_id}");
     state
         .mcp_sessions
         .lock()
         .expect("mcp session lock")
-        .retain(|k, _| !k.ends_with(&suffix));
+        .retain(|k, _| !crate::mcp::is_user_identity_key(k, user_id));
     state
         .mcp_tools
         .lock()
         .expect("mcp tools lock")
-        .retain(|k, _| !k.ends_with(&suffix));
+        .retain(|k, _| !crate::mcp::is_user_identity_key(k, user_id));
 }
 
 /// Delete all per-user delegated MCP OAuth tokens for `user_id` inside `tx`
@@ -1127,5 +1128,25 @@ mod tests {
             .await
             .unwrap());
         tx.rollback().await;
+    }
+
+    #[test]
+    fn delegated_identity_key_helpers_match_and_isolate_namespaces() {
+        let deploy = crate::mcp::deployment_identity_key("s1");
+        let alice = crate::mcp::user_identity_key("s1", "alice");
+        let bob = crate::mcp::user_identity_key("s1", "bob");
+        let sneaky = crate::mcp::user_identity_key("s1", "other__user:alice");
+        let named_deploy = crate::mcp::user_identity_key("s1", "deployment");
+
+        assert_ne!(deploy, named_deploy);
+        assert!(crate::mcp::is_user_identity_key(&alice, "alice"));
+        assert!(!crate::mcp::is_user_identity_key(&bob, "alice"));
+        assert!(!crate::mcp::is_user_identity_key(&deploy, "deployment"));
+        assert!(!crate::mcp::is_user_identity_key(&sneaky, "alice"));
+        assert!(crate::mcp::is_user_identity_key(
+            &sneaky,
+            "other__user:alice"
+        ));
+        assert!(!crate::mcp::is_user_identity_key("s1", "s1"));
     }
 }
