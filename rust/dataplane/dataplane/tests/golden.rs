@@ -10607,6 +10607,28 @@ async fn golden(postgres: bool) {
                 {"role": "function", "name": "lookup", "content": "done"}
             ]})),
         ),
+        // A role the target's translation has no form for is refused, never
+        // left out of what the model reads.
+        case(
+            "chat-anthropic-unknown-role",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "anthropic-model", "messages": [
+                {"role": "user", "content": "hi"},
+                {"role": "function", "name": "lookup", "content": "done"}
+            ]})),
+        ),
+        case(
+            "messages-openai-unknown-role",
+            "POST",
+            "/v1/messages",
+            key.clone(),
+            Some(json!({"model": "bench-model", "max_tokens": 16, "messages": [
+                {"role": "user", "content": "hi"},
+                {"role": "tool", "content": "done"}
+            ]})),
+        ),
         // Non-string JSON objects placed where string/array content or tool
         // arguments/output belong are serialized by upstream adapters, so they
         // must be inspected and blocked rather than bypassing guardrails.
