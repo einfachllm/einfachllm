@@ -293,10 +293,24 @@ pub async fn publish_in(
 /// document carries no limit policies, and every reference it makes to one
 /// is checked against the policy records.
 pub async fn load(db: &Db, document: Document) -> Result<Config, String> {
-    let mut config = parse(document).await?;
-    let policies = crate::policy::store::snapshot(db)
-        .await
-        .map_err(|err| format!("cannot load limit policies: {err}"))?;
+    let config = parse(document).await?;
+    let policies = crate::policy::store::snapshot(db).await;
+    with_policies(config, policies)
+}
+
+/// [`load`] inside the caller's transaction, against the policy records it
+/// has written so far.
+pub async fn load_in(tx: &mut Tx, document: Document) -> Result<Config, String> {
+    let config = parse(document).await?;
+    let policies = crate::policy::store::snapshot_in(tx).await;
+    with_policies(config, policies)
+}
+
+fn with_policies(
+    mut config: Config,
+    policies: Result<crate::policy::PolicySnapshot, crate::policy::store::PolicyError>,
+) -> Result<Config, String> {
+    let policies = policies.map_err(|err| format!("cannot load limit policies: {err}"))?;
     crate::policy::overlay(&mut config, &policies);
     crate::policy::check_references(&config)
         .map_err(|message| format!("invalid configuration: {message}"))?;

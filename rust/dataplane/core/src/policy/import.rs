@@ -255,6 +255,16 @@ pub async fn run_in(tx: &mut dbx::Tx, config: &Config) -> Result<Report, PolicyE
         names_by_id.insert(id, name.clone());
         config_bodies.insert(name.clone(), body);
     }
+    // The defaults may name a budget policy of the same document, so those
+    // records come first (after the limit policies, which win a shared name).
+    let budgets =
+        super::budget_seed::seed_governance(tx, &config.settings.budget_policies, now).await?;
+    if !budgets.is_empty() {
+        report.notes.push(format!(
+            "{} budget policy(ies) seeded from governance.budget_policies",
+            budgets.len()
+        ));
+    }
     write_defaults(tx, &config.settings.default_limit_policies).await?;
 
     // Turn each rate-policy attachment into the entity's own reference.

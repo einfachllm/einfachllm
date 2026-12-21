@@ -18,8 +18,8 @@ pub async fn bootstrap(db: &Db, dir: String) -> Result<(Stored, Config), String>
     // `seed` is the config as its document stands, before the database
     // policies are folded in: the YAML on a first start, the stored metadata
     // on an upgrade. The one-time policy import reads its policies off it.
-    let seed = match store::read(db).await.map_err(|e| e.to_string())? {
-        Some(stored) => store::parse(stored.active.clone()).await?,
+    let (seed, first_start) = match store::read(db).await.map_err(|e| e.to_string())? {
+        Some(stored) => (store::parse(stored.active.clone()).await?, None),
         None => {
             let (document, config) = tokio::task::spawn_blocking(move || {
                 let config = loader::load_config(&dir)?;
@@ -32,30 +32,29 @@ pub async fn bootstrap(db: &Db, dir: String) -> Result<(Stored, Config), String>
                 &config,
                 &crate::reload::database_url(),
             )?;
-            let mut tx = einfachllm_core::dbx::begin(db)
-                .await
-                .map_err(|e| e.to_string())?;
-            let initialized = store::initialize(&mut tx, &document)
-                .await
-                .map_err(|e| e.to_string())?;
-            if initialized {
-                crate::bootstrap::seed_tenancy_in_transaction(&mut tx, config.tenancy.as_ref())
-                    .await
-                    .map_err(|e| e.to_string())?;
-            }
-            tx.commit().await.map_err(|e| e.to_string())?;
-            config
+            (config, Some(document))
         }
     };
-    // The two config-document imports share one transaction: each returns
-    // metadata edits (model, alias, provider, MCP-server and A2A-agent
-    // references) that exist only in memory until the publish below, and a
-    // marker committed without its edits would lose them for good — the next
-    // boot skips the import and still strips the sections from the document.
-    // Committed together, a failure in either leaves both to run again.
+    // One transaction from the first metadata row to the publish of the
+    // imports' reference changes. The stored document never carries the
+    // policy sections, and each import returns metadata edits (model, alias,
+    // provider, MCP-server and A2A-agent references) that exist only in
+    // memory until that publish. Committed in steps, a boot that failed in
+    // between would leave a database the next boot takes for a finished one,
+    // and it would serve without the configured limits.
     let mut tx = einfachllm_core::dbx::begin(db)
         .await
-        .map_err(|e| format!("limit policy import: {e}"))?;
+        .map_err(|e| e.to_string())?;
+    if let Some(document) = &first_start {
+        let initialized = store::initialize(&mut tx, document)
+            .await
+            .map_err(|e| e.to_string())?;
+        if initialized {
+            crate::bootstrap::seed_tenancy_in_transaction(&mut tx, seed.tenancy.as_ref())
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+    }
     let report = import::run_in(&mut tx, &seed)
         .await
         .map_err(|e| format!("limit policy import: {e}"))?;
@@ -99,16 +98,12 @@ pub async fn bootstrap(db: &Db, dir: String) -> Result<(Stored, Config), String>
     if migrated > 0 {
         eprintln!("mcp key allowlists imported into {migrated} tool_access policy(ies)");
     }
-    tx.commit()
-        .await
-        .map_err(|e| format!("limit policy import: {e}"))?;
     let mut edits = report.edits;
     edits.extend(modelrate.edits);
-    rewrite_documents(db, &edits, &catalog_pending).await?;
-    // The seed's `governance.budget_policies` become records, once.
-    let mut tx = einfachllm_core::dbx::begin(db)
-        .await
-        .map_err(|e| format!("budget policy seed: {e}"))?;
+    let rewritten = rewrite_documents(&mut tx, &edits, &catalog_pending).await?;
+    // The seed's `governance.budget_policies` become records, once. The limit
+    // policy import does this itself; this covers a deployment that ran that
+    // import before budget policies existed.
     let seeded = einfachllm_core::policy::budget_seed::seed_governance(
         &mut tx,
         &seed.settings.budget_policies,
@@ -116,9 +111,21 @@ pub async fn bootstrap(db: &Db, dir: String) -> Result<(Stored, Config), String>
     )
     .await
     .map_err(|e| format!("budget policy seed: {e}"))?;
+    if first_start.is_some() {
+        // A seed whose references do not resolve is refused before anything
+        // is stored, so the corrected file is read on the next start.
+        let stored = store::read_in(&mut tx)
+            .await
+            .map_err(|e| e.to_string())?
+            .ok_or("metadata has not been initialized")?;
+        store::load_in(&mut tx, stored.active).await?;
+    }
     tx.commit()
         .await
-        .map_err(|e| format!("budget policy seed: {e}"))?;
+        .map_err(|e| format!("limit policy import: {e}"))?;
+    if rewritten {
+        eprintln!("limit policies moved out of the config document");
+    }
     if !seeded.is_empty() {
         eprintln!(
             "budget policy seed: {} policy(ies) from governance.budget_policies",
@@ -157,45 +164,31 @@ pub async fn bootstrap(db: &Db, dir: String) -> Result<(Stored, Config), String>
 }
 
 /// Take the policy sections out of the published document and the draft,
-/// and apply the import's reference changes to the metadata records. Runs on
-/// every boot while a document still carries a section, so a boot that died
-/// between the import and this publish finishes the job on the next start. A
-/// peer publishing first is a conflict: read again and retry.
+/// and apply the import's reference changes to the metadata records, in the
+/// import's own transaction. The metadata row is locked, so no peer publishes
+/// in between. Returns whether anything changed.
 async fn rewrite_documents(
-    db: &Db,
+    tx: &mut einfachllm_core::dbx::Tx,
     edits: &[DocumentEdit],
     catalog_pending: &[String],
-) -> Result<(), String> {
-    for _ in 0..3 {
-        let stored = required(db).await?;
-        let mut active = stored.active.clone();
-        let mut draft = stored.draft.clone();
-        let active_changed = import::rewrite_document(&mut active, edits)
-            | einfachllm_core::mcp_catalog::rewrite_document(&mut active, catalog_pending);
-        let draft_changed = import::rewrite_document(&mut draft, edits)
-            | einfachllm_core::mcp_catalog::rewrite_document(&mut draft, catalog_pending);
-        if !active_changed && !draft_changed {
-            return Ok(());
-        }
-        // `publish` writes the draft too; a draft with unpublished edits of
-        // its own is saved back on top afterwards.
-        let pending_draft = stored.draft != stored.active;
-        match store::publish(db, &stored, &active).await {
-            Ok(_) => {}
-            Err(store::Error::Conflict) => continue,
-            Err(error) => return Err(error.to_string()),
-        }
-        if pending_draft {
-            let republished = required(db).await?;
-            match store::save_draft(db, republished.revision, &draft).await {
-                Ok(()) | Err(store::Error::Conflict) => {}
-                Err(error) => return Err(error.to_string()),
-            }
-        }
-        eprintln!("limit policies moved out of the config document");
-        return Ok(());
+) -> Result<bool, String> {
+    let stored = store::read_in(tx)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("metadata has not been initialized")?;
+    let mut active = stored.active.clone();
+    let mut draft = stored.draft.clone();
+    let active_changed = import::rewrite_document(&mut active, edits)
+        | einfachllm_core::mcp_catalog::rewrite_document(&mut active, catalog_pending);
+    let draft_changed = import::rewrite_document(&mut draft, edits)
+        | einfachllm_core::mcp_catalog::rewrite_document(&mut draft, catalog_pending);
+    if !active_changed && !draft_changed {
+        return Ok(false);
     }
-    Err("limit policy import: the config document kept changing; restart to retry".into())
+    store::publish_in(tx, &stored, &active, Some(&draft))
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 pub async fn active(db: &Db) -> Result<Config, String> {
