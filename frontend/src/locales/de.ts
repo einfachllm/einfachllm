@@ -1308,7 +1308,7 @@ export const de: Record<MessageKey, string> = {
     "In upstreams.mcp gespeichert — eine Administratorin oder ein Administrator mit Reload-Recht muss es übernehmen.",
   "mcp.argRules.title": "Argumentregeln",
   "mcp.argRules.hint":
-    "Geordnete Regeln über Tool-Aufrufargumente — der ERSTE Treffer gewinnt; eine enge Log-Regel vor einer breiten Block-Regel übernimmt also den Aufruf. Zeilen ziehen (oder die Pfeile nutzen), um die Reihenfolge zu ändern. Das Veröffentlichen prüft jeden regulären Ausdruck.",
+    "Regeln über Tool-Aufrufargumente. Eine zutreffende Block-Regel lehnt den Aufruf immer ab, egal an welcher Stelle sie steht; eine Log-Regel greift nur, wenn keine Block-Regel zutrifft, und ist daher keine Ausnahme von ihr. Zeilen ziehen (oder die Pfeile nutzen), um die Reihenfolge zu ändern. Das Veröffentlichen prüft jeden regulären Ausdruck.",
   "mcp.argRules.tool": "Tool-Muster",
   "mcp.argRules.argument": "Argumentpfad",
   "mcp.argRules.pattern": "Muster (Regex)",

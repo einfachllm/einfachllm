@@ -1296,7 +1296,7 @@ export const en = {
     "Saved to upstreams.mcp — an administrator with reload permission must apply it.",
   "mcp.argRules.title": "Argument rules",
   "mcp.argRules.hint":
-    "Ordered rules over tool-call arguments — the FIRST match wins, so a narrow log rule ahead of a wide block rule takes the call. Drag rows (or use the arrows) to reorder. Publishing validates every regex.",
+    "Rules over tool-call arguments. A matching block rule always refuses the call, wherever it sits; a log rule only applies when no block rule matches, so it is no exception to one. Drag rows (or use the arrows) to reorder. Publishing validates every regex.",
   "mcp.argRules.tool": "Tool pattern",
   "mcp.argRules.argument": "Argument path",
   "mcp.argRules.pattern": "Pattern (regex)",

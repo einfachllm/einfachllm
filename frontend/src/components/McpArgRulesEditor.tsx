@@ -14,8 +14,9 @@ import { useT } from "../lib/i18n";
 import { writeErrorMessage } from "../lib/publish";
 
 // The Argument rules section of the MCP server form: an ORDERED list of
-// draft rules (tool pattern, argument path, regex, action). Order is
-// semantics — the enforcement matcher takes the first match — so rows drag
+// draft rules (tool pattern, argument path, regex, action). A
+// matching block rule wins wherever it sits; among rules of one action the
+// first match is the one reported, so rows drag
 // to reorder (and move by arrow buttons, for keyboard users). The tool
 // field offers the catalog's names and the argument field the property
 // paths of that tool's live inputSchema (both from the Tools tab's

@@ -1365,9 +1365,10 @@ can act on the argument instead of recording it afterwards:
 A rule matches when the fnmatch pattern matches the tool's bare (not
 namespaced) name, the dotted `argument` path resolves inside the call's
 `arguments` object to a **string** value, and the regex matches that string.
-Rules run in config order and the **first match wins**: one call takes
-exactly one action, so a narrow `log` rule can sit ahead of a wide `block`
-one, but not the other way round. A missing argument, a non-object
+One call takes exactly one action, and **block wins**: a matching `block` rule
+refuses the call wherever it sits in the list, and only when none matches does
+the first matching `log` rule audit it. A `log` rule is therefore no exception
+to a wider `block` one. A missing argument, a non-object
 `arguments`, and a non-string value match nothing — array indices are not a
 path segment.
 
@@ -1385,8 +1386,9 @@ object, and stay under their existing ceilings. The rules are a server-wide
 ceiling like `allowed_tools`: they bind every key that may reach the server,
 including the Playground's.
 
-The MCP server form edits the rules as an ordered list — drag to reorder,
-because order is semantics — and offers the catalog's tool names and the
+The MCP server form edits the rules as an ordered list — drag to reorder; the
+order decides which of several rules with the same action is reported — and
+offers the catalog's tool names and the
 property paths of each tool's live `inputSchema` as suggestions; free
 patterns and nested paths stay possible. A test panel runs
 `POST /admin/api/mcp-servers/{id}/arg-rules/test` (`config:write`) with the

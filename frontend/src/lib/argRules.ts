@@ -1,7 +1,8 @@
 // Argument-rule editor logic: the ordered draft list the MCP server form
 // edits, and the property-path suggestions from a tool's live inputSchema.
-// Order is semantics — the enforcement matcher takes the FIRST match — so
-// every reorder here is a plain array move, never a sort. Pure functions,
+// A matching block rule wins wherever it sits; among rules of one action the
+// first match is the one reported, so the order is kept as edited: every
+// reorder here is a plain array move, never a sort. Pure functions,
 // unit-tested without a browser (tests/argRules.test.mjs).
 
 export interface ArgRuleDraft {

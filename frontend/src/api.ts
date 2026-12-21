@@ -495,7 +495,7 @@ export interface McpToolsView {
 }
 
 // One argument rule of an MCP server (`arg_rules`), config order kept:
-// the FIRST match wins. `pattern` is a server-side fancy-regex — the test
+// a matching block rule wins, else the first matching log rule. `pattern` is a server-side fancy-regex — the test
 // endpoint exists because the browser's RegExp flavour differs.
 export interface McpArgRule {
   tool: string;
