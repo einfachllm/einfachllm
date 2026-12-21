@@ -18,8 +18,8 @@
 //! differs from the current one, which fires once more and records the new
 //! limit. Reverting a limit re-arms too, by the same rule.
 //!
-//! Only the lifetime budget is evaluated; the windowed cost policies have
-//! their own enforcement and no alerting.
+//! Every window of a scope's `budget` policy is evaluated on its own, the
+//! lifetime one included.
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
