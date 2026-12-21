@@ -543,19 +543,31 @@ fn reachable_servers<'a>(
 /// key fragments per user only where the bearer can differ (a delegated
 /// upstream), so a static or client-credentials server keeps one shared
 /// session and tools cache. The composite key is unambiguous because server
-/// ids carry no `__` (the config enforces it); a user id that happens to
-/// read `<deployment>` could collide with the deployment identity, which is
-/// benign — a shared cache saves an upstream fetch whose items are filtered
-/// by the requesting key's own allowlists anyway, and a shared session
-/// self-heals on the upstream's 401.
+/// ids carry no `__` (the config enforces it), and the `user:` / `deployment`
+/// namespace tags prevent any user id from colliding with the deployment
+/// credential's cache key.
+pub(crate) fn deployment_identity_key(server_id: &str) -> String {
+    format!("{server_id}{SEP}deployment")
+}
+
+pub(crate) fn user_identity_key(server_id: &str, user_id: &str) -> String {
+    format!("{server_id}{SEP}user:{user_id}")
+}
+
+/// Whether `key` is a per-user delegated cache/session key belonging to
+/// `user_id` on any server. Splits on the first `__` (which server ids cannot
+/// contain), so a user id containing `__user:` cannot match another user.
+pub(crate) fn is_user_identity_key(key: &str, user_id: &str) -> bool {
+    key.split_once(SEP)
+        .and_then(|(_, rest)| rest.strip_prefix("user:"))
+        .is_some_and(|id| id == user_id)
+}
+
 fn identity_key(server: &McpServer, user: Option<&str>) -> String {
     if server.auth.as_ref().is_some_and(McpOAuth::delegated) {
-        // Tag the two namespaces as well as guarding `<deployment>` at user
-        // creation: an existing or future id must never share the deployment
-        // credential's cache key.
         match user {
-            Some(user) => format!("{}{SEP}user:{}", server.id, user),
-            None => format!("{}{SEP}deployment", server.id),
+            Some(user) => user_identity_key(&server.id, user),
+            None => deployment_identity_key(&server.id),
         }
     } else {
         server.id.clone()

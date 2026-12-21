@@ -586,9 +586,8 @@ pub async fn purge_key(
 pub async fn purge_oauth_user(tx: &mut dbx::Tx, user_id: &str) -> Result<u64, sqlx::Error> {
     let prefix = format!("{OAUTH_LINEAGE_PREFIX}{user_id}:");
     tx.execute(
-        "DELETE FROM response_state \
-         WHERE substr(scope_id, 1, length(?)) = ?",
-        &[Val::str(&prefix), Val::str(&prefix)],
+        "DELETE FROM response_state WHERE scope_id = ? || team_id",
+        &[Val::str(&prefix)],
     )
     .await
 }
@@ -966,5 +965,113 @@ mod tests {
             .unwrap());
         tx.commit().await.unwrap();
         assert!(rows_in(&db, &future).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn purge_oauth_user_removes_only_that_users_oauth_transcripts() {
+        let db = sqlite().await;
+        let cipher = Cipher::from_master("master").unwrap();
+        if let Db::Sqlite(pool) = &db {
+            sqlx::query(
+                "INSERT OR IGNORE INTO teams (id, org_id, name, spend) \
+                 VALUES ('team-b', 'org', 'team-b', 0.0)",
+            )
+            .execute(pool)
+            .await
+            .unwrap();
+            for uid in ["alice", "alice:bot"] {
+                sqlx::query(
+                    "INSERT INTO users (id, org_id, type, role, disabled) \
+                     VALUES (?, 'org', 'human', 'member', 0)",
+                )
+                .bind(uid)
+                .execute(pool)
+                .await
+                .unwrap();
+            }
+        }
+        seed_key(&db, "team-a", "key-alice", None, false).await;
+
+        let alice_a = scope("team-a", "oauth:alice:team-a");
+        let alice_b_deleg = Scope {
+            team_id: "team-b".to_owned(),
+            scope_id: "oauth:alice:team-b".to_owned(),
+            scope_kind: format!("{SCOPE_KIND}:deadbeef"),
+        };
+        let alice_bot = scope("team-b", "oauth:alice:bot:team-b");
+        let key_scope = scope("team-a", "key-alice");
+
+        store(
+            &db,
+            &cipher,
+            &alice_a,
+            "resp_a1",
+            &transcript("a1"),
+            3600,
+            10,
+        )
+        .await
+        .unwrap();
+        store(
+            &db,
+            &cipher,
+            &alice_b_deleg,
+            "resp_a2",
+            &transcript("a2"),
+            3600,
+            10,
+        )
+        .await
+        .unwrap();
+        store(
+            &db,
+            &cipher,
+            &alice_bot,
+            "resp_bot",
+            &transcript("bot"),
+            3600,
+            10,
+        )
+        .await
+        .unwrap();
+        store(
+            &db,
+            &cipher,
+            &key_scope,
+            "resp_k",
+            &transcript("k"),
+            3600,
+            10,
+        )
+        .await
+        .unwrap();
+
+        let mut tx = dbx::begin(&db).await.unwrap();
+        let removed = purge_oauth_user(&mut tx, "alice").await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(removed, 2);
+
+        assert!(matches!(
+            lookup(&db, &cipher, &alice_a, "resp_a1", 20).await.unwrap(),
+            Lookup::Missing
+        ));
+        assert!(matches!(
+            lookup(&db, &cipher, &alice_b_deleg, "resp_a2", 20)
+                .await
+                .unwrap(),
+            Lookup::Missing
+        ));
+        assert!(matches!(
+            lookup(&db, &cipher, &alice_bot, "resp_bot", 20)
+                .await
+                .unwrap(),
+            Lookup::Owned(_)
+        ));
+        assert!(matches!(
+            lookup(&db, &cipher, &key_scope, "resp_k", 20)
+                .await
+                .unwrap(),
+            Lookup::Owned(_)
+        ));
     }
 }
