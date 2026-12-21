@@ -5345,6 +5345,18 @@ async fn observe_mcp_guardrails(
                 json!({"name": "golden-mcp__greet", "arguments": {"who": "Max"}}),
             )),
         ),
+        // Prompt arguments leave for the upstream like a tool call's.
+        case(
+            "mcp-guard-prompt-args-block",
+            "POST",
+            "/mcp",
+            guarded.clone(),
+            Some(rpc(
+                json!(1),
+                "prompts/get",
+                json!({"name": "golden-mcp__greet", "arguments": {"who": "a@example.com"}}),
+            )),
+        ),
         case(
             "mcp-guard-resource-clean",
             "POST",
@@ -5392,6 +5404,11 @@ async fn observe_mcp_guardrails(
         -32003
     );
     assert_eq!(observed["mcp-guard-args-block"]["upstream_calls"], 0);
+    assert_eq!(
+        observed["mcp-guard-prompt-args-block"]["body"]["error"]["code"],
+        -32003
+    );
+    assert_eq!(observed["mcp-guard-prompt-args-block"]["upstream_calls"], 0);
     let echoed = observed["mcp-guard-args-redact"]["body"]["result"]["content"][0]["text"]
         .as_str()
         .expect("echoed arguments")
@@ -5816,6 +5833,80 @@ async fn observe_unified_tool_skill_policy(
             case(name, "POST", path, key_secret.clone(), Some(body)),
         )
         .await;
+        observed.insert(n.to_owned(), got);
+    }
+
+    // The other client-executed built-in calls, and tools handed over outside
+    // `tools[]`: all under the same gate. The skill permits `read_*` only.
+    for (name, path, skill, body) in [
+        (
+            "v1-responses-shell-call-buffered-block",
+            "/v1/responses",
+            false,
+            json!({
+                "model": "responses-declared-native-model",
+                "input": fake_upstream::SHELL_CALL_PROBE
+            }),
+        ),
+        (
+            "v1-responses-shell-call-stream-block",
+            "/v1/responses",
+            false,
+            json!({
+                "model": "responses-declared-native-model",
+                "stream": true,
+                "input": fake_upstream::SHELL_CALL_PROBE
+            }),
+        ),
+        (
+            "v1-responses-additional-tools-reject",
+            "/v1/responses",
+            false,
+            json!({
+                "model": "responses-declared-native-model",
+                "input": [
+                    {"type": "additional_tools", "role": "developer",
+                     "tools": [{"type": "shell"}]},
+                    {"role": "user", "content": "hi"}
+                ]
+            }),
+        ),
+        (
+            "v1-messages-mcp-servers-reject",
+            "/v1/messages",
+            true,
+            json!({
+                "model": "anthropic-model",
+                "max_tokens": 16,
+                "messages": [{"role": "user", "content": "hi"}],
+                "mcp_servers": [{"type": "url", "name": "x", "url": "https://mcp.example/sse"}]
+            }),
+        ),
+        (
+            "v1-chat-web-search-options-reject",
+            "/v1/chat/completions",
+            true,
+            json!({
+                "model": "bench-model",
+                "messages": [{"role": "user", "content": "hi"}],
+                "web_search_options": {}
+            }),
+        ),
+    ] {
+        let mut c = case(name, "POST", path, key_secret.clone(), Some(body));
+        if skill {
+            c = with_header("EinfachLLM-Skill", "golden-skill", c);
+        }
+        let (n, got) = step(name, c).await;
+        if n.ends_with("-reject") {
+            assert_eq!(got["status"], json!(403), "{n}: {got}");
+            assert_eq!(got["upstream_calls"], json!(0), "{n}: {got}");
+        } else {
+            assert!(
+                got["body"].to_string().contains("tool_access_denied"),
+                "{n}: {got}"
+            );
+        }
         observed.insert(n.to_owned(), got);
     }
 
@@ -10714,6 +10805,26 @@ async fn golden(postgres: bool) {
                             "function": {"arguments": "max@example.de"},
                             "type": "function_call_output", "output": "max@example.de"}})),
         ),
+        // The outputs of the built-in client tools, and an item type nobody
+        // has heard of, are inspected like a function's.
+        case(
+            "responses-guardrail-shell-output-blocked",
+            "POST",
+            "/v1/responses",
+            Auth::Bearer(guarded_key.clone()),
+            Some(json!({"model": "responses-model", "input": [{
+                "type": "shell_call_output", "call_id": "c1", "output": [{
+                    "stdout": "max@example.de", "stderr": "",
+                    "outcome": {"type": "exit", "exit_code": 0}}]}]})),
+        ),
+        case(
+            "responses-guardrail-unknown-item-blocked",
+            "POST",
+            "/v1/responses",
+            Auth::Bearer(guarded_key.clone()),
+            Some(json!({"model": "responses-model", "input": [{
+                "type": "future_call_output", "result": {"rows": ["max@example.de"]}}]})),
+        ),
         // A body that exhausts the pattern's backtracking budget: the
         // guardrail cannot answer, so the request is refused (502) rather
         // than dispatched unguarded.
@@ -10732,6 +10843,15 @@ async fn golden(postgres: bool) {
             "/v1/chat/completions",
             Auth::Bearer(ner_key.clone()),
             Some(chat("bench-model", "please call Max today")),
+        ),
+        // A 200 from something that is not the analyzer is no verdict: the
+        // request is refused like one the analyzer could not be reached for.
+        case(
+            "chat-presidio-unexpected-answer-502",
+            "POST",
+            "/v1/chat/completions",
+            Auth::Bearer(ner_key.clone()),
+            Some(chat("bench-model", fake_upstream::ANALYZER_ERROR_PAGE_PROMPT)),
         ),
         // A team grant naming an access group entitles the group's members
         // and nothing else (the group name itself is not a model).

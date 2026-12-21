@@ -81,16 +81,19 @@ impl LakeraGuardrail {
         }
         let data: serde_json::Value = serde_json::from_slice(&body)
             .map_err(|_| "guardrail 'lakera' unavailable (DecodingError)".to_owned())?;
-        Ok(verdict(&data, texts.len()))
+        verdict(&data, texts.len())
+            .ok_or_else(|| "guardrail 'lakera' unavailable (UnexpectedResponse)".to_owned())
     }
 }
 
 /// The response body -> per-segment findings, split out so the parsing is
-/// testable without a server.
-fn verdict(data: &serde_json::Value, segments: usize) -> Vec<Vec<Finding>> {
+/// testable without a server. `None` without a boolean `flagged`: that is no
+/// verdict, and reading it as "not flagged" would switch the guardrail off
+/// without notice.
+fn verdict(data: &serde_json::Value, segments: usize) -> Option<Vec<Vec<Finding>>> {
     let empty = || vec![Vec::new(); segments];
-    if !data.is_object() || !truthy(data.get("flagged")) {
-        return empty();
+    if !data.get("flagged")?.as_bool()? {
+        return Some(empty());
     }
     // Detector types only. The API's `payload` echoes matched content, so it
     // is ignored on purpose — a finding must never be able to leak a prompt
@@ -115,13 +118,13 @@ fn verdict(data: &serde_json::Value, segments: usize) -> Vec<Vec<Finding>> {
     }
     let mut out = empty();
     if segments == 0 {
-        return out;
+        return Some(out);
     }
     out[0] = categories
         .into_iter()
         .map(|c| Finding::new(c, None))
         .collect();
-    out
+    Some(out)
 }
 
 /// Whether a JSON flag is set: `false`, `null`, `0`, `""` and empty
@@ -153,7 +156,7 @@ mod tests {
 
     #[test]
     fn an_unflagged_verdict_finds_nothing() {
-        let out = verdict(&serde_json::json!({"flagged": false}), 3);
+        let out = verdict(&serde_json::json!({"flagged": false}), 3).expect("a verdict");
         assert_eq!(out, vec![Vec::new(), Vec::new(), Vec::new()]);
     }
 
@@ -167,7 +170,7 @@ mod tests {
                 {"detector_type": "moderated_content", "detected": false},
             ],
         });
-        let out = verdict(&data, 2);
+        let out = verdict(&data, 2).expect("a verdict");
         let categories: Vec<&str> = out[0].iter().map(|f| f.category.as_str()).collect();
         assert_eq!(categories, vec!["pii", "prompt_injection"]);
         assert!(
@@ -182,9 +185,22 @@ mod tests {
 
     #[test]
     fn a_flagged_verdict_without_a_breakdown_falls_back_to_flagged() {
-        let out = verdict(&serde_json::json!({"flagged": true}), 1);
+        let out = verdict(&serde_json::json!({"flagged": true}), 1).expect("a verdict");
         let categories: Vec<&str> = out[0].iter().map(|f| f.category.as_str()).collect();
         assert_eq!(categories, vec!["flagged"]);
+    }
+
+    #[test]
+    fn a_body_that_is_no_verdict_is_not_a_clean_one() {
+        for body in [
+            serde_json::json!({"error": "upstream timeout"}),
+            serde_json::json!({"flagged": null}),
+            serde_json::json!({"flagged": "no"}),
+            serde_json::json!([]),
+            serde_json::json!(null),
+        ] {
+            assert_eq!(verdict(&body, 1), None, "{body}");
+        }
     }
 
     #[test]

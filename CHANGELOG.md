@@ -41,8 +41,26 @@ under **Changed** with a migration note.
 - A message role the target's protocol has no form for (the legacy `function`,
   a typo) is a 400 on the translated chat and Messages paths. It used to be
   left out of the upstream request without notice.
+- Guardrails read every Responses `input[]` item that is not a message, item
+  types unknown to this gateway included, instead of the two function-output
+  types. **Migration:** a coding agent on `/v1/responses` whose shell output or
+  patches match a blocking policy is refused where it used to pass.
+- `llm_tools` policies and skill bounds cover tools declared outside `tools[]`:
+  Anthropic `mcp_servers` (as `mcp_toolset`), Chat `web_search_options` (as
+  `web_search`), and tools in Responses `additional_tools` and
+  `tool_search_output` items. **Migration:** a caller under an allowlist that
+  should keep using them needs those names on it.
 
 ### Fixed
+- `shell_call`, `apply_patch_call` and batched `computer_call` items in a
+  Responses answer go through the response guardrails, `llm_tools` and
+  `arg_rules`, buffered and streamed, as `local_shell_call` did. Argument rules
+  now match their commands, which are lists on the wire; a rule on
+  `local_shell` / `command` never matched before.
+- The arguments of an MCP `prompts/get` go through the team's guardrail policy
+  before they reach the upstream.
+- A 200 from Presidio or Lakera that carries no verdict (a proxy's error page)
+  fails closed. It counted as "nothing found".
 - On Postgres, a NUL character in a client- or upstream-supplied usage field
   (a session tag, a tool name) no longer discards the usage rows flushed with
   it. The character is removed, in the retained prompts and responses too, and

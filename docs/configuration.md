@@ -1365,9 +1365,10 @@ can act on the argument instead of recording it afterwards:
 A rule matches when the fnmatch pattern matches the tool's bare (not
 namespaced) name, the dotted `argument` path resolves inside the call's
 `arguments` object to a **string** value, and the regex matches that string.
-Rules run in config order and the **first match wins**: one call takes
-exactly one action, so a narrow `log` rule can sit ahead of a wide `block`
-one, but not the other way round. A missing argument, a non-object
+One call takes exactly one action, and **block wins**: a matching `block` rule
+refuses the call wherever it sits in the list, and only when none matches does
+the first matching `log` rule audit it. A `log` rule is therefore no exception
+to a wider `block` one. A missing argument, a non-object
 `arguments`, and a non-string value match nothing — array indices are not a
 path segment.
 
@@ -1385,8 +1386,9 @@ object, and stay under their existing ceilings. The rules are a server-wide
 ceiling like `allowed_tools`: they bind every key that may reach the server,
 including the Playground's.
 
-The MCP server form edits the rules as an ordered list — drag to reorder,
-because order is semantics — and offers the catalog's tool names and the
+The MCP server form edits the rules as an ordered list — drag to reorder; the
+order decides which of several rules with the same action is reported — and
+offers the catalog's tool names and the
 property paths of each tool's live `inputSchema` as suggestions; free
 patterns and nested paths stay possible. A test panel runs
 `POST /admin/api/mcp-servers/{id}/arg-rules/test` (`config:write`) with the
@@ -1479,6 +1481,22 @@ indistinguishable from an unknown tool to the client. `GET /admin/api/keys/{id}/
 every catalog tool with allowed/denied and which layer decided; pending and
 blocked rows are deployment configuration, shown only to readers with
 `config:write`. See [api.md](api.md#tool-access-policies) for the routes.
+
+A third section, `llm_tools`, applies the same allow/deny patterns to the
+tools of `/v1` requests: `llm_tool_mode` `filter` drops a declaration that is
+not permitted, `reject` refuses the request with 403 `tool_access_denied`.
+A built-in tool goes by its declared type (`shell`, `apply_patch`,
+`web_search`, `mcp`). Tools handed over outside `tools[]` are held to the same
+patterns: legacy `functions[]`, tools in Responses `additional_tools` and
+`tool_search_output` items, Anthropic `mcp_servers` (as `mcp_toolset`) and
+Chat `web_search_options` (as `web_search`). A tool configured inside a prompt
+stored at the provider (`prompt.id`) is not visible to the gateway.
+
+The calls the model makes are checked again on the response, with `arg_rules`
+of scope `llm_tool`. For the calls a client executes itself, the rule's
+`argument` is a field of the item's `action` or `operation`: `command` for
+`local_shell` (its arguments joined by spaces) and for `shell` (each command
+on its own), `path` and `diff` for `apply_patch`.
 
 ## `upstreams.a2a`
 

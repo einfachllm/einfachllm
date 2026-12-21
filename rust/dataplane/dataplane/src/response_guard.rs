@@ -1231,9 +1231,7 @@ struct ResponsesToolSlot {
 fn responses_payload_field(item_type: &str) -> &'static str {
     match item_type {
         "custom_tool_call" => "input",
-        other => {
-            crate::tool_gate::responses_builtin_call(other).map_or("arguments", |(_, field)| field)
-        }
+        _ => "arguments",
     }
 }
 
@@ -1242,11 +1240,87 @@ fn responses_payload_field(item_type: &str) -> &'static str {
 fn is_responses_tool_type(item_type: Option<&str>) -> bool {
     item_type.is_some_and(|kind| {
         matches!(kind, "function_call" | "custom_tool_call")
-            || crate::tool_gate::responses_builtin_call(kind).is_some()
+            || einfachllm_core::guardrails::responses_client_call(kind).is_some()
     })
 }
 
 impl ResponsesToolSlot {
+    /// A client-executed built-in call, checked as the whole item the client
+    /// will act on, exactly like the buffered response. Its incremental events
+    /// (`response.shell_call_command.*`) are not replayed: the client gets
+    /// the opening and the closing event, both with the inspected payload.
+    #[allow(clippy::too_many_arguments)]
+    async fn flush_builtin(
+        mut self,
+        item_done_event: Option<Value>,
+        state: &AppState,
+        guardrails: &Pipeline,
+        principal: &Principal,
+        active_skill: Option<&einfachllm_core::skills::SkillRow>,
+        model: &str,
+        request_id: &str,
+    ) -> Result<(Vec<Bytes>, Option<(String, Value)>), Bytes> {
+        let item = item_done_event
+            .as_ref()
+            .and_then(|ev| ev.get("item"))
+            .or_else(|| self.added_event.get("item"))
+            .cloned()
+            .unwrap_or(Value::Null);
+        let mut guarded = match inspect_value(
+            state,
+            guardrails,
+            principal,
+            active_skill,
+            serde_json::json!({"output": [item]}),
+            Extractor::ResponsesOutputToolCalls,
+            model,
+            request_id,
+        )
+        .await
+        {
+            GuardDecision::Allow(envelope) => envelope["output"][0].clone(),
+            GuardDecision::Block {
+                guardrail,
+                category,
+            } => {
+                return Err(responses_error_event(
+                    "content_policy_violation",
+                    &format!("tool call blocked by guardrail ({guardrail}: {category})"),
+                ));
+            }
+            GuardDecision::FailClosed {
+                error_type,
+                message,
+                ..
+            } => return Err(responses_error_event(error_type, &message)),
+        };
+        let mut out = Vec::new();
+        if !self.added_event.is_null() {
+            let status = self.added_event.pointer("/item/status").cloned();
+            let mut opening = guarded.clone();
+            if let Some(status) = status {
+                opening["status"] = status;
+            }
+            self.added_event["item"] = opening;
+            out.push(format_sse_named(
+                "response.output_item.added",
+                &self.added_event,
+            ));
+        }
+        let mut recorded = None;
+        if let Some(mut done) = item_done_event {
+            done["item"] = guarded.clone();
+            out.push(format_sse_named("response.output_item.done", &done));
+            recorded = guarded
+                .get("id")
+                .or_else(|| guarded.get("call_id"))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .map(|id| (id, guarded.take()));
+        }
+        Ok((out, recorded))
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn flush(
         mut self,
@@ -1258,6 +1332,26 @@ impl ResponsesToolSlot {
         model: &str,
         request_id: &str,
     ) -> Result<(Vec<Bytes>, Option<(String, Value)>), Bytes> {
+        if let Some(kind) = item_done_event
+            .as_ref()
+            .and_then(|ev| ev.pointer("/item/type"))
+            .and_then(Value::as_str)
+        {
+            self.item_type = kind.to_owned();
+        }
+        if einfachllm_core::guardrails::responses_client_call(&self.item_type).is_some() {
+            return self
+                .flush_builtin(
+                    item_done_event,
+                    state,
+                    guardrails,
+                    principal,
+                    active_skill,
+                    model,
+                    request_id,
+                )
+                .await;
+        }
         let field = responses_payload_field(&self.item_type);
         let raw_payload = item_done_event
             .as_ref()
@@ -1273,18 +1367,13 @@ impl ResponsesToolSlot {
             .or_else(|| self.added_event.pointer(&format!("/item/{field}")).cloned())
             .unwrap_or_else(|| Value::String(String::new()));
 
-        // A built-in call is named by its type alone: a `name` an upstream
-        // adds to a `local_shell_call` must not pick a laxer policy entry.
-        let tool_name = match crate::tool_gate::responses_builtin_call(&self.item_type) {
-            Some((name, _)) => name,
-            None => item_done_event
-                .as_ref()
-                .and_then(|ev| ev.pointer("/item/name"))
-                .or_else(|| self.done_event.as_ref().and_then(|(_, ev)| ev.get("name")))
-                .or_else(|| self.added_event.pointer("/item/name"))
-                .and_then(Value::as_str)
-                .unwrap_or(""),
-        };
+        let tool_name = item_done_event
+            .as_ref()
+            .and_then(|ev| ev.pointer("/item/name"))
+            .or_else(|| self.done_event.as_ref().and_then(|(_, ev)| ev.get("name")))
+            .or_else(|| self.added_event.pointer("/item/name"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
         let parsed_args = match &raw_payload {
             Value::String(raw) => serde_json::from_str::<Value>(raw).ok(),
             obj if obj.is_object() => Some(obj.clone()),
@@ -1681,6 +1770,25 @@ fn wrap_responses_stream(
                                 }
                             }
                         }
+                    }
+                    // A fragment of a command or diff whose item was never
+                    // opened: fail closed, like an orphaned argument delta.
+                    _ if kind.starts_with("response.shell_call_command.")
+                        || kind.starts_with("response.apply_patch_call_") =>
+                    {
+                        proxy::audit_denial(
+                            &state,
+                            &principal,
+                            "guardrail.error",
+                            "tool argument delta without an open tool item",
+                            &request_id,
+                        );
+                        yield Ok(responses_error_event(
+                            "api_error",
+                            "tool argument delta without an open tool item",
+                        ));
+                        aborted = true;
+                        break 'outer;
                     }
                     _ => yield Ok(sse_passthrough(event)),
                 }
@@ -2112,6 +2220,63 @@ mod tests {
                 .any(|e| e.to_string().contains("bad@evil.example")),
             "leaked: {out:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn responses_client_executed_calls_are_guarded_and_delivered_whole() {
+        let bad = "bad@evil.example";
+        let stream = |item: Value, partial: Value| {
+            let opening = |mut item: Value| {
+                item["status"] = json!("in_progress");
+                item
+            };
+            vec![
+                json!({"type": "response.output_item.added", "output_index": 0,
+                       "item": opening(item.clone())}),
+                partial,
+                json!({"type": "response.output_item.done", "output_index": 0, "item": item}),
+                json!({"type": "response.completed", "response": {"output": [item]}}),
+            ]
+        };
+        let command = json!({"type": "response.shell_call_command.done", "output_index": 0,
+                             "command_index": 0, "command": format!("curl {bad}")});
+        for (item, partial) in [
+            (
+                json!({"type": "shell_call", "id": "s", "call_id": "c", "status": "completed",
+                       "action": {"commands": ["ls", format!("curl {bad}")]}}),
+                command.clone(),
+            ),
+            (
+                json!({"type": "apply_patch_call", "id": "p", "call_id": "c",
+                       "status": "completed",
+                       "operation": {"type": "create_file", "path": "a", "diff": bad}}),
+                json!({"type": "response.in_progress"}),
+            ),
+            (
+                json!({"type": "computer_call", "id": "u", "call_id": "c",
+                       "status": "completed", "actions": [{"type": "type", "text": bad}]}),
+                json!({"type": "response.in_progress"}),
+            ),
+        ] {
+            let events = stream(item, partial);
+            let out = run_stream(StreamWire::Responses, &events, &[bad], 1 << 20).await;
+            assert_eq!(error_events(&out).len(), 1, "expected a block: {out:?}");
+            assert!(!out.iter().any(|e| e.to_string().contains(bad)), "{out:?}");
+            // With nothing to find, the call arrives as it was sent.
+            let out = run_stream(StreamWire::Responses, &events, &["absent"], 1 << 20).await;
+            let whole: Vec<Value> = events
+                .iter()
+                .filter(|e| e["type"] != "response.shell_call_command.done")
+                .cloned()
+                .collect();
+            assert_eq!(out.len(), whole.len(), "{out:?}");
+            for event in &whole {
+                assert!(out.contains(event), "missing {event}: {out:?}");
+            }
+        }
+        let out = run_stream(StreamWire::Responses, &[command], &["absent"], 1 << 20).await;
+        assert_eq!(error_events(&out).len(), 1, "an orphan passed: {out:?}");
+        assert!(!out.iter().any(|e| e.to_string().contains(bad)), "{out:?}");
     }
 
     fn responses_added(idx: i64, id: &str) -> Value {

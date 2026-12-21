@@ -148,7 +148,7 @@ function toEntry(draft: McpDraft): { entry: ConfigItem; remove: string[]; apiKey
   if (draft.tool_call_price.trim() && Number.isFinite(price) && price >= 0)
     entry.tool_call_price = price;
   else remove.push("tool_call_price");
-  // Order is semantics (first match wins): the list is written as edited.
+  // The list is written as edited: the first match of an action is reported.
   if (draft.arg_rules.length) entry.arg_rules = argRulesToEntry(draft.arg_rules);
   else remove.push("arg_rules");
   if (draft.limit_policy.trim()) entry.limit_policy = draft.limit_policy.trim();

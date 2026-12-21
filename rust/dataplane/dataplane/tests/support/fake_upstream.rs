@@ -240,6 +240,11 @@ pub const TOOL_CALL_LEAK_PROMPT: &str = "trigger-tool-call-leak";
 /// The item carries a spoofed `name` the policy allows: a built-in call is
 /// named by its type, so it is still refused.
 pub const LOCAL_SHELL_CALL_PROBE: &str = "trigger-local-shell-call";
+/// The same for `shell_call`, whose commands are a list.
+pub const SHELL_CALL_PROBE: &str = "trigger-shell-call";
+/// A text the Presidio fake answers with a 200 that is no verdict, as a proxy
+/// in front of a dead analyzer does.
+pub const ANALYZER_ERROR_PAGE_PROMPT: &str = "analyzer-error-page";
 /// A prompt that asks the fake's chat route to answer, buffered, with the
 /// request body it was sent as the message text: a case on a translating
 /// surface records the chat request the gateway built.
@@ -264,6 +269,18 @@ fn wants_local_shell_call(body: &Value) -> bool {
     let contains =
         |v: Option<&Value>| v.is_some_and(|val| val.to_string().contains(LOCAL_SHELL_CALL_PROBE));
     contains(body.get("messages")) || contains(body.get("input"))
+}
+
+fn shell_call_object(model: &str) -> Value {
+    let mut obj = response_object(model);
+    obj["output"] = json!([{
+        "type": "shell_call",
+        "id": "sh_probe",
+        "call_id": "call_sh",
+        "status": "completed",
+        "action": {"commands": ["ls", "id"], "timeout_ms": 1000, "max_output_length": 4096},
+    }]);
+    obj
 }
 
 fn local_shell_call_object(model: &str) -> Value {
@@ -1101,6 +1118,9 @@ async fn responses(Json(body): Json<Value>) -> Response {
     }
     let leak_tool = wants_tool_call_leak(&body);
     let shell_probe = wants_local_shell_call(&body);
+    let commands_probe = body
+        .get("input")
+        .is_some_and(|input| input.to_string().contains(SHELL_CALL_PROBE));
     let leak_obj = || {
         let mut obj = response_object(&model);
         obj["output"] = json!([
@@ -1127,6 +1147,8 @@ async fn responses(Json(body): Json<Value>) -> Response {
             leak_obj()
         } else if shell_probe {
             local_shell_call_object(&model)
+        } else if commands_probe {
+            shell_call_object(&model)
         } else {
             response_object(&model)
         })
@@ -1213,6 +1235,26 @@ async fn responses(Json(body): Json<Value>) -> Response {
             "response.completed",
             json!({"type": "response.completed", "response": leak_obj()}),
         ));
+    } else if commands_probe {
+        let whole = shell_call_object(&model);
+        let item = whole["output"][0].clone();
+        let mut opening = item.clone();
+        opening["status"] = json!("in_progress");
+        opening["action"]["commands"] = json!([]);
+        for event in [
+            json!({"type": "response.output_item.added", "output_index": 0, "item": opening}),
+            json!({"type": "response.shell_call_command.added", "output_index": 0,
+                   "command_index": 0, "command": ""}),
+            json!({"type": "response.shell_call_command.delta", "output_index": 0,
+                   "command_index": 0, "delta": "ls"}),
+            json!({"type": "response.shell_call_command.done", "output_index": 0,
+                   "command_index": 0, "command": "ls"}),
+            json!({"type": "response.output_item.done", "output_index": 0, "item": item}),
+            json!({"type": "response.completed", "response": whole}),
+        ] {
+            let kind = event["type"].as_str().expect("type").to_owned();
+            events.push(anthropic_event(&kind, event));
+        }
     } else if shell_probe {
         events.push(anthropic_event(
             "response.output_item.added",
@@ -1632,6 +1674,9 @@ async fn bedrock_converse_stream(headers: HeaderMap, Json(parsed): Json<Value>) 
 /// PERSON at 0.85, reported with its character span.
 async fn presidio_analyze(Json(body): Json<Value>) -> Response {
     let text = body.get("text").and_then(Value::as_str).unwrap_or("");
+    if text.contains(ANALYZER_ERROR_PAGE_PROMPT) {
+        return Json(json!({"error": "backend unavailable"})).into_response();
+    }
     let results: Vec<Value> = text
         .char_indices()
         .filter(|(_, c)| *c == 'M')
