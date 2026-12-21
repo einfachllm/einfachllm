@@ -822,4 +822,257 @@ mod tests {
             .unwrap_err();
         assert_eq!(err, "bedrock event-stream frame length 1 is out of range");
     }
+
+    #[test]
+    fn exception_frames_map_bedrock_error_types_and_missing_message() {
+        for exception in [
+            "accessDeniedException",
+            "internalServerException",
+            "modelStreamErrorException",
+            "serviceUnavailableException",
+            "throttlingException",
+            "validationException",
+        ] {
+            let mut headers = string_header(":message-type", "exception");
+            headers.extend(string_header(":exception-type", exception));
+            let mut decoder = FrameDecoder::default();
+            let mut translator = anthropic::StreamTranslator::new("m");
+            let err = decoder
+                .feed(
+                    &frame(br#"{"message": "  busy   now  "}"#, &headers),
+                    &mut translator,
+                )
+                .unwrap_err();
+            assert_eq!(
+                err,
+                format!("bedrock stream exception {exception}: busy now")
+            );
+        }
+
+        let mut headers = string_header(":message-type", "exception");
+        headers.extend(string_header(":exception-type", "internalServerException"));
+        let mut decoder = FrameDecoder::default();
+        let mut translator = anthropic::StreamTranslator::new("m");
+        let err = decoder
+            .feed(&frame(b"{}", &headers), &mut translator)
+            .unwrap_err();
+        assert_eq!(
+            err,
+            "bedrock stream exception internalServerException: no message"
+        );
+
+        let headers = string_header(":message-type", "exception");
+        let mut decoder = FrameDecoder::default();
+        let mut translator = anthropic::StreamTranslator::new("m");
+        let err = decoder
+            .feed(
+                &frame(br#"{"message": "denied"}"#, &headers),
+                &mut translator,
+            )
+            .unwrap_err();
+        assert_eq!(err, "bedrock stream exception unknown: denied");
+    }
+
+    #[test]
+    fn malformed_frames_are_errors_and_skipped_events_do_not_fail() {
+        let headers = chunk_headers();
+        let raw = frame(br#"{"bytes":"not-base64!"}"#, &headers);
+        let mut decoder = FrameDecoder::default();
+        let mut translator = anthropic::StreamTranslator::new("m");
+        assert!(decoder.feed(&raw, &mut translator).unwrap().is_empty());
+
+        let not_object = base64::engine::general_purpose::STANDARD.encode("[]");
+        let raw = frame(
+            format!("{{\"bytes\":\"{not_object}\"}}").as_bytes(),
+            &headers,
+        );
+        assert!(decoder.feed(&raw, &mut translator).unwrap().is_empty());
+
+        let mut metadata = string_header(":event-type", "metadata");
+        metadata.extend(string_header(":message-type", "event"));
+        let raw = frame(br#"{"x":1}"#, &metadata);
+        assert!(decoder.feed(&raw, &mut translator).unwrap().is_empty());
+
+        let mut wrong_length = (MAX_FRAME_BYTES as u32 + 1).to_be_bytes().to_vec();
+        wrong_length.extend_from_slice(&[0u8; 8]);
+        let mut buf = wrong_length;
+        let err = take_frame(&mut buf).unwrap_err();
+        assert_eq!(
+            err,
+            format!(
+                "bedrock event-stream frame length {} is out of range",
+                MAX_FRAME_BYTES + 1
+            )
+        );
+        assert!(buf.is_empty());
+
+        let body = b"{}";
+        let total = (PRELUDE_LEN + body.len() + 4) as u32;
+        let mut oversize_headers = Vec::new();
+        oversize_headers.extend_from_slice(&total.to_be_bytes());
+        oversize_headers.extend_from_slice(&1234u32.to_be_bytes());
+        let prelude_crc = crc32fast::hash(&oversize_headers);
+        oversize_headers.extend_from_slice(&prelude_crc.to_be_bytes());
+        oversize_headers.extend_from_slice(body);
+        let crc = crc32fast::hash(&oversize_headers);
+        oversize_headers.extend_from_slice(&crc.to_be_bytes());
+        assert_eq!(
+            frame_message(&oversize_headers).unwrap_err(),
+            "bedrock event-stream frame headers exceed frame length"
+        );
+
+        let mut bad_prelude = event_frame(json!({"type": "message_stop"}));
+        bad_prelude[8] ^= 0xff;
+        assert_eq!(
+            frame_message(&bad_prelude).unwrap_err(),
+            "bedrock event-stream prelude checksum mismatch"
+        );
+    }
+
+    #[test]
+    fn long_streams_are_consumed_without_dropping_frames() {
+        let mut raw = event_frame(
+            json!({"type": "message_start", "message": {"usage": {"input_tokens": 1}}}),
+        );
+        raw.extend(event_frame(json!({
+            "type": "content_block_start",
+            "index": 0,
+            "content_block": {"type": "text"}
+        })));
+        for _ in 0..2000 {
+            raw.extend(event_frame(json!({
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "text_delta", "text": "x"}
+            })));
+        }
+        raw.extend(event_frame(json!({
+            "type": "message_delta",
+            "delta": {"stop_reason": "end_turn"},
+            "usage": {"output_tokens": 2000}
+        })));
+        raw.extend(event_frame(json!({"type": "message_stop"})));
+        let mut decoder = FrameDecoder::default();
+        let mut translator = anthropic::StreamTranslator::new("long");
+        let out = decoder.feed(&raw, &mut translator).unwrap();
+        let chunks = texts(&out);
+        assert_eq!(chunks.len(), 2000);
+        assert!(chunks.iter().all(|chunk| chunk == "x"));
+        assert_eq!(translator.finish_reason, Some("stop"));
+        assert_eq!(
+            (translator.input_tokens, translator.output_tokens),
+            (1, 2000)
+        );
+    }
+
+    #[test]
+    fn a_trailing_partial_frame_is_held_until_the_rest_arrives() {
+        let raw = stream_bytes();
+        let split = raw.len() / 2;
+        let mut decoder = FrameDecoder::default();
+        let mut translator = anthropic::StreamTranslator::new("m");
+        let first = decoder.feed(&raw[..split], &mut translator).unwrap();
+        assert!(translator.finish_reason.is_none());
+        let second = decoder.feed(&raw[split..], &mut translator).unwrap();
+        let combined = [first, second].concat();
+        assert_eq!(texts(&combined), vec!["hi"]);
+        assert_eq!(translator.finish_reason, Some("stop"));
+    }
+
+    #[test]
+    fn sigv4_scope_tracks_eu_region_and_utc_date_rollover() {
+        let before = chrono::DateTime::parse_from_rfc3339("2026-12-31T23:59:59Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let after = chrono::DateTime::parse_from_rfc3339("2027-01-01T00:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        for region in [
+            "eu-central-1",
+            "eu-central-2",
+            "eu-west-1",
+            "eu-west-2",
+            "eu-west-3",
+            "eu-north-1",
+            "eu-south-1",
+            "eu-south-2",
+        ] {
+            let creds = Credentials {
+                region,
+                ..creds(None)
+            };
+            let url =
+                format!("https://bedrock-runtime.{region}.amazonaws.com/model/{ENCODED}/invoke");
+            let signed = sigv4_headers(&url, b"{}", &creds, before).expect("signed");
+            assert_eq!(header(&signed, "x-amz-date"), Some("20261231T235959Z"));
+            let auth = header(&signed, "authorization").unwrap();
+            assert!(
+                auth.contains(&format!(
+                    "Credential=AKIDEXAMPLE/20261231/{region}/bedrock/aws4_request"
+                )),
+                "{region}: {auth}"
+            );
+            let next_day = sigv4_headers(&url, b"{}", &creds, after).expect("signed");
+            assert_eq!(header(&next_day, "x-amz-date"), Some("20270101T000000Z"));
+            assert!(header(&next_day, "authorization")
+                .unwrap()
+                .contains(&format!(
+                    "Credential=AKIDEXAMPLE/20270101/{region}/bedrock/aws4_request"
+                )));
+            assert_ne!(
+                header(&signed, "authorization"),
+                header(&next_day, "authorization")
+            );
+        }
+    }
+
+    #[test]
+    fn canonical_request_sorts_headers_and_carries_the_query() {
+        let mut signed = std::collections::BTreeMap::new();
+        signed.insert("x-amz-security-token", "token".to_owned());
+        signed.insert("host", HOST.to_owned());
+        signed.insert("content-type", "application/json".to_owned());
+        signed.insert("x-amz-date", "20261231T235959Z".to_owned());
+        let out = canonical_request(
+            &format!("/model/{ENCODED}/invoke"),
+            "a=1&b=two",
+            b"{}",
+            &signed,
+        );
+        let expected = [
+            "POST",
+            &format!(
+                "/model/{}/invoke",
+                ENCODED.replace("%3A", "%253A")
+            ),
+            "a=1&b=two",
+            &format!(
+                "content-type:application/json\nhost:{HOST}\nx-amz-date:20261231T235959Z\nx-amz-security-token:token\n"
+            ),
+            "content-type;host;x-amz-date;x-amz-security-token",
+            &sha256_hex(b"{}"),
+        ]
+        .join("\n");
+        assert_eq!(out, expected);
+    }
+
+    #[test]
+    fn model_url_encodes_arn_profile_and_special_characters() {
+        let base = format!("https://{HOST}/");
+        let arn = "arn:aws:bedrock:eu-central-1:111122223333:inference-profile/eu.anthropic.claude";
+        assert_eq!(
+            model_url(&base, arn, "invoke"),
+            format!(
+                "https://{HOST}/model/arn%3Aaws%3Abedrock%3Aeu-central-1%3A111122223333%3Ainference-profile%2Feu.anthropic.claude/invoke"
+            )
+        );
+        assert_eq!(
+            model_url(&base, "model with space+percent%", "converse-stream"),
+            format!("https://{HOST}/model/model%20with%20space%2Bpercent%25/converse-stream")
+        );
+        assert_eq!(
+            model_url("https://h///", "a/b", "invoke"),
+            "https://h/model/a%2Fb/invoke"
+        );
+    }
 }
