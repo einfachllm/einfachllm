@@ -35,6 +35,7 @@ const referenceSidebar = [
       { text: "Configuration", link: "/reference/configuration" },
       { text: "Database metadata", link: "/reference/database-metadata" },
       { text: "Secrets", link: "/reference/secrets" },
+      { text: "Routing and fallback", link: "/reference/routing" },
       { text: "Budgets and rate limits", link: "/reference/budgets-and-rate-limits" },
       { text: "Guardrails", link: "/reference/guardrails" },
     ],
