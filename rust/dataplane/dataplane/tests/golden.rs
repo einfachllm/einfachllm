@@ -6546,6 +6546,12 @@ async fn observe_unified_tool_skill_policy(
             ),
         ),
     ] {
+        if name == "mcp-skill-tools-list-filtered" {
+            // The case pins that a filtered list costs no upstream call, which
+            // holds only while the 30 s tools cache is warm: fill it now, so a
+            // slow machine cannot let it expire in between.
+            observe(client, base, upstream, config_dir, &c).await;
+        }
         let (n, got) = step(name, c).await;
         match n {
             "mcp-skill-attenuation-allow" => assert!(
