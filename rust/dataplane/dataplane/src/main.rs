@@ -87,6 +87,7 @@ mod login_cli;
 mod mcp;
 mod mcp_arg_api;
 mod mcp_bridge;
+mod mcp_modern;
 mod mcp_oauth;
 mod mcp_tools_api;
 mod messages;
@@ -1248,6 +1249,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         mcp_user_token_force: std::sync::Mutex::new(std::collections::HashSet::new()),
         mcp_user_token_failures: std::sync::Mutex::new(HashMap::new()),
         mcp_tools: std::sync::Mutex::new(HashMap::new()),
+        mcp_param_headers: std::sync::Mutex::new(HashMap::new()),
         mcp_catalog: std::sync::RwLock::new(Arc::new(mcp_catalog)),
         mcp_catalog_tx,
         mcp_catalog_dropped: std::sync::atomic::AtomicU64::new(0),

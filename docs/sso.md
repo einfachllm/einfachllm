@@ -320,7 +320,9 @@ einfachllm mcp-bridge \
 
 `mcp-bridge` forwards newline-delimited JSON-RPC over stdin/stdout to
 `POST /mcp` (and subscribes to `GET /mcp` SSE notifications unless `--no-sse`
-is passed), authenticating with `--api-key` / `EINFACHLLM_API_KEY` or the
+is passed). Clients of both MCP revisions work
+([api.md](api.md#mcp-revisions)); for `2026-07-28` the bridge sets the headers
+that repeat the body. It authenticates with `--api-key` / `EINFACHLLM_API_KEY` or the
 auto-refreshing `einfachllm login` token store. All gateway policies
 (`tool_access`, `arg_rules`, region ceilings, guardrails, audit, and session
 metering) apply transparently.

@@ -1158,8 +1158,18 @@ limits and budgets apply. The `servers` list is optional: when the section is
 absent (or `servers` is empty) the `/mcp` route answers 404, like the other
 optional surfaces. The `tools/list` answer is cached per pod for
 `runtime.caches.mcp_tools_ttl_seconds` (default 30; 0 disables the cache) and
-emptied early by an upstream `tools/list_changed` notification. A
-dependency-free example upstream for local testing lives in
+emptied early by an upstream `tools/list_changed` notification.
+
+The gateway finds out by itself which MCP revision a server speaks. It asks for
+`2026-07-28` first (`server/discover`) and shakes hands under `2025-06-18` when
+the server does not know that; there is nothing to configure. Clients are
+served in either revision, whatever the server speaks
+([api.md](api.md#mcp-revisions)). A tool argument that a `2026-07-28` server
+wants repeated in a request header (`x-mcp-header`) is sent by the gateway; the
+client does not see the annotation. A tool that breaks the rules for it is left
+out of the list, with a line in the gateway's log.
+
+A dependency-free example upstream for local testing lives in
 [`examples/mcp-starter/`](../examples/mcp-starter/README.md).
 
 ```yaml
@@ -1280,7 +1290,8 @@ Rules of the road:
   else the program needs — an API token, `HTTPS_PROXY`, `NODE_OPTIONS` — goes
   on `env`, e.g. `HTTPS_PROXY: "${HTTPS_PROXY}"`.
 - **Lifecycle.** One child per pod per server, spawned on first use and
-  handshaken (`initialize`, then `notifications/initialized`); a hot reload
+  handshaken (`initialize`, then `notifications/initialized`; a child that
+  refuses that is asked for MCP `2026-07-28`); a hot reload
   that changes the server's config drops the old child, and the next call
   runs the new command. A child that dies fails its in-flight calls and is
   respawned on the next one. Shutdown takes the children with the gateway.

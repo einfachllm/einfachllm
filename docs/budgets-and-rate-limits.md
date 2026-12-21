@@ -213,7 +213,7 @@ Unserved requests bill nothing.
   and tool-access checks), plus any `limit_policy` (`rpm`) on the target
   `upstreams.mcp` server.
 - Denials return HTTP `200` with JSON-RPC error `-32001` (rate limit, with
-  `error.data.retry_after`) or `-32010` (budget), and audit event
+  `error.data.retry_after`) or `-32000` (budget), and audit event
   `mcp.ratelimit.policy.{member|team|org|server}` or `mcp.budget.{scope}`.
 
 ### A2A message sends

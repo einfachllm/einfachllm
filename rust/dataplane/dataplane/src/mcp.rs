@@ -49,6 +49,7 @@ use tokio::io::AsyncBufReadExt as _;
 
 use serde_json::{json, Value};
 
+use crate::mcp_modern::{self as modern, Modern};
 use crate::proxy::{self, AppState};
 
 /// Namespace separator between server id and tool name. Server ids carry no
@@ -56,7 +57,8 @@ use crate::proxy::{self, AppState};
 /// unambiguous and the namespaced name stays a valid LLM-API tool name.
 const SEP: &str = "__";
 
-/// The MCP spec revision this gateway speaks, client- and upstream-side.
+/// The handshake-based MCP revision this gateway speaks, client- and
+/// upstream-side, next to the one in [`modern`], which has no handshake.
 /// Only this one: 2025-03-26 obliges a server to accept JSON-RPC batches,
 /// which this gateway refuses, so echoing it would promise a transport it
 /// does not provide. A client asking for it is answered with this revision
@@ -83,6 +85,10 @@ const GUARDRAIL_ERROR: i64 = -32003;
 /// A skill-policy or skill-registry refusal from the `EinfachLLM-Skill`
 /// header: pre-dispatch, like the argument and guardrail refusals.
 const SKILL_ERROR: i64 = -32004;
+
+/// How long an upstream may take to say whether it speaks the newer revision
+/// before it is taken for one that does not.
+const DISCOVER_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Upper bound on paginated list pages fetched per upstream.
 const MAX_LIST_PAGES: usize = 16;
@@ -142,6 +148,20 @@ pub struct Upstream {
     key: String,
     session_id: Option<String>,
     protocol_version: String,
+}
+
+impl Upstream {
+    /// Whether requests carry their own version instead of riding a session.
+    fn modern(&self) -> bool {
+        self.protocol_version == modern::VERSION
+    }
+}
+
+/// The arguments one server wants mirrored into headers, by bare tool name,
+/// under the config they were listed with.
+pub struct ParamHeaders {
+    server: McpServer,
+    tools: HashMap<String, Vec<modern::ParamHeader>>,
 }
 
 /// A cached upstream access token. `auth` is the config snapshot it was
@@ -367,7 +387,18 @@ fn mark_high_risk(result: &mut Value) {
 /// is the upstream's answer and is relayed verbatim, never retried.
 pub(crate) enum UpErr {
     Transport(String),
-    Rpc { code: i64, message: String },
+    Rpc {
+        code: i64,
+        message: String,
+    },
+    /// The client lacks a capability the call needs: the JSON-RPC `data`
+    /// names it, and is the one `data` the client gets to see.
+    MissingCapability {
+        message: String,
+        data: Value,
+    },
+    /// The upstream wants arguments in headers this gateway did not send.
+    HeaderMismatch(String),
     Http401,
     Http404,
 }
@@ -376,7 +407,12 @@ impl UpErr {
     fn message(&self, server_id: &str) -> String {
         match self {
             UpErr::Transport(detail) => format!("upstream MCP server {server_id}: {detail}"),
-            UpErr::Rpc { message, .. } => message.clone(),
+            UpErr::Rpc { message, .. } | UpErr::MissingCapability { message, .. } => {
+                message.clone()
+            }
+            UpErr::HeaderMismatch(detail) => {
+                format!("upstream MCP server {server_id} refused the request headers: {detail}")
+            }
             UpErr::Http401 => format!("upstream MCP server {server_id} returned HTTP 401"),
             UpErr::Http404 => format!("upstream MCP server {server_id} returned HTTP 404"),
         }
@@ -876,8 +912,9 @@ async fn guard(
     Ok(current)
 }
 
-/// The team's guardrail policy over the `arguments` of a request about to go
-/// upstream: the params to send instead when something was redacted, `None`
+/// The team's guardrail policy over what a request about to go upstream
+/// carries from the client, its `arguments` and its answers to an earlier
+/// `input_required`: the params to send instead when something was redacted, `None`
 /// when they go as they came.
 async fn guard_arguments(
     state: &AppState,
@@ -888,26 +925,27 @@ async fn guard_arguments(
     label: &'static str,
     request_id: &str,
 ) -> Result<Option<Value>, Refusal> {
-    let Some(arguments) = params.get("arguments") else {
-        return Ok(None);
-    };
-    let guarded = guard(
-        state,
-        &state.guardrail_pipeline(config),
-        principal,
-        target,
-        arguments,
-        einfachllm_core::guardrails::Extractor::McpArguments,
-        GuardStage::Arguments(label),
-        request_id,
-    )
-    .await?;
-    if &guarded == arguments {
-        return Ok(None);
+    let mut redacted: Option<Value> = None;
+    for (field, label) in [("arguments", label), ("inputResponses", "input response")] {
+        let Some(value) = params.get(field) else {
+            continue;
+        };
+        let guarded = guard(
+            state,
+            &state.guardrail_pipeline(config),
+            principal,
+            target,
+            value,
+            einfachllm_core::guardrails::Extractor::McpArguments,
+            GuardStage::Arguments(label),
+            request_id,
+        )
+        .await?;
+        if &guarded != value {
+            redacted.get_or_insert_with(|| params.clone())[field] = guarded;
+        }
     }
-    let mut redacted = params.clone();
-    redacted["arguments"] = guarded;
-    Ok(Some(redacted))
+    Ok(redacted)
 }
 
 /// The extractor and refusal label for a method whose answer reaches the
@@ -957,6 +995,159 @@ fn upstream_headers(state: &Upstream) -> Vec<(&'static str, String)> {
         headers.push(("Mcp-Session-Id", session.clone()));
     }
     headers
+}
+
+/// Ask an upstream whether it speaks the revision without a handshake.
+/// `None` is every other answer: an older server refuses the unknown method
+/// or the missing session in whatever way it likes, and is then shaken hands
+/// with, which also reports a server that is simply broken.
+async fn discover(
+    state: &Arc<AppState>,
+    server: &McpServer,
+    key: &str,
+    token: Option<&String>,
+    version: &str,
+) -> Result<Option<Upstream>, UpErr> {
+    const METHOD: &str = "server/discover";
+    let sent_id = uuid::Uuid::new_v4().simple().to_string();
+    let params = modern::upstream_params(None, true, version);
+    let mut request = state
+        .client
+        .post(&server.base_url)
+        .header("Accept", "application/json, text/event-stream")
+        .header("MCP-Protocol-Version", modern::VERSION);
+    for (name, value) in modern::mirror_headers(METHOD, params.as_ref()) {
+        request = request.header(name, value);
+    }
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
+    let request =
+        request.json(&json!({"jsonrpc": "2.0", "id": sent_id, "method": METHOD, "params": params}));
+    let cap = state.current_config().max_request_body_bytes;
+    let asked = tokio::time::timeout(DISCOVER_TIMEOUT, async {
+        let response = request
+            .send()
+            .await
+            .map_err(|err| UpErr::Transport(format!("unreachable: {err}")))?;
+        match response.status().as_u16() {
+            401 => Err(UpErr::Http401),
+            200 => Ok(buffered_reply(response, &sent_id, cap).await.ok()),
+            _ => Ok(None),
+        }
+    })
+    .await;
+    let reply = match asked {
+        Ok(reply) => reply?,
+        Err(_) => None,
+    };
+    Ok(reply
+        .is_some_and(|reply| speaks_modern(&reply))
+        .then(|| Upstream {
+            server: server.clone(),
+            key: key.to_owned(),
+            session_id: None,
+            protocol_version: modern::VERSION.to_owned(),
+        }))
+}
+
+/// Whether a `server/discover` reply offers the revision.
+fn speaks_modern(reply: &Value) -> bool {
+    reply
+        .pointer("/result/supportedVersions")
+        .and_then(Value::as_array)
+        .is_some_and(|versions| versions.iter().any(|v| v == modern::VERSION))
+}
+
+/// What a refused request under the newer revision says. It answers on 400
+/// and 404 with the JSON-RPC error in the body, where an older server only
+/// has the status.
+async fn modern_refusal(response: reqwest::Response, cap: usize) -> Option<UpErr> {
+    let bytes = capped_body(response, cap).await.ok()?;
+    let reply: Value = serde_json::from_slice(&bytes).ok()?;
+    let error = reply.get("error")?;
+    let code = error.get("code")?.as_i64()?;
+    let message = error
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("upstream error")
+        .to_owned();
+    Some(match code {
+        modern::HEADER_MISMATCH => UpErr::HeaderMismatch(message),
+        // The server changed revision under the cached answer: like a lost
+        // session, so it is asked again.
+        modern::UNSUPPORTED_VERSION => UpErr::Http404,
+        modern::MISSING_CAPABILITY => UpErr::MissingCapability {
+            message,
+            data: json!({
+                "requiredCapabilities": error
+                    .pointer("/data/requiredCapabilities")
+                    .cloned()
+                    .unwrap_or(Value::Null),
+            }),
+        },
+        _ => UpErr::Rpc { code, message },
+    })
+}
+
+/// The headers `tool` wants its arguments in, as far as a listing has told.
+fn param_headers(
+    state: &AppState,
+    server: &McpServer,
+    tool: &str,
+    arguments: Option<&Value>,
+) -> Vec<(String, String)> {
+    state
+        .mcp_param_headers
+        .lock()
+        .expect("mcp param headers lock")
+        .get(&server.id)
+        .filter(|known| &known.server == server)
+        .and_then(|known| known.tools.get(tool))
+        .map(|wanted| modern::param_header_values(wanted, arguments))
+        .unwrap_or_default()
+}
+
+/// Remember the headers a listed tool asks for. False when its schema breaks
+/// the protocol's rules, and the tool must not be offered. A stdio server has
+/// no headers, so there the annotation means nothing.
+fn note_param_headers(state: &AppState, server: &McpServer, tool: &str, item: &Value) -> bool {
+    if server.transport == "stdio" {
+        return true;
+    }
+    let wanted = match modern::param_headers(&item["inputSchema"]) {
+        Ok(wanted) => wanted,
+        Err(reason) => {
+            eprintln!(
+                "mcp: server {} tool {tool} is left out: {reason}",
+                server.id
+            );
+            return false;
+        }
+    };
+    let mut known = state
+        .mcp_param_headers
+        .lock()
+        .expect("mcp param headers lock");
+    if !known.get(&server.id).is_some_and(|k| &k.server == server) {
+        if wanted.is_empty() {
+            return true;
+        }
+        known.insert(
+            server.id.clone(),
+            ParamHeaders {
+                server: server.clone(),
+                tools: HashMap::new(),
+            },
+        );
+    }
+    let tools = &mut known.get_mut(&server.id).expect("just ensured").tools;
+    if wanted.is_empty() {
+        tools.remove(tool);
+    } else {
+        tools.insert(tool.to_owned(), wanted);
+    }
+    true
 }
 
 /// Serialize the mint of one server's token so two concurrent calls cannot
@@ -1791,6 +1982,14 @@ async fn ensure_upstream(
     {
         return Ok(cached.clone());
     }
+    if let Some(upstream) = discover(state, server, &key, token, &version).await? {
+        state
+            .mcp_sessions
+            .lock()
+            .expect("mcp session lock")
+            .insert(key, upstream.clone());
+        return Ok(upstream);
+    }
     let sent_id = uuid::Uuid::new_v4().simple().to_string();
     let init = json!({
         "jsonrpc": "2.0",
@@ -1885,7 +2084,41 @@ async fn call_upstream(
     user: Option<&str>,
     traceparent: Option<&str>,
 ) -> Result<Outcome, UpErr> {
-    call_upstream_inner(state, server, method, params, user, traceparent).await
+    let extra = extra_headers(state, server, method, params.as_ref());
+    match call_upstream_inner(
+        state,
+        server,
+        method,
+        params.clone(),
+        user,
+        traceparent,
+        &extra,
+    )
+    .await
+    {
+        // The tool's schema is not known here yet, or changed: list the tools
+        // for it and send the call once more. The refused one did not run.
+        Err(UpErr::HeaderMismatch(_)) if method == "tools/call" => {
+            Box::pin(paginate(state, server, "tools/list", "tools", "name", user)).await?;
+            let extra = extra_headers(state, server, method, params.as_ref());
+            call_upstream_inner(state, server, method, params, user, traceparent, &extra).await
+        }
+        outcome => outcome,
+    }
+}
+
+fn extra_headers(
+    state: &AppState,
+    server: &McpServer,
+    method: &str,
+    params: Option<&Value>,
+) -> Vec<(String, String)> {
+    match params.and_then(|p| Some((p, p.get("name")?.as_str()?))) {
+        Some((params, tool)) if method == "tools/call" => {
+            param_headers(state, server, tool, params.get("arguments"))
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// `probe_mcp_server`: a best-effort reachability probe for the admin
@@ -1896,7 +2129,7 @@ pub(crate) async fn probe(state: &Arc<AppState>, server: &McpServer) -> bool {
     matches!(
         tokio::time::timeout(
             Duration::from_secs(3),
-            call_upstream_inner(state, server, "ping", None, None, None),
+            call_upstream_inner(state, server, "ping", None, None, None, &[]),
         )
         .await,
         Ok(Ok(_)) | Ok(Err(UpErr::Rpc { .. }))
@@ -1910,14 +2143,24 @@ async fn call_upstream_inner(
     params: Option<Value>,
     user: Option<&str>,
     traceparent: Option<&str>,
+    extra: &[(String, String)],
 ) -> Result<Outcome, UpErr> {
     let mut last = UpErr::Transport("no attempt was made".to_owned());
     for attempt in 0..2 {
-        let fault =
-            match attempt_call(state, server, method, params.clone(), user, traceparent).await {
-                Ok(outcome) => return Ok(outcome),
-                Err(fault) => fault,
-            };
+        let attempted = attempt_call(
+            state,
+            server,
+            method,
+            params.clone(),
+            user,
+            traceparent,
+            extra,
+        )
+        .await;
+        let fault = match attempted {
+            Ok(outcome) => return Ok(outcome),
+            Err(fault) => fault,
+        };
         // `attempt_call` has already forgotten the session the fault was
         // observed on; a 401 also means the token itself is stale.
         match fault {
@@ -1943,6 +2186,7 @@ async fn attempt_call(
     params: Option<Value>,
     user: Option<&str>,
     traceparent: Option<&str>,
+    extra: &[(String, String)],
 ) -> Result<Outcome, UpErr> {
     // A stdio upstream speaks over its child's pipes, not HTTP: no bearer,
     // no session, and the answer is always one buffered JSON value (never
@@ -1965,6 +2209,16 @@ async fn attempt_call(
         Err(err) => return Err(err),
     };
     let sent_id = uuid::Uuid::new_v4().simple().to_string();
+    let params = modern::upstream_params(
+        params,
+        session.modern(),
+        &state.current_config().gateway_version,
+    );
+    let mirrored = if session.modern() {
+        modern::mirror_headers(method, params.as_ref())
+    } else {
+        Vec::new()
+    };
     let mut message = json!({"jsonrpc": "2.0", "id": sent_id, "method": method});
     if let Some(params) = params {
         message["params"] = params;
@@ -1981,6 +2235,11 @@ async fn attempt_call(
     for (name, value) in upstream_headers(&session) {
         request = request.header(name, value);
     }
+    if session.modern() {
+        for (name, value) in mirrored.iter().chain(extra) {
+            request = request.header(name, value);
+        }
+    }
     if let Some(traceparent) = traceparent {
         // `otel.propagate`: the call's span, so an upstream that traces
         // joins the client's trace. Not sent to a stdio server (no headers).
@@ -1991,6 +2250,19 @@ async fn attempt_call(
         .await
         .map_err(|err| UpErr::Transport(format!("unreachable: {err}")))?;
     let status = response.status().as_u16();
+    let mut response = Some(response);
+    if session.modern() && matches!(status, 400 | 404) {
+        let cap = state.current_config().max_request_body_bytes;
+        let refused = response.take().expect("not read yet");
+        match modern_refusal(refused, cap).await {
+            Some(UpErr::Http404) | None => {}
+            // An answer, not a fault: what is known about the server holds.
+            Some(refusal) => return Err(refusal),
+        }
+        drop_session(state, &session);
+        return Err(UpErr::Http404);
+    }
+    let response = response.expect("not read yet");
     if status >= 400 {
         // Whatever the fault, the session it was observed on is not kept: a
         // session the upstream answers with an HTTP error is re-negotiated
@@ -2024,18 +2296,7 @@ async fn attempt_call(
     ))
 }
 
-/// Read a reply whose framing may be either JSON or SSE, and return the
-/// message matching `sent_id`. The body is read under `cap` bytes (0 for no
-/// bound, like the event parser): a list page or a resource is buffered in
-/// full, and an upstream must not be able to size that buffer.
-async fn buffered_reply(
-    response: reqwest::Response,
-    sent_id: &str,
-    cap: usize,
-) -> Result<Value, UpErr> {
-    use futures_util::StreamExt;
-
-    let sse = is_event_stream(&response);
+async fn capped_body(response: reqwest::Response, cap: usize) -> Result<Vec<u8>, UpErr> {
     let mut body = response.bytes_stream();
     let mut bytes = Vec::new();
     while let Some(chunk) = body.next().await {
@@ -2046,6 +2307,20 @@ async fn buffered_reply(
         }
         bytes.extend_from_slice(&chunk);
     }
+    Ok(bytes)
+}
+
+/// Read a reply whose framing may be either JSON or SSE, and return the
+/// message matching `sent_id`. The body is read under `cap` bytes (0 for no
+/// bound, like the event parser): a list page or a resource is buffered in
+/// full, and an upstream must not be able to size that buffer.
+async fn buffered_reply(
+    response: reqwest::Response,
+    sent_id: &str,
+    cap: usize,
+) -> Result<Value, UpErr> {
+    let sse = is_event_stream(&response);
+    let bytes = capped_body(response, cap).await?;
     let text = String::from_utf8_lossy(&bytes).into_owned();
     if !sse {
         let parsed: Value = serde_json::from_str(&text)
@@ -2147,6 +2422,9 @@ pub(crate) async fn paginate(
             let Some(name) = item.get(name_field).and_then(|n| n.as_str()) else {
                 continue;
             };
+            if method == "tools/list" && !note_param_headers(state, server, name, item) {
+                continue;
+            }
             let mut item = item.clone();
             item[name_field] = json!(format!("{}{SEP}{name}", server.id));
             items.push(item);
@@ -2294,6 +2572,9 @@ async fn list_tools(
     });
     // An admin's high-risk mark, under the same revision as the gate.
     for tool in tools.iter_mut() {
+        if let Some(schema) = tool.get_mut("inputSchema") {
+            modern::strip_param_headers(schema);
+        }
         let risky = tool
             .get("name")
             .and_then(|n| n.as_str())
@@ -2417,12 +2698,33 @@ pub async fn endpoint(
         Some(params) if params.is_object() => params.clone(),
         _ => json!({}),
     };
+    let client = match modern::detect(
+        &headers,
+        &rpc_id,
+        method,
+        &params,
+        &SUPPORTED_PROTOCOL_VERSIONS,
+        &config.gateway_version,
+        config.mcp_tools_list_ttl_secs,
+    ) {
+        Ok(client) => client,
+        Err(refusal) => return *refusal,
+    };
+    let client = client.as_ref();
+    let params = modern::accepted_params(client, params);
 
-    if method == "initialize" {
-        return initialize_result(rpc_id, &params, &config.gateway_version);
-    }
-    if method == "ping" {
-        return rpc_result(rpc_id, json!({}));
+    match (method, client) {
+        ("initialize", None) => {
+            return initialize_result(rpc_id, &params, &config.gateway_version);
+        }
+        ("ping", None) => return rpc_result(rpc_id, json!({})),
+        ("server/discover", Some(client)) => {
+            return rpc_result(
+                rpc_id,
+                client.discovery(&SUPPORTED_PROTOCOL_VERSIONS, capabilities()),
+            );
+        }
+        _ => {}
     }
 
     let active_skill = match crate::tool_gate::load_active_skill(
@@ -2500,11 +2802,12 @@ pub async fn endpoint(
                     }
                 }
             }
-            rpc_result(rpc_id, json!({"tools": items}))
+            rpc_result(rpc_id, shaped(client, method, json!({"tools": items})))
         }
         "resources/list" => {
             scatter(
                 &state,
+                client,
                 rpc_id,
                 &servers,
                 method,
@@ -2517,6 +2820,7 @@ pub async fn endpoint(
         "resources/templates/list" => {
             scatter(
                 &state,
+                client,
                 rpc_id,
                 &servers,
                 method,
@@ -2529,6 +2833,7 @@ pub async fn endpoint(
         "prompts/list" => {
             scatter(
                 &state,
+                client,
                 rpc_id,
                 &servers,
                 method,
@@ -2691,6 +2996,7 @@ pub async fn endpoint(
                 &state,
                 &config,
                 &principal,
+                client,
                 rpc_id,
                 method,
                 call_params,
@@ -2705,13 +3011,50 @@ pub async fn endpoint(
             .await
         }
         "resources/read" => {
+            // A read carries client text only when it answers the server's
+            // question; then it is held to the same policy as a call.
+            let mut redacted_params = None;
+            if let (Some(target), Some(_)) = (
+                params.get("uri").and_then(Value::as_str),
+                params.get("inputResponses"),
+            ) {
+                if let Err(denial) = resolve(
+                    &state,
+                    &config,
+                    &principal,
+                    &servers,
+                    active_skill.as_deref(),
+                    method,
+                    "resource",
+                    target,
+                    &rpc_id,
+                    &request_id,
+                ) {
+                    return denial;
+                }
+                redacted_params = match guard_arguments(
+                    &state,
+                    &config,
+                    &principal,
+                    target,
+                    &params,
+                    "resource arguments",
+                    &request_id,
+                )
+                .await
+                {
+                    Ok(redacted) => redacted,
+                    Err(refusal) => return refusal.response(rpc_id),
+                };
+            }
             proxy_call(
                 &state,
                 &config,
                 &principal,
+                client,
                 rpc_id,
                 method,
-                &params,
+                redacted_params.as_ref().unwrap_or(&params),
                 "uri",
                 "resource",
                 &servers,
@@ -2762,6 +3105,7 @@ pub async fn endpoint(
                 &state,
                 &config,
                 &principal,
+                client,
                 rpc_id,
                 method,
                 redacted_params.as_ref().unwrap_or(&params),
@@ -2776,15 +3120,46 @@ pub async fn endpoint(
             )
             .await
         }
-        _ => rpc_error(
-            rpc_id,
-            METHOD_NOT_FOUND,
-            &format!(
+        "subscriptions/listen" if client.is_some() => open_stream(
+            &state,
+            servers.iter().map(|s| s.id.clone()).collect(),
+            Some(modern::Subscription::new(rpc_id, &params)),
+            &request_id,
+        ),
+        _ => {
+            let message = format!(
                 "method {} is not supported",
                 einfachllm_core::textfmt::quote(method)
-            ),
-            None,
-        ),
+            );
+            if client.is_some() {
+                modern::error(
+                    StatusCode::NOT_FOUND,
+                    &rpc_id,
+                    METHOD_NOT_FOUND,
+                    &message,
+                    None,
+                )
+            } else {
+                rpc_error(rpc_id, METHOD_NOT_FOUND, &message, None)
+            }
+        }
+    }
+}
+
+/// The aggregate capability set, whatever the revision.
+fn capabilities() -> Value {
+    json!({
+        "tools": {"listChanged": true},
+        "resources": {"listChanged": true, "subscribe": false},
+        "prompts": {"listChanged": true},
+    })
+}
+
+/// A result in the form the client's revision wants.
+fn shaped(client: Option<&Modern>, method: &str, result: Value) -> Value {
+    match client {
+        Some(client) => client.shape(method, result),
+        None => result,
     }
 }
 
@@ -2797,11 +3172,7 @@ fn initialize_result(rpc_id: Value, params: &Value, gateway_version: &str) -> Re
         rpc_id,
         json!({
             "protocolVersion": version,
-            "capabilities": {
-                "tools": {"listChanged": true},
-                "resources": {"listChanged": true, "subscribe": false},
-                "prompts": {"listChanged": true},
-            },
+            "capabilities": capabilities(),
             "serverInfo": {"name": "einfachllm", "version": gateway_version},
         }),
     )
@@ -2819,8 +3190,10 @@ fn negotiated(requested: Option<&str>) -> &str {
 /// Fail-safe scatter-gather across the key's servers: an offline or broken
 /// upstream is skipped and logged, so the answer is a partial list rather
 /// than an error.
+#[allow(clippy::too_many_arguments)]
 async fn scatter(
     state: &Arc<AppState>,
+    client: Option<&Modern>,
     rpc_id: Value,
     servers: &[McpServer],
     method: &str,
@@ -2850,7 +3223,7 @@ async fn scatter(
             ),
         }
     }
-    rpc_result(rpc_id, json!({ items_key: items }))
+    rpc_result(rpc_id, shaped(client, method, json!({ items_key: items })))
 }
 
 /// The MCP ceilings: the key's own and the team's inline one, then the named
@@ -2930,6 +3303,8 @@ async fn proxy_call(
     state: &Arc<AppState>,
     cfg: &DpConfig,
     p: &Arc<Principal>,
+    // The client's side of the newer revision, when it speaks that one.
+    client: Option<&Modern>,
     rpc_id: Value,
     method: &str,
     params: &Value,
@@ -2970,6 +3345,33 @@ async fn proxy_call(
         Ok(routed) => routed,
         Err(denied) => return denied,
     };
+    let scope = modern::StateScope {
+        key_id: &p.key_id,
+        user: p.upstream_user(),
+        server: &server.id,
+        method,
+        target: ident,
+    };
+    let mut forward = params.clone();
+    forward[key] = json!(rest);
+    if let Some(sealed) = params.get("requestState") {
+        let opened = sealed
+            .as_str()
+            .filter(|_| client.is_some() && !state.master_key.is_empty())
+            .and_then(|sealed| {
+                scope.open(sealed, chrono::Utc::now().timestamp(), &state.master_key)
+            });
+        let Some(opened) = opened else {
+            audit(state, p, "error", "mcp.state.denied", ident, request_id);
+            return rpc_error(
+                rpc_id,
+                INVALID_PARAMS,
+                "'requestState' is not one this gateway gave out for this request, or it expired",
+                None,
+            );
+        };
+        forward["requestState"] = json!(opened);
+    }
     if method == "tools/call" {
         // The per-server ceiling from a named policy, checked here because
         // the target is only known after routing. The key and team ceilings
@@ -3049,8 +3451,6 @@ async fn proxy_call(
         _ => None,
     };
 
-    let mut forward = params.clone();
-    forward[key] = json!(rest);
     let mut meta = meta.clone();
     let started = Instant::now();
     let (upstream_span, traceparent) = meta.upstream_sending(state, started);
@@ -3092,6 +3492,7 @@ async fn proxy_call(
             return stream_relay(
                 state,
                 p.clone(),
+                client.cloned(),
                 state.guardrail_pipeline(cfg),
                 server,
                 *response,
@@ -3114,6 +3515,23 @@ async fn proxy_call(
             }
             return rpc_error(rpc_id, code, &message, None);
         }
+        Err(UpErr::MissingCapability { message, data }) => {
+            audit(state, p, "error", "mcp.call", ident, request_id);
+            if method == "tools/call" {
+                record_tool_failure(state, p, server, ident, request_id, started, &meta);
+            }
+            return modern::error(
+                if client.is_some() {
+                    StatusCode::BAD_REQUEST
+                } else {
+                    StatusCode::OK
+                },
+                &rpc_id,
+                modern::MISSING_CAPABILITY,
+                &message,
+                Some(data),
+            );
+        }
         Err(err) => {
             audit(state, p, "error", "mcp.call", ident, request_id);
             if method == "tools/call" {
@@ -3128,6 +3546,34 @@ async fn proxy_call(
             );
         }
     };
+    if modern::result_kind(&result) != modern::ResultKind::Complete {
+        // Nothing has run to its end, so nothing is billed: dropping the hold
+        // gives the reservation back.
+        drop(hold);
+        return match interim(
+            state,
+            &state.guardrail_pipeline(cfg),
+            p,
+            client,
+            &scope,
+            &result,
+            request_id,
+        )
+        .await
+        {
+            Ok(result) => {
+                audit(state, p, "success", INPUT_REQUIRED, ident, request_id);
+                rpc_result(rpc_id, result)
+            }
+            Err(refusal) => {
+                audit(state, p, "error", "mcp.call", ident, request_id);
+                if method == "tools/call" {
+                    record_tool_failure(state, p, server, ident, request_id, started, &meta);
+                }
+                refusal.response(rpc_id)
+            }
+        };
+    }
     audit(state, p, "success", "mcp.call", ident, request_id);
     if method == "tools/call" {
         let outcome = (reports_tool_error(&result), started);
@@ -3156,7 +3602,7 @@ async fn proxy_call(
                 if high_risk {
                     mark_high_risk(&mut guarded);
                 }
-                rpc_result(rpc_id, guarded)
+                rpc_result(rpc_id, shaped(client, method, guarded))
             }
             Err(refusal) => refusal.response(rpc_id),
         }
@@ -3165,7 +3611,7 @@ async fn proxy_call(
         if high_risk {
             mark_high_risk(&mut result);
         }
-        rpc_result(rpc_id, result)
+        rpc_result(rpc_id, shaped(client, method, result))
     };
     if method == "tools/call" {
         proxy::with_cost_headers(
@@ -3233,6 +3679,20 @@ impl Settlement {
             true,
             (tool_error, self.started),
             &self.meta,
+        );
+    }
+
+    /// The server wants input first: recorded, not billed. The hold goes with
+    /// `self`.
+    fn asked(mut self) {
+        self.done = true;
+        audit(
+            &self.state,
+            &self.principal,
+            "success",
+            INPUT_REQUIRED,
+            &self.ident,
+            &self.request_id,
         );
     }
 
@@ -3343,6 +3803,62 @@ fn resolve<'a>(
     Ok((server, rest))
 }
 
+/// The audit action of a call that came back asking the client for input.
+const INPUT_REQUIRED: &str = "mcp.input_required";
+
+/// An `input_required` result as the client may have it: only questions the
+/// client declared it can answer, run through the team's guardrails like any
+/// other upstream text, and the server's state sealed to this caller and
+/// target. Rebuilt from those two fields, so nothing unchecked rides along.
+async fn interim(
+    state: &AppState,
+    guardrails: &einfachllm_core::guardrails::pipeline::Pipeline,
+    p: &Principal,
+    client: Option<&Modern>,
+    scope: &modern::StateScope<'_>,
+    result: &Value,
+    request_id: &str,
+) -> Result<Value, Refusal> {
+    let refuse = |message: String| Refusal {
+        code: INTERNAL_ERROR,
+        message: format!("upstream MCP server '{}': {message}", scope.server),
+        data: None,
+    };
+    if modern::result_kind(result) == modern::ResultKind::Unknown {
+        return Err(refuse(
+            "the server answered with a result type this gateway does not relay".to_owned(),
+        ));
+    }
+    let (requests, request_state) = modern::input_required(client, result).map_err(refuse)?;
+    let mut answer = json!({"resultType": "input_required"});
+    if let Some(requests) = requests {
+        answer["inputRequests"] = guard(
+            state,
+            guardrails,
+            p,
+            scope.target,
+            &requests,
+            einfachllm_core::guardrails::Extractor::McpArguments,
+            GuardStage::Result("input request"),
+            request_id,
+        )
+        .await?;
+    }
+    if let Some(request_state) = request_state {
+        if state.master_key.is_empty() {
+            return Err(refuse(
+                "the server's request state needs a master key to be protected".to_owned(),
+            ));
+        }
+        answer["requestState"] = json!(scope.seal(
+            &request_state,
+            chrono::Utc::now().timestamp(),
+            &state.master_key
+        ));
+    }
+    Ok(shaped(client, scope.method, answer))
+}
+
 /// What the relay does with one upstream SSE event. Only this call's own
 /// traffic reaches the client: notifications without an id and keepalive
 /// comments pass verbatim, the matching terminal response is rebuilt (see
@@ -3419,6 +3935,7 @@ fn relay_event(event: &[u8], sent_id: &str, rpc_id: &Value) -> RelayAction {
 fn stream_relay(
     state: &Arc<AppState>,
     p: Arc<Principal>,
+    client: Option<Modern>,
     guardrails: Arc<einfachllm_core::guardrails::pipeline::Pipeline>,
     server: &McpServer,
     response: reqwest::Response,
@@ -3459,6 +3976,7 @@ fn stream_relay(
         let mut responded = false;
         let mut succeeded = false;
         let mut tool_error = false;
+        let mut asked = false;
         'outer: while let Some(chunk) = body.next().await {
             let Ok(chunk) = chunk else { break };
             let Ok(events) = parser.feed(&chunk) else { break };
@@ -3491,7 +4009,39 @@ fn stream_relay(
                 // team's guardrail policy before it is emitted. Progress
                 // events above already passed as they arrived. The call is
                 // billed below either way — the tool ran.
-                if let Some(result) = message.get("result").filter(|_| succeeded).cloned() {
+                let result = message.get("result").filter(|_| succeeded).cloned();
+                if let Some(result) = result
+                    .as_ref()
+                    .filter(|r| modern::result_kind(r) != modern::ResultKind::Complete)
+                {
+                    let scope = modern::StateScope {
+                        key_id: &principal.key_id,
+                        user: principal.upstream_user(),
+                        server: &server.id,
+                        method: "tools/call",
+                        target: &guard_target,
+                    };
+                    match interim(
+                        &state,
+                        &guardrails,
+                        &principal,
+                        client.as_ref(),
+                        &scope,
+                        result,
+                        &guard_request,
+                    )
+                    .await
+                    {
+                        Ok(result) => {
+                            asked = true;
+                            message["result"] = result;
+                        }
+                        Err(refusal) => {
+                            succeeded = false;
+                            message = refusal.value(rpc_id.clone());
+                        }
+                    }
+                } else if let Some(result) = result {
                     match guard(
                         &state,
                         &guardrails,
@@ -3508,7 +4058,7 @@ fn stream_relay(
                             if high_risk {
                                 mark_high_risk(&mut guarded);
                             }
-                            message["result"] = guarded
+                            message["result"] = shaped(client.as_ref(), "tools/call", guarded)
                         }
                         Err(refusal) => message = refusal.value(rpc_id.clone()),
                     }
@@ -3535,7 +4085,9 @@ fn stream_relay(
             );
             yield Ok(axum::body::Bytes::from(line.into_bytes()));
         }
-        if responded && succeeded {
+        if asked {
+            settlement.asked();
+        } else if responded && succeeded {
             settlement.success(tool_error);
         } else {
             settlement.failure();
@@ -3558,6 +4110,10 @@ fn refuse_upstream_request(
     token: Option<&str>,
     request: &Value,
 ) {
+    if session.modern() {
+        // The revision has no such request and takes no posted answer.
+        return;
+    }
     let refusal = json!({
         "jsonrpc": "2.0",
         "id": request["id"],
@@ -3746,30 +4302,59 @@ async fn stdio_session(
             "params": {
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": {},
-                "clientInfo": {"name": "einfachllm", "version": version},
+                "clientInfo": {"name": "einfachllm", "version": &version},
             },
         }),
         &sent_id,
     )
     .await?;
-    if let Some(error) = reply.get("error").filter(|e| !e.is_null()) {
-        return Err(UpErr::Transport(format!("rejected initialize: {error}")));
-    }
-    let negotiated = reply
-        .get("result")
-        .and_then(|r| r.get("protocolVersion"))
-        .and_then(|v| v.as_str())
-        .unwrap_or(PROTOCOL_VERSION)
-        .to_owned();
+    // The handshake comes first here: a child on the older revision may not
+    // survive a request before it, and one that only knows the newer refuses
+    // `initialize` with an error.
+    let refused = reply.get("error").filter(|e| !e.is_null());
+    let negotiated = match refused {
+        Some(error) => {
+            let sent_id = uuid::Uuid::new_v4().simple().to_string();
+            let reply = stdio_exchange(
+                &session,
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": sent_id,
+                    "method": "server/discover",
+                    "params": modern::upstream_params(None, true, &version),
+                }),
+                &sent_id,
+            )
+            .await?;
+            if !speaks_modern(&reply) {
+                return Err(UpErr::Transport(format!("rejected initialize: {error}")));
+            }
+            modern::VERSION.to_owned()
+        }
+        None => reply
+            .get("result")
+            .and_then(|r| r.get("protocolVersion"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(PROTOCOL_VERSION)
+            .to_owned(),
+    };
+    let opening = if negotiated == modern::VERSION {
+        // Answered only when the child ends it; what it delivers reaches the
+        // reader like any other notification.
+        json!({
+            "jsonrpc": "2.0",
+            "id": uuid::Uuid::new_v4().simple().to_string(),
+            "method": "subscriptions/listen",
+            "params": modern::upstream_params(Some(modern::listen_params()), true, &version),
+        })
+    } else {
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    };
     *session
         .protocol_version
         .write()
         .expect("stdio version lock") = negotiated;
-    stdio_notify(
-        &session,
-        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
-    )
-    .await;
+    stdio_notify(&session, opening).await;
     state
         .mcp_stdio
         .lock()
@@ -3832,7 +4417,7 @@ async fn stdio_reader(
                     forget_tools_cache(&state, &server.id);
                 }
                 if FORWARDED_NOTIFICATIONS.contains(&method) {
-                    broadcast(&state, &server.id, &message);
+                    broadcast(&state, &server.id, &modern::untag(message));
                 }
             }
             continue;
@@ -3880,6 +4465,13 @@ async fn stdio_call(
 ) -> Result<Value, UpErr> {
     let session = stdio_session(state, server).await?;
     let sent_id = uuid::Uuid::new_v4().simple().to_string();
+    let modern_child =
+        *session.protocol_version.read().expect("stdio version lock") == modern::VERSION;
+    let params = modern::upstream_params(
+        params,
+        modern_child,
+        &state.current_config().gateway_version,
+    );
     let mut message = json!({"jsonrpc": "2.0", "id": sent_id, "method": method});
     if let Some(params) = params {
         message["params"] = params;
@@ -3956,6 +4548,9 @@ pub fn close_stdio_sessions(state: &AppState) {
 /// the client's next connect, like every other per-request authorization.
 pub struct StreamClient {
     server_ids: HashSet<String>,
+    /// What a `subscriptions/listen` asked for; `None` on `GET /mcp`, which
+    /// delivers everything.
+    subscription: Option<modern::Subscription>,
     tx: tokio::sync::mpsc::Sender<Value>,
 }
 
@@ -4013,13 +4608,16 @@ fn has_audience(state: &AppState, server_id: &str) -> bool {
 /// queue is full is skipped rather than waited on — one stalled reader must
 /// not block the listener for everyone else.
 fn broadcast(state: &AppState, server_id: &str, message: &Value) {
+    let method = message.get("method").and_then(Value::as_str).unwrap_or("");
     for client in state
         .mcp_stream_clients
         .lock()
         .expect("mcp clients lock")
         .values()
     {
-        if client.server_ids.contains(server_id) {
+        if client.server_ids.contains(server_id)
+            && client.subscription.as_ref().is_none_or(|s| s.wants(method))
+        {
             let _ = client.tx.try_send(message.clone());
         }
     }
@@ -4120,10 +4718,29 @@ async fn hold_stream(
     // credential, not any one caller's user token.
     let (token, _) = bearer(state, server, None).await?;
     let session = ensure_upstream(state, server, token.as_ref(), None).await?;
-    let mut request = state
-        .client
-        .get(&server.base_url)
-        .header("Accept", "text/event-stream");
+    let mut request = if session.modern() {
+        const METHOD: &str = "subscriptions/listen";
+        let params =
+            modern::upstream_params(Some(modern::listen_params()), true, &cfg.gateway_version);
+        let mut post = state
+            .client
+            .post(&server.base_url)
+            .header("Accept", "application/json, text/event-stream");
+        for (name, value) in modern::mirror_headers(METHOD, None) {
+            post = post.header(name, value);
+        }
+        post.json(&json!({
+            "jsonrpc": "2.0",
+            "id": uuid::Uuid::new_v4().simple().to_string(),
+            "method": METHOD,
+            "params": params,
+        }))
+    } else {
+        state
+            .client
+            .get(&server.base_url)
+            .header("Accept", "text/event-stream")
+    };
     if let Some(token) = &token {
         request = request.bearer_auth(token);
     }
@@ -4140,7 +4757,7 @@ async fn hold_stream(
             drop_session(state, &session);
             return Err(UpErr::Http401);
         }
-        404 => {
+        404 if !session.modern() => {
             drop_session(state, &session);
             return Err(UpErr::Http404);
         }
@@ -4176,7 +4793,7 @@ async fn hold_stream(
                 forget_tools_cache(state, &server.id);
             }
             if FORWARDED_NOTIFICATIONS.contains(&method) {
-                broadcast(state, &server.id, &message);
+                broadcast(state, &server.id, &modern::untag(message));
             }
         }
     }
@@ -4259,6 +4876,17 @@ pub async fn stream(
             .into_iter()
             .map(|s| s.id.clone())
             .collect();
+    open_stream(&state, server_ids, None, &request_id)
+}
+
+/// Register one notification stream over `server_ids` and answer with it:
+/// `GET /mcp`, or a `subscriptions/listen` that says what it wants to hear.
+fn open_stream(
+    state: &Arc<AppState>,
+    server_ids: HashSet<String>,
+    subscription: Option<modern::Subscription>,
+    request_id: &str,
+) -> Response {
     const MAX_STREAM_CLIENTS: usize = 1024;
     let (tx, mut rx) = tokio::sync::mpsc::channel(CLIENT_QUEUE_MAX);
     let id = {
@@ -4268,7 +4896,7 @@ pub async fn stream(
                 StatusCode::TOO_MANY_REQUESTS,
                 "rate_limit_error",
                 "too many concurrent MCP notification streams",
-                &request_id,
+                request_id,
             );
         }
         let id = state
@@ -4278,13 +4906,14 @@ pub async fn stream(
             id,
             StreamClient {
                 server_ids: server_ids.clone(),
+                subscription: subscription.clone(),
                 tx,
             },
         );
         id
     };
     for server_id in &server_ids {
-        ensure_listener(&state, server_id);
+        ensure_listener(state, server_id);
     }
 
     let connected = Connected {
@@ -4295,18 +4924,31 @@ pub async fn stream(
         // Held for the life of the stream: dropping it deregisters the
         // client, whichever way the stream ends.
         let _connected = connected;
-        yield Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b": connected\n\n"));
+        let event = |message: &Value| {
+            axum::body::Bytes::from(format!(
+                "event: message\ndata: {}\n\n",
+                einfachllm_core::textfmt::json_spaced(message)
+            ))
+        };
+        yield Ok::<_, std::io::Error>(match &subscription {
+            Some(subscription) => event(&subscription.acknowledgement()),
+            None => axum::body::Bytes::from_static(b": connected\n\n"),
+        });
         loop {
             let keepalive = Duration::from_secs_f64(STREAM_KEEPALIVE_SECONDS);
             match tokio::time::timeout(keepalive, rx.recv()).await {
                 Ok(Some(message)) => {
-                    let line = format!(
-                        "event: message\ndata: {}\n\n",
-                        einfachllm_core::textfmt::json_spaced(&message)
-                    );
-                    yield Ok(axum::body::Bytes::from(line.into_bytes()));
+                    yield Ok(event(&match &subscription {
+                        Some(subscription) => subscription.tag(message),
+                        None => message,
+                    }));
                 }
-                Ok(None) => break,
+                Ok(None) => {
+                    if let Some(subscription) = &subscription {
+                        yield Ok(event(&subscription.closing()));
+                    }
+                    break;
+                }
                 Err(_) => {
                     yield Ok(axum::body::Bytes::from_static(b": keep-alive\n\n"));
                 }

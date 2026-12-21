@@ -66,6 +66,8 @@ const VOLATILE_KEYS: &[&str] = &[
     "first_seen_at",
     "last_seen_at",
     "decided_at",
+    // Sealed with an expiry (MCP `input_required`).
+    "requestState",
 ];
 
 /// `gateway;dur=4.2, upstream;dur=31.0` → `gateway;dur=<ms>, upstream;dur=<ms>`.
@@ -5212,6 +5214,305 @@ async fn observe_agent_provisioning(
         statuses.iter().all(|s| *s == 200 || *s == 201),
         "concurrent provisioning: {statuses:?}"
     );
+}
+
+/// A request under MCP 2026-07-28, with the headers that revision demands.
+fn modern_case(name: &'static str, key: &Auth, method: &'static str, mut params: Value) -> Case {
+    params["_meta"] = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": {"name": "golden-client", "version": "0"},
+        "io.modelcontextprotocol/clientCapabilities": {"elicitation": {}, "extensions": {"x/y": {}}},
+    });
+    let target = params.get("name").or(params.get("uri"));
+    let target = target.and_then(Value::as_str).map(str::to_owned);
+    let mut case = with_header(
+        "MCP-Protocol-Version",
+        "2026-07-28",
+        with_header(
+            "Mcp-Method",
+            method,
+            case(
+                name,
+                "POST",
+                "/mcp",
+                key.clone(),
+                Some(rpc(json!("c-1"), method, params)),
+            ),
+        ),
+    );
+    if let Some(target) = target {
+        case = with_header("Mcp-Name", Box::leak(target.into_boxed_str()), case);
+    }
+    case
+}
+
+/// MCP 2026-07-28 on both sides: a client without a handshake, an upstream
+/// that refuses one, and every mix with the older revision. The flow the
+/// revision adds, a server asking the client for input, passes the same
+/// guardrails as a call and binds its state to the caller.
+async fn observe_mcp_modern(
+    observed: &mut BTreeMap<String, Value>,
+    client: &reqwest::Client,
+    base: &str,
+    upstream: &str,
+    config_dir: &str,
+) {
+    for (path, body) in [
+        (
+            "/admin/api/orgs",
+            json!({"id": "modern-org", "name": "Modern",
+                   "allowed_regions": ["local", "eu", "north_america"]}),
+        ),
+        (
+            "/admin/api/teams",
+            json!({"id": "modern-team", "org": "modern-org", "name": "Modern",
+                   "guardrail_policy": "guardrail-block-email"}),
+        ),
+        (
+            "/admin/api/users",
+            json!({"id": "modern-user", "org": "modern-org", "type": "service",
+                   "teams": {"modern-team": null}}),
+        ),
+    ] {
+        let resp = client
+            .post(format!("{base}{path}"))
+            .bearer_auth(MASTER_KEY)
+            .json(&body)
+            .send()
+            .await
+            .expect(path);
+        assert!(resp.status().is_success(), "{path}: {}", resp.status());
+    }
+    let mut keys = Vec::new();
+    for (name, servers) in [
+        (
+            "mcp-modern",
+            json!(["golden-mcp-modern", "golden-mcp", "golden-mcp-stdio-modern"]),
+        ),
+        ("mcp-modern-second", json!(["golden-mcp-modern"])),
+    ] {
+        let minted = mint(
+            client,
+            base,
+            json!({"name": name, "team_id": "modern-team", "user_id": "modern-user",
+                   "allowed_mcp_servers": servers}),
+        )
+        .await;
+        keys.push(Auth::Bearer(
+            minted["key"].as_str().expect("key").to_owned(),
+        ));
+    }
+    let (key, second) = (&keys[0], &keys[1]);
+    let bearer = |auth: &Auth| match auth {
+        Auth::Bearer(token) => token.clone(),
+        _ => unreachable!(),
+    };
+    let ask = |via: &str| json!({"name": "golden-mcp-modern__ask", "arguments": {"via": via}});
+    // The sealed state changes with every answer, so it is fetched here and
+    // only what is done with it is recorded.
+    let asked = |via: &'static str| {
+        let case = modern_case("unrecorded", key, "tools/call", ask(via));
+        let mut request = client
+            .post(format!("{base}/mcp"))
+            .bearer_auth(bearer(key))
+            .json(&case.body);
+        for (name, value) in case.headers {
+            request = request.header(name, value);
+        }
+        async move {
+            let text = request
+                .send()
+                .await
+                .expect("ask")
+                .text()
+                .await
+                .expect("ask");
+            assert!(!text.contains("rides along"), "{text}");
+            let data = text
+                .lines()
+                .find_map(|line| line.strip_prefix("data: "))
+                .unwrap_or(&text);
+            let answer: Value = serde_json::from_str(data).expect("JSON-RPC answer");
+            assert_eq!(answer["id"], "c-1");
+            assert_eq!(answer["result"]["resultType"], "input_required", "{answer}");
+            let state = answer["result"]["requestState"].as_str().expect("state");
+            assert_ne!(state, "upstream.state");
+            state.to_owned()
+        }
+    };
+    let state = asked("json").await;
+    let streamed = asked("stream").await;
+    let answered = |via: &str, state: &str, name: &str| {
+        let mut params = ask(via);
+        params["requestState"] = json!(state);
+        params["inputResponses"] = json!({"who": {"action": "accept", "content": {"name": name}}});
+        params
+    };
+    let legacy = |name: &'static str, method: &str, params: Value| {
+        case(
+            name,
+            "POST",
+            "/mcp",
+            key.clone(),
+            Some(rpc(json!(1), method, params)),
+        )
+    };
+    let without = |header: &str, mut case: Case| {
+        case.headers.retain(|(name, _)| *name != header);
+        case
+    };
+    let mut other_version = modern_case("mcp-modern-version", key, "tools/list", json!({}));
+    other_version.body.as_mut().expect("body")["params"]["_meta"]
+        ["io.modelcontextprotocol/protocolVersion"] = json!("2099-01-01");
+    other_version.headers = vec![
+        ("MCP-Protocol-Version", "2099-01-01"),
+        ("Mcp-Method", "tools/list"),
+    ];
+    let locate = || json!({"name": "golden-mcp-modern__locate", "arguments": {"region": "Köln"}});
+    for trip in [
+        modern_case("mcp-modern-discover", key, "server/discover", json!({})),
+        // Both upstreams in one list, whatever each of them speaks; the tool
+        // that breaks the header rules is missing.
+        modern_case("mcp-modern-tools-list", key, "tools/list", json!({})),
+        modern_case("mcp-modern-call", key, "tools/call", locate()),
+        modern_case(
+            "mcp-modern-call-legacy-upstream",
+            key,
+            "tools/call",
+            json!({"name": "golden-mcp__search", "arguments": {"q": "x"}}),
+        ),
+        legacy("mcp-legacy-call-modern-upstream", "tools/call", locate()),
+        modern_case(
+            "mcp-modern-stdio",
+            key,
+            "tools/call",
+            json!({"name": "golden-mcp-stdio-modern__stdio_search", "arguments": {"q": "x"}}),
+        ),
+        modern_case(
+            "mcp-modern-read",
+            key,
+            "resources/read",
+            json!({"uri": "golden-mcp-modern__file:///a"}),
+        ),
+        // What the revision refuses, on the status it prescribes.
+        without(
+            "Mcp-Name",
+            modern_case("mcp-modern-no-name-header", key, "tools/call", locate()),
+        ),
+        with_header(
+            "Mcp-Name",
+            "golden-mcp__search",
+            without(
+                "Mcp-Name",
+                modern_case("mcp-modern-name-mismatch", key, "tools/call", locate()),
+            ),
+        ),
+        other_version,
+        with_header(
+            "MCP-Protocol-Version",
+            "2026-07-28",
+            legacy("mcp-modern-no-meta", "tools/list", json!({})),
+        ),
+        modern_case("mcp-modern-initialize", key, "initialize", json!({})),
+        // The server asks, the client answers, the tool runs. The question is
+        // recorded but not billed.
+        modern_case("mcp-modern-ask", key, "tools/call", ask("json")),
+        modern_case(
+            "mcp-modern-answer",
+            key,
+            "tools/call",
+            answered("json", &state, "Ada"),
+        ),
+        modern_case(
+            "mcp-modern-answer-stream",
+            key,
+            "tools/call",
+            answered("stream", &streamed, "Ada"),
+        ),
+        // The answer leaves for the upstream like an argument does.
+        modern_case(
+            "mcp-modern-answer-blocked",
+            key,
+            "tools/call",
+            answered("json", &state, "a@example.com"),
+        ),
+        // The state is no free text field, and nobody else's.
+        modern_case(
+            "mcp-modern-state-forged",
+            key,
+            "tools/call",
+            answered("json", "upstream.state", "Ada"),
+        ),
+        modern_case(
+            "mcp-modern-state-foreign",
+            second,
+            "tools/call",
+            answered("json", &state, "Ada"),
+        ),
+        // An older client can answer nothing, and the server is told so.
+        legacy("mcp-legacy-ask", "tools/call", ask("json")),
+        settled(case(
+            "mcp-modern-ask-usage",
+            "GET",
+            "/admin/api/usage/logs?request_id=golden-mcp-modern-ask",
+            Auth::Bearer(MASTER_KEY.to_owned()),
+            None,
+        )),
+        case(
+            "mcp-modern-ask-audit",
+            "GET",
+            "/admin/api/audit?action=mcp.input_required&limit=1",
+            Auth::Bearer(MASTER_KEY.to_owned()),
+            None,
+        ),
+        case(
+            "mcp-modern-state-audit",
+            "GET",
+            "/admin/api/audit?action=mcp.state.denied&limit=1",
+            Auth::Bearer(MASTER_KEY.to_owned()),
+            None,
+        ),
+        // Only what was asked for arrives, marked with the client's own id.
+        until(
+            "notifications/prompts/list_changed",
+            modern_case(
+                "mcp-modern-listen",
+                second,
+                "subscriptions/listen",
+                json!({"notifications": {"promptsListChanged": true, "resourceSubscriptions": ["a"]}}),
+            ),
+        ),
+    ] {
+        if trip.settle_before {
+            settle(client, base).await;
+        }
+        observed.insert(
+            trip.name.into(),
+            observe(client, base, upstream, config_dir, &trip).await,
+        );
+    }
+    for (name, status, code) in [
+        ("mcp-modern-no-name-header", 400, -32020),
+        ("mcp-modern-name-mismatch", 400, -32020),
+        ("mcp-modern-version", 400, -32022),
+        ("mcp-modern-no-meta", 400, -32602),
+        ("mcp-modern-initialize", 404, -32601),
+        ("mcp-modern-answer-blocked", 200, -32003),
+        ("mcp-modern-state-forged", 200, -32602),
+        ("mcp-modern-state-foreign", 200, -32602),
+        ("mcp-legacy-ask", 200, -32021),
+    ] {
+        assert_eq!(observed[name]["status"], status, "{name}");
+        assert_eq!(observed[name]["body"]["error"]["code"], code, "{name}");
+        if name != "mcp-legacy-ask" {
+            assert_eq!(observed[name]["upstream_calls"], 0, "{name}");
+        }
+    }
+    assert_eq!(observed["mcp-modern-ask-usage"]["body"]["total"], 0);
+    let listened = observed["mcp-modern-listen"]["body"]
+        .as_str()
+        .expect("sse body text");
+    assert!(!listened.contains("tools/list_changed"), "{listened}");
 }
 
 /// Guardrails at the MCP gateway, phase 2 (`docs/guardrails.md`):
@@ -17573,6 +17874,14 @@ async fn golden(postgres: bool) {
         &upstream,
         &config_dir_text,
         &pool,
+    )
+    .await;
+    observe_mcp_modern(
+        &mut observed,
+        &client,
+        &server.base,
+        &upstream,
+        &config_dir_text,
     )
     .await;
     observe_mcp_catalog(

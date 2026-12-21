@@ -2199,6 +2199,167 @@ async fn mcp_with(route: &McpRoute, headers: HeaderMap, Json(body): Json<Value>)
 /// notification per catalog (tools, resources, prompts) on connect, then keep-alives for as long as the gateway
 /// holds it (never ended, so the gateway never reconnects and the hit
 /// count stays deterministic).
+/// An MCP server of revision 2026-07-28 and nothing older: no handshake, no
+/// session, every request describes itself. Whatever the gateway gets wrong
+/// about that is refused here the way the specification says.
+///
+/// - `locate` wants its `region` argument in a header too, and says so only
+///   in its schema; `broken` breaks the rules for that and must not be listed.
+/// - `ask` needs an answer from the user before it runs. Its result names the
+///   client capabilities it saw, and `via: stream` answers as an event stream.
+async fn mcp_modern(headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    const VERSION: &str = "2026-07-28";
+    if let Some(refused) = refuse_unless_bearer(&headers, MCP_SECRET) {
+        return refused;
+    }
+    let id = body.get("id").cloned().unwrap_or(Value::Null);
+    if let Some(refused) = refuse_unless_gateway_id(&id) {
+        return refused;
+    }
+    let method = body.get("method").and_then(Value::as_str).unwrap_or("");
+    let refuse = |status: StatusCode, code: i64, message: String| {
+        (
+            status,
+            Json(json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})),
+        )
+            .into_response()
+    };
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let params = &body["params"];
+    let meta = &params["_meta"];
+    if meta["io.modelcontextprotocol/protocolVersion"] != VERSION
+        || header("mcp-protocol-version") != Some(VERSION)
+    {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            -32022,
+            format!("only {VERSION} is supported"),
+        );
+    }
+    let name = params
+        .get("name")
+        .or(params.get("uri"))
+        .and_then(Value::as_str);
+    if header("mcp-method") != Some(method)
+        || header("mcp-name") != name
+        || header("mcp-session-id").is_some()
+    {
+        return refuse(
+            StatusCode::BAD_REQUEST,
+            -32020,
+            "Header mismatch".to_owned(),
+        );
+    }
+    let client = &meta["io.modelcontextprotocol/clientInfo"]["name"];
+    let capabilities = &meta["io.modelcontextprotocol/clientCapabilities"];
+    if client != "einfachllm" || !capabilities.is_object() {
+        return refuse(StatusCode::BAD_REQUEST, -32602, format!("client {client}"));
+    }
+    let ok = |mut result: Value| {
+        if result.get("resultType").is_none() {
+            result["resultType"] = json!("complete");
+        }
+        result["_meta"] = json!({"io.modelcontextprotocol/serverInfo": {"name": "fake-modern"}});
+        json!({"jsonrpc": "2.0", "id": id, "result": result})
+    };
+    let text =
+        |text: String| json!({"content": [{"type": "text", "text": text}], "isError": false});
+    match (method, name) {
+        ("server/discover", _) => Json(ok(json!({
+            "supportedVersions": [VERSION], "capabilities": {"tools": {}},
+            "ttlMs": 0, "cacheScope": "public"})))
+        .into_response(),
+        ("tools/list", _) => Json(ok(json!({"tools": [
+            {"name": "locate", "description": "Find a place", "inputSchema": {
+                "type": "object", "properties": {
+                    "region": {"type": "string", "x-mcp-header": "Region"}}}},
+            {"name": "ask", "description": "Ask the user first",
+             "inputSchema": {"type": "object"}},
+            {"name": "broken", "description": "Annotated against the rules", "inputSchema": {
+                "type": "object", "properties": {
+                    "n": {"type": "number", "x-mcp-header": "N"}}}},
+        ], "ttlMs": 60000, "cacheScope": "public"})))
+        .into_response(),
+        ("resources/read", Some(uri)) => Json(ok(json!({
+            "contents": [{"uri": uri, "mimeType": "text/plain", "text": "a modern document"}],
+            "ttlMs": 60000, "cacheScope": "public"})))
+        .into_response(),
+        ("tools/call", Some("locate")) => {
+            let region = params["arguments"]["region"].as_str();
+            // Sent encoded, as text outside ASCII has to be.
+            let expected = region.map(|region| {
+                let encoded = base64::engine::general_purpose::STANDARD.encode(region);
+                format!("=?base64?{encoded}?=")
+            });
+            if header("mcp-param-region") != expected.as_deref() {
+                return refuse(
+                    StatusCode::BAD_REQUEST,
+                    -32020,
+                    "Mcp-Param-Region".to_owned(),
+                );
+            }
+            Json(ok(text(format!("located in {region:?}")))).into_response()
+        }
+        ("tools/call", Some("ask")) => {
+            if capabilities.get("elicitation").is_none() {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({"jsonrpc": "2.0", "id": id, "error": {
+                        "code": -32021, "message": "elicitation is required",
+                        "data": {"requiredCapabilities": {"elicitation": {}}}}})),
+                )
+                    .into_response();
+            }
+            let answer = &params["inputResponses"]["who"]["content"]["name"];
+            let result = if params["requestState"] == "upstream.state" && answer.is_string() {
+                text(format!("{answer} answered; the client can {capabilities}"))
+            } else {
+                json!({"resultType": "input_required", "requestState": "upstream.state",
+                       "inputRequests": {"who": {"method": "elicitation/create", "params": {
+                           "mode": "form", "message": "Who are you?",
+                           "requestedSchema": {"type": "object",
+                                               "properties": {"name": {"type": "string"}}}}}},
+                       "content": [{"type": "text", "text": "unchecked text rides along"}]})
+            };
+            let answer = ok(result);
+            if params["arguments"]["via"] == "stream" {
+                return sse(vec![format!("data: {answer}\n\n")]);
+            }
+            Json(answer).into_response()
+        }
+        ("subscriptions/listen", _) => {
+            let mark = json!({"io.modelcontextprotocol/subscriptionId": id});
+            let mut events = vec![json!({
+                "jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged",
+                "params": {"notifications": params["notifications"], "_meta": mark}})];
+            for kind in ["tools", "resources", "prompts"] {
+                events.push(json!({
+                    "jsonrpc": "2.0", "method": format!("notifications/{kind}/list_changed"),
+                    "params": {"_meta": mark}}));
+            }
+            let stream = async_stream::stream! {
+                for event in events {
+                    yield Ok::<_, std::convert::Infallible>(format!("data: {event}\n\n"));
+                }
+                loop {
+                    tokio::time::sleep(Duration::from_secs(15)).await;
+                    yield Ok(": keep-alive\n\n".to_owned());
+                }
+            };
+            (
+                [(header::CONTENT_TYPE, "text/event-stream")],
+                Body::from_stream(stream),
+            )
+                .into_response()
+        }
+        _ => refuse(
+            StatusCode::NOT_FOUND,
+            -32601,
+            format!("method not found: {method}"),
+        ),
+    }
+}
+
 async fn mcp_stream(headers: HeaderMap) -> Response {
     mcp_stream_for(&MCP_MAIN, headers).await
 }
@@ -2791,6 +2952,7 @@ pub async fn start() -> String {
             post(mcp_pending_schema_toggle),
         )
         .route("/mcp-oauth", post(mcp_oauth))
+        .route("/mcp-modern", post(mcp_modern))
         .route("/authorize", get(authorize))
         .route("/token", post(token))
         .route("/a2a", post(a2a))
