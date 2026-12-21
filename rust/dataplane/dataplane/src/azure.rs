@@ -506,4 +506,28 @@ mod tests {
             assert_eq!(ttl_of(&serde_json::json!({"expires_in": absurd})), MAX_TTL);
         }
     }
+
+    #[tokio::test]
+    async fn credential_uses_api_key_and_refuses_missing_or_invalid_credentials() {
+        let cache = TokenCache::default();
+        let client = reqwest::Client::new();
+        let (name, value) = credential(&cache, &client, "p", Some("key"), None)
+            .await
+            .expect("api-key credential");
+        assert_eq!(name, HeaderName::from_static("api-key"));
+        assert_eq!(value.to_str().unwrap(), "key");
+        assert!(value.is_sensitive());
+        assert_eq!(
+            credential(&cache, &client, "p", None, None)
+                .await
+                .unwrap_err(),
+            "provider 'p' has no Azure credentials"
+        );
+        assert_eq!(
+            credential(&cache, &client, "p", Some("bad\nkey"), None)
+                .await
+                .unwrap_err(),
+            "provider 'p' has a credential that is not a valid header value"
+        );
+    }
 }

@@ -8350,6 +8350,16 @@ pub(crate) mod tests {
             upstream_error_detail("fake", flat),
             "upstream error from provider 'fake': nope"
         );
+        let azure = br#"{"error": {"code": "401", "message": "Access denied due to invalid subscription key."}}"#;
+        assert_eq!(
+            upstream_error_detail("azure", azure),
+            "upstream error from provider 'azure': Access denied due to invalid subscription key."
+        );
+        let azure_flat = br#"{"error": {"code": "429", "message": "  Too   many  "}}"#;
+        assert_eq!(
+            upstream_error_detail("azure", azure_flat),
+            "upstream error from provider 'azure': Too many"
+        );
         let long = format!("{{\"error\": \"{}\"}}", "x".repeat(400));
         let detail = upstream_error_detail("p", long.as_bytes());
         assert!(detail.starts_with("upstream error from provider 'p': "));
