@@ -12,7 +12,9 @@
 //! Stdout is reserved exclusively for newline-delimited JSON-RPC 2.0 messages;
 //! all diagnostics go to stderr.
 
+use std::collections::HashMap;
 use std::io::{BufRead as _, Write as _};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -199,6 +201,13 @@ struct BridgeState {
     extra_headers: Vec<(HeaderName, HeaderValue)>,
     protocol_version: RwLock<String>,
     mcp_session_id: RwLock<Option<String>>,
+    /// Set once the client sends a request that states its own protocol
+    /// version. Such a client subscribes to what it wants to hear, so the
+    /// unasked notifications of the GET stream are not for it.
+    self_describing: AtomicBool,
+    /// The self-describing requests in flight, by JSON id: over HTTP a
+    /// request is cancelled by closing it, not by a message.
+    cancellable: std::sync::Mutex<HashMap<String, tokio::task::AbortHandle>>,
     stdout_tx: mpsc::Sender<String>,
 }
 
@@ -346,6 +355,46 @@ impl SseParser {
     }
 }
 
+/// The protocol version a request states about itself (MCP 2026-07-28 and
+/// later, which has no `initialize`).
+fn stated_version(message: &Value) -> Option<&str> {
+    message
+        .pointer("/params/_meta")?
+        .get(crate::mcp_modern::META_VERSION)?
+        .as_str()
+}
+
+/// What `run` has to know about a line before it is forwarded.
+#[derive(Debug, PartialEq, Eq)]
+enum Line {
+    /// Forwarded and answered in its own time; `Some` is the id under which
+    /// it can be cancelled.
+    Request(Option<String>),
+    /// A subscription: answered for as long as the client listens.
+    Subscription(String),
+    /// Cancels the request with this id, if it is a cancellable one.
+    Cancel(String),
+}
+
+fn classify(line: &str) -> Line {
+    let Ok(message) = serde_json::from_str::<Value>(line) else {
+        return Line::Request(None);
+    };
+    let method = message.get("method").and_then(Value::as_str);
+    if method == Some("notifications/cancelled") {
+        if let Some(id) = message.pointer("/params/requestId") {
+            return Line::Cancel(id.to_string());
+        }
+    }
+    match (stated_version(&message), message.get("id")) {
+        (Some(_), Some(id)) if method == Some("subscriptions/listen") => {
+            Line::Subscription(id.to_string())
+        }
+        (Some(_), Some(id)) => Line::Request(Some(id.to_string())),
+        _ => Line::Request(None),
+    }
+}
+
 fn jsonrpc_error(id: Value, code: i64, message: impl Into<String>) -> Value {
     json!({
         "jsonrpc": "2.0",
@@ -389,6 +438,22 @@ async fn forward_request(state: Arc<BridgeState>, line: String) {
         }
     }
 
+    // A request that states its version is mirrored into headers the gateway
+    // compares with the body; over stdio the client had no headers to set.
+    let mirrored: Vec<(String, String)> = match stated_version(&parsed) {
+        Some(version) => {
+            let method = parsed.get("method").and_then(Value::as_str).unwrap_or("");
+            std::iter::once(("MCP-Protocol-Version".to_owned(), version.to_owned()))
+                .chain(crate::mcp_modern::mirror_headers(
+                    method,
+                    parsed.get("params"),
+                ))
+                .collect()
+        }
+        None => Vec::new(),
+    };
+    let endless = parsed.get("method").and_then(Value::as_str) == Some("subscriptions/listen");
+
     let request_id = parsed.get("id").cloned();
     let body = match serde_json::to_vec(&parsed) {
         Ok(b) => b,
@@ -419,7 +484,7 @@ async fn forward_request(state: Arc<BridgeState>, line: String) {
         }
     };
 
-    let mut resp = match send_post(&state, &token, body.clone()).await {
+    let mut resp = match send_post(&state, &token, body.clone(), &mirrored, endless).await {
         Ok(r) => r,
         Err(err) => {
             eprintln!("mcp-bridge: HTTP request failed: {err}");
@@ -436,7 +501,7 @@ async fn forward_request(state: Arc<BridgeState>, line: String) {
     // refresh once and retry transparently.
     if resp.status() == StatusCode::UNAUTHORIZED {
         match state.auth.refresh_after_unauthorized(&token).await {
-            Ok(Some(fresh)) => match send_post(&state, &fresh, body).await {
+            Ok(Some(fresh)) => match send_post(&state, &fresh, body, &mirrored, endless).await {
                 Ok(r) => resp = r,
                 Err(err) => {
                     eprintln!("mcp-bridge: retry after token refresh failed: {err}");
@@ -561,12 +626,25 @@ async fn send_post(
     state: &BridgeState,
     token: &str,
     body: Vec<u8>,
+    mirrored: &[(String, String)],
+    endless: bool,
 ) -> Result<reqwest::Response, String> {
-    let headers = state
+    let mut headers = state
         .build_headers(token, "application/json, text/event-stream", true)
         .await?;
-    state
-        .client
+    for (name, value) in mirrored {
+        let name = HeaderName::from_bytes(name.as_bytes()).map_err(|e| e.to_string())?;
+        let value = HeaderValue::from_str(value)
+            .map_err(|_| format!("{name} cannot be sent as an HTTP header"))?;
+        headers.insert(name, value);
+    }
+    // A subscription outlives any request timeout.
+    let client = if endless {
+        &state.sse_client
+    } else {
+        &state.client
+    };
+    client
         .post(&state.urls.mcp_endpoint)
         .headers(headers)
         .body(body)
@@ -657,7 +735,11 @@ async fn run_sse_listener(state: Arc<BridgeState>, mut cancel: watch::Receiver<b
             };
             match next_chunk {
                 Some(Ok(chunk)) => {
-                    for event in parser.feed(&chunk) {
+                    let events = parser.feed(&chunk);
+                    if state.self_describing.load(Ordering::Relaxed) {
+                        continue;
+                    }
+                    for event in events {
                         state.emit_json_str(&event).await;
                     }
                 }
@@ -743,6 +825,8 @@ pub async fn run(args: &McpBridgeArgs) -> Result<(), String> {
         extra_headers,
         protocol_version: RwLock::new(DEFAULT_PROTOCOL_VERSION.to_owned()),
         mcp_session_id: RwLock::new(None),
+        self_describing: AtomicBool::new(false),
+        cancellable: std::sync::Mutex::new(HashMap::new()),
         stdout_tx,
     });
 
@@ -777,24 +861,58 @@ pub async fn run(args: &McpBridgeArgs) -> Result<(), String> {
 
     let concurrency = Arc::new(Semaphore::new(MAX_CONCURRENT_REQUESTS));
     let mut in_flight = JoinSet::new();
+    // Subscriptions end with stdin, and hold no slot a request could need.
+    let mut subscriptions = JoinSet::new();
 
     while let Some(line) = stdin_rx.recv().await {
         if line.trim().is_empty() {
             continue;
+        }
+        let cancel_id = match classify(&line) {
+            Line::Cancel(id) => {
+                let running = state.cancellable.lock().expect("bridge lock").remove(&id);
+                if let Some(running) = running {
+                    running.abort();
+                    continue;
+                }
+                None
+            }
+            Line::Subscription(id) => {
+                state.self_describing.store(true, Ordering::Relaxed);
+                let st = Arc::clone(&state);
+                let task = subscriptions.spawn(async move { forward_request(st, line).await });
+                state
+                    .cancellable
+                    .lock()
+                    .expect("bridge lock")
+                    .insert(id, task);
+                while subscriptions.try_join_next().is_some() {}
+                continue;
+            }
+            Line::Request(id) => id,
+        };
+        if cancel_id.is_some() {
+            state.self_describing.store(true, Ordering::Relaxed);
         }
         let permit = match Arc::clone(&concurrency).acquire_owned().await {
             Ok(p) => p,
             Err(_) => break,
         };
         let st = Arc::clone(&state);
-        in_flight.spawn(async move {
+        let task = in_flight.spawn(async move {
             forward_request(st, line).await;
             drop(permit);
         });
+        if let Some(id) = cancel_id {
+            let mut cancellable = state.cancellable.lock().expect("bridge lock");
+            cancellable.retain(|_, running| !running.is_finished());
+            cancellable.insert(id, task);
+        }
         // Reap completed tasks so JoinSet stays bounded on long sessions.
         while in_flight.try_join_next().is_some() {}
     }
 
+    subscriptions.shutdown().await;
     // Drain in-flight requests, stop the SSE listener, and flush stdout.
     while in_flight.join_next().await.is_some() {}
     let _ = cancel_tx.send(true);
@@ -861,6 +979,32 @@ mod tests {
         let tail = p.feed(b"data: trailing");
         assert!(tail.is_empty());
         assert_eq!(p.finish(), vec!["trailing"]);
+    }
+
+    #[test]
+    fn tells_self_describing_requests_apart() {
+        let modern = |id: Value, method: &str| {
+            json!({"jsonrpc": "2.0", "id": id, "method": method, "params": {
+                "_meta": {crate::mcp_modern::META_VERSION: crate::mcp_modern::VERSION}}})
+            .to_string()
+        };
+        assert_eq!(
+            classify(&modern(json!(1), "tools/list")),
+            Line::Request(Some("1".into()))
+        );
+        assert_eq!(
+            classify(&modern(json!("a"), "subscriptions/listen")),
+            Line::Subscription("\"a\"".into())
+        );
+        assert_eq!(
+            classify(r#"{"method":"notifications/cancelled","params":{"requestId":"a"}}"#),
+            Line::Cancel("\"a\"".into())
+        );
+        assert_eq!(
+            classify(r#"{"id":1,"method":"tools/list"}"#),
+            Line::Request(None)
+        );
+        assert_eq!(classify("not json"), Line::Request(None));
     }
 
     #[test]
