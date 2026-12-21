@@ -70,7 +70,7 @@ groups:
           description: "Sustained stream of failed authentications (> 1/s for 5 minutes) — possible credential stuffing or a misconfigured client."
 
       - alert: EinfachllmRateLimit429Spike
-        expr: sum(rate(einfachllm_audit_events_total{action=~"rate_?limit[.].*"}[5m])) > 5
+        expr: sum(rate(einfachllm_audit_events_total{action=~"(mcp[.]|a2a[.])?rate_?limit[.].*"}[5m])) > 5
         for: 10m
         labels:
           severity: warning
