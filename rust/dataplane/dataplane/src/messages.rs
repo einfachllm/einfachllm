@@ -308,6 +308,36 @@ fn tool_choice_to_openai(choice: Option<&serde_json::Value>) -> Option<serde_jso
     }
 }
 
+/// The first message whose `role` is not in `known`, as the client's 400.
+pub(crate) fn unknown_role(
+    body: &serde_json::Value,
+    known: &[&str],
+    target: &str,
+) -> Option<String> {
+    let messages = body.get("messages")?.as_array()?;
+    messages.iter().enumerate().find_map(|(index, message)| {
+        let role = message.as_object()?.get("role").and_then(|r| r.as_str());
+        match role {
+            Some(role) if known.contains(&role) => None,
+            Some(role) => Some(format!(
+                "messages[{index}]: role {} cannot be translated for {target}",
+                einfachllm_core::textfmt::quote(role)
+            )),
+            None => Some(format!("messages[{index}]: 'role' is required")),
+        }
+    })
+}
+
+/// The refusal for a Messages turn with no chat form (see
+/// `anthropic::untranslatable_role` for the other direction).
+pub fn untranslatable_role(body: &serde_json::Value) -> Option<String> {
+    unknown_role(
+        body,
+        &["system", "user", "assistant"],
+        "this model's provider",
+    )
+}
+
 /// Convert an Anthropic Messages request to the internal OpenAI chat shape
 /// (`messages_body_to_openai`). The public model name passes through
 /// untouched — allowlists, entitlement and routing all key on it downstream.
@@ -332,6 +362,11 @@ pub fn messages_body_to_openai(body: &serde_json::Value) -> serde_json::Value {
             Some("assistant") => messages.push(assistant_to_openai(
                 obj.get("content").unwrap_or(&serde_json::Value::Null),
             )),
+            // A mid-conversation instruction keeps its place in the history.
+            Some("system") => messages.extend(system_to_openai(
+                obj.get("content").unwrap_or(&serde_json::Value::Null),
+            )),
+            // Refused before dispatch (`untranslatable_role`).
             _ => {}
         }
     }

@@ -251,6 +251,17 @@ fn tool_choice_to_anthropic(choice: Option<&Value>) -> Option<Value> {
     }
 }
 
+/// The refusal for a chat message whose role the Messages translation has no
+/// form for (the legacy `function`, a typo): leaving the message out would
+/// answer a different conversation than the one sent.
+pub fn untranslatable_role(body: &Value) -> Option<String> {
+    crate::messages::unknown_role(
+        body,
+        &["system", "developer", "user", "assistant", "tool"],
+        "this model's provider",
+    )
+}
+
 /// Convert an OpenAI Chat Completions body to an Anthropic Messages body.
 /// `body["model"]` must already carry the upstream model name; it is forwarded
 /// through unchanged (`openai_body_to_anthropic`).
@@ -269,7 +280,8 @@ pub fn openai_body_to_anthropic(body: &Value) -> Value {
             continue;
         };
         match msg.get("role").and_then(Value::as_str) {
-            Some("system") => match msg.get("content") {
+            // `developer` is OpenAI's current name for the system role.
+            Some("system" | "developer") => match msg.get("content") {
                 Some(Value::String(s)) => {
                     system_blocks.push(json!({"type": "text", "text": s}));
                 }
@@ -323,7 +335,7 @@ pub fn openai_body_to_anthropic(body: &Value) -> Value {
                 "role": "user",
                 "content": to_anthropic_content(&msg.get("content").cloned().unwrap_or(Value::Null)),
             })),
-            // Other roles (e.g. function) are dropped.
+            // Refused before dispatch (`untranslatable_role`).
             _ => {}
         }
     }

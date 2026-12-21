@@ -1949,6 +1949,22 @@ async fn dispatch_target<'a>(
     // are written for (a marker on an Anthropic `system` block would
     // otherwise survive into the chat body).
     let translate_responses = endpoint == Endpoint::Responses && !responses_native(target);
+    // A message the translation has no form for is the client's error, not
+    // something to leave out: the model would answer without it. (A Converse
+    // target checks a Messages body where it re-shapes it.)
+    let refused_role = match (endpoint, target.protocol.openai_wire()) {
+        (Endpoint::Messages, true) => crate::messages::untranslatable_role(payload),
+        (Endpoint::Chat, false) => anthropic::untranslatable_role(payload),
+        _ => None,
+    };
+    if let Some(detail) = refused_role {
+        return Attempt::Terminal {
+            target,
+            status: StatusCode::BAD_REQUEST,
+            kind: "invalid_request_error",
+            detail,
+        };
+    }
     let shaped: std::borrow::Cow<'_, serde_json::Value> =
         if endpoint == Endpoint::Messages && target.protocol.openai_wire() {
             std::borrow::Cow::Owned(crate::messages::messages_body_to_openai(payload))
