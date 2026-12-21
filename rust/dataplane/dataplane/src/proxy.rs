@@ -6596,7 +6596,7 @@ impl AnthropicFinalizer {
         // delivered, though the feeder never saw it go.
         let mut finished_content = false;
         let mut status = status;
-        let (ttft_ms, usage) = {
+        let (ttft_ms, usage, output_unreported) = {
             let mut translator = self.translator.lock().expect("anthropic translator lock");
             if status == "success" {
                 match translator.finish() {
@@ -6640,7 +6640,8 @@ impl AnthropicFinalizer {
                 translator.tool_names.clone(),
                 translator.captured(),
             );
-            (ttft, usage)
+            let output_unreported = translator.content_seen && !translator.output_reported;
+            (ttft, usage, output_unreported)
         };
         let (tokens_in, tokens_out, cached, cache_write, finish_reason, tool_calls, captured) =
             usage;
@@ -6663,14 +6664,18 @@ impl AnthropicFinalizer {
             ..ParsedUsage::default()
         }
         .floored();
-        let translated = (counters != ParsedUsage::default()).then_some(counters);
-        meter_usage(
-            &mut event,
-            &self.ctx,
-            &self.target,
-            translated,
-            self.delivered.load(Ordering::Relaxed) || finished_content,
-        );
+        let delivered = self.delivered.load(Ordering::Relaxed) || finished_content;
+        let mut translated = (counters != ParsedUsage::default()).then_some(counters);
+        // A stream cut short after `message_start` reported its prompt and
+        // not its output. The prompt figure stands; the output is estimated
+        // like any other the upstream never stated, or a client could read an
+        // answer and close before its last event to have it for free.
+        let output_estimated = output_unreported && delivered && translated.is_some();
+        if let Some(usage) = translated.as_mut().filter(|_| output_estimated) {
+            usage.tokens_out = completion_ceiling(&self.ctx, &self.target);
+        }
+        meter_usage(&mut event, &self.ctx, &self.target, translated, delivered);
+        event.estimated |= output_estimated;
         event.ttft_ms = ttft_ms;
         event.latency_ms = self.ctx.started.elapsed().as_millis() as i64;
         let cost = event.cost;

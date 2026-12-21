@@ -676,6 +676,12 @@ pub struct StreamTranslator {
     pub output_tokens: i64,
     pub cached_tokens: i64,
     pub cache_creation_tokens: i64,
+    /// Whether the upstream stated its output count. It does so at the end of
+    /// a stream (`message_delta`), so one cut short has an input count and no
+    /// output count: a zero in `output_tokens` is then not a measurement.
+    pub output_reported: bool,
+    /// Whether any content block arrived, i.e. the model produced output.
+    pub content_seen: bool,
     /// Mapped OpenAI finish reason, set by the message_delta that carries the
     /// stop reason (`UsageLog.finish_reason`).
     pub finish_reason: Option<&'static str>,
@@ -706,6 +712,8 @@ impl StreamTranslator {
             output_tokens: 0,
             cached_tokens: 0,
             cache_creation_tokens: 0,
+            output_reported: false,
+            content_seen: false,
             finish_reason: None,
             tool_names: Vec::new(),
             capture: None,
@@ -897,6 +905,13 @@ impl StreamTranslator {
         }
         if let Some(output) = output {
             self.output_tokens = output.max(0);
+            self.output_reported = true;
+        }
+        if matches!(
+            event_type,
+            Some("content_block_start" | "content_block_delta")
+        ) {
+            self.content_seen = true;
         }
     }
 

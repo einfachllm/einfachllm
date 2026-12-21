@@ -474,6 +474,7 @@ fn apply_invocation_metrics(translator: &mut anthropic::StreamTranslator, metric
     }
     if translator.output_tokens == 0 {
         translator.output_tokens = count("outputTokenCount");
+        translator.output_reported |= metrics.get("outputTokenCount").is_some();
     }
     if translator.cached_tokens == 0 {
         translator.cached_tokens = cached;
