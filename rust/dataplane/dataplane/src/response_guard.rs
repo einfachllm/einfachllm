@@ -1904,6 +1904,7 @@ mod tests {
             mcp_user_token_force: std::sync::Mutex::new(std::collections::HashSet::new()),
             mcp_user_token_failures: std::sync::Mutex::new(HashMap::new()),
             mcp_tools: std::sync::Mutex::new(HashMap::new()),
+            mcp_param_headers: std::sync::Mutex::new(HashMap::new()),
             mcp_catalog: std::sync::RwLock::new(Arc::new(
                 einfachllm_core::mcp_catalog::Catalog::default(),
             )),

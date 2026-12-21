@@ -23,6 +23,16 @@ struct MockState {
     refresh_calls: Mutex<usize>,
     captured_headers: Mutex<Vec<HashMap<String, String>>>,
     sse_push: Mutex<Option<String>>,
+    released_streams: Mutex<usize>,
+}
+
+/// Counts a subscription the client let go of.
+struct HeldStream(Arc<MockState>);
+
+impl Drop for HeldStream {
+    fn drop(&mut self) {
+        *self.0.released_streams.lock().unwrap() += 1;
+    }
 }
 
 async fn mock_mcp_post(
@@ -51,6 +61,25 @@ async fn mock_mcp_post(
     let id = body.get("id").cloned();
 
     match method {
+        // MCP 2026-07-28: acknowledged, then open until the client lets go.
+        "subscriptions/listen" => {
+            let ack = json!({
+                "jsonrpc": "2.0",
+                "method": "notifications/subscriptions/acknowledged",
+                "params": { "_meta": { "io.modelcontextprotocol/subscriptionId": id } }
+            });
+            let held = HeldStream(Arc::clone(&state));
+            let stream = async_stream::stream! {
+                let _held = held;
+                yield Ok::<_, std::convert::Infallible>(format!("data: {ack}\n\n"));
+                tokio::time::sleep(Duration::from_secs(60)).await;
+            };
+            Response::builder()
+                .status(StatusCode::OK)
+                .header("content-type", "text/event-stream")
+                .body(Body::from_stream(stream))
+                .unwrap()
+        }
         "notifications/initialized" => StatusCode::ACCEPTED.into_response(),
         "initialize" => Response::builder()
             .status(StatusCode::OK)
@@ -324,6 +353,98 @@ async fn bridge_api_key_roundtrip_json_sse_headers_and_errors() {
         list_hdrs.get("mcp-session-id").map(String::as_str),
         Some("sess-server-42")
     );
+}
+
+/// A client on MCP 2026-07-28 has no handshake: the bridge sets the headers
+/// that repeat each body, closes a cancelled subscription, and does not wait
+/// for an open one when the client goes away.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bridge_carries_requests_that_describe_themselves() {
+    let state = Arc::new(MockState::default());
+    *state.expected_token.lock().unwrap() = "ein_test_static_key".to_owned();
+    let base_url = spawn_mock_gateway(Arc::clone(&state)).await;
+    let mut child = Command::new(bin_path())
+        .args(["mcp-bridge", "--url", &base_url])
+        .args(["--api-key", "ein_test_static_key"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn einfachllm mcp-bridge");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    let request = |id: &str, method: &str, params: Value| {
+        let mut params = params;
+        params["_meta"] = json!({
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {}
+        });
+        json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+    };
+    let mut read = || -> Value {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap_or_else(|e| panic!("invalid JSON {line:?}: {e}"))
+    };
+
+    writeln!(
+        stdin,
+        "{}",
+        request("call", "tools/call", json!({ "name": "demo__größe" }))
+    )
+    .unwrap();
+    assert_eq!(read()["method"], "notifications/progress");
+    assert_eq!(read()["id"], "call");
+
+    let released = |state: &MockState| *state.released_streams.lock().unwrap();
+    writeln!(
+        stdin,
+        "{}",
+        request("s-1", "subscriptions/listen", json!({}))
+    )
+    .unwrap();
+    assert_eq!(
+        read()["params"]["_meta"]["io.modelcontextprotocol/subscriptionId"],
+        "s-1"
+    );
+    assert_eq!(released(&state), 0);
+    writeln!(
+        stdin,
+        "{}",
+        json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": "s-1" } })
+    )
+    .unwrap();
+    for _ in 0..100 {
+        if released(&state) == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(released(&state), 1, "the cancelled subscription is closed");
+
+    writeln!(
+        stdin,
+        "{}",
+        request("s-2", "subscriptions/listen", json!({}))
+    )
+    .unwrap();
+    read();
+    let closed = std::time::Instant::now();
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+    assert!(
+        closed.elapsed() < Duration::from_secs(20),
+        "an open subscription must not hold the bridge"
+    );
+
+    let captured = state.captured_headers.lock().unwrap();
+    let header = |i: usize, name: &str| captured[i].get(name).cloned().unwrap_or_default();
+    assert_eq!(header(0, "mcp-protocol-version"), "2026-07-28");
+    assert_eq!(header(0, "mcp-method"), "tools/call");
+    assert_eq!(header(0, "mcp-name"), "=?base64?ZGVtb19fZ3LDtsOfZQ==?=");
+    assert_eq!(header(1, "mcp-method"), "subscriptions/listen");
+    // The cancellation itself is not a request of this revision.
+    assert_eq!(captured.len(), 3);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

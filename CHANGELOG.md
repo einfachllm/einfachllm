@@ -11,6 +11,15 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- MCP revision `2026-07-28` next to `2025-06-18`, on the same `/mcp` and per
+  request: no handshake, `server/discover`, `subscriptions/listen`, headers
+  that must repeat the body. Upstream servers are asked which revision they
+  speak, so old and new clients and servers can be mixed without configuration;
+  `mcp-bridge` carries both. A server can now ask the user for input in the
+  middle of a call (`input_required`): questions and answers pass through the
+  guardrails, the server's state is sealed to the key and the target, and only
+  the finished call is billed. New audit actions `mcp.input_required` and
+  `mcp.state.denied`.
 - **Emergency stop** for a team or an organization: `POST
   /admin/api/teams/{id}/suspend` and `/resume` (the same for `orgs`), and
   **Stop access** on both pages. Every key, token and workload identity is

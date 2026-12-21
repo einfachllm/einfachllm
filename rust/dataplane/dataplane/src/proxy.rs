@@ -180,6 +180,8 @@ pub struct AppState {
     pub mcp_user_token_force: Mutex<std::collections::HashSet<(String, String)>>,
     pub mcp_user_token_failures: Mutex<HashMap<(String, String), Instant>>,
     pub mcp_tools: Mutex<HashMap<String, crate::mcp::ToolsEntry>>,
+    /// The tool arguments each server wants mirrored into request headers.
+    pub mcp_param_headers: Mutex<HashMap<String, crate::mcp::ParamHeaders>>,
     /// The serving snapshot of the MCP tool catalog: a per-server
     /// `name → status` map, swapped when `mcp_catalog_state.revision` moves
     /// (the same reload paths `policy_state.revision` uses, so peer pods
