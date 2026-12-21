@@ -1126,6 +1126,15 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
         postgres: "ALTER TABLE mcp_tools ADD COLUMN surface_fingerprint character varying; \
                    ALTER TABLE mcp_tools ADD COLUMN approved_surface_fingerprint character varying",
     },
+    Migration {
+        // The emergency stop: while set, every credential of the team, or of
+        // the organization's teams, is refused at authentication.
+        id: "d52a7c90e6f1",
+        sqlite: "ALTER TABLE teams ADD COLUMN suspended BOOLEAN DEFAULT 0 NOT NULL; \
+                 ALTER TABLE organizations ADD COLUMN suspended BOOLEAN DEFAULT 0 NOT NULL",
+        postgres: "ALTER TABLE teams ADD COLUMN suspended boolean DEFAULT false NOT NULL; \
+                   ALTER TABLE organizations ADD COLUMN suspended boolean DEFAULT false NOT NULL",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]

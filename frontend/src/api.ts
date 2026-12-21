@@ -70,6 +70,11 @@ export function canWriteKey(session: SessionStatus | undefined, key: { user_id: 
 /** True when the session's reach for `permission` covers `teamId`.
  * Uses `permission_reach` when present (falling back to collapsed `permissions`
  * only for simplified test fixtures that omit `permission_reach`). */
+export function hasGlobalReach(session: SessionStatus | undefined, permission: string): boolean {
+  const reaches = session?.permission_reach;
+  return reaches ? !!reaches[permission]?.everything : session?.permissions?.[permission] === "all";
+}
+
 export function hasTeamReach(
   session: SessionStatus | undefined,
   permission: string,
@@ -699,6 +704,8 @@ export interface Org {
   limit_policy: string | null;
   // The org-wide tool-access ceiling; null = no ceiling of its own.
   tool_policy: string | null;
+  // The emergency stop: every credential of its teams is refused.
+  suspended?: boolean;
 }
 
 export interface Team {
@@ -726,6 +733,9 @@ export interface Team {
   tool_policy: string | null;
   // The team's response-cache policy; null = nothing is cached.
   cache_policy?: string | null;
+  // The emergency stop, its own and its organization's.
+  suspended?: boolean;
+  org_suspended?: boolean;
   allowed_models: string[];
   // The money windows: `budget` policy references, one for the team and one
   // for its members.
@@ -2071,6 +2081,11 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
+  setSuspended: (scope: "teams" | "orgs", id: string, suspended: boolean) =>
+    request<{ id: string; suspended: boolean }>(
+      `/admin/api/${scope}/${encodeURIComponent(id)}/${suspended ? "suspend" : "resume"}`,
+      { method: "POST" },
+    ),
   createTeam: (body: Record<string, unknown>) =>
     request<{ id: string }>("/admin/api/teams", { method: "POST", body: JSON.stringify(body) }),
   patchTeam: (id: string, body: Record<string, unknown>) =>

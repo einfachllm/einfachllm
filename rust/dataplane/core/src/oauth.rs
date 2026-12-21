@@ -1482,6 +1482,59 @@ mod tests {
         db
     }
 
+    /// The emergency stop reaches the credentials that are not API keys: an
+    /// OAuth token, and a person delegating through the stopped team.
+    #[tokio::test]
+    async fn a_suspended_team_or_org_stops_tokens_and_delegation() {
+        use crate::auth::{principal_by_hash, AuthError, KeyCache};
+        let db = test_db().await;
+        let (code, row) = create_device_code(&db, "claude-code", "llm mcp", 600)
+            .await
+            .unwrap();
+        assert!(approve_device_code(&db, &row.user_code, "alice", "team-a")
+            .await
+            .unwrap());
+        let DevicePollOutcome::Issued(token) =
+            poll_device_code(&db, &code, Some("claude-code"), 3600, 86400)
+                .await
+                .unwrap()
+        else {
+            panic!("expected a token");
+        };
+        let hash = hash_api_key(&token.access_token);
+        let teams = ["team-a".to_owned()];
+        // No cache: what the database says is what is asserted.
+        let cache = KeyCache::new(std::time::Duration::ZERO);
+        for (table, suspended) in [
+            ("teams", false),
+            ("teams", true),
+            ("teams", false),
+            ("organizations", true),
+            ("organizations", false),
+        ] {
+            let mut tx = dbx::begin(&db).await.unwrap();
+            tx.execute(
+                &format!("UPDATE {table} SET suspended = ?"),
+                &[Val::Bool(suspended)],
+            )
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            match principal_by_hash(&db, &cache, &hash).await {
+                Ok(principal) => assert!(!suspended && principal.team_id == "team-a"),
+                Err(AuthError::Suspended { team_id, .. }) => {
+                    assert!(suspended && team_id == "team-a")
+                }
+                Err(_) => panic!("{table} suspended={suspended}: another refusal"),
+            }
+            if table == "teams" {
+                let member =
+                    crate::delegation::lookup_member(&db, Some("org-a"), "alice", &teams).await;
+                assert_eq!(member.is_err(), suspended);
+            }
+        }
+    }
+
     #[test]
     fn pkce_s256_roundtrip_and_rejections() {
         let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";

@@ -187,7 +187,7 @@ pub(crate) fn json_response(value: Value, request_id: &str) -> Response {
 // --------------------------------------------------------------------------- //
 
 const ORGS_SQL: &str =
-    "SELECT id, name, allowed_regions, spend, limit_policy, budget_policy, tool_policy \
+    "SELECT id, name, allowed_regions, spend, limit_policy, budget_policy, tool_policy, suspended \
      FROM organizations";
 const ORGS_ORDER: &str = " ORDER BY id";
 
@@ -203,6 +203,7 @@ fn org_json(row: &dyn RowLike) -> Value {
         "limit_policy": row.opt_string("limit_policy"),
         "budget_policy": row.opt_string("budget_policy"),
         "tool_policy": row.opt_string("tool_policy"),
+        "suspended": row.bool_("suspended"),
     })
 }
 
@@ -211,7 +212,7 @@ const TEAMS_SQL: &str = "SELECT t.id, t.name, t.org_id, o.name AS org_name, \
      t.allow_content_export_langfuse, t.limit_policy, t.guardrail_policy, t.tool_policy, \
      t.cache_policy, \
      CAST(t.allowed_models AS TEXT) AS allowed_models, t.member_limit_policy, \
-     t.budget_policy, t.member_budget_policy \
+     t.budget_policy, t.member_budget_policy, t.suspended, o.suspended AS org_suspended \
      FROM teams t JOIN organizations o ON o.id = t.org_id";
 const TEAMS_ORDER: &str = " ORDER BY t.id";
 
@@ -240,6 +241,10 @@ fn team_json(row: &dyn RowLike) -> Value {
         // its members'.
         "budget_policy": row.opt_string("budget_policy"),
         "member_budget_policy": row.opt_string("member_budget_policy"),
+        // The emergency stop: the team's own, and its organization's, which
+        // stops the team as well.
+        "suspended": row.bool_("suspended"),
+        "org_suspended": row.bool_("org_suspended"),
     })
 }
 

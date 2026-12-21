@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError, api, type Org } from "../api";
+import { AccessStop } from "../components/AccessStop";
 import { ToolPolicySelect } from "../components/ToolPolicySelect";
 import { Card, Empty, Kpi, rowCls, Seg, Th, THead } from "../components/ui";
 import { num, useMoney } from "../lib/format";
@@ -137,6 +138,7 @@ export function OrgDetail() {
         </div>
       </div>
       {actionError && <p role="alert" className="text-sm text-danger">{actionError}</p>}
+      <AccessStop scope="orgs" id={org.id} name={org.name} suspended={!!org.suspended} session={session.data} />
       {canWrite && editing && <EditOrg org={org} onDone={done} />}
 
       <div className={"grid gap-4 sm:grid-cols-2 " + (canReadKeys ? "lg:grid-cols-5" : "lg:grid-cols-4")}>

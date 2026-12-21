@@ -323,6 +323,24 @@ them only with the master key.
   written atomically (temp sibling + rename, so a mid-stream disconnect leaves
   any previous archive intact) and `wrote <path>` goes to stderr.
 
+## Emergency stop
+
+A key leaked, or an agent is running wild: stop the whole team, or the whole
+organization, on its page in the admin UI (**Stop access**), or with
+
+```bash
+curl -X POST -H "Authorization: Bearer $EINFACHLLM_ADMIN_TOKEN" \
+  "$EINFACHLLM_URL/admin/api/teams/TEAM_ID/suspend"     # .../resume lifts it
+```
+
+Every API key, OAuth token, workload identity and delegated or chained call of
+the team is refused with 403 `access_suspended` on `/v1`, `/v1beta`, `/mcp` and
+`/a2a`, on every pod. Nothing is revoked, so **Resume access** restores exactly
+what was there. A leaked key still has to be revoked or rotated before that.
+
+Answers already being streamed run to their end; only new requests are refused.
+Restart the pods if those must stop as well.
+
 ## Hot reload vs. restart
 
 Publishing metadata (`POST /admin/reload`, `einfachllm admin reload`, or

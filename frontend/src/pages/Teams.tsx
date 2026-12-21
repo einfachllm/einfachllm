@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, currencySymbol, type ApiKeyRow, type Team, type User } from "../api";
+import { StoppedBadge } from "../components/AccessStop";
 import { DataTable, type Column } from "../components/DataTable";
 import { BudgetPicker, GuardrailPicker, LimitPicker } from "../components/PolicyPickers";
 import { ToolPolicyPicker, useToolPolicyNoneLabel } from "../components/ToolPolicySelect";
@@ -947,7 +948,12 @@ function teamColumns(
       id: "name",
       label: "teams.th.team",
       value: ({ tm }) => tm.name.toLowerCase(),
-      cell: ({ tm }) => tm.name,
+      cell: ({ tm }) => (
+        <>
+          {tm.name}
+          {(tm.suspended || tm.org_suspended) && <StoppedBadge />}
+        </>
+      ),
       sub: ({ tm }) =>
         tm.name !== tm.id && <div className="font-mono text-[11px] text-slate-500">{tm.id}</div>,
       csvHead: ["id", t("teams.th.team")],
