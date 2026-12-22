@@ -61,7 +61,7 @@ url = "2"
 # names, so every pod counts against one bucket, across a rolling upgrade too.
 redis = { version = "1.7", default-features = false, features = ["tokio-comp", "script", "aio", "connection-manager"] }
 yaml-rust2 = "0.13.0"
-fancy-regex = "0.20.0"
+fancy-regex = "0.21.0"
 lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "builder", "rustls-tls", "tokio1-rustls"] }
 quick_cache = { version = "0.8", default-features = false }
 
