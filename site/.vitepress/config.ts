@@ -221,5 +221,5 @@ export default defineConfig({
   },
   lang: "en-US",
   description:
-    "Self-hosted LLM and agent gateway for OpenAI and Anthropic clients, MCP and A2A — EU-sovereign, open source.",
+    "Self-hosted LLM and agent gateway for OpenAI and Anthropic clients, MCP and A2A — with region control, open source.",
 });

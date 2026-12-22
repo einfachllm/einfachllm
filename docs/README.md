@@ -1,6 +1,6 @@
 # einfachllm documentation
 
-einfachllm is an EU-sovereign, self-hostable, OpenAI-compatible LLM gateway:
+einfachllm is a self-hostable, OpenAI-compatible LLM gateway:
 one front door, on your own server, for all of your organization's AI traffic.
 
 - **New to einfachllm?** Start with [What is einfachllm?](introduction.md) — what a gateway is, what problem it solves, whether it fits, and how to adopt it.

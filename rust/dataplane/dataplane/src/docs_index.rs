@@ -8,9 +8,9 @@
 
 pub const LLMS_TXT: &str = r#"# einfachllm
 
-> Sovereign, EU-first, OpenAI-compatible LLM gateway. Self-hostable on Kubernetes
-> with no mandatory SaaS callbacks; provable region control (a request reaches
-> only providers in a region open to its organization); per-key/team/model rate limits,
+> Self-hosted, OpenAI-compatible LLM gateway. Runs on Kubernetes with no
+> mandatory SaaS callbacks; region control (all regions are open by default and
+> can be closed per deployment or organization); per-key/team/model rate limits,
 > hierarchical budgets, hashed API keys, and content-free audit logging. Routing
 > metadata lives in the database (YAML seeds an uninitialized store once); API
 > keys live hashed in Postgres.

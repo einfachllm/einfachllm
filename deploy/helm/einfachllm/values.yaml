@@ -312,20 +312,20 @@ config:
       # OIDC single sign-on (docs/sso.md; off unless configured). The client secret is a credential: supply it as a
       # ${...} secret ref, never as a literal in this file. Example for the local
       # Keycloak dev realm:
-      sso:
-        issuer: http://localhost:8080/realms/einfachllm
-        client_id: einfachllm-gateway
-        client_secret: ${SSO_CLIENT_SECRET}
-        redirect_url: http://localhost:8000/admin/sso/callback
-        username_claim: preferred_username
-        group_mappings:
-          - group: LLM-Platform-Admins
-            team: platform
-            role: team_admin # every member of that IdP group is an admin
-          - group: LLM-Platform-Users
-            team: platform
-          - group: LLM-Research
-            team: research
+      # sso:
+      #   issuer: http://localhost:8080/realms/einfachllm
+      #   client_id: einfachllm-gateway
+      #   client_secret: ${SSO_CLIENT_SECRET}
+      #   redirect_url: http://localhost:8000/admin/sso/callback
+      #   username_claim: preferred_username
+      #   group_mappings:
+      #     - group: LLM-Platform-Admins
+      #       team: platform
+      #       role: team_admin # every member of that IdP group is an admin
+      #     - group: LLM-Platform-Users
+      #       team: platform
+      #     - group: LLM-Research
+      #       team: research
 
     observability:
       # server_timing: false   # Server-Timing (gateway/upstream ms) on /v1 successes
@@ -483,6 +483,11 @@ config:
 # For production, set postgresql.enabled=false and supply externalDatabase.url.
 postgresql:
   enabled: true
+  # The image the subchart pins moved to Bitnami's legacy namespace, which gets
+  # no updates: fine for a trial, not for production. Any other image than the
+  # pinned one needs global.security.allowInsecureImages, set below.
+  image:
+    repository: bitnamilegacy/postgresql
   auth:
     username: einfachllm
     # Required with postgresql.enabled unless secrets.existingSecret is set;
@@ -493,6 +498,11 @@ postgresql:
     persistence:
       enabled: true
       size: 8Gi
+
+# Read by the postgresql subchart only: accept the image repository set above.
+global:
+  security:
+    allowInsecureImages: true
 
 externalDatabase:
   # Used only when postgresql.enabled=false. Postgres URL, e.g.
@@ -549,7 +559,7 @@ tenancySync:
       limits:
         memory: 256Mi
   # Same shape as config/tenancy.yaml: organizations (required, >=1) / teams /
-  # users. See docs/configuration.md#tenancyyaml-seed-only-293 for the field
+  # users. See docs/configuration.md#tenancy-seed-only for the field
   # reference — every field documented there is valid here too.
   desiredState: ""
   # desiredState: |

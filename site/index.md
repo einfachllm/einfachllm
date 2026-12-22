@@ -2,7 +2,7 @@
 layout: page
 title: einfachllm – the self-hosted LLM and agent gateway
 titleTemplate: false
-description: einfachllm is the open-source LLM and agent gateway for OpenAI and Anthropic clients, MCP and A2A — with rate limits, budgets, organizational hierarchy, audit, SSO and secret management in the free version. Self-hosted, EU-sovereign, no telemetry.
+description: einfachllm is the open-source LLM and agent gateway for OpenAI and Anthropic clients, MCP and A2A — with rate limits, budgets, organizational hierarchy, audit, SSO and secret management in the free version. Self-hosted, no telemetry.
 ---
 
 <script setup>
@@ -18,7 +18,7 @@ import { withBase } from "vitepress";
       One endpoint for OpenAI and Anthropic clients, MCP tools and A2A
       agents — with rate limits, budgets, organizational hierarchy, audit,
       SSO and secret management. <strong>All in the free version.</strong>
-      Self-hosted, EU-sovereign, no telemetry.
+      Self-hosted, no telemetry.
     </p>
     <div class="landing-actions">
       <a class="landing-btn landing-btn-brand" href="reference/quickstart">Start in 5 minutes</a>
@@ -154,8 +154,8 @@ claude
         <p>Aliases with round-robin, priority, weighted, least-busy, cost or latency strategies. Retries, circuit breakers and fallback across protocols.</p>
       </div>
       <div class="landing-feature">
-        <h3>EU sovereignty</h3>
-        <p>Open regions are a mechanism, not a guideline: on-prem and the EU by default, the organization sets the ceiling and no key can widen it.</p>
+        <h3>Region control</h3>
+        <p>All regions are open by default. Close the ones you do not want, for everyone or per organization — the gateway enforces it and no key can widen it.</p>
       </div>
       <div class="landing-feature">
         <h3>MCP &amp; A2A gateway</h3>
