@@ -11,6 +11,12 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- The session view shows what each tool call did: a label such as "Sends data
+  out" and how sure it is, decided by fixed rules in the gateway. For a team or
+  key with `audit_content`, an org-wide auditor also sees the command and the
+  raw call (`expose_content_in_admin` must be on; each view is audited).
+  Commands are cleared on `inference_retention_days`, audited as
+  `tool_results.clear_commands`.
 - MCP revision `2026-07-28` next to `2025-06-18`, on the same `/mcp` and per
   request: no handshake, `server/discover`, `subscriptions/listen`, headers
   that must repeat the body. Upstream servers are asked which revision they
