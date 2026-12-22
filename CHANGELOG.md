@@ -86,6 +86,8 @@ under **Changed** with a migration note.
   should keep using them needs those names on it.
 
 ### Fixed
+- An alias accepts `budget_policy`, as documented and offered by its form; it was
+  refused as an unknown field.
 - On an MCP server with `on_tool_change: pending`, a changed tool definition is
   judged before the tool list is served. It used to be checked in the
   background, so an agent could read the unreviewed definition once. A
