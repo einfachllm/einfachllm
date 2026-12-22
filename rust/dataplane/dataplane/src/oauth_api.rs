@@ -445,7 +445,15 @@ fn check_oauth_form_csrf(
 
 /// Public helper for `mcp.rs`: returns the RFC 9728 `WWW-Authenticate` header
 /// value when client-facing OAuth is enabled and has an issuer.
-pub(crate) fn mcp_www_authenticate(state: &AppState) -> Option<String> {
+pub(crate) fn mcp_www_authenticate(
+    state: &AppState,
+    err: &einfachllm_core::auth::AuthError,
+) -> Option<String> {
+    // Signing in again does not lift a stop: no challenge, or an MCP client
+    // sends its user through a login that cannot help.
+    if matches!(err, einfachllm_core::auth::AuthError::Suspended { .. }) {
+        return None;
+    }
     let config = state.current_config();
     let oauth = config.oauth.as_ref().filter(|o| o.enabled)?;
     let issuer = oauth.effective_issuer(config.sso.as_ref())?;

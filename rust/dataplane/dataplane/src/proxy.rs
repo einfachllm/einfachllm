@@ -881,6 +881,12 @@ pub(crate) fn auth_error_response(err: AuthError, request_id: &str) -> Response 
             "invalid API key",
             request_id,
         ),
+        AuthError::Suspended { .. } => error_response(
+            StatusCode::FORBIDDEN,
+            "access_suspended",
+            "access for this team is suspended by an administrator",
+            request_id,
+        ),
         AuthError::Expired => error_response(
             StatusCode::UNAUTHORIZED,
             "authentication_error",
@@ -958,6 +964,7 @@ pub(crate) fn audit_auth_failure(
         AuthError::Invalid => "auth.invalid_key",
         AuthError::Disabled => "auth.user_disabled",
         AuthError::Expired => "auth.expired",
+        AuthError::Suspended { .. } => "auth.suspended",
         AuthError::Workload(refusal) => refusal.action(),
         AuthError::Delegation(DelegationError::Backend, _) => return,
         AuthError::Delegation(err, _) => err.action(),
@@ -971,18 +978,23 @@ pub(crate) fn audit_auth_failure(
     let actor = match err {
         AuthError::Delegation(_, key_id)
         | AuthError::Chain(_, key_id)
-        | AuthError::OAuthScope(key_id) => key_id.clone(),
+        | AuthError::OAuthScope(key_id)
+        | AuthError::Suspended { key_id, .. } => key_id.clone(),
         _ => hash_bearer(headers)
             .map(|hashed| hashed[..8].to_owned())
             .unwrap_or_else(|| "unknown".to_owned()),
     };
     state.metrics.record_audit(action, "error");
-    state.audit.record(AuditEvent::new_error(
+    let mut event = AuditEvent::new_error(
         actor,
         action.to_owned(),
         path.to_owned(),
         request_id.to_owned(),
-    ));
+    );
+    if let AuthError::Suspended { team_id, .. } = err {
+        event = event.for_team(team_id);
+    }
+    state.audit.record(event);
 }
 
 /// `_audit_prompt`: the request's content as the gateway serializes it for

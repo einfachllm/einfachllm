@@ -183,8 +183,8 @@ pub async fn resolve(
 }
 
 /// The human, as a member of one of `teams`: an existing, enabled human
-/// user of `org_id` (the agent's org). The first matching team by id is the
-/// delegating team. Also what a chain-only agent's chain narrows by: the
+/// user of `org_id` (the agent's org). The first matching team by id that is
+/// not stopped is the delegating team. Also what a chain-only agent's chain narrows by: the
 /// chain's root person in the team they delegated through (Stage C).
 pub(crate) async fn lookup_member(
     db: &Db,
@@ -203,7 +203,7 @@ pub(crate) async fn lookup_member(
          CAST(t.allowed_models AS TEXT) AS team_allowed_models \
          FROM users u JOIN team_membership m ON m.user_id = u.id \
          JOIN teams t ON t.id = m.team_id \
-         WHERE u.id = ? AND m.team_id IN ({placeholders}) ORDER BY m.team_id"
+         WHERE u.id = ? AND NOT t.suspended AND m.team_id IN ({placeholders}) ORDER BY m.team_id"
     );
     let mut params = vec![Val::str(user_id)];
     params.extend(teams.iter().map(Val::str));

@@ -11155,6 +11155,48 @@ async fn golden(postgres: bool) {
             Some(json!({"model": "chat-only-model", "input": "hello",
                         "previous_response_id": "resp_earlier"})),
         ),
+        // The emergency stop: a team's, then its organization's. Every
+        // surface refuses the key, the admin API goes on, and resuming
+        // restores it as it was.
+        case("team-suspend", "POST", "/admin/api/teams/golden-team/suspend", master.clone(), None),
+        case(
+            "suspended-team-chat",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(chat("bench-model", "hello")),
+        ),
+        case("suspended-team-models", "GET", "/v1/models", key.clone(), None),
+        case(
+            "suspended-team-mcp",
+            "POST",
+            "/mcp",
+            key.clone(),
+            Some(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})),
+        ),
+        case(
+            "suspended-team-a2a",
+            "POST",
+            "/a2a/golden-agent",
+            key.clone(),
+            Some(json!({"jsonrpc": "2.0", "id": 1, "method": "tasks/get", "params": {"id": "t"}})),
+        ),
+        case("suspended-team-read", "GET", "/admin/api/teams/golden-team", master.clone(), None),
+        case("team-resume", "POST", "/admin/api/teams/golden-team/resume", master.clone(), None),
+        case("resumed-team-models", "GET", "/v1/models", key.clone(), None),
+        case("org-suspend", "POST", "/admin/api/orgs/golden/suspend", master.clone(), None),
+        case("suspended-org-models", "GET", "/v1/models", key.clone(), None),
+        case("suspended-org-team-read", "GET", "/admin/api/teams/golden-team", master.clone(), None),
+        case("org-resume", "POST", "/admin/api/orgs/golden/resume", master.clone(), None),
+        case("resumed-org-models", "GET", "/v1/models", key.clone(), None),
+        case("suspend-unknown-team", "POST", "/admin/api/teams/nope/suspend", master.clone(), None),
+        settled(case(
+            "suspended-audit",
+            "GET",
+            "/admin/api/audit?action=auth.suspended&limit=1",
+            master.clone(),
+            None,
+        )),
         // A coding agent's tools on a model behind the Chat translation:
         // what the model is given, and the calls told back as declared.
         case(

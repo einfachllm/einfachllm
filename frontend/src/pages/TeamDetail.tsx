@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError, api, currencySymbol, hasTeamReach, type Team } from "../api";
+import { AccessStop } from "../components/AccessStop";
 import { usePolicySummaries } from "../components/PolicyPickers";
 import { CachePolicySelect, canChangeCache } from "../components/CachePolicySelect";
 import { ToolPolicySelect } from "../components/ToolPolicySelect";
@@ -217,6 +218,14 @@ export function TeamDetail() {
         </div>
       </div>
       {actionError && <p role="alert" className="text-sm text-danger">{actionError}</p>}
+      <AccessStop
+        scope="teams"
+        id={tm.id}
+        name={tm.name}
+        suspended={!!tm.suspended}
+        suspendedByOrg={!!tm.org_suspended}
+        session={session.data}
+      />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi label={t("teamDetail.kpiSpend")} value={money(tm.spend)} delta={budgetUsed} />

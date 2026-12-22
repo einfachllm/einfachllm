@@ -57,6 +57,11 @@ async function fixture(t, permissions = adminPermissions) {
         state.orgs.push({ id: body.id, name: body.name, allowed_regions: body.allowed_regions ?? null, budget_limit: body.budget_limit ?? null, spend: 0 });
         return json({ id: body.id });
       }
+      const stop = pathname.match(/^\/admin\/api\/teams\/([^/]+)\/(suspend|resume)$/);
+      if (stop) {
+        state.teams = state.teams.map(team => team.id === stop[1] ? { ...team, suspended: stop[2] === "suspend" } : team);
+        return json({ id: stop[1], suspended: stop[2] === "suspend" });
+      }
       const orgId = pathname.match(/^\/admin\/api\/orgs\/([^/]+)$/)?.[1];
       if (orgId !== undefined) {
         const org = state.orgs.find(o => o.id === decodeURIComponent(orgId));
@@ -983,6 +988,31 @@ test("Copy as curl refuses an empty \"Only these\" scope, as Save does", { timeo
   await copy.click();
   await f.page.waitForFunction(() => window.__copies.length === 1);
   assert.equal(f.state.writes.length, 0);
+  assert.deepEqual(f.errors, []);
+});
+
+test("a team's access is stopped after a confirmation and resumed", async t => {
+  const f = await fixture(t);
+  await f.open("/teams/team-a");
+  await f.page.getByRole("button", { name: "Stop access", exact: true }).click();
+  const dialog = f.page.getByRole("dialog");
+  await dialog.getByText("Stop all access for “Team A”?").waitFor();
+  assert.equal(f.state.writes.length, 0, "nothing is stopped before the confirmation");
+  await dialog.getByRole("button", { name: "Stop access", exact: true }).click();
+  await f.page.getByText("Access is stopped", { exact: true }).waitFor();
+  await screenshot(f.page, "team-stopped");
+  await f.page.getByRole("button", { name: "Resume access", exact: true }).click();
+  await f.page.getByText("Emergency stop", { exact: true }).waitFor();
+  assert.deepEqual(f.state.writes.map(w => w.path), ["/admin/api/teams/team-a/suspend", "/admin/api/teams/team-a/resume"]);
+  assert.deepEqual(f.errors, []);
+});
+
+test("a team-scoped admin sees a stop but cannot lift it", async t => {
+  const f = await fixture(t, { "tenancy:read": "team", "tenancy:write": "team" });
+  f.state.teams = [{ ...teams[0], suspended: true }];
+  await f.open("/teams/team-a");
+  await f.page.getByText("Access is stopped", { exact: true }).waitFor();
+  assert.equal(await f.page.getByRole("button", { name: "Resume access", exact: true }).count(), 0);
   assert.deepEqual(f.errors, []);
 });
 

@@ -208,6 +208,13 @@ pub enum AuthError {
     /// A workload token from a configured issuer that was refused, or whose
     /// subject no live key is bound to. Answers like an unknown key.
     Workload(crate::workload::Refusal),
+    /// The credential is good, but its team or organization is stopped
+    /// (`suspended`). Unlike a disabled user's key this says so: the holder
+    /// has proven the key, and needs to know it is not theirs to fix.
+    Suspended {
+        key_id: String,
+        team_id: String,
+    },
     /// The key authenticated, its delegation header did not
     /// (`crate::delegation`). Carries the key id for the audit row.
     Delegation(crate::delegation::DelegationError, String),
@@ -223,6 +230,7 @@ const SQLITE_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.r
      (u.disabled OR COALESCE(ow.disabled, 0)) AS disabled, \
      COALESCE(k.expires_at IS NOT NULL AND julianday(k.expires_at) < julianday('now'), 1) AS expired, \
      CAST((julianday(k.expires_at) - julianday('now')) * 86400.0 AS REAL) AS expires_in, \
+     (t.suspended OR COALESCE(o.suspended, 0)) AS suspended, \
      o.allowed_regions AS org_allowed_regions, \
      CAST(k.allowed_models AS TEXT) AS allowed_models, \
      t.org_id, \
@@ -262,6 +270,7 @@ const SQLITE_OAUTH_QUERY: &str = "SELECT ot.id, ot.access_token_hash AS hashed_k
      u.disabled AS disabled, \
      COALESCE(julianday(ot.expires_at) < julianday('now'), 1) AS expired, \
      CAST((julianday(ot.expires_at) - julianday('now')) * 86400.0 AS REAL) AS expires_in, \
+     (t.suspended OR COALESCE(o.suspended, 0)) AS suspended, \
      o.allowed_regions AS org_allowed_regions, \
      '[]' AS allowed_models, \
      t.org_id, \
@@ -299,6 +308,7 @@ const PG_OAUTH_QUERY: &str = "SELECT ot.id, ot.access_token_hash AS hashed_key, 
      u.disabled AS disabled, \
      (ot.expires_at < now()) AS expired, \
      EXTRACT(EPOCH FROM (ot.expires_at - now()))::float8 AS expires_in, \
+     (t.suspended OR COALESCE(o.suspended, false)) AS suspended, \
      o.allowed_regions AS org_allowed_regions, \
      '[]'::text AS allowed_models, \
      t.org_id, \
@@ -334,6 +344,7 @@ const PG_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.revok
      (u.disabled OR COALESCE(ow.disabled, false)) AS disabled, \
      (k.expires_at IS NOT NULL AND k.expires_at < now()) AS expired, \
      EXTRACT(EPOCH FROM (k.expires_at - now()))::float8 AS expires_in, \
+     (t.suspended OR COALESCE(o.suspended, false)) AS suspended, \
      o.allowed_regions AS org_allowed_regions, \
      k.allowed_models::text AS allowed_models, \
      t.org_id, \
@@ -396,6 +407,12 @@ fn principal_from_row_with(
     }
     if row.bool_("expired") {
         return Err(AuthError::Expired);
+    }
+    if row.bool_("suspended") {
+        return Err(AuthError::Suspended {
+            key_id: row.string_("id"),
+            team_id: row.string_("team_id"),
+        });
     }
     let (allowed, allowed_ok) = parse_allowlist(&row.string_("allowed_models"));
     let (team_allowed, team_ok) = parse_allowlist(&row.string_("team_allowed_models"));
@@ -769,7 +786,7 @@ fn bearer_token(headers: &axum::http::HeaderMap) -> Option<&str> {
 }
 
 /// Cache-first authentication; only valid principals are cached, so revoked /
-/// expired / disabled and unknown keys hit the DB on every call (same policy
+/// expired / disabled / suspended and unknown keys hit the DB on every call (same policy
 /// as `require_api_key`).
 ///
 /// A bearer that is a workload token (a JWT whose `iss` is a configured

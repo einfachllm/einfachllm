@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, currencySymbol, type Org } from "../api";
+import { StoppedBadge } from "../components/AccessStop";
 import { DataTable, type Column } from "../components/DataTable";
 import { Button, Card, Empty, Field, Input, Kpi } from "../components/ui";
 import { Form, FormActions, FormHeader, isDirty, useUnsavedGuard } from "../components/form";
@@ -200,7 +201,12 @@ function orgColumns(t: ReturnType<typeof useT>, canReadKeys: boolean): Column<Or
       id: "name",
       label: "orgs.th.org",
       value: ({ org }) => org.name.toLowerCase(),
-      cell: ({ org }) => org.name,
+      cell: ({ org }) => (
+        <>
+          {org.name}
+          {org.suspended && <StoppedBadge />}
+        </>
+      ),
       sub: ({ org }) =>
         org.name !== org.id && <div className="font-mono text-[11px] text-slate-500">{org.id}</div>,
       csvHead: ["id", t("orgs.th.org")],

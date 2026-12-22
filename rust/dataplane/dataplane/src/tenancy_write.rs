@@ -1771,6 +1771,106 @@ pub async fn patch_team(
     ctx.json(serde_json::json!({"id": team_id}))
 }
 
+/// `POST /admin/api/teams/{team_id}/suspend`.
+pub async fn suspend_team(
+    State(state): State<Arc<AppState>>,
+    Path(team_id): Path<String>,
+    req: Request,
+) -> Response {
+    set_suspended(&state, req, StopScope::Team, &team_id, true).await
+}
+
+/// `POST /admin/api/teams/{team_id}/resume`.
+pub async fn resume_team(
+    State(state): State<Arc<AppState>>,
+    Path(team_id): Path<String>,
+    req: Request,
+) -> Response {
+    set_suspended(&state, req, StopScope::Team, &team_id, false).await
+}
+
+/// `POST /admin/api/orgs/{org_id}/suspend`.
+pub async fn suspend_org(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    req: Request,
+) -> Response {
+    set_suspended(&state, req, StopScope::Org, &org_id, true).await
+}
+
+/// `POST /admin/api/orgs/{org_id}/resume`.
+pub async fn resume_org(
+    State(state): State<Arc<AppState>>,
+    Path(org_id): Path<String>,
+    req: Request,
+) -> Response {
+    set_suspended(&state, req, StopScope::Org, &org_id, false).await
+}
+
+#[derive(Clone, Copy)]
+enum StopScope {
+    Team,
+    Org,
+}
+
+/// The emergency stop, on or off. It is read where a credential is
+/// authenticated, so it covers every kind of one, and [`finish`] drops the
+/// cached principals on every pod with the commit. Sessions of the admin UI
+/// are not credentials of a team and keep working. Both directions need a
+/// grant over everything: a team must not lift a stop put on it.
+async fn set_suspended(
+    state: &Arc<AppState>,
+    req: Request,
+    scope: StopScope,
+    id: &str,
+    suspended: bool,
+) -> Response {
+    let ctx = match open(state, req, Permission::TenancyWrite).await {
+        Ok(ctx) => ctx,
+        Err(resp) => return resp,
+    };
+    if !ctx.principal.reach(Permission::TenancyWrite).everything {
+        return ctx.detail(
+            StatusCode::FORBIDDEN,
+            "suspend/resume requires global tenancy:write",
+        );
+    }
+    let (table, noun, action, team_id) = match (scope, suspended) {
+        (StopScope::Team, true) => ("teams", "team", "team.suspend", Some(id)),
+        (StopScope::Team, false) => ("teams", "team", "team.resume", Some(id)),
+        (StopScope::Org, true) => ("organizations", "organization", "org.suspend", None),
+        (StopScope::Org, false) => ("organizations", "organization", "org.resume", None),
+    };
+    let mut tx = match dbx::begin(&state.db).await {
+        Ok(tx) => tx,
+        Err(_) => return ctx.db_error(),
+    };
+    let updated = tx
+        .execute(
+            &format!("UPDATE {table} SET suspended = ? WHERE id = ?"),
+            &[Val::Bool(suspended), Val::str(id)],
+        )
+        .await;
+    match updated {
+        Ok(0) => {
+            tx.rollback().await;
+            return ctx.detail(
+                StatusCode::NOT_FOUND,
+                &format!("{noun} {} not found", quote(id)),
+            );
+        }
+        Ok(_) => {}
+        Err(_) => {
+            tx.rollback().await;
+            return ctx.db_error();
+        }
+    }
+    if let Err(resp) = finish(state, &ctx, tx, action, id, team_id, &[], &[]).await {
+        return resp;
+    }
+    ctx.json(serde_json::json!({"id": id, "suspended": suspended}))
+}
+
 /// `DELETE /admin/api/teams/{team_id}` — usage and audit rows keep the team
 /// id (no FK there, by design): the billing record outlives the org chart, so
 /// a tombstone carries what the id meant.

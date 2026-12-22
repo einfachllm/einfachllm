@@ -11,6 +11,13 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- **Emergency stop** for a team or an organization: `POST
+  /admin/api/teams/{id}/suspend` and `/resume` (the same for `orgs`), and
+  **Stop access** on both pages. Every key, token and workload identity is
+  refused with 403 `access_suspended` until access is resumed; nothing is
+  revoked. Needs global `tenancy:write`; audited as `team.suspend`,
+  `team.resume`, `org.suspend`, `org.resume`, and each refusal as
+  `auth.suspended`.
 - Coding agents on `/v1/responses` (Codex) keep their tools on models reached
   through the Chat translation, local ones included. `custom` tools such as
   `apply_patch` and `namespace` groups used to be dropped without notice; they

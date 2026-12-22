@@ -728,6 +728,19 @@ user connects those servers again. A user cannot disable themselves (400).
 Emits `user.disable` / `user.enable` audit events. For IdP-driven offboarding
 that also revokes keys, see [scim.md](scim.md).
 
+### Emergency stop
+`POST /admin/api/teams/{team_id}/suspend` and `/resume`, and the same under
+`/admin/api/orgs/{org_id}`. Auth: `tenancy:write` over everything (403 for a
+team-scoped grant, for `resume` too). No body; answers `{id, suspended}`, and
+repeating a call changes nothing. While a team or its organization is
+suspended, every credential of the team — API key, OAuth token, workload
+identity — is refused with 403 `access_suspended` on every API surface, and
+nobody can delegate through the team. Nothing is revoked, and admin sessions
+keep working. The team and organization reads carry `suspended`; a team's also
+`org_suspended`. Emits `team.suspend` / `team.resume` / `org.suspend` /
+`org.resume`; a refused call is audited as `auth.suspended`. When to use it:
+[operations.md](operations.md#emergency-stop).
+
 ### `POST /admin/reload`
 Auth: `reload:write` (master/admin, or a custom role holding it). Validates the
 whole **database draft** (providers, models, aliases, settings) and publishes it
@@ -1021,10 +1034,12 @@ an id cannot be patched — renaming means recreating.
 | `GET` | `/admin/api/orgs` · `/admin/api/orgs/{id}` | list / read an organization |
 | `POST` | `/admin/api/orgs` | create (201); duplicate id → 409 |
 | `PATCH` | `/admin/api/orgs/{id}` | `name`, `allowed_regions` / `clear_allowed_regions` (back to the deployment default; not both at once), `limit_policy` / `clear_limit_policy`, `budget_policy` / `clear_budget_policy` (the two policy references need global `policies:write`, set or cleared) |
+| `POST` | `/admin/api/orgs/{id}/suspend` · `/resume` | [emergency stop](#emergency-stop) for every team of the organization |
 | `DELETE` | `/admin/api/orgs/{id}` | 409 while it still holds teams or users (no cascade) |
 | `GET` | `/admin/api/teams` · `/admin/api/teams/{id}` | list / read a team |
 | `POST` | `/admin/api/teams` | create (201) |
 | `PATCH` | `/admin/api/teams/{id}` | any created field; `clear: [...]` nulls optional ones |
+| `POST` | `/admin/api/teams/{id}/suspend` · `/resume` | [emergency stop](#emergency-stop) for the team |
 | `DELETE` | `/admin/api/teams/{id}?cascade=` | → `{id, revoked_keys}` |
 | `GET` | `/admin/api/users` · `/admin/api/users/{id}` | list / read a user |
 | `POST` | `/admin/api/users` | create (201), incl. initial `teams` map; `agent` + `owner` (and optionally `a2a_agent`, `agent_description`) mark a service user as an [agent](#agents) |
