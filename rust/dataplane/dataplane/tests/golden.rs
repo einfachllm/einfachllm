@@ -373,6 +373,11 @@ const STREAM_PATIENCE: Duration = Duration::from_secs(10);
 /// `code` matches the fake's `authorization_code` grant, so the exchange
 /// runs against the real token endpoint.
 fn callback_as(name: &'static str, server_id: &str, actor: &'static str) -> Case {
+    // The state counts whole seconds, and one from the second its user was
+    // created or
+    // signed out in is refused: start in a fresh second.
+    let into_second = u64::from(chrono::Utc::now().timestamp_subsec_millis()) % 1000;
+    std::thread::sleep(Duration::from_millis(1000 - into_second));
     let (cookie, csrf, _verifier) = einfachllm_core::mcp_state::mint_state(
         MASTER_KEY,
         server_id,
