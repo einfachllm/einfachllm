@@ -54,8 +54,9 @@ on first start.
 - **routing**: one of the six strategies above.
 - **fallback**: try the next target on a transient failure.
 - **local first**: local providers lead; cloud serves only as overflow.
-- **allow non-EU**: let `region: other` targets serve. Also needs the key and
-  its organization to allow non-EU traffic.
+
+Regions are not set on the alias: a target serves only when its provider's
+region is open to the caller's organization (all are open by default).
 
 **Save and apply** publishes it. **Session affinity** is not on the form;
 set it through the API (below).
@@ -116,8 +117,9 @@ All alias fields with types and defaults:
 The gateway decides in this order. Each step only reorders or narrows what the
 previous one left.
 
-1. **Region.** `region: other` targets are dropped unless the alias *and* the
-   key/organization allow non-EU. Nothing left is a `403 region_blocked`.
+1. **Region.** Targets in a region closed to the caller's organization are
+   dropped (`allowed_regions`, else `governance.open_regions`; all regions are
+   open by default). Nothing left is a `403 region_blocked`.
 2. **Local first.** With `local_first`, the list splits into a local tier and a
    cloud tier; the cloud tier only ever comes after the local one.
 3. **Strategy.** Each tier is ordered by the routing strategy. With **session

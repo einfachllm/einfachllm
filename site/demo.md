@@ -2,7 +2,7 @@
 layout: page
 title: einfachllm in 90 seconds – the AI & agent gateway, live
 titleTemplate: false
-description: Every team ships AI, nobody controls it. Watch einfachllm, the self-hosted AI & agent gateway, put keys, budgets, EU data rules and audit in one place — recorded live from the real console.
+description: Every team ships AI, nobody controls it. Watch einfachllm, the self-hosted AI & agent gateway, put keys, budgets, region rules and audit in one place — recorded live from the real console.
 image: /video/walkthrough-poster.jpg
 ---
 
@@ -18,7 +18,7 @@ import { withBase } from "vitepress";
     <p class="landing-tagline">
       einfachllm is the self-hosted AI &amp; agent gateway: one door for every
       app, agent and Claude Code session, where you decide who may use which
-      model, how much they may spend and whether data may leave the EU.
+      model, how much they may spend and which regions data may go to.
     </p>
   </section>
 
@@ -40,7 +40,7 @@ import { withBase } from "vitepress";
         <h3>The problem</h3>
         <p>
           Provider keys in <code>.env</code> files and on laptops, a monthly
-          bill nobody can attribute, no proof that data stays in the EU, keys
+          bill nobody can attribute, no control over where data goes, keys
           that outlive the people who had them, agents calling tools with no
           audit trail.
         </p>
@@ -56,7 +56,7 @@ import { withBase } from "vitepress";
       <div class="landing-step">
         <h3>What you get</h3>
         <p>
-          Keys, SSO and SCIM, model access, an EU region ceiling, rate limits,
+          Keys, SSO and SCIM, model access, region control, rate limits,
           budgets, guardrails, routing and fallback, a tamper-evident audit log
           — in the free, open-source core. One Rust binary, no telemetry.
         </p>

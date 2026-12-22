@@ -13,12 +13,12 @@
 it on your own server; your applications, scripts and tools such as Claude Code
 send their AI requests to it instead of straight to OpenAI, Anthropic, Mistral
 or a local model. In that one place you decide who may use which model, how
-much they may spend, and whether data may leave the EU — and you can see what
-everything costs.
+much they may spend, and which regions their data may go to — and you can see
+what everything costs.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/gateway-flow-dark.svg">
-  <img src="docs/gateway-flow-light.svg" width="880" alt="Teams' apps, agents and tools such as Claude Code send their AI requests to einfachllm on your server. It checks keys, budgets, limits and EU rules, writes the audit log, and routes each request to a local LLM (Ollama, vLLM) or a cloud LLM (Mistral, Azure OpenAI, Anthropic); a request over budget is blocked.">
+  <img src="docs/gateway-flow-light.svg" width="880" alt="Teams' apps, agents and tools such as Claude Code send their AI requests to einfachllm on your server. It checks keys, budgets, limits and region rules, writes the audit log, and routes each request to a local LLM (Ollama, vLLM) or a cloud LLM (Mistral, Azure OpenAI, Anthropic); a request over budget is blocked.">
 </picture>
 
 Your developers change two settings — the base URL and the key — and keep
@@ -76,10 +76,11 @@ not host them.
   caller.
 - **A tamper-evident audit log.** Every security-relevant change is recorded
   in a hash-chained, exportable trail.
-- **EU-sovereign by design.** Providers run in a named region (on-prem or a
-  continent); only on-prem and the EU are open unless an organization is given more,
-  egress protection against cloud metadata and link-local addresses,
-  on-prem models welcome.
+- **You decide where data goes.** Every provider names its region (on-prem or a
+  continent). All regions are open by default; close the ones you do not want
+  for the whole deployment or per organization, and the gateway refuses to
+  route there. Egress protection against cloud metadata and link-local
+  addresses, on-prem models welcome.
 
 ## Quick start
 
