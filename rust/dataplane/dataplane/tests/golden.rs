@@ -4520,6 +4520,18 @@ async fn observe_delegation(
         if trip.settle_before {
             settle(client, base).await;
         }
+        if trip.name == "dg-mcp-tools-list" {
+            // The case pins a list served from the 30 s tools cache: fill it now,
+            // so a slow machine cannot let it expire in between.
+            let warm = case(
+                "dg-mcp-tools-list",
+                "POST",
+                "/mcp",
+                key.clone(),
+                Some(rpc(json!(1), "tools/list", json!({}))),
+            );
+            observe(client, base, upstream, config_dir, &warm).await;
+        }
         observed.insert(
             trip.name.into(),
             observe(client, base, upstream, config_dir, &trip).await,
