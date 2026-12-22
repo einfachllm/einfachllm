@@ -40,7 +40,7 @@ use einfachllm_core::audit::AuditEvent;
 use einfachllm_core::auth::Principal;
 use einfachllm_core::config::snapshot::{McpOAuth, McpServer};
 use einfachllm_core::config::DpConfig;
-use einfachllm_core::mcp_catalog::{Catalog, ToolStatus};
+use einfachllm_core::mcp_catalog::{Catalog, Observed, ToolStatus};
 use einfachllm_core::region::RegionSet;
 use einfachllm_core::skills;
 use einfachllm_core::tool_outcomes::ToolOutcome;
@@ -176,13 +176,16 @@ pub struct ToolsEntry {
 
 /// One discovery observation: the names and fingerprints a `tools/list`
 /// cache refill fetched, with the server's catalog policy. Sent over a
-/// bounded channel to the catalog writer; the request path never waits on
-/// the write, and a full channel drops and counts, like every sink.
+/// bounded channel to the catalog writer, and a full channel drops and counts,
+/// like every sink. The one observation the request path does wait for is a
+/// definition the catalog has not recorded on an `on_tool_change: pending`
+/// server (`list_tools`): serving it first would show the agent exactly the
+/// change an admin asked to review.
 pub struct CatalogDiscovery {
     pub server_id: String,
     pub new_tools: String,
     pub on_tool_change: String,
-    pub tools: Vec<(String, String)>,
+    pub tools: Vec<Observed>,
 }
 
 /// The catalog writer's channel bound: discovery is advisory (the next
@@ -190,102 +193,107 @@ pub struct CatalogDiscovery {
 /// buffering without limit.
 pub(crate) const CATALOG_QUEUE_MAX: usize = 64;
 
-/// Spawn the background catalog writer: every discovery observation is
-/// upserted in its own transaction, an automatic demotion is audited, and a
-/// status change reloads the serving catalog (and tells the peers).
+/// Record one observation in its own transaction: an automatic demotion is
+/// audited, and a status change reloads the serving catalog (and tells the
+/// peers). When this returns `Ok`, this pod's snapshot reflects it.
+async fn apply_discovery(
+    state: &Arc<AppState>,
+    discovery: &CatalogDiscovery,
+) -> Result<(), sqlx::Error> {
+    let mut tx = einfachllm_core::dbx::begin(&state.db).await?;
+    let changes = match einfachllm_core::mcp_catalog::observe_in(
+        &mut tx,
+        &discovery.server_id,
+        &discovery.new_tools,
+        &discovery.on_tool_change,
+        &discovery.tools,
+        chrono::Utc::now(),
+    )
+    .await
+    {
+        Ok(changes) => changes,
+        Err(err) => {
+            tx.rollback().await;
+            return Err(err);
+        }
+    };
+    tx.commit().await?;
+    for change in &changes {
+        // The automatic demotion of an approved tool whose fingerprint
+        // changed is a policy decision: audited like an admin's, with the
+        // discovery actor.
+        if change.auto && change.from == Some(ToolStatus::Approved) {
+            state.audit.record(einfachllm_core::audit::AuditEvent {
+                status: "success",
+                actor: einfachllm_core::mcp_catalog::DISCOVERY_ACTOR.to_owned(),
+                action: "mcp.tool.pending".to_owned(),
+                target: format!("{}{SEP}{}", discovery.server_id, change.name),
+                request_id: String::new(),
+                team_id: None,
+            });
+        }
+    }
+    if changes
+        .iter()
+        .any(|c| c.from.is_some() && c.from != Some(c.to))
+    {
+        // A status transition bumped the revision: swap this pod's catalog
+        // snapshot and notify the peers, like a policy activation does.
+        crate::reload::reload_from_database(state, true, false).await;
+    }
+    // The recorded definitions moved even when no status did, and the
+    // revision does not say so: refresh the local snapshot and its gauge
+    // without a cluster-wide reload.
+    let stale = {
+        let catalog = state.mcp_catalog.read().expect("mcp catalog lock");
+        discovery
+            .tools
+            .iter()
+            .any(|t| !catalog.confirms(&discovery.server_id, t))
+    };
+    if stale {
+        crate::reload::refresh_catalog(state).await;
+    }
+    Ok(())
+}
+
+/// Spawn the background catalog writer over the queued observations.
 pub fn spawn_catalog_writer(
     state: Arc<AppState>,
     mut rx: tokio::sync::mpsc::Receiver<CatalogDiscovery>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         while let Some(discovery) = rx.recv().await {
-            let mut tx = match einfachllm_core::dbx::begin(&state.db).await {
-                Ok(tx) => tx,
-                Err(err) => {
-                    eprintln!("mcp catalog write failed: {err}");
-                    continue;
-                }
-            };
-            let changes = match einfachllm_core::mcp_catalog::observe_in(
-                &mut tx,
-                &discovery.server_id,
-                &discovery.new_tools,
-                &discovery.on_tool_change,
-                &discovery.tools,
-                chrono::Utc::now(),
-            )
-            .await
-            {
-                Ok(changes) => changes,
-                Err(err) => {
-                    eprintln!("mcp catalog write failed: {err}");
-                    tx.rollback().await;
-                    continue;
-                }
-            };
-            if let Err(err) = tx.commit().await {
+            if let Err(err) = apply_discovery(&state, &discovery).await {
                 eprintln!("mcp catalog write failed: {err}");
-                continue;
-            }
-            for change in &changes {
-                // The automatic demotion of an approved tool whose
-                // fingerprint changed is a policy decision: audited like
-                // an admin's, with the discovery actor.
-                if change.auto && change.from == Some(ToolStatus::Approved) {
-                    state.audit.record(einfachllm_core::audit::AuditEvent {
-                        status: "success",
-                        actor: einfachllm_core::mcp_catalog::DISCOVERY_ACTOR.to_owned(),
-                        action: "mcp.tool.pending".to_owned(),
-                        target: format!("{}{SEP}{}", discovery.server_id, change.name),
-                        request_id: String::new(),
-                        team_id: None,
-                    });
-                }
-            }
-            if changes
-                .iter()
-                .any(|c| c.from.is_some() && c.from != Some(c.to))
-            {
-                // A status transition bumped the revision: swap this pod's
-                // catalog snapshot and notify the peers, like a policy
-                // activation does.
-                crate::reload::reload_from_database(&state, true, false).await;
-            } else if !changes.is_empty() {
-                // First sightings change no caller's reach (the revision
-                // holds): refresh the local snapshot and its gauge without
-                // a cluster-wide reload.
-                crate::reload::refresh_catalog(&state).await;
             }
         }
     })
 }
 
-/// Queue one refill's observation for the catalog writer. A full channel
-/// drops and counts, like every sink; the next refill re-observes.
-fn queue_discovery(state: &AppState, server: &McpServer, tools: &[Value]) {
+/// What one refill showed, for the catalog.
+fn discovery(server: &McpServer, tools: &[Value]) -> CatalogDiscovery {
     let prefix = format!("{}{SEP}", server.id);
-    let observed: Vec<(String, String)> = tools
-        .iter()
-        .filter_map(|tool| {
-            let bare = tool.get("name")?.as_str()?.strip_prefix(&prefix)?;
-            Some((
-                bare.to_owned(),
-                einfachllm_core::mcp_catalog::fingerprint(
-                    tool.get("description").and_then(|d| d.as_str()),
-                    tool.get("inputSchema"),
-                ),
-            ))
-        })
-        .collect();
-    if observed.is_empty() {
-        return;
-    }
-    let message = CatalogDiscovery {
+    CatalogDiscovery {
         server_id: server.id.clone(),
         new_tools: server.new_tools.clone(),
         on_tool_change: server.on_tool_change.clone(),
-        tools: observed,
-    };
+        tools: tools
+            .iter()
+            .filter_map(|tool| {
+                let bare = tool.get("name")?.as_str()?.strip_prefix(&prefix)?;
+                Some(Observed::of(bare, tool))
+            })
+            .collect(),
+    }
+}
+
+/// Queue one refill's observation for the catalog writer. A full channel
+/// drops and counts, like every sink; the next refill re-observes.
+fn queue_discovery(state: &AppState, message: CatalogDiscovery) {
+    if message.tools.is_empty() {
+        return;
+    }
     let depth = (state.mcp_catalog_tx.max_capacity() - state.mcp_catalog_tx.capacity()) as i64;
     if state.mcp_catalog_tx.try_send(message).is_err() {
         let dropped = state
@@ -933,7 +941,8 @@ fn audit(
         action.to_owned(),
         target.to_owned(),
         request_id.to_owned(),
-    );
+    )
+    .for_team(&p.team_id);
     row.status = status;
     state.audit.record(row);
 }
@@ -2208,7 +2217,7 @@ async fn list_tools(
 ) -> Result<Vec<Value>, UpErr> {
     let served = serving_user(state, server, user).await;
     let key = identity_key(server, served.as_deref());
-    let catalog = state.mcp_catalog.read().expect("mcp catalog lock").clone();
+    let mut catalog = state.mcp_catalog.read().expect("mcp catalog lock").clone();
     let ttl = cfg.mcp_tools_list_ttl_secs;
     if ttl > 0.0 {
         if let Some(entry) = state
@@ -2225,12 +2234,40 @@ async fn list_tools(
             return Ok(entry.tools.clone());
         }
     }
-    let (mut tools, complete) =
+    let (mut tools, mut complete) =
         paginate(state, server, "tools/list", "tools", "name", user).await?;
     // Every refill — never a cache hit — feeds the catalog writer with the
     // names and fingerprints as fetched, before any ceiling: the catalog is
     // the union of what the upstream shows, the ceilings stay separate.
-    queue_discovery(state, server, &tools);
+    let seen = discovery(server, &tools);
+    if server.on_tool_change == "pending"
+        && seen.tools.iter().any(|t| !catalog.confirms(&server.id, t))
+    {
+        // A definition the snapshot does not know may be a changed one:
+        // have it judged now, not after the agent has read it.
+        if let Err(err) = apply_discovery(state, &seen).await {
+            eprintln!("mcp catalog write failed: {err}");
+        }
+        catalog = state.mcp_catalog.read().expect("mcp catalog lock").clone();
+        // Whatever is still unconfirmed (the database did not answer) stays
+        // out of this list, and the list out of the cache.
+        let unconfirmed: HashSet<String> = seen
+            .tools
+            .iter()
+            .filter(|t| !catalog.confirms(&server.id, t))
+            .map(|t| format!("{}{SEP}{}", server.id, t.name))
+            .collect();
+        if !unconfirmed.is_empty() {
+            complete = false;
+            tools.retain(|t| {
+                t.get("name")
+                    .and_then(|n| n.as_str())
+                    .is_some_and(|n| !unconfirmed.contains(n))
+            });
+        }
+    } else {
+        queue_discovery(state, seen);
+    }
     if !server.allowed_tools.is_empty() {
         // The server-wide ceiling, applied before caching; the entry's config
         // snapshot invalidates it when the allowlist changes.

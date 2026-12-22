@@ -527,25 +527,25 @@
       "total": 2,
       "items": [
         {
-          "id": 638,
+          "id": 640,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
           "actor_label": "a2a-egress",
           "action": "guardrail.egress.denied",
           "target": "golden-agent/tasks/get/task-egress-seed",
-          "team_id": null,
+          "team_id": "a2a-egress-team",
           "request_id": "golden-a2a-guard-tasks-get-egress-denied"
         },
         {
-          "id": 637,
+          "id": 639,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
           "actor_label": "a2a-egress",
           "action": "guardrail.egress.denied",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "a2a-egress-team",
           "request_id": "golden-a2a-guard-send-egress-denied"
         }
       ]
@@ -564,14 +564,14 @@
       "total": 1,
       "items": [
         {
-          "id": 625,
+          "id": 627,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
           "actor_label": "a2a-log",
           "action": "guardrail.log",
           "target": "denylist:denylist:1",
-          "team_id": null,
+          "team_id": "a2a-log-team",
           "request_id": "golden-a2a-guard-send-log"
         }
       ]
@@ -14054,8 +14054,8 @@
       "db_ok": true,
       "db_dialect": "sqlite",
       "schema_status": "ok",
-      "db_revision": "c7e4a9d2b615",
-      "head_revision": "c7e4a9d2b615",
+      "db_revision": "b3f61d8e7a24",
+      "head_revision": "b3f61d8e7a24",
       "config_ok": true,
       "config_error": null,
       "master_key_configured": true,
@@ -15849,7 +15849,7 @@
           "actor_label": "plain",
           "action": "upstream.model_mismatch",
           "target": "fake: empty-model-preface-served-other-model -> some-other-model",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-chat-empty-model-preface-diverged"
         }
       ]
@@ -16450,7 +16450,7 @@
           "actor_label": "mcp-tight",
           "action": "a2a.ratelimit.policy.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "tight-gateway-team",
           "request_id": "golden-a2a-send-rate-limited"
         },
         {
@@ -16461,7 +16461,7 @@
           "actor_label": "mcp-tight",
           "action": "a2a.ratelimit.policy.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "tight-gateway-team",
           "request_id": "golden-a2a-send-tight-first"
         },
         {
@@ -16472,7 +16472,7 @@
           "actor_label": "plain",
           "action": "a2a.ratelimit.policy.agent",
           "target": "golden-agent-capped/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-agent-policy-denied"
         },
         {
@@ -16483,7 +16483,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent-capped/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-agent-policy-first"
         },
         {
@@ -16494,7 +16494,7 @@
           "actor_label": "member-policy-other",
           "action": "a2a.ratelimit.policy.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "member-policy-team",
           "request_id": "golden-a2a-send-member-policy-other-user"
         },
         {
@@ -16505,7 +16505,7 @@
           "actor_label": "member-policy-b",
           "action": "a2a.ratelimit.policy.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "member-policy-team",
           "request_id": "golden-a2a-send-member-policy-denied"
         },
         {
@@ -16516,7 +16516,7 @@
           "actor_label": "member-policy-a",
           "action": "a2a.ratelimit.policy.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "member-policy-team",
           "request_id": "golden-a2a-send-member-policy-first"
         },
         {
@@ -16527,7 +16527,7 @@
           "actor_label": "team-policy-b",
           "action": "a2a.ratelimit.policy.team",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "policy-team",
           "request_id": "golden-a2a-send-team-policy-denied"
         },
         {
@@ -16538,7 +16538,7 @@
           "actor_label": "team-policy-a",
           "action": "a2a.ratelimit.policy.team",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "policy-team",
           "request_id": "golden-a2a-send-team-policy-first"
         },
         {
@@ -16549,7 +16549,7 @@
           "actor_label": "gateway-policy",
           "action": "a2a.ratelimit.policy.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "gateway-policy-team",
           "request_id": "golden-a2a-send-policy-denied"
         },
         {
@@ -16560,7 +16560,7 @@
           "actor_label": "gateway-policy",
           "action": "a2a.ratelimit.policy.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "gateway-policy-team",
           "request_id": "golden-a2a-send-policy-first"
         },
         {
@@ -16571,7 +16571,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/ListTasks",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-list-tasks-refused"
         },
         {
@@ -16582,7 +16582,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/DeleteTaskPushNotificationConfig",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-push-delete-refused"
         },
         {
@@ -16593,7 +16593,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/ListTaskPushNotificationConfigs",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-push-list-refused"
         },
         {
@@ -16604,7 +16604,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/GetTaskPushNotificationConfig",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-push-get-refused"
         },
         {
@@ -16615,7 +16615,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/CreateTaskPushNotificationConfig",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-push-create-refused"
         },
         {
@@ -16626,7 +16626,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/SendMessage",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-send-push-refused"
         },
         {
@@ -16637,7 +16637,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-task-push-refused"
         },
         {
@@ -16648,7 +16648,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-push-snake-refused"
         },
         {
@@ -16659,7 +16659,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-push-config-refused"
         },
         {
@@ -16670,7 +16670,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/tasks/pushNotificationConfig/delete",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-push-config-delete-refused"
         },
         {
@@ -16681,7 +16681,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/tasks/pushNotificationConfig/list",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-push-config-list-refused"
         },
         {
@@ -16692,7 +16692,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/tasks/pushNotificationConfig/get",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-push-config-get-refused"
         },
         {
@@ -16703,7 +16703,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/tasks/pushNotificationConfig/set",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-push-config-refused"
         },
         {
@@ -16714,7 +16714,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-mixed-reference"
         },
         {
@@ -16725,7 +16725,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-foreign-reference"
         },
         {
@@ -16736,7 +16736,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-own-reference"
         },
         {
@@ -16747,7 +16747,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-snake-foreign"
         },
         {
@@ -16758,7 +16758,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-foreign-task"
         },
         {
@@ -16769,7 +16769,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-own-task"
         },
         {
@@ -16780,7 +16780,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-foreign-context"
         },
         {
@@ -16791,7 +16791,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-new-context"
         },
         {
@@ -16802,7 +16802,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-trace-echo"
         },
         {
@@ -16813,7 +16813,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-own-context"
         },
         {
@@ -16824,7 +16824,7 @@
           "actor_label": "a2a-cost",
           "action": "a2a.budget.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "a2a-cost-team",
           "request_id": "golden-a2a-send-cost-policy-exhausted"
         },
         {
@@ -16835,7 +16835,7 @@
           "actor_label": "a2a-cost",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "a2a-cost-team",
           "request_id": "golden-a2a-send-cost-policy-first"
         },
         {
@@ -16846,7 +16846,7 @@
           "actor_label": "a2a-broke",
           "action": "a2a.budget.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "broke-a2a-team",
           "request_id": "golden-a2a-send-budget-exhausted"
         },
         {
@@ -16857,7 +16857,7 @@
           "actor_label": "a2a-broke",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "broke-a2a-team",
           "request_id": "golden-a2a-send-budget-first"
         },
         {
@@ -16868,7 +16868,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/GetExtendedAgentCard",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-extended-card"
         },
         {
@@ -16879,7 +16879,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/SubscribeToTask/task-theirs",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-subscribe-foreign"
         },
         {
@@ -16890,7 +16890,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/CancelTask/task-theirs",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-cancel-task-foreign"
         },
         {
@@ -16901,7 +16901,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/GetTask/task-theirs",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-get-task-foreign"
         },
         {
@@ -16912,7 +16912,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/SubscribeToTask/task-v1-streamed",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-subscribe"
         },
         {
@@ -16923,7 +16923,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/CancelTask/task-v1-sent",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-cancel-task"
         },
         {
@@ -16934,7 +16934,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/SendMessage",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-send"
         },
         {
@@ -16945,7 +16945,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/GetTask/task-v1-streamed",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-get-task"
         },
         {
@@ -16956,7 +16956,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/SendStreamingMessage",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-send-streaming"
         },
         {
@@ -16967,7 +16967,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/tasks/get/task-streamed",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-get-streamed"
         },
         {
@@ -16978,7 +16978,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/stream",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-message-stream"
         },
         {
@@ -16989,7 +16989,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/tasks/get/task-plainly",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-get-plain"
         },
         {
@@ -17000,7 +17000,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/stream",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-message-stream-plain"
         },
         {
@@ -17011,7 +17011,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/tasks/get/task-nobody-sent",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-get-unknown"
         },
         {
@@ -17022,7 +17022,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent-b/tasks/get/task-hello",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-get-other-agent"
         },
         {
@@ -17033,7 +17033,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/stream",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-message-stream-error"
         },
         {
@@ -17044,7 +17044,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-upstream-error"
         },
         {
@@ -17055,7 +17055,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent-b/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-agent-b-no-version"
         },
         {
@@ -17066,7 +17066,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-extensions-v03"
         },
         {
@@ -17077,7 +17077,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-extensions"
         },
         {
@@ -17088,7 +17088,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent-b/tasks/get/task-via-b",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-get-agent-b"
         },
         {
@@ -17099,7 +17099,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent-b/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-agent-b"
         },
         {
@@ -17110,7 +17110,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/tasks/cancel/task-hello",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-cancel"
         },
         {
@@ -17121,7 +17121,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/tasks/cancel/task-theirs",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-cancel-foreign"
         },
         {
@@ -17132,7 +17132,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/tasks/resubscribe/task-theirs",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-resubscribe-foreign"
         },
         {
@@ -17143,7 +17143,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/tasks/resubscribe/task-hello",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-resubscribe"
         },
         {
@@ -17154,7 +17154,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/tasks/get/task-theirs",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-get-foreign"
         },
         {
@@ -17165,7 +17165,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/tasks/get/task-hello",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-get"
         },
         {
@@ -17176,7 +17176,7 @@
           "actor_label": "guarded",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "guarded-team",
           "request_id": "golden-a2a-foreign-send"
         },
         {
@@ -17187,7 +17187,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-message-send"
         },
         {
@@ -17198,7 +17198,7 @@
           "actor_label": "mcp-narrow",
           "action": "a2a.denied",
           "target": "golden-agent",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-agent-out-of-reach"
         },
         {
@@ -17209,7 +17209,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent-other",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-non-eu"
         },
         {
@@ -17220,7 +17220,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent-other",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-agent-card-non-eu"
         },
         {
@@ -17231,7 +17231,7 @@
           "actor_label": "mcp-narrow",
           "action": "a2a.denied",
           "target": "golden-agent",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-agent-card-out-of-reach"
         },
         {
@@ -17242,7 +17242,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/agent/getAuthenticatedExtendedCard",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-extended-card"
         },
         {
@@ -17253,7 +17253,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent-dead/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-dead"
         },
         {
@@ -17264,7 +17264,7 @@
           "actor_label": null,
           "action": "auth.fail.ip",
           "target": "/a2a/golden-agent/.well-known/agent-card.json",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-agent-card-ip-denied"
         },
         {
@@ -17275,7 +17275,7 @@
           "actor_label": null,
           "action": "auth.fail.ip",
           "target": "/a2a/golden-agent",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-ip-denied"
         },
         {
@@ -17286,7 +17286,7 @@
           "actor_label": null,
           "action": "auth.fail.ip",
           "target": "/a2a/agents",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-agents-ip-denied"
         },
         {
@@ -17297,7 +17297,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-stdio__stdio_search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-stdio-env-isolated"
         },
         {
@@ -17308,7 +17308,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-stdio__stdio_search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-stdio-tool-call"
         },
         {
@@ -17319,7 +17319,7 @@
           "actor_label": "plain",
           "action": "mcp.arg.denied",
           "target": "golden-mcp-stdio__stdio_search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-stdio-tool-call-blocked"
         },
         {
@@ -17341,7 +17341,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-useroauth__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-oauth-user-call"
         },
         {
@@ -17374,7 +17374,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-useroauth__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-oauth-user-call-before-connect"
         },
         {
@@ -17418,7 +17418,7 @@
           "actor_label": "mcp-tight",
           "action": "a2a.ratelimit.policy.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "tight-gateway-team",
           "request_id": "golden-gateway-send-shares-the-mcp-counter"
         },
         {
@@ -17429,7 +17429,7 @@
           "actor_label": "mcp-tight",
           "action": "mcp.ratelimit.policy.member",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "tight-gateway-team",
           "request_id": "golden-mcp-tool-call-rate-limited"
         },
         {
@@ -17440,7 +17440,7 @@
           "actor_label": "mcp-tight",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "tight-gateway-team",
           "request_id": "golden-mcp-tool-call-tight-first"
         },
         {
@@ -17451,7 +17451,7 @@
           "actor_label": "mcp-tight",
           "action": "mcp.denied.tool",
           "target": "golden-mcp__fetch",
-          "team_id": null,
+          "team_id": "tight-gateway-team",
           "request_id": "golden-mcp-tool-call-tight-denied"
         },
         {
@@ -17462,7 +17462,7 @@
           "actor_label": "mcp-team-b",
           "action": "mcp.ratelimit.policy.team",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "mcp-team",
           "request_id": "golden-mcp-tool-call-team-denied"
         },
         {
@@ -17473,7 +17473,7 @@
           "actor_label": "mcp-team-a",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "mcp-team",
           "request_id": "golden-mcp-tool-call-team-first"
         },
         {
@@ -17484,7 +17484,7 @@
           "actor_label": "plain",
           "action": "mcp.ratelimit.policy.server",
           "target": "golden-mcp-capped__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-server-policy-denied"
         },
         {
@@ -17495,7 +17495,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-capped__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-server-policy-first"
         },
         {
@@ -17506,7 +17506,7 @@
           "actor_label": "member-policy-other",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "member-policy-team",
           "request_id": "golden-mcp-tool-call-member-policy-other-user"
         },
         {
@@ -17517,7 +17517,7 @@
           "actor_label": "member-policy-b",
           "action": "mcp.ratelimit.policy.member",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "member-policy-team",
           "request_id": "golden-mcp-tool-call-member-policy-denied"
         },
         {
@@ -17528,7 +17528,7 @@
           "actor_label": "member-policy-a",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "member-policy-team",
           "request_id": "golden-mcp-tool-call-member-policy-first"
         },
         {
@@ -17539,7 +17539,7 @@
           "actor_label": "team-policy-b",
           "action": "mcp.ratelimit.policy.team",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "policy-team",
           "request_id": "golden-mcp-tool-call-team-policy-denied"
         },
         {
@@ -17550,7 +17550,7 @@
           "actor_label": "team-policy-a",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "policy-team",
           "request_id": "golden-mcp-tool-call-team-policy-first"
         },
         {
@@ -17561,7 +17561,7 @@
           "actor_label": "gateway-policy",
           "action": "mcp.ratelimit.policy.member",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "gateway-policy-team",
           "request_id": "golden-mcp-tool-call-policy-denied"
         },
         {
@@ -17572,7 +17572,7 @@
           "actor_label": "gateway-policy",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "gateway-policy-team",
           "request_id": "golden-mcp-tool-call-policy-first"
         },
         {
@@ -17583,7 +17583,7 @@
           "actor_label": "mcp-cost",
           "action": "mcp.budget.member",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "mcp-cost-team",
           "request_id": "golden-mcp-tool-call-cost-policy-exhausted"
         },
         {
@@ -17594,7 +17594,7 @@
           "actor_label": "mcp-cost",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "mcp-cost-team",
           "request_id": "golden-mcp-tool-call-cost-policy-first"
         },
         {
@@ -17605,7 +17605,7 @@
           "actor_label": "mcp-broke",
           "action": "mcp.budget.member",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "broke-mcp-team",
           "request_id": "golden-mcp-tool-call-budget-exhausted"
         },
         {
@@ -17616,7 +17616,7 @@
           "actor_label": "mcp-broke",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "broke-mcp-team",
           "request_id": "golden-mcp-tool-call-budget-first"
         },
         {
@@ -17627,7 +17627,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp__progress",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-stream"
         },
         {
@@ -17638,7 +17638,7 @@
           "actor_label": "mcp-tool-narrow",
           "action": "mcp.denied.key_tool",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-tool-narrow"
         },
         {
@@ -17649,7 +17649,7 @@
           "actor_label": "plain",
           "action": "pdp.tool.deny",
           "target": "ghost__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-pdp-mcp-tool-deny-unknown-server"
         },
         {
@@ -17660,7 +17660,7 @@
           "actor_label": "mcp-tool-narrow",
           "action": "pdp.tool.deny",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-pdp-mcp-tool-deny-key-tool"
         },
         {
@@ -17671,7 +17671,7 @@
           "actor_label": "plain",
           "action": "pdp.tool.deny",
           "target": "golden-mcp__fetch",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-pdp-mcp-tool-deny-server-tool"
         },
         {
@@ -17682,7 +17682,7 @@
           "actor_label": "plain",
           "action": "pdp.tool.deny",
           "target": "golden-mcp-other__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-pdp-mcp-tool-deny-region"
         },
         {
@@ -17693,7 +17693,7 @@
           "actor_label": "mcp-narrow",
           "action": "pdp.tool.deny",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-pdp-mcp-tool-deny-server-allowlist"
         },
         {
@@ -17704,7 +17704,7 @@
           "actor_label": "plain",
           "action": "pdp.tool.allow",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-pdp-mcp-tool-allow"
         },
         {
@@ -17715,7 +17715,7 @@
           "actor_label": "mcp-tool-wide",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-tool-wide"
         },
         {
@@ -17726,7 +17726,7 @@
           "actor_label": "plain",
           "action": "mcp.denied.region",
           "target": "golden-mcp-other__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-non-eu"
         },
         {
@@ -17737,7 +17737,7 @@
           "actor_label": "mcp-narrow",
           "action": "mcp.denied.allowlist",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-out-of-reach"
         },
         {
@@ -17748,7 +17748,7 @@
           "actor_label": "plain",
           "action": "mcp.denied.tool",
           "target": "golden-mcp__fetch",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-not-allowed"
         },
         {
@@ -17759,7 +17759,7 @@
           "actor_label": "mcp-narrow",
           "action": "mcp.call",
           "target": "bench-mcp-static__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-unreachable"
         },
         {
@@ -17770,7 +17770,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp__progress",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-progress-error"
         },
         {
@@ -17781,7 +17781,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-upstream-error"
         },
         {
@@ -17792,7 +17792,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-argpol__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-trace-echo"
         },
         {
@@ -17803,7 +17803,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-argpol__fetch",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-arg-log"
         },
         {
@@ -17814,7 +17814,7 @@
           "actor_label": "plain",
           "action": "mcp.arg.log",
           "target": "golden-mcp-argpol__fetch",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-arg-log"
         },
         {
@@ -17825,7 +17825,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-argpol__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-arg-clean"
         },
         {
@@ -17836,7 +17836,7 @@
           "actor_label": "plain",
           "action": "mcp.arg.denied",
           "target": "golden-mcp-argpol__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-arg-blocked"
         },
         {
@@ -17847,7 +17847,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call"
         },
         {
@@ -17858,7 +17858,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp__greet",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-prompts-get"
         },
         {
@@ -17869,7 +17869,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp__fake://doc/1",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-resources-read"
         },
         {
@@ -17880,7 +17880,7 @@
           "actor_label": null,
           "action": "auth.fail.ip",
           "target": "/mcp",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-stream-ip-denied"
         },
         {
@@ -17891,7 +17891,7 @@
           "actor_label": null,
           "action": "auth.fail.ip",
           "target": "/mcp",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-ip-denied"
         },
         {
@@ -17902,7 +17902,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-oauth__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-oauth-cached"
         },
         {
@@ -17913,7 +17913,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-oauth__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-oauth-first"
         },
         {
@@ -17924,7 +17924,7 @@
           "actor_label": "plain",
           "action": "budget.provider",
           "target": "provider-cost-denied-alias",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-responses-provider-cost-denied"
         },
         {
@@ -17935,7 +17935,7 @@
           "actor_label": "plain",
           "action": "ratelimit.rpm.provider",
           "target": "provider-rpm-denied-alias",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-chat-provider-rpm-denied"
         },
         {
@@ -17946,7 +17946,7 @@
           "actor_label": "plain",
           "action": "upstream.model_mismatch",
           "target": "fake: empty-model-preface-served-other-model -> some-other-model",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-chat-empty-model-preface-diverged"
         },
         {
@@ -17957,7 +17957,7 @@
           "actor_label": "plain",
           "action": "ratelimit.rpm.model",
           "target": "policy-model",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-chat-model-policy-denied"
         },
         {
@@ -17968,7 +17968,7 @@
           "actor_label": "plain",
           "action": "ratelimit.successful_rpm.model",
           "target": "soft-capped-model",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-chat-model-successful-denied"
         },
         {
@@ -17979,7 +17979,7 @@
           "actor_label": "plain",
           "action": "ratelimit.rpm.model",
           "target": "capped-model",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-chat-model-total-denied"
         },
         {
@@ -17990,7 +17990,7 @@
           "actor_label": "tpm-roomy",
           "action": "ratelimit.tpm.member",
           "target": "bench-model",
-          "team_id": null,
+          "team_id": "roomy-tpm-team",
           "request_id": "golden-chat-tpm-non-json-next"
         },
         {
@@ -18001,7 +18001,7 @@
           "actor_label": "tpm-tight",
           "action": "ratelimit.tpm.member",
           "target": "bench-model",
-          "team_id": null,
+          "team_id": "tight-tpm-team",
           "request_id": "golden-chat-tpm-debt"
         },
         {
@@ -18012,7 +18012,7 @@
           "actor_label": "tpm-tight-other",
           "action": "ratelimit.tpm.member",
           "target": "bench-model",
-          "team_id": null,
+          "team_id": "tight-tpm-team",
           "request_id": "golden-chat-tpm-other-key"
         },
         {
@@ -18023,7 +18023,7 @@
           "actor_label": "tpm-tight-responses",
           "action": "ratelimit.tpm.member",
           "target": "responses-model",
-          "team_id": null,
+          "team_id": "tight-tpm-responses-team",
           "request_id": "golden-responses-tpm-reserved"
         },
         {
@@ -18034,7 +18034,7 @@
           "actor_label": "tpm-tight",
           "action": "ratelimit.tpm.member",
           "target": "bench-model",
-          "team_id": null,
+          "team_id": "tight-tpm-team",
           "request_id": "golden-chat-tpm-reserved"
         },
         {
@@ -18045,7 +18045,7 @@
           "actor_label": "rpm-plain",
           "action": "ratelimit.rpm.team",
           "target": "bench-model",
-          "team_id": null,
+          "team_id": "rpm-team",
           "request_id": "golden-chat-team-rpm-denied"
         },
         {
@@ -18056,7 +18056,7 @@
           "actor_label": "rpm-tight",
           "action": "ratelimit.rpm.member",
           "target": "bench-model",
-          "team_id": null,
+          "team_id": "tight-rpm-team",
           "request_id": "golden-chat-key-rpm-denied"
         },
         {
@@ -18067,7 +18067,7 @@
           "actor_label": "rpm-tight-other",
           "action": "ratelimit.rpm.member",
           "target": "bench-model",
-          "team_id": null,
+          "team_id": "tight-rpm-team",
           "request_id": "golden-chat-key-rpm-other-key"
         },
         {
@@ -18078,7 +18078,7 @@
           "actor_label": "ner",
           "action": "guardrail.redact",
           "target": "presidio:PERSON:1",
-          "team_id": null,
+          "team_id": "ner-team",
           "request_id": "golden-count-tokens-presidio-redact"
         }
       ]
@@ -18118,7 +18118,7 @@
           "actor_label": "tiny-budget",
           "action": "budget.member",
           "target": "hold-model",
-          "team_id": null,
+          "team_id": "tight-budget-team",
           "request_id": "golden-chat-budget-exhausted"
         }
       ]
@@ -18722,7 +18722,7 @@
           "actor_label": "mcp-tight",
           "action": "a2a.ratelimit.policy.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "tight-gateway-team",
           "request_id": "golden-a2a-send-rate-limited"
         },
         {
@@ -18733,7 +18733,7 @@
           "actor_label": "mcp-tight",
           "action": "a2a.ratelimit.policy.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "tight-gateway-team",
           "request_id": "golden-a2a-send-tight-first"
         },
         {
@@ -18744,7 +18744,7 @@
           "actor_label": "plain",
           "action": "a2a.ratelimit.policy.agent",
           "target": "golden-agent-capped/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-agent-policy-denied"
         },
         {
@@ -18755,7 +18755,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent-capped/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-agent-policy-first"
         },
         {
@@ -18766,7 +18766,7 @@
           "actor_label": "member-policy-other",
           "action": "a2a.ratelimit.policy.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "member-policy-team",
           "request_id": "golden-a2a-send-member-policy-other-user"
         },
         {
@@ -18777,7 +18777,7 @@
           "actor_label": "member-policy-b",
           "action": "a2a.ratelimit.policy.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "member-policy-team",
           "request_id": "golden-a2a-send-member-policy-denied"
         },
         {
@@ -18788,7 +18788,7 @@
           "actor_label": "member-policy-a",
           "action": "a2a.ratelimit.policy.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "member-policy-team",
           "request_id": "golden-a2a-send-member-policy-first"
         },
         {
@@ -18799,7 +18799,7 @@
           "actor_label": "team-policy-b",
           "action": "a2a.ratelimit.policy.team",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "policy-team",
           "request_id": "golden-a2a-send-team-policy-denied"
         },
         {
@@ -18810,7 +18810,7 @@
           "actor_label": "team-policy-a",
           "action": "a2a.ratelimit.policy.team",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "policy-team",
           "request_id": "golden-a2a-send-team-policy-first"
         },
         {
@@ -18821,7 +18821,7 @@
           "actor_label": "gateway-policy",
           "action": "a2a.ratelimit.policy.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "gateway-policy-team",
           "request_id": "golden-a2a-send-policy-denied"
         },
         {
@@ -18832,7 +18832,7 @@
           "actor_label": "gateway-policy",
           "action": "a2a.ratelimit.policy.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "gateway-policy-team",
           "request_id": "golden-a2a-send-policy-first"
         },
         {
@@ -18843,7 +18843,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/ListTasks",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-list-tasks-refused"
         },
         {
@@ -18854,7 +18854,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/DeleteTaskPushNotificationConfig",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-push-delete-refused"
         },
         {
@@ -18865,7 +18865,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/ListTaskPushNotificationConfigs",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-push-list-refused"
         },
         {
@@ -18876,7 +18876,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/GetTaskPushNotificationConfig",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-push-get-refused"
         },
         {
@@ -18887,7 +18887,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/CreateTaskPushNotificationConfig",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-push-create-refused"
         },
         {
@@ -18898,7 +18898,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/SendMessage",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-send-push-refused"
         },
         {
@@ -18909,7 +18909,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-task-push-refused"
         },
         {
@@ -18920,7 +18920,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-push-snake-refused"
         },
         {
@@ -18931,7 +18931,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-push-config-refused"
         },
         {
@@ -18942,7 +18942,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/tasks/pushNotificationConfig/delete",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-push-config-delete-refused"
         },
         {
@@ -18953,7 +18953,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/tasks/pushNotificationConfig/list",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-push-config-list-refused"
         },
         {
@@ -18964,7 +18964,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/tasks/pushNotificationConfig/get",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-push-config-get-refused"
         },
         {
@@ -18975,7 +18975,7 @@
           "actor_label": "plain",
           "action": "a2a.refused",
           "target": "golden-agent/tasks/pushNotificationConfig/set",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-push-config-refused"
         },
         {
@@ -18986,7 +18986,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-mixed-reference"
         },
         {
@@ -18997,7 +18997,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-foreign-reference"
         },
         {
@@ -19008,7 +19008,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-own-reference"
         },
         {
@@ -19019,7 +19019,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-snake-foreign"
         },
         {
@@ -19030,7 +19030,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-foreign-task"
         },
         {
@@ -19041,7 +19041,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-own-task"
         },
         {
@@ -19052,7 +19052,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-foreign-context"
         },
         {
@@ -19063,7 +19063,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-new-context"
         },
         {
@@ -19074,7 +19074,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-trace-echo"
         },
         {
@@ -19085,7 +19085,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-own-context"
         },
         {
@@ -19096,7 +19096,7 @@
           "actor_label": "a2a-cost",
           "action": "a2a.budget.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "a2a-cost-team",
           "request_id": "golden-a2a-send-cost-policy-exhausted"
         },
         {
@@ -19107,7 +19107,7 @@
           "actor_label": "a2a-cost",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "a2a-cost-team",
           "request_id": "golden-a2a-send-cost-policy-first"
         },
         {
@@ -19118,7 +19118,7 @@
           "actor_label": "a2a-broke",
           "action": "a2a.budget.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "broke-a2a-team",
           "request_id": "golden-a2a-send-budget-exhausted"
         },
         {
@@ -19129,7 +19129,7 @@
           "actor_label": "a2a-broke",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "broke-a2a-team",
           "request_id": "golden-a2a-send-budget-first"
         },
         {
@@ -19140,7 +19140,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/GetExtendedAgentCard",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-extended-card"
         },
         {
@@ -19151,7 +19151,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/SubscribeToTask/task-theirs",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-subscribe-foreign"
         },
         {
@@ -19162,7 +19162,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/CancelTask/task-theirs",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-cancel-task-foreign"
         },
         {
@@ -19173,7 +19173,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/GetTask/task-theirs",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-get-task-foreign"
         },
         {
@@ -19184,7 +19184,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/SubscribeToTask/task-v1-streamed",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-subscribe"
         },
         {
@@ -19195,7 +19195,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/CancelTask/task-v1-sent",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-cancel-task"
         },
         {
@@ -19206,7 +19206,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/SendMessage",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-send"
         },
         {
@@ -19217,7 +19217,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/GetTask/task-v1-streamed",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-get-task"
         },
         {
@@ -19228,7 +19228,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/SendStreamingMessage",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-v1-send-streaming"
         },
         {
@@ -19239,7 +19239,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/tasks/get/task-streamed",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-get-streamed"
         },
         {
@@ -19250,7 +19250,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/stream",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-message-stream"
         },
         {
@@ -19261,7 +19261,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/tasks/get/task-plainly",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-get-plain"
         },
         {
@@ -19272,7 +19272,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/stream",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-message-stream-plain"
         },
         {
@@ -19283,7 +19283,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/tasks/get/task-nobody-sent",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-get-unknown"
         },
         {
@@ -19294,7 +19294,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent-b/tasks/get/task-hello",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-get-other-agent"
         },
         {
@@ -19305,7 +19305,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/stream",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-message-stream-error"
         },
         {
@@ -19316,7 +19316,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-upstream-error"
         },
         {
@@ -19327,7 +19327,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent-b/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-agent-b-no-version"
         },
         {
@@ -19338,7 +19338,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-extensions-v03"
         },
         {
@@ -19349,7 +19349,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-extensions"
         },
         {
@@ -19360,7 +19360,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent-b/tasks/get/task-via-b",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-get-agent-b"
         },
         {
@@ -19371,7 +19371,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent-b/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-agent-b"
         },
         {
@@ -19382,7 +19382,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/tasks/cancel/task-hello",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-cancel"
         },
         {
@@ -19393,7 +19393,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/tasks/cancel/task-theirs",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-cancel-foreign"
         },
         {
@@ -19404,7 +19404,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/tasks/resubscribe/task-theirs",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-resubscribe-foreign"
         },
         {
@@ -19415,7 +19415,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/tasks/resubscribe/task-hello",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-resubscribe"
         },
         {
@@ -19426,7 +19426,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent/tasks/get/task-theirs",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-get-foreign"
         },
         {
@@ -19437,7 +19437,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/tasks/get/task-hello",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-tasks-get"
         },
         {
@@ -19448,7 +19448,7 @@
           "actor_label": "guarded",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "guarded-team",
           "request_id": "golden-a2a-foreign-send"
         },
         {
@@ -19459,7 +19459,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-message-send"
         },
         {
@@ -19470,7 +19470,7 @@
           "actor_label": "mcp-narrow",
           "action": "a2a.denied",
           "target": "golden-agent",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-agent-out-of-reach"
         },
         {
@@ -19481,7 +19481,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent-other",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-non-eu"
         },
         {
@@ -19492,7 +19492,7 @@
           "actor_label": "plain",
           "action": "a2a.denied",
           "target": "golden-agent-other",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-agent-card-non-eu"
         },
         {
@@ -19503,7 +19503,7 @@
           "actor_label": "mcp-narrow",
           "action": "a2a.denied",
           "target": "golden-agent",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-agent-card-out-of-reach"
         },
         {
@@ -19514,7 +19514,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent/agent/getAuthenticatedExtendedCard",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-extended-card"
         },
         {
@@ -19525,7 +19525,7 @@
           "actor_label": "plain",
           "action": "a2a.call",
           "target": "golden-agent-dead/message/send",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-dead"
         },
         {
@@ -19536,7 +19536,7 @@
           "actor_label": null,
           "action": "auth.fail.ip",
           "target": "/a2a/golden-agent/.well-known/agent-card.json",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-agent-card-ip-denied"
         },
         {
@@ -19547,7 +19547,7 @@
           "actor_label": null,
           "action": "auth.fail.ip",
           "target": "/a2a/golden-agent",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-send-ip-denied"
         },
         {
@@ -19558,7 +19558,7 @@
           "actor_label": null,
           "action": "auth.fail.ip",
           "target": "/a2a/agents",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-a2a-agents-ip-denied"
         },
         {
@@ -19569,7 +19569,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-stdio__stdio_search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-stdio-env-isolated"
         },
         {
@@ -19580,7 +19580,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-stdio__stdio_search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-stdio-tool-call"
         },
         {
@@ -19591,7 +19591,7 @@
           "actor_label": "plain",
           "action": "mcp.arg.denied",
           "target": "golden-mcp-stdio__stdio_search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-stdio-tool-call-blocked"
         },
         {
@@ -19613,7 +19613,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-useroauth__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-oauth-user-call"
         },
         {
@@ -19646,7 +19646,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-useroauth__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-oauth-user-call-before-connect"
         },
         {
@@ -19690,7 +19690,7 @@
           "actor_label": "mcp-tight",
           "action": "a2a.ratelimit.policy.member",
           "target": "golden-agent/message/send",
-          "team_id": null,
+          "team_id": "tight-gateway-team",
           "request_id": "golden-gateway-send-shares-the-mcp-counter"
         },
         {
@@ -19701,7 +19701,7 @@
           "actor_label": "mcp-tight",
           "action": "mcp.ratelimit.policy.member",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "tight-gateway-team",
           "request_id": "golden-mcp-tool-call-rate-limited"
         },
         {
@@ -19712,7 +19712,7 @@
           "actor_label": "mcp-tight",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "tight-gateway-team",
           "request_id": "golden-mcp-tool-call-tight-first"
         },
         {
@@ -19723,7 +19723,7 @@
           "actor_label": "mcp-tight",
           "action": "mcp.denied.tool",
           "target": "golden-mcp__fetch",
-          "team_id": null,
+          "team_id": "tight-gateway-team",
           "request_id": "golden-mcp-tool-call-tight-denied"
         },
         {
@@ -19734,7 +19734,7 @@
           "actor_label": "mcp-team-b",
           "action": "mcp.ratelimit.policy.team",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "mcp-team",
           "request_id": "golden-mcp-tool-call-team-denied"
         },
         {
@@ -19745,7 +19745,7 @@
           "actor_label": "mcp-team-a",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "mcp-team",
           "request_id": "golden-mcp-tool-call-team-first"
         },
         {
@@ -19756,7 +19756,7 @@
           "actor_label": "plain",
           "action": "mcp.ratelimit.policy.server",
           "target": "golden-mcp-capped__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-server-policy-denied"
         },
         {
@@ -19767,7 +19767,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-capped__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-server-policy-first"
         },
         {
@@ -19778,7 +19778,7 @@
           "actor_label": "member-policy-other",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "member-policy-team",
           "request_id": "golden-mcp-tool-call-member-policy-other-user"
         },
         {
@@ -19789,7 +19789,7 @@
           "actor_label": "member-policy-b",
           "action": "mcp.ratelimit.policy.member",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "member-policy-team",
           "request_id": "golden-mcp-tool-call-member-policy-denied"
         },
         {
@@ -19800,7 +19800,7 @@
           "actor_label": "member-policy-a",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "member-policy-team",
           "request_id": "golden-mcp-tool-call-member-policy-first"
         },
         {
@@ -19811,7 +19811,7 @@
           "actor_label": "team-policy-b",
           "action": "mcp.ratelimit.policy.team",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "policy-team",
           "request_id": "golden-mcp-tool-call-team-policy-denied"
         },
         {
@@ -19822,7 +19822,7 @@
           "actor_label": "team-policy-a",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "policy-team",
           "request_id": "golden-mcp-tool-call-team-policy-first"
         },
         {
@@ -19833,7 +19833,7 @@
           "actor_label": "gateway-policy",
           "action": "mcp.ratelimit.policy.member",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "gateway-policy-team",
           "request_id": "golden-mcp-tool-call-policy-denied"
         },
         {
@@ -19844,7 +19844,7 @@
           "actor_label": "gateway-policy",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "gateway-policy-team",
           "request_id": "golden-mcp-tool-call-policy-first"
         },
         {
@@ -19855,7 +19855,7 @@
           "actor_label": "mcp-cost",
           "action": "mcp.budget.member",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "mcp-cost-team",
           "request_id": "golden-mcp-tool-call-cost-policy-exhausted"
         },
         {
@@ -19866,7 +19866,7 @@
           "actor_label": "mcp-cost",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "mcp-cost-team",
           "request_id": "golden-mcp-tool-call-cost-policy-first"
         },
         {
@@ -19877,7 +19877,7 @@
           "actor_label": "mcp-broke",
           "action": "mcp.budget.member",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "broke-mcp-team",
           "request_id": "golden-mcp-tool-call-budget-exhausted"
         },
         {
@@ -19888,7 +19888,7 @@
           "actor_label": "mcp-broke",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "broke-mcp-team",
           "request_id": "golden-mcp-tool-call-budget-first"
         },
         {
@@ -19899,7 +19899,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp__progress",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-stream"
         },
         {
@@ -19910,7 +19910,7 @@
           "actor_label": "mcp-tool-narrow",
           "action": "mcp.denied.key_tool",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-tool-narrow"
         },
         {
@@ -19921,7 +19921,7 @@
           "actor_label": "plain",
           "action": "pdp.tool.deny",
           "target": "ghost__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-pdp-mcp-tool-deny-unknown-server"
         },
         {
@@ -19932,7 +19932,7 @@
           "actor_label": "mcp-tool-narrow",
           "action": "pdp.tool.deny",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-pdp-mcp-tool-deny-key-tool"
         },
         {
@@ -19943,7 +19943,7 @@
           "actor_label": "plain",
           "action": "pdp.tool.deny",
           "target": "golden-mcp__fetch",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-pdp-mcp-tool-deny-server-tool"
         },
         {
@@ -19954,7 +19954,7 @@
           "actor_label": "plain",
           "action": "pdp.tool.deny",
           "target": "golden-mcp-other__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-pdp-mcp-tool-deny-region"
         },
         {
@@ -19965,7 +19965,7 @@
           "actor_label": "mcp-narrow",
           "action": "pdp.tool.deny",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-pdp-mcp-tool-deny-server-allowlist"
         },
         {
@@ -19976,7 +19976,7 @@
           "actor_label": "plain",
           "action": "pdp.tool.allow",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-pdp-mcp-tool-allow"
         },
         {
@@ -19987,7 +19987,7 @@
           "actor_label": "mcp-tool-wide",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-tool-wide"
         },
         {
@@ -19998,7 +19998,7 @@
           "actor_label": "plain",
           "action": "mcp.denied.region",
           "target": "golden-mcp-other__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-non-eu"
         },
         {
@@ -20009,7 +20009,7 @@
           "actor_label": "mcp-narrow",
           "action": "mcp.denied.allowlist",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-out-of-reach"
         },
         {
@@ -20020,7 +20020,7 @@
           "actor_label": "plain",
           "action": "mcp.denied.tool",
           "target": "golden-mcp__fetch",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-not-allowed"
         },
         {
@@ -20031,7 +20031,7 @@
           "actor_label": "mcp-narrow",
           "action": "mcp.call",
           "target": "bench-mcp-static__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-unreachable"
         },
         {
@@ -20042,7 +20042,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp__progress",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-progress-error"
         },
         {
@@ -20053,7 +20053,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-upstream-error"
         },
         {
@@ -20064,7 +20064,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-argpol__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-trace-echo"
         },
         {
@@ -20075,7 +20075,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-argpol__fetch",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-arg-log"
         },
         {
@@ -20086,7 +20086,7 @@
           "actor_label": "plain",
           "action": "mcp.arg.log",
           "target": "golden-mcp-argpol__fetch",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-arg-log"
         },
         {
@@ -20097,7 +20097,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-argpol__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-arg-clean"
         },
         {
@@ -20108,7 +20108,7 @@
           "actor_label": "plain",
           "action": "mcp.arg.denied",
           "target": "golden-mcp-argpol__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-arg-blocked"
         },
         {
@@ -20119,7 +20119,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call"
         },
         {
@@ -20130,7 +20130,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp__greet",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-prompts-get"
         },
         {
@@ -20141,7 +20141,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp__fake://doc/1",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-resources-read"
         },
         {
@@ -20152,7 +20152,7 @@
           "actor_label": null,
           "action": "auth.fail.ip",
           "target": "/mcp",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-stream-ip-denied"
         },
         {
@@ -20163,7 +20163,7 @@
           "actor_label": null,
           "action": "auth.fail.ip",
           "target": "/mcp",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-ip-denied"
         },
         {
@@ -20174,7 +20174,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-oauth__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-oauth-cached"
         },
         {
@@ -20185,7 +20185,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-oauth__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-oauth-first"
         },
         {
@@ -20196,7 +20196,7 @@
           "actor_label": "plain",
           "action": "budget.provider",
           "target": "provider-cost-denied-alias",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-responses-provider-cost-denied"
         },
         {
@@ -20207,7 +20207,7 @@
           "actor_label": "plain",
           "action": "ratelimit.rpm.provider",
           "target": "provider-rpm-denied-alias",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-chat-provider-rpm-denied"
         },
         {
@@ -20218,7 +20218,7 @@
           "actor_label": "plain",
           "action": "upstream.model_mismatch",
           "target": "fake: empty-model-preface-served-other-model -> some-other-model",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-chat-empty-model-preface-diverged"
         },
         {
@@ -20229,7 +20229,7 @@
           "actor_label": "plain",
           "action": "ratelimit.rpm.model",
           "target": "policy-model",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-chat-model-policy-denied"
         },
         {
@@ -20240,7 +20240,7 @@
           "actor_label": "plain",
           "action": "ratelimit.successful_rpm.model",
           "target": "soft-capped-model",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-chat-model-successful-denied"
         },
         {
@@ -20251,7 +20251,7 @@
           "actor_label": "plain",
           "action": "ratelimit.rpm.model",
           "target": "capped-model",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-chat-model-total-denied"
         },
         {
@@ -20262,7 +20262,7 @@
           "actor_label": "tpm-roomy",
           "action": "ratelimit.tpm.member",
           "target": "bench-model",
-          "team_id": null,
+          "team_id": "roomy-tpm-team",
           "request_id": "golden-chat-tpm-non-json-next"
         },
         {
@@ -20273,7 +20273,7 @@
           "actor_label": "tpm-tight",
           "action": "ratelimit.tpm.member",
           "target": "bench-model",
-          "team_id": null,
+          "team_id": "tight-tpm-team",
           "request_id": "golden-chat-tpm-debt"
         },
         {
@@ -20284,7 +20284,7 @@
           "actor_label": "tpm-tight-other",
           "action": "ratelimit.tpm.member",
           "target": "bench-model",
-          "team_id": null,
+          "team_id": "tight-tpm-team",
           "request_id": "golden-chat-tpm-other-key"
         },
         {
@@ -20295,7 +20295,7 @@
           "actor_label": "tpm-tight-responses",
           "action": "ratelimit.tpm.member",
           "target": "responses-model",
-          "team_id": null,
+          "team_id": "tight-tpm-responses-team",
           "request_id": "golden-responses-tpm-reserved"
         },
         {
@@ -20306,7 +20306,7 @@
           "actor_label": "tpm-tight",
           "action": "ratelimit.tpm.member",
           "target": "bench-model",
-          "team_id": null,
+          "team_id": "tight-tpm-team",
           "request_id": "golden-chat-tpm-reserved"
         },
         {
@@ -20317,7 +20317,7 @@
           "actor_label": "rpm-plain",
           "action": "ratelimit.rpm.team",
           "target": "bench-model",
-          "team_id": null,
+          "team_id": "rpm-team",
           "request_id": "golden-chat-team-rpm-denied"
         },
         {
@@ -20328,7 +20328,7 @@
           "actor_label": "rpm-tight",
           "action": "ratelimit.rpm.member",
           "target": "bench-model",
-          "team_id": null,
+          "team_id": "tight-rpm-team",
           "request_id": "golden-chat-key-rpm-denied"
         },
         {
@@ -20339,7 +20339,7 @@
           "actor_label": "rpm-tight-other",
           "action": "ratelimit.rpm.member",
           "target": "bench-model",
-          "team_id": null,
+          "team_id": "tight-rpm-team",
           "request_id": "golden-chat-key-rpm-other-key"
         },
         {
@@ -20350,7 +20350,7 @@
           "actor_label": "ner",
           "action": "guardrail.redact",
           "target": "presidio:PERSON:1",
-          "team_id": null,
+          "team_id": "ner-team",
           "request_id": "golden-count-tokens-presidio-redact"
         }
       ]
@@ -20376,7 +20376,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-argpol__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-trace-echo"
         },
         {
@@ -20387,7 +20387,7 @@
           "actor_label": "plain",
           "action": "mcp.call",
           "target": "golden-mcp-argpol__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-arg-clean"
         },
         {
@@ -20398,7 +20398,7 @@
           "actor_label": "plain",
           "action": "mcp.arg.denied",
           "target": "golden-mcp-argpol__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-tool-call-arg-blocked"
         }
       ]
@@ -26080,9 +26080,6 @@
               "properties": {
                 "q": {
                   "type": "string"
-                },
-                "limit": {
-                  "type": "integer"
                 }
               }
             }
@@ -30827,9 +30824,6 @@
               "properties": {
                 "q": {
                   "type": "string"
-                },
-                "limit": {
-                  "type": "integer"
                 }
               }
             }
@@ -35997,6 +35991,30 @@
     },
     "upstream_calls": 2
   },
+  "mcp-catalog-list-drifted": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "tools": [
+          {
+            "name": "golden-mcp-pending__progress",
+            "description": "Report progress, then answer",
+            "inputSchema": {
+              "type": "object"
+            }
+          }
+        ]
+      }
+    },
+    "upstream_calls": 2
+  },
   "mcp-catalog-list-pending": {
     "status": 200,
     "headers": {
@@ -36056,6 +36074,33 @@
       }
     },
     "upstream_calls": 2
+  },
+  "mcp-catalog-reapprove": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-mcp-catalog-reapprove",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "tool": {
+        "name": "search",
+        "status": "approved",
+        "fingerprint": "<hex64>",
+        "approved_fingerprint": "<hex64>",
+        "first_seen_at": "<instant>",
+        "last_seen_at": "<instant>",
+        "decided_by": "master",
+        "decided_at": "<instant>",
+        "note": "reviewed for the golden run",
+        "high_risk": false,
+        "changed": false,
+        "description": null,
+        "inputSchema": null
+      }
+    },
+    "upstream_calls": 0
   },
   "mcp-catalog-refresh": {
     "status": 200,
@@ -36518,7 +36563,7 @@
           "actor_label": "mcp-guarded",
           "action": "guardrail.block",
           "target": "regex:email:1",
-          "team_id": null,
+          "team_id": "guarded-team",
           "request_id": "golden-mcp-guard-prompt-args-block"
         }
       ]
@@ -36544,7 +36589,7 @@
           "actor_label": "mcp-ner",
           "action": "guardrail.redact",
           "target": "presidio:PERSON:1",
-          "team_id": null,
+          "team_id": "ner-team",
           "request_id": "golden-mcp-guard-prompt-redact"
         }
       ]
@@ -37520,9 +37565,6 @@
               "properties": {
                 "q": {
                   "type": "string"
-                },
-                "limit": {
-                  "type": "integer"
                 }
               }
             }
@@ -38673,9 +38715,6 @@
               "properties": {
                 "q": {
                   "type": "string"
-                },
-                "limit": {
-                  "type": "integer"
                 }
               }
             }
@@ -38697,80 +38736,80 @@
       "total": 7,
       "items": [
         {
-          "id": 405,
+          "id": 407,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
           "actor_label": "ta-key-maintainer",
           "action": "mcp.denied.policy_ceiling",
           "target": "golden-mcp-pending__progress",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-ta-team-deny-call"
         },
         {
-          "id": 402,
+          "id": 404,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
           "actor_label": "ta-key-maintainer",
           "action": "mcp.denied.policy_ceiling",
           "target": "golden-mcp-pending__search",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-ta-org-deny-call"
         },
         {
-          "id": 397,
+          "id": 399,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
           "actor_label": "ta-key-servers",
           "action": "mcp.denied.policy_personal",
           "target": "golden-mcp__greet",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-ta-servers-prompt-get"
         },
         {
-          "id": 396,
+          "id": 398,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
           "actor_label": "ta-key-servers",
           "action": "mcp.denied.policy_personal",
           "target": "golden-mcp__fake://doc/1",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-ta-servers-resource-read"
         },
         {
-          "id": 390,
+          "id": 392,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
           "actor_label": "ta-key-strict",
           "action": "mcp.denied.policy_personal",
           "target": "golden-mcp-pending__progress",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-ta-strict-call-progress"
         },
         {
-          "id": 387,
+          "id": 389,
           "ts": "<instant>",
           "actor": "<hex32>",
           "actor_kind": "key",
           "actor_label": "ta-key-default",
           "action": "mcp.denied.policy_personal",
           "target": "golden-mcp-pending__progress",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-ta-default-call-progress"
         },
         {
-          "id": 358,
+          "id": 360,
           "ts": "<instant>",
           "actor": "legacy-mcp-key",
           "actor_kind": "key",
           "actor_label": "legacy-mcp-key",
           "action": "mcp.denied.policy_personal",
           "target": "golden-mcp__progress",
-          "team_id": null,
+          "team_id": "golden-team",
           "request_id": "golden-mcp-ta-migrated-denied"
         }
       ]
@@ -42362,9 +42401,6 @@
               "properties": {
                 "q": {
                   "type": "string"
-                },
-                "limit": {
-                  "type": "integer"
                 }
               }
             }
@@ -79199,6 +79235,23 @@
     },
     "upstream_calls": 0
   },
+  "v1-responses-background-reject": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-v1-responses-background-reject",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "'background' is not supported by this gateway: send the request without it",
+        "type": "invalid_request_error",
+        "request_id": "golden-v1-responses-background-reject"
+      }
+    },
+    "upstream_calls": 0
+  },
   "v1-responses-builtin-shell-reject": {
     "status": 403,
     "headers": {
@@ -79762,9 +79815,6 @@
               "properties": {
                 "q": {
                   "type": "string"
-                },
-                "limit": {
-                  "type": "integer"
                 }
               }
             }

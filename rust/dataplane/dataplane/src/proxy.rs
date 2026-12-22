@@ -912,12 +912,15 @@ pub(crate) fn audit_denial(
     request_id: &str,
 ) {
     state.metrics.record_audit(action, "error");
-    state.audit.record(AuditEvent::new_error(
-        principal.key_id.clone(),
-        action.to_owned(),
-        target.to_owned(),
-        request_id.to_owned(),
-    ));
+    state.audit.record(
+        AuditEvent::new_error(
+            principal.key_id.clone(),
+            action.to_owned(),
+            target.to_owned(),
+            request_id.to_owned(),
+        )
+        .for_team(&principal.team_id),
+    );
 }
 
 /// Record a successful policy/PDP audit event without bumping error metrics.
@@ -934,7 +937,8 @@ pub(crate) fn audit_success(
         action.to_owned(),
         target.to_owned(),
         request_id.to_owned(),
-    );
+    )
+    .for_team(&principal.team_id);
     row.status = "success";
     state.audit.record(row);
 }
@@ -1087,12 +1091,15 @@ pub(crate) fn ip_denied(
         .map(|hashed| hashed[..8].to_owned())
         .unwrap_or_else(|| "unknown".to_owned());
     state.metrics.record_audit("auth.fail.ip", "error");
-    state.audit.record(AuditEvent::new_error(
-        actor,
-        "auth.fail.ip".to_owned(),
-        path.to_owned(),
-        request_id.to_owned(),
-    ));
+    state.audit.record(
+        AuditEvent::new_error(
+            actor,
+            "auth.fail.ip".to_owned(),
+            path.to_owned(),
+            request_id.to_owned(),
+        )
+        .for_team(&principal.team_id),
+    );
     Some(error_response(
         StatusCode::FORBIDDEN,
         "ip_not_allowed",
@@ -3178,6 +3185,21 @@ impl Endpoint {
                 }
             }
             // `input` in (None, "", []): null/absent, empty string, empty list.
+            // A background response is answered at once and fetched later
+            // with `GET /v1/responses/{id}`, which this gateway does not
+            // serve: the client could never read it, and its tokens would
+            // never be metered.
+            Endpoint::Responses
+                if payload
+                    .get("background")
+                    .is_some_and(|b| !b.is_null() && b != &serde_json::Value::Bool(false)) =>
+            {
+                Some((
+                    400,
+                    "'background' is not supported by this gateway: send the request without it"
+                        .to_owned(),
+                ))
+            }
             Endpoint::Embeddings | Endpoint::Responses => match payload.get("input") {
                 None | Some(serde_json::Value::Null) => Some(missing("input")),
                 Some(serde_json::Value::String(s)) if s.is_empty() => Some(missing("input")),
@@ -7205,7 +7227,8 @@ pub(crate) fn record_guardrail_events(
             event.action.clone(),
             format!("{}:{}:{}", event.guardrail, event.category, event.count),
             request_id.to_owned(),
-        );
+        )
+        .for_team(&principal.team_id);
         row.status = status;
         state.audit.record(row);
     }

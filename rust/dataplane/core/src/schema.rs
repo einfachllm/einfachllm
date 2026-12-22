@@ -1114,6 +1114,18 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                    CREATE INDEX ix_response_state_team_id ON response_state (team_id); \
                    CREATE INDEX ix_response_state_expires_at ON response_state (expires_at)",
     },
+    Migration {
+        // The second half of an MCP tool's fingerprint: title, annotations
+        // and output schema. Separate columns, so approvals recorded before
+        // it (and pods still running the previous release) keep comparing the
+        // hash they know. NULL = not seen yet; the next observation anchors
+        // it without a demotion.
+        id: "b3f61d8e7a24",
+        sqlite: "ALTER TABLE mcp_tools ADD COLUMN surface_fingerprint VARCHAR; \
+                 ALTER TABLE mcp_tools ADD COLUMN approved_surface_fingerprint VARCHAR",
+        postgres: "ALTER TABLE mcp_tools ADD COLUMN surface_fingerprint character varying; \
+                   ALTER TABLE mcp_tools ADD COLUMN approved_surface_fingerprint character varying",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]

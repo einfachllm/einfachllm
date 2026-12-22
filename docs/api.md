@@ -330,7 +330,8 @@ and `x-request-id`.
 
 ### `POST /v1/responses`
 Auth: API key. OpenAI [Responses API](https://platform.openai.com/docs/api-reference/responses)
-request. `input` is required (400 otherwise). Same auth / allowlist /
+request. `input` is required (400 otherwise). `background: true` is refused
+with a 400: the gateway serves no route to fetch the result later. Same auth / allowlist /
 sovereignty / rate-limit / budget / metering path as chat; failure statuses
 match `/v1/chat/completions` above. How the target is reached depends on
 what it serves:

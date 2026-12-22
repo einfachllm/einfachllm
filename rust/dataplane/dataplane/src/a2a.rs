@@ -798,7 +798,8 @@ fn audit(
         action.to_owned(),
         target.to_owned(),
         request_id.to_owned(),
-    );
+    )
+    .for_team(&p.team_id);
     row.status = status;
     state.audit.record(row);
 }
