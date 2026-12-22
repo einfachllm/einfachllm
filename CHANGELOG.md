@@ -64,6 +64,11 @@ under **Changed** with a migration note.
   before they reach the upstream.
 - A 200 from Presidio or Lakera that carries no verdict (a proxy's error page)
   fails closed. It counted as "nothing found".
+- The documentation and the website no longer say that only on-prem and the EU
+  are open by default. All regions are open by default and can be closed for the
+  deployment (`governance.open_regions`) or per organization
+  (`allowed_regions`); behaviour is unchanged. Deployments that relied on the
+  old wording should close the regions they do not want.
 - On Postgres, a NUL character in a client- or upstream-supplied usage field
   (a session tag, a tool name) no longer discards the usage rows flushed with
   it. The character is removed, in the retained prompts and responses too, and

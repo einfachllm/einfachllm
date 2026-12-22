@@ -35,8 +35,8 @@ curl "$EINFACHLLM_BASE_URL/models" \
 ```
 
 `created` is the gateway's start time in seconds since 1970 — not a model date.
-The card also carries, as far as the gateway knows them: region (`local`, `eu`
-or `other`), context window, maximum output length, capabilities and prices.
+The card also carries, as far as the gateway knows them: region (`local`, a
+continent such as `eu`, or `mixed`), context window, maximum output length, capabilities and prices.
 
 The same key-filtered list appears in the [playground](./playground) once you
 load your key there. The **Models** page in the web UI shows the gateway's whole
@@ -81,5 +81,5 @@ One of two reasons:
 2. **It is not configured in the gateway at all.** Calling it returns 404
    `model_not_found`. A provider or model has to be added to the configuration.
 
-If you need a model that runs outside the EU, your organization may have ruled
-that out entirely — see [Data protection](./data-protection).
+If you need a model that runs in a certain region, your organization may have
+closed that region — see [Data protection](./data-protection).

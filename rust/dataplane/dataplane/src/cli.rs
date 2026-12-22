@@ -13,7 +13,7 @@ use clap::{Args, Parser, Subcommand};
 #[command(
     name = "einfachllm",
     version,
-    about = "EU-sovereign, OpenAI-compatible LLM gateway.",
+    about = "Self-hosted, OpenAI-compatible LLM gateway.",
     disable_help_subcommand = true
 )]
 pub struct Cli {

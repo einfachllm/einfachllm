@@ -100,10 +100,10 @@ for, in OpenAI list shape. Three filters, the same three `POST
 
 - the team's model grant (`allowed_models` on the team, access groups expanded),
 - the key's own `allowed_models` (empty allowlist = all),
-- the sovereignty ceiling — a name whose every target is an `other`-region
-  provider is hidden from a key that may not egress outside the EU: the key, its
-  org and the model/alias entry itself must all allow non-EU egress. A model or
-  alias keeps its place as long as one EU or local target remains.
+- the sovereignty ceiling — a name whose every target runs in a region closed to
+  the key's organization is hidden (the org's `allowed_regions`, else
+  `governance.open_regions`; all regions are open by default). A model or alias
+  keeps its place as long as one target in an open region remains.
 
 ```json
 { "object": "list",
@@ -121,8 +121,8 @@ for, in OpenAI list shape. Three filters, the same three `POST
 Beyond the four OpenAI fields, every card carries what a client needs to size
 a request and estimate its cost, straight from the model entry: `kind`
 (`model` | `alias`), `description` (the entry's catalog note, `null` when
-none), `region` (`local` | `eu` | `other`, the widest tier
-among the targets this key may reach), `context_length`, `max_output_tokens`,
+none), `region` (the one region the targets this key may reach share, e.g.
+`local` or `eu`; `mixed` when they run in several), `context_length`, `max_output_tokens`,
 `capabilities` (empty = undeclared), the per-1M prices and `currency`.
 `created` is the serving process's start time in epoch seconds — the same
 value on every card of one pod. An
@@ -161,7 +161,7 @@ Failure statuses:
 | 413 | `invalid_request_error` | body exceeds `max_request_body_bytes` |
 | 403 | `model_not_allowed` | model outside the key's allowlist or the team's grant |
 | 404 | `model_not_found` | model/alias not configured |
-| 403 | `region_blocked` | non-EU egress forbidden by alias/key/org policy (no upstream call) |
+| 403 | `region_blocked` | no target runs in a region open to the key's organization (no upstream call) |
 | 400 | `content_policy_violation` | a guardrail blocked the request (no upstream call) |
 | 502 | `api_error` | the guardrail pipeline itself failed (fails closed) |
 | 429 | `rate_limit_exceeded` | an RPM (hard, pre-call) or TPM (soft) ceiling hit at key, member, team, model or provider — or every eligible provider is over **its own** upstream quota |
