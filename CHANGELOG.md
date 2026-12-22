@@ -11,6 +11,12 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- **`routing: decision`** on an alias: a decision model (NVIDIA Nemotron 3.5
+  Decision, `POST /v1/systemone`) reads each prompt and picks the target by a
+  short description of what each one is for, such as simple prompts to a local
+  model and complex coding to a cloud one. It sees the text after guardrail
+  redaction. Without a usable answer the first target leads. New metric
+  `einfachllm_routing_decisions_total`.
 - MCP revision `2026-07-28` next to `2025-06-18`, on the same `/mcp` and per
   request: no handshake, `server/discover`, `subscriptions/listen`, headers
   that must repeat the body. Upstream servers are asked which revision they

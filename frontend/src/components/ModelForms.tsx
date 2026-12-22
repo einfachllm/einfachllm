@@ -16,7 +16,14 @@ import { BudgetPicker, LimitPicker } from "./PolicyPickers";
 // logic belongs where there are tests, not in untested TypeScript that rewrites
 // the user's config file.
 
-export type Routing = "round_robin" | "priority" | "weighted" | "least_busy" | "cost" | "latency";
+export type Routing =
+  | "round_robin"
+  | "priority"
+  | "weighted"
+  | "least_busy"
+  | "cost"
+  | "latency"
+  | "decision";
 
 const ROUTINGS: Routing[] = [
   "round_robin",
@@ -25,6 +32,7 @@ const ROUTINGS: Routing[] = [
   "least_busy",
   "cost",
   "latency",
+  "decision",
 ];
 // The schema's `CAPABILITIES` (core/src/config/schema.rs), same order.
 const CAPABILITIES = [
@@ -44,25 +52,36 @@ const CAPABILITIES = [
 interface Target {
   model: string;
   weight: string;
+  when: string; // routing "decision": which requests this target is for
 }
+
+const NEW_TARGET: Target = { model: "", weight: "1", when: "" };
 
 function str(item: ConfigItem | null, key: string): string {
   const raw = item?.[key];
   return raw == null ? "" : String(raw);
 }
 
-/** Targets are stored either as plain names or as {model, weight} mappings. */
+/** Targets are stored either as plain names or as {model, weight, when} mappings. */
 function targetsFrom(item: ConfigItem | null): Target[] {
   const raw = item?.targets;
-  if (!Array.isArray(raw) || raw.length === 0) return [{ model: "", weight: "1" }];
+  if (!Array.isArray(raw) || raw.length === 0) return [NEW_TARGET];
   return raw.map((entry) =>
     typeof entry === "string"
-      ? { model: entry, weight: "1" }
+      ? { ...NEW_TARGET, model: entry }
       : {
           model: String((entry as Record<string, unknown>).model ?? ""),
           weight: String((entry as Record<string, unknown>).weight ?? 1),
+          when: String((entry as Record<string, unknown>).when ?? ""),
         },
   );
+}
+
+function decisionField(item: ConfigItem | null, key: string): string {
+  const decision = item?.decision;
+  return typeof decision === "object" && decision !== null
+    ? str(decision as ConfigItem, key)
+    : "";
 }
 
 function policyFlag(item: ConfigItem | null, key: string): boolean {
@@ -144,8 +163,11 @@ export function CatalogEntryForm({
     (str(existing, "routing") || "round_robin") as Routing,
   );
   const [targets, setTargets] = useState<Target[]>(() =>
-    editing ? targetsFrom(existing) : [{ model: modelNames[0] ?? "", weight: "1" }],
+    editing ? targetsFrom(existing) : [{ ...NEW_TARGET, model: modelNames[0] ?? "" }],
   );
+  const [decisionModel, setDecisionModel] = useState(decisionField(existing, "model"));
+  const [minConfidence, setMinConfidence] = useState(decisionField(existing, "min_confidence"));
+  const deciding = routing === "decision";
   const [fallback, setFallback] = useState(editing ? policyFlag(existing, "fallback") : true);
   const [localFirst, setLocalFirst] = useState(policyFlag(existing, "local_first"));
   // Pin a conversation to the target holding its prompt cache. Read from the
@@ -209,14 +231,22 @@ export function CatalogEntryForm({
     alias.targets = targets.map((target) =>
       routing === "weighted"
         ? { model: target.model, weight: Math.max(1, Number(target.weight) || 1) }
-        : target.model,
+        : deciding
+          ? { model: target.model, when: target.when.trim() }
+          : target.model,
     );
+    // Merged one level deep like `policy`: a timeout or instructions set by
+    // API survive an edit, and an emptied confidence is written as null.
+    if (deciding) {
+      alias.decision = { model: decisionModel, min_confidence: number(minConfidence) ?? null };
+    } else remove.push("decision");
     // Only the flags this form renders. The server merges `policy` one level
     // deep, so a flag that is not here would survive an edit.
     alias.policy = {
       fallback,
-      local_first: localFirst,
-      session_affinity: sessionAffinity,
+      // Both pick the leader themselves; the server refuses them here.
+      local_first: localFirst && !deciding,
+      session_affinity: sessionAffinity && !deciding,
     };
     if (limitPolicy.trim()) alias.limit_policy = limitPolicy.trim();
     else remove.push("limit_policy");
@@ -250,7 +280,7 @@ export function CatalogEntryForm({
     name, description, provider, upstream, inputPrice, outputPrice, cachedInputPrice,
     cacheWritePrice, reasoningOutputPrice, referenceInputPrice, referenceOutputPrice,
     subscription, limitPolicy, budgetPolicy, contextLength, maxOutputTokens, capabilities,
-    routing, targets, fallback, localFirst, sessionAffinity,
+    routing, targets, decisionModel, minConfidence, fallback, localFirst, sessionAffinity,
   };
   const [initial] = useState(() => JSON.stringify(snapshot));
   const leave = useUnsavedGuard(JSON.stringify(snapshot) !== initial);
@@ -259,9 +289,12 @@ export function CatalogEntryForm({
     name: name.trim() === "" ? t("modelForms.errName") : null,
     provider: kind === "model" && provider.trim() === "" ? t("modelForms.errProvider") : null,
     upstream: kind === "model" && upstream.trim() === "" ? t("modelForms.errUpstream") : null,
+    decisionModel: kind === "alias" && deciding && decisionModel === "" ? t("modelForms.errDecisionModel") : null,
   };
   const targetsValid =
-    kind === "model" || (targets.length > 0 && targets.every((target) => target.model !== ""));
+    kind === "model" ||
+    (targets.length >= (deciding ? 2 : 1) &&
+      targets.every((target) => target.model !== "" && (!deciding || target.when.trim() !== "")));
   const valid = Object.values(errors).every((e) => e === null) && targetsValid;
   const [targetsRevealed, setTargetsRevealed] = useState(false);
   const title = editing
@@ -454,6 +487,39 @@ export function CatalogEntryForm({
           </Field>
         </div>
 
+        {kind === "alias" && deciding && (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <Field
+              label={t("modelForms.decisionModel")}
+              required
+              error={errors.decisionModel}
+              hint={t("modelForms.decisionModelHint")}
+            >
+              <Select value={decisionModel} onChange={(e) => setDecisionModel(e.target.value)}>
+                <option value="">{t("modelForms.pickModel")}</option>
+                {modelNames.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label={t("modelForms.minConfidence")} hint={t("modelForms.minConfidenceHint")}>
+              <Input
+                className="font-mono"
+                type="number"
+                min={0}
+                max={1}
+                step="any"
+                inputMode="decimal"
+                value={minConfidence}
+                onChange={(e) => setMinConfidence(e.target.value)}
+                placeholder={t("form.notSet")}
+              />
+            </Field>
+          </div>
+        )}
+
         {kind === "alias" && (
           <div
             className="space-y-2 border-t border-line-soft pt-3"
@@ -499,6 +565,21 @@ export function CatalogEntryForm({
                     />
                   </div>
                 )}
+                {deciding && (
+                  <div className="min-w-64 flex-1">
+                    <Input
+                      aria-label={t("modelForms.whenN", { n: i + 1 })}
+                      aria-invalid={targetsRevealed && tgt.when.trim() === "" ? true : undefined}
+                      value={tgt.when}
+                      onChange={(e) =>
+                        setTargets((ts) =>
+                          ts.map((x, j) => (j === i ? { ...x, when: e.target.value } : x)),
+                        )
+                      }
+                      placeholder={t("modelForms.whenPlaceholder")}
+                    />
+                  </div>
+                )}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -510,12 +591,14 @@ export function CatalogEntryForm({
               </div>
             ))}
             {targetsRevealed && !targetsValid && (
-              <p className="text-xs text-danger">{t("modelForms.errTargets")}</p>
+              <p className="text-xs text-danger">
+                {t(deciding ? "modelForms.errDecisionTargets" : "modelForms.errTargets")}
+              </p>
             )}
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => setTargets((ts) => [...ts, { model: "", weight: "1" }])}
+              onClick={() => setTargets((ts) => [...ts, NEW_TARGET])}
             >
               {t("modelForms.addTarget")}
             </Button>
@@ -526,18 +609,22 @@ export function CatalogEntryForm({
                 onChange={setFallback}
                 hint={t("modelForms.fallbackHint")}
               />
-              <Checkbox
-                label={t("modelForms.localFirst")}
-                checked={localFirst}
-                onChange={setLocalFirst}
-                hint={t("modelForms.localFirstHint")}
-              />
-              <Checkbox
-                label={t("modelForms.sessionAffinity")}
-                checked={sessionAffinity}
-                onChange={setSessionAffinity}
-                hint={t("modelForms.sessionAffinityHint")}
-              />
+              {!deciding && (
+                <>
+                  <Checkbox
+                    label={t("modelForms.localFirst")}
+                    checked={localFirst}
+                    onChange={setLocalFirst}
+                    hint={t("modelForms.localFirstHint")}
+                  />
+                  <Checkbox
+                    label={t("modelForms.sessionAffinity")}
+                    checked={sessionAffinity}
+                    onChange={setSessionAffinity}
+                    hint={t("modelForms.sessionAffinityHint")}
+                  />
+                </>
+              )}
             </div>
           </div>
         )}

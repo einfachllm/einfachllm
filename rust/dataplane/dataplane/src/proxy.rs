@@ -63,7 +63,7 @@ use einfachllm_core::auth::{hash_bearer, AuthError, Db, KeyCache, Principal};
 use einfachllm_core::chain::ChainError;
 use einfachllm_core::config::schema::UNLIMITED_POLICY;
 use einfachllm_core::config::vertex;
-use einfachllm_core::config::{base_url, DpConfig, ModelCfg, Protocol, Target};
+use einfachllm_core::config::{base_url, DecisionCfg, DpConfig, ModelCfg, Protocol, Target};
 use einfachllm_core::delegation::DelegationError;
 pub(crate) use einfachllm_core::errors::request_id;
 use einfachllm_core::errors::{detail_response, error_response, rate_limit_response};
@@ -2606,6 +2606,128 @@ fn share_cooldown(state: &Arc<AppState>, provider_id: &str, opened: Option<Durat
     }
 }
 
+/// Ask a decision alias's model which of `candidates` should lead: the index
+/// of its choice, or `None` for config order. Routing never fails on it — a
+/// decision that cannot be made, is late or is not confident enough leaves
+/// the alias's first target leading.
+#[allow(clippy::too_many_arguments)]
+async fn decide(
+    state: &Arc<AppState>,
+    config: &DpConfig,
+    principal: &Principal,
+    model: &str,
+    decision: &DecisionCfg,
+    endpoint: Endpoint,
+    payload: &serde_json::Value,
+    candidates: &[&Target],
+) -> Option<usize> {
+    let record = |target: &str, result: &str| {
+        state.metrics.record_routing_decision(model, target, result);
+    };
+    let asked = matches!(
+        endpoint,
+        Endpoint::Chat | Endpoint::Messages | Endpoint::Responses
+    ) && candidates.len() > 1;
+    let question = asked.then(|| crate::decision::state(payload)).flatten();
+    // The decider sees the prompt, so the caller's region ceiling holds for
+    // it as for any target.
+    let decider = config
+        .models
+        .get(&decision.model)
+        .and_then(|m| m.targets.first())
+        .filter(|t| region_eligible(principal, config.open_region_set(), &t.region));
+    let (Some(question), Some(decider)) = (question, decider) else {
+        record("", "skipped");
+        return None;
+    };
+    let breaker = BreakerSettings::from_config(config);
+    let Some(slot) = SlotGuard::acquire(
+        &state.health,
+        &decider.provider_id,
+        decider.max_concurrency,
+        breaker.cooldown,
+    ) else {
+        record("", "skipped");
+        return None;
+    };
+    let body = crate::decision::body(decision, &decider.upstream_model, question, candidates);
+    let mut request = client_for(state, decider)
+        .post(format!("{}{}", base_url(decider), crate::decision::PATH))
+        .json(&body);
+    if let Some(key) = &decider.api_key {
+        request = request.bearer_auth(key);
+    }
+    let call = async {
+        let response = request.send().await.map_err(|_| (true, "unreachable"))?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err((transient_status(status), "answered with an error status"));
+        }
+        read_bounded(response, 64 * 1024)
+            .await
+            .map_err(|()| (true, "sent an unreadable body"))
+    };
+    let answer = tokio::time::timeout(Duration::from_secs_f64(decision.timeout_secs), call)
+        .await
+        .unwrap_or(Err((true, "did not answer in time")));
+    let read = match answer {
+        Ok(bytes) => {
+            state
+                .health
+                .lock()
+                .expect("health lock")
+                .record_success(&decider.provider_id, breaker);
+            slot.release();
+            serde_json::from_slice(&bytes)
+                .ok()
+                .and_then(|answer| {
+                    crate::decision::read(&answer, candidates, decision.min_confidence)
+                })
+                .ok_or("named none of the targets")
+        }
+        Err((true, reason)) => {
+            let opened = state
+                .health
+                .lock()
+                .expect("health lock")
+                .record_failure(&decider.provider_id, breaker);
+            share_cooldown(state, &decider.provider_id, opened);
+            slot.release();
+            Err(reason)
+        }
+        // The server is up and refused this call (a 4xx): no breaker evidence.
+        Err((false, reason)) => {
+            slot.cancel();
+            Err(reason)
+        }
+    };
+    match read {
+        Ok((index, confident)) => {
+            let named = candidates[index]
+                .decision_option
+                .as_ref()
+                .map_or("", |option| option.name.as_str());
+            record(
+                named,
+                if confident {
+                    "chosen"
+                } else {
+                    "low_confidence"
+                },
+            );
+            confident.then_some(index)
+        }
+        Err(reason) => {
+            eprintln!(
+                "alias {model:?}: decision model {:?} {reason}; using config order",
+                decision.model
+            );
+            record("", "failed");
+            None
+        }
+    }
+}
+
 /// Every `budget` window that applies to one caller, read and checked before
 /// dispatch: the one money check of the admission order.
 ///
@@ -3776,7 +3898,6 @@ async fn precheck(
         crate::responses_state::refresh_input(plan, &payload);
     }
     timeline.phase("guardrails", phase);
-    let route = Instant::now();
 
     // The prompt is serialized here, after guardrail redaction and before
     // dispatch, so the retained record is the text the provider was sent.
@@ -3822,9 +3943,36 @@ async fn precheck(
         active_skill,
     };
 
+    // `routing: decision`: the decision model names the leader. Here, after
+    // every refusal and after guardrails, so a refused request costs no
+    // decision and the model reads the same redacted text a provider would.
+    if let Some(decision) = &model_cfg.decision {
+        let phase = Instant::now();
+        let chosen = decide(
+            state,
+            &config,
+            &ctx.principal,
+            &model,
+            decision,
+            endpoint,
+            &payload,
+            &candidates,
+        )
+        .await;
+        if let Some(index) = chosen {
+            let leader = candidates.remove(index);
+            candidates.insert(0, leader);
+        }
+        if !model_cfg.fallback {
+            candidates.truncate(1);
+        }
+        ctx.timeline.phase("decision", phase);
+    }
+
     // Suitability demotions on the surviving candidates, least-important
     // first — degraded providers, context-window fit, declared capabilities —
     // so the capability pass dominates.
+    let route = Instant::now();
     let ordered: Vec<&Target> = {
         let health = state.health.lock().expect("health lock");
         let latency = |id: &str| health.latency_for(id);

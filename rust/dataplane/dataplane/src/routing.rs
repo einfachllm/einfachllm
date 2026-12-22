@@ -125,7 +125,9 @@ fn order_tier<'a>(
             unknown.extend(known.into_iter().map(|(_, t)| t));
             unknown
         }
-        Strategy::RoundRobin | Strategy::Priority => {
+        // A decision alias starts from config order: the decision model is
+        // asked once guardrails have run (`proxy::decide`).
+        Strategy::RoundRobin | Strategy::Priority | Strategy::Decision => {
             let mut routes = tier;
             if rotate && routes.len() > 1 {
                 let idx = (*cursor % routes.len() as u64) as usize;
@@ -138,7 +140,9 @@ fn order_tier<'a>(
 }
 
 /// `Router.resolve_candidates` after eligibility: strategy (within
-/// local-first tiers), then `fallback: false` narrows to the leader.
+/// local-first tiers), then `fallback: false` narrows to the leader — except
+/// for `Strategy::Decision`, whose leader is not known yet: the caller
+/// narrows once it is.
 /// `cursor` is the alias's round-robin counter.
 pub fn order_candidates<'a>(
     model: &ModelCfg,
@@ -170,7 +174,7 @@ pub fn order_candidates<'a>(
     } else {
         order_tier(eligible, model.strategy, rotate, pin, signals, cursor)
     };
-    if !model.fallback {
+    if !model.fallback && model.strategy != Strategy::Decision {
         ordered.truncate(1);
     }
     ordered
@@ -201,8 +205,9 @@ pub fn targets_of<'a>(model: &ModelCfg, eligible: Vec<&'a Target>) -> Vec<&'a Ta
     }
     // `Router._leader_is_fixed`: config alone picks the leader for priority,
     // round_robin (its rotation needs fallback) and cost; weighted draws per
-    // request, least_busy and latency rank on live signals, session affinity
-    // hashes the caller — under those, any eligible target can lead.
+    // request, least_busy and latency rank on live signals, decision asks a
+    // model, session affinity hashes the caller — under those, any eligible
+    // target can lead.
     let fixed = !model.session_affinity
         && matches!(
             model.strategy,
@@ -735,6 +740,7 @@ mod tests {
             context_length: None,
             max_output_tokens: None,
             capabilities: vec![],
+            decision_option: None,
         }
     }
 
@@ -746,6 +752,7 @@ mod tests {
             strategy,
             local_first: false,
             session_affinity: false,
+            decision: None,
             targets: vec![],
         }
     }
@@ -917,6 +924,16 @@ mod tests {
             }
         }
         assert!(heavy_leads > 140, "heavy led {heavy_leads}/200");
+    }
+
+    #[test]
+    fn a_decision_alias_keeps_every_target_until_it_is_decided() {
+        let (a, b) = (target("a", "local"), target("b", "cloud"));
+        let inflight = HashMap::new();
+        let decided = model(Strategy::Decision, false);
+        let ordered = order_candidates(&decided, vec![&a, &b], None, &quiet(&inflight), &mut 0);
+        assert_eq!(ids(&ordered), ["a", "b"]);
+        assert_eq!(ids(&targets_of(&decided, vec![&a, &b])), ["a", "b"]);
     }
 
     #[test]

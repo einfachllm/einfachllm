@@ -1065,6 +1065,7 @@ mod tests {
             context_length: None,
             max_output_tokens: None,
             capabilities: vec![],
+            decision_option: None,
         }
     }
 

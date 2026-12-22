@@ -343,3 +343,32 @@ test("a new alias offers session affinity unchecked", async (t) => {
   assert.equal(await pin.isChecked(), false);
 });
 
+// Routing by a decision model needs a model, two targets and a description of
+// each; the flags it excludes are switched off with it.
+test("the alias form saves decision routing", async (t) => {
+  const { page, goto, state } = await fixture(t);
+  await goto("models/smart");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByLabel("Routing", { exact: false }).first().selectOption("decision");
+  assert.equal(await page.getByRole("checkbox", { name: "Local first", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("checkbox", { name: "Session affinity", exact: true }).count(), 0);
+  await page.getByRole("textbox", { name: "Requests for target 1", exact: true }).fill("Complex coding");
+  await page.getByRole("button", { name: "Save and apply", exact: true }).click();
+  await page.getByText("At least two targets, each with a model and a description of its requests").waitFor();
+  assert.equal(state.writes.length, 0);
+
+  await page.getByRole("textbox", { name: "Requests for target 2", exact: true }).fill("Simple questions");
+  await page.getByLabel("Decision model", { exact: false }).last().selectOption("mistral-small");
+  await page.getByLabel("Minimum confidence", { exact: false }).fill("0.4");
+  await screenshot(page, "alias-form-decision");
+  await page.getByRole("button", { name: "Save and apply", exact: true }).click();
+  await until(() => state.writes.length === 1 && state.reloads === 1);
+  const { entry } = state.writes[0];
+  assert.equal(entry.routing, "decision");
+  assert.deepEqual(entry.decision, { model: "mistral-small", min_confidence: 0.4 });
+  assert.deepEqual(entry.targets, [
+    { model: "mistral/large", when: "Complex coding" },
+    { model: "llama-local", when: "Simple questions" },
+  ]);
+  assert.deepEqual(entry.policy, { fallback: true, local_first: false, session_affinity: false });
+});

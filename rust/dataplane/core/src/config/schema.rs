@@ -2229,6 +2229,9 @@ pub struct AliasTarget {
     pub model: String,
     #[allow(dead_code)]
     pub weight: i64,
+    /// Under `routing: decision`, which requests this target is for: the
+    /// text the decision model chooses by.
+    pub when: Option<String>,
 }
 
 fn validate_alias_target(input: &Value) -> Result<AliasTarget, VErrs> {
@@ -2240,13 +2243,15 @@ fn validate_alias_target(input: &Value) -> Result<AliasTarget, VErrs> {
     let model = f_str_min(&mut errs, entries, "model", 1);
     let weight =
         f_opt_i64_bound(&mut errs, entries, "weight", Some(1), None, Some(U32_MAX)).unwrap_or(1);
-    extras(&mut errs, entries, &["model", "weight"]);
+    let when = f_nullable_str_min(&mut errs, entries, "when", 1);
+    extras(&mut errs, entries, &["model", "weight", "when"]);
     if !errs.is_empty() {
         return Err(errs);
     }
     Ok(AliasTarget {
         model: model.expect("model"),
         weight,
+        when,
     })
 }
 
@@ -2293,6 +2298,112 @@ fn validate_alias_policy(input: &Value) -> Result<AliasPolicy, VErrs> {
     })
 }
 
+/// `routing: decision`: the decision model that picks the target.
+#[derive(Clone, Debug)]
+pub struct AliasDecision {
+    /// A `models` entry whose server answers `POST /v1/systemone`.
+    pub model: String,
+    /// The question put to it; `None` = the gateway's own wording.
+    pub instructions: Option<String>,
+    /// How long a request waits for the decision before config order applies.
+    pub timeout_seconds: f64,
+    /// Answers below this confidence are ignored; `None` = every answer counts.
+    pub min_confidence: Option<f64>,
+}
+
+fn validate_alias_decision(input: &Value) -> Result<AliasDecision, VErrs> {
+    let mut errs = VErrs::new("AliasDecision");
+    let Some(entries) = as_dict(input) else {
+        errs.push(model_type_err("AliasDecision", input));
+        return Err(errs);
+    };
+    let model = f_str_min(&mut errs, entries, "model", 1);
+    let instructions = f_nullable_str_min(&mut errs, entries, "instructions", 1);
+    let timeout_seconds = f_opt_f64_bounded(
+        &mut errs,
+        entries,
+        "timeout_seconds",
+        Bounds {
+            gt: Some(0.0),
+            le: Some(30.0),
+            ..Bounds::default()
+        },
+    )
+    .unwrap_or(1.0);
+    let min_confidence = f_nullable_f64_bounded(
+        &mut errs,
+        entries,
+        "min_confidence",
+        Bounds {
+            ge: Some(0.0),
+            le: Some(1.0),
+            ..Bounds::default()
+        },
+    );
+    extras(
+        &mut errs,
+        entries,
+        &["model", "instructions", "timeout_seconds", "min_confidence"],
+    );
+    if !errs.is_empty() {
+        return Err(errs);
+    }
+    Ok(AliasDecision {
+        model: model.expect("model"),
+        instructions,
+        timeout_seconds,
+        min_confidence,
+    })
+}
+
+/// What `routing: decision` needs, and what only means something under it.
+fn decision_problem(
+    routing: &str,
+    decision: Option<&AliasDecision>,
+    targets: &[AliasTarget],
+    policy: &AliasPolicy,
+) -> Option<String> {
+    if routing != "decision" {
+        if decision.is_some() {
+            return Some("sets `decision`, which requires `routing: decision`".into());
+        }
+        if targets.iter().any(|t| t.when.is_some()) {
+            return Some("sets `when` on a target, which requires `routing: decision`".into());
+        }
+        return None;
+    }
+    let Some(decision) = decision else {
+        return Some("has `routing: decision` but no `decision.model`".into());
+    };
+    if targets.len() < 2 {
+        return Some("has `routing: decision` but fewer than two targets to choose from".into());
+    }
+    let undescribed = targets
+        .iter()
+        .find(|t| t.when.as_deref().is_none_or(|w| w.trim().is_empty()));
+    if let Some(target) = undescribed {
+        return Some(format!(
+            "has `routing: decision` but target {} has no `when` to choose it by",
+            super::super::textfmt::quote(&target.model)
+        ));
+    }
+    if targets.iter().any(|t| t.model == decision.model) {
+        return Some(format!(
+            "lists its decision model {} as a target",
+            super::super::textfmt::quote(&decision.model)
+        ));
+    }
+    // Both pick the leader themselves and would overrule the decision.
+    if policy.local_first || policy.session_affinity {
+        return Some(
+            "has `routing: decision`, which cannot be combined with `local_first` or \
+             `session_affinity`"
+                .into(),
+        );
+    }
+    None
+}
+
 #[derive(Clone, Debug)]
 pub struct Alias {
     pub name: String,
@@ -2300,6 +2411,8 @@ pub struct Alias {
     pub description: Option<String>,
     pub targets: Vec<AliasTarget>,
     pub routing: String,
+    /// Set exactly when `routing` is `decision`.
+    pub decision: Option<AliasDecision>,
     /// A limit policy (a Policies-page record) capping this alias's
     /// per-minute traffic: the client dispatches the alias name, so the
     /// model-scope buckets follow it, not the targets'.
@@ -2364,9 +2477,17 @@ fn validate_alias(input: &Value) -> Result<Alias, VErrs> {
             "least_busy",
             "cost",
             "latency",
+            "decision",
         ],
     )
     .unwrap_or_else(|| "round_robin".to_string());
+    let decision = f_nullable_model(
+        &mut errs,
+        entries,
+        "decision",
+        "AliasDecision",
+        validate_alias_decision,
+    );
     let policy = f_model(
         &mut errs,
         entries,
@@ -2383,6 +2504,7 @@ fn validate_alias(input: &Value) -> Result<Alias, VErrs> {
             "description",
             "targets",
             "routing",
+            "decision",
             "limit_policy",
             "budget_policy",
             "policy",
@@ -2404,11 +2526,19 @@ fn validate_alias(input: &Value) -> Result<Alias, VErrs> {
         ));
         return Err(errs);
     }
+    if let Some(problem) = decision_problem(&routing, decision.as_ref(), &targets, &policy) {
+        errs.push(VErr::value_error(
+            format!("alias {} {problem}", super::super::textfmt::quote(&name)),
+            input.clone(),
+        ));
+        return Err(errs);
+    }
     Ok(Alias {
         name,
         description,
         targets,
         routing,
+        decision,
         limit_policy,
         budget_policy,
         policy,
@@ -2485,6 +2615,19 @@ pub fn validate_models(input: &Value) -> Result<ModelsConfig, VErrs> {
                     input.clone(),
                 ));
                 break;
+            }
+            if let Some(decision) = &alias.decision {
+                if !models.iter().any(|m| m.name == decision.model) {
+                    verrs.push(VErr::value_error(
+                        format!(
+                            "alias {} names unknown decision model {}",
+                            super::super::textfmt::quote(&alias.name),
+                            super::super::textfmt::quote(&decision.model)
+                        ),
+                        input.clone(),
+                    ));
+                    break;
+                }
             }
             for (i, target) in alias.targets.iter().enumerate() {
                 if !models.iter().any(|m| m.name == target.model) {
@@ -6283,6 +6426,33 @@ pub fn cross_file_refs(config: &Config, input: &Value) -> Result<(), VErrs> {
             }
         }
     }
+    // The decision call is a plain JSON POST with a bearer key, so only an
+    // `openai` provider can carry it.
+    for alias in &config.models.aliases {
+        let Some(decision) = &alias.decision else {
+            continue;
+        };
+        let provider = config
+            .models
+            .models
+            .iter()
+            .find(|m| m.name == decision.model)
+            .and_then(|m| providers_by_id.iter().find(|p| p.id == m.provider));
+        if let Some(provider) = provider.filter(|p| p.protocol != "openai") {
+            verrs.push(VErr::value_error(
+                format!(
+                    "alias {}: decision model {} is on provider {}, whose protocol is {} — \
+                     it must be openai",
+                    super::super::textfmt::quote(&alias.name),
+                    super::super::textfmt::quote(&decision.model),
+                    super::super::textfmt::quote(&provider.id),
+                    super::super::textfmt::quote(&provider.protocol)
+                ),
+                input.clone(),
+            ));
+            return Err(verrs);
+        }
+    }
     // Limit-policy references are checked by `crate::policy::check_references`
     // once the database policies are folded in: the document carries none.
     if let Some(default_guardrail) = &config.settings.default_guardrail_policy {
@@ -6965,9 +7135,73 @@ mod bounds {
     }
 
     #[test]
+    fn decision_routing_needs_a_model_and_a_described_choice() {
+        let alias = |rest: &str| format!("aliases:\n  - name: a\n{rest}");
+        let targets = "    targets: [{model: m, when: easy}, {model: n, when: hard}]\n";
+        let decision = "    routing: decision\n    decision: {model: d}\n";
+        for (yaml, want) in [
+            (
+                format!("    routing: decision\n{targets}"),
+                "no `decision.model`",
+            ),
+            (
+                format!("{decision}    targets: [{{model: m, when: easy}}]\n"),
+                "fewer than two targets",
+            ),
+            (
+                format!("{decision}    targets: [{{model: m, when: easy}}, n]\n"),
+                "target 'n' has no `when`",
+            ),
+            (
+                format!(
+                    "{decision}    targets: [{{model: m, when: easy}}, {{model: n, when: ' '}}]\n"
+                ),
+                "target 'n' has no `when`",
+            ),
+            (
+                format!("    routing: decision\n    decision: {{model: m}}\n{targets}"),
+                "lists its decision model 'm' as a target",
+            ),
+            (
+                format!("{decision}{targets}    policy: {{local_first: true}}\n"),
+                "cannot be combined",
+            ),
+            (
+                format!("{decision}{targets}    policy: {{session_affinity: true}}\n"),
+                "cannot be combined",
+            ),
+            (
+                "    decision: {model: d}\n    targets: [m, n]\n".to_string(),
+                "requires `routing: decision`",
+            ),
+            (targets.to_string(), "requires `routing: decision`"),
+            (
+                format!("{decision}{targets}"),
+                "alias 'a' names unknown decision model 'd'",
+            ),
+        ] {
+            let err = models_error(&alias(&yaml));
+            assert!(err.contains(want), "{yaml}: {err}");
+        }
+        let input = parse(&format!(
+            "models:\n  - name: m\n    provider: p\n    upstream_model: u\n  - name: n\n    provider: p\n    upstream_model: u\n  - name: d\n    provider: p\n    upstream_model: u\n{}",
+            alias(&format!("{decision}{targets}"))
+        ))
+        .expect("yaml");
+        let config = validate_models(&input)
+            .map_err(|e| e.render())
+            .expect("valid");
+        let decision = config.aliases[0].decision.as_ref().expect("decision");
+        assert_eq!(decision.timeout_seconds, 1.0);
+        assert_eq!(decision.min_confidence, None);
+    }
+
+    #[test]
     fn alias_accepts_a_budget_policy() {
         let input = parse("models:\n  - name: m\n    provider: p\n    upstream_model: u\naliases:\n  - name: a\n    targets: [m]\n    budget_policy: monthly\n").expect("yaml");
-        let config = validate_models(&input).map_err(|e| e.render()).expect("valid");
+        let config = validate_models(&input)
+            .map_err(|e| e.render())
+            .expect("valid");
         assert_eq!(config.aliases[0].budget_policy.as_deref(), Some("monthly"));
     }
 

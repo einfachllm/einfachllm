@@ -75,6 +75,7 @@ mod config_seed;
 mod config_store;
 mod converse;
 mod costs_api;
+mod decision;
 mod docs_check;
 mod docs_index;
 mod docs_site;

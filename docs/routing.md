@@ -30,6 +30,7 @@ Which target is tried first depends on the alias's **routing strategy**:
 | `least_busy` | Fewest requests in flight on this pod | Local runners with very uneven request lengths |
 | `cost` | `qwen-local` (an unpriced **local** target counts as free), then `mistral-eu`, then `gpt-eu` | Cheapest first |
 | `latency` | Fastest measured time-to-first-byte; unmeasured targets lead until measured | The same model on interchangeable hosts |
+| `decision` | The target a decision model picks for this prompt | Easy prompts local, hard ones to a stronger cloud model |
 
 With **fallback** off (the default), only the leader is tried: a failure is
 returned to the client. With fallback on, a `5xx`, a transport error, a `429` or
@@ -51,7 +52,7 @@ on first start.
 
 - **targets (tried in this order)**: the models behind the alias. With
   `weighted`, each target gets a **weight** (relative traffic share).
-- **routing**: one of the six strategies above.
+- **routing**: one of the seven strategies above.
 - **fallback**: try the next target on a transient failure.
 - **local first**: local providers lead; cloud serves only as overflow.
 
@@ -112,6 +113,57 @@ routing:
 All alias fields with types and defaults:
 [configuration.md](configuration.md#routingmodels-and-routingaliases).
 
+## Route by prompt: a decision model
+
+With `routing: decision`, a small model reads each prompt and picks the target,
+for example a local model for simple questions and a cloud model for complex
+coding. It must answer `POST /v1/systemone`, the endpoint NVIDIA Nemotron 3.5
+Decision is served with by vLLM, SGLang and Transformers. Such a model writes no
+text; it scores the options it is given and names one.
+
+1. Serve the decision model, for example with vLLM (see the
+   [model card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16)
+   for hardware and flags).
+2. Add its server as a provider (protocol `openai`) and the model as a model,
+   here `nemotron-decision`. The `upstream_model` is the served name,
+   `nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16`.
+3. Create the alias. Each target's `when` says which requests it is for:
+
+```bash
+curl -X POST https://gateway.example/admin/api/config/items/aliases \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"entry": {
+        "name": "auto",
+        "routing": "decision",
+        "decision": {"model": "nemotron-decision"},
+        "targets": [
+          {"model": "gpt-eu", "when": "Complex coding: several files, architecture, concurrency, hard debugging"},
+          {"model": "qwen-local", "when": "Simple questions, short texts, small single-file edits"}
+        ],
+        "policy": {"fallback": true}
+      }}'
+```
+
+Publish with a reload, then send requests to the model `auto`.
+
+- **The first target is the default.** It leads when the decision model times
+  out (`timeout_seconds`, 1 s by default), fails, or is less confident than
+  `min_confidence`. A request never fails because of the decision.
+- **What the model reads:** the latest user text and up to two before it, after
+  the guardrails have redacted them. System prompts, tool results and images are
+  not sent; long texts are shortened in the middle.
+- **Agents:** a tool loop asks the same question at every step, so it normally
+  stays on one target until the user writes again.
+- **Region:** the decision model's region must be open to the caller's
+  organization. If it is not, no prompt is sent to it and the first target leads.
+- `local_first` and `session_affinity` are refused with it: both pick the leader
+  themselves.
+- Embeddings, rerank, audio and image requests use config order.
+
+To see what was picked, read the `x-einfachllm-routed-model` response header;
+`einfachllm_routing_decisions_total` counts what was decided. All fields:
+[configuration.md](configuration.md#routingmodels-and-routingaliases).
+
 ## How a request is routed
 
 The gateway decides in this order. Each step only reorders or narrows what the
@@ -124,6 +176,7 @@ previous one left.
    cloud tier; the cloud tier only ever comes after the local one.
 3. **Strategy.** Each tier is ordered by the routing strategy. With **session
    affinity**, a request carrying a session id instead pins its leader (below).
+   With `decision`, the model is asked after the guardrails have run.
 4. **Fallback off?** The list is cut to its leader.
 5. **Demotions.** Targets move to the back, never out: a provider that is
    currently slow (`degraded_after_seconds`), a target whose `context_length`
@@ -193,6 +246,12 @@ stays the last resort. More:
   slow-provider demotion use per-pod measurements; replicas can disagree.
   Circuit breakers and health checks are per pod too. Only `429` parks and
   breaker opens are shared, and only with Redis configured.
+- A decision adds its own latency to every request on the alias. The decision
+  call is not in the usage log and not charged to budgets, and the decision
+  provider's own limit and budget policies are not applied to it: a hosted
+  decision model bills you outside the gateway's accounting.
+- A decision is made per user turn. A conversation can change targets between
+  turns, which loses the provider's prompt cache.
 - Context fit is an estimate (characters ÷ 4 plus the client's completion
   ceiling) against hand-maintained `context_length` values, so it demotes and
   never refuses.
