@@ -11,6 +11,8 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- Two MCP server templates that need no credential: Microsoft Learn and AWS
+  Knowledge, both public documentation servers.
 - MCP revision `2026-07-28` next to `2025-06-18`, on the same `/mcp` and per
   request: no handshake, `server/discover`, `subscriptions/listen`, headers
   that must repeat the body. Upstream servers are asked which revision they
