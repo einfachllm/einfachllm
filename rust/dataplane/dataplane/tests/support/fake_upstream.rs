@@ -546,6 +546,47 @@ fn trace_echo(headers: &HeaderMap) -> Response {
     .into_response()
 }
 
+/// Every body the decision endpoint was sent, in arrival order.
+static DECISIONS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+
+/// The decision requests received so far.
+pub fn decisions() -> Vec<Value> {
+    DECISIONS.lock().expect("decisions").clone()
+}
+
+/// `POST /v1/systemone`, a decision model: a latest request that says
+/// `refactor` gets the option described as hard, any other the easy one —
+/// with next to no confidence when it says `unsure`.
+async fn system_one(Json(body): Json<Value>) -> Response {
+    DECISIONS.lock().expect("decisions").push(body.clone());
+    if model_of(&body, "") == FAILING_MODEL {
+        return failing();
+    }
+    let text = body["state"]["latest_request"].as_str().unwrap_or("");
+    let wanted = if text.contains("refactor") {
+        "Hard"
+    } else {
+        "Easy"
+    };
+    let question = &body["questions"]["target"];
+    let choice = question["criteria"].as_object().and_then(|options| {
+        options
+            .iter()
+            .find(|(_, when)| when.as_str().is_some_and(|w| w.starts_with(wanted)))
+            .map(|(name, _)| name.clone())
+    });
+    let (true, Some(choice)) = (question["type"] == "choice", choice) else {
+        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+    };
+    let confidence = if text.contains("unsure") { 0.1 } else { 0.9 };
+    Json(json!({
+        "model": body["model"],
+        "answers": {"target": {"type": "choice", "choice": choice, "confidence": confidence}},
+        "usage": {"input_tokens": 10},
+    }))
+    .into_response()
+}
+
 /// `POST /v1/traces`: the gateway's OTLP span export, accepted and dropped.
 async fn traces_sink() -> StatusCode {
     StatusCode::OK
@@ -2924,6 +2965,7 @@ pub async fn start() -> String {
         .route("/v1/chat/completions", post(chat_route))
         .route("/v1/traces", post(traces_sink))
         .route("/api/public/ingestion", post(langfuse_ingestion))
+        .route("/v1/systemone", post(system_one))
         .route("/v1/messages", post(messages))
         .route("/v1/messages/count_tokens", post(count_tokens))
         .route("/v1/embeddings", post(embeddings))

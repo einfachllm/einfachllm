@@ -242,6 +242,30 @@ pub enum Strategy {
     LeastBusy,
     Cost,
     Latency,
+    /// A decision model picks the leader per request (`DecisionCfg`).
+    Decision,
+}
+
+/// `routing: decision`, as the request path reads it.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionCfg {
+    /// The `models` entry that decides.
+    pub model: String,
+    #[serde(default)]
+    pub instructions: Option<String>,
+    pub timeout_secs: f64,
+    #[serde(default)]
+    pub min_confidence: Option<f64>,
+}
+
+/// What the decision model is told about one target of a decision alias.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionOption {
+    /// The target's `models` entry name: the option key it answers with.
+    pub name: String,
+    pub when: String,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -329,6 +353,9 @@ pub struct Target {
     /// Declared features (`schema::CAPABILITIES`); empty = undeclared, never
     /// demoted.
     pub capabilities: Vec<String>,
+    /// Set on every target of a `routing: decision` alias, nowhere else.
+    #[serde(default)]
+    pub decision_option: Option<DecisionOption>,
 }
 
 impl Target {
@@ -363,6 +390,9 @@ pub struct ModelCfg {
     pub local_first: bool,
     /// `policy.session_affinity`: the session header picks the leader.
     pub session_affinity: bool,
+    /// Set exactly when `strategy` is `Decision`.
+    #[serde(default)]
+    pub decision: Option<DecisionCfg>,
     /// Targets in config order.
     pub targets: Vec<Target>,
 }
@@ -992,6 +1022,23 @@ impl DpConfig {
                 target.aws_region,
             ]));
         }
+        // Which target answers also depends on who decides, and by what text.
+        if let Some(decision) = &cfg.decision {
+            let decider = self
+                .models
+                .get(&decision.model)
+                .and_then(|m| m.targets.first());
+            part(serde_json::json!([
+                decision.model,
+                decider.map(|t| [&t.provider_id, &t.base_url, &t.region, &t.upstream_model]),
+                decision.instructions,
+                decision.min_confidence,
+                cfg.targets
+                    .iter()
+                    .map(|t| t.decision_option.as_ref().map(|o| [&o.name, &o.when]))
+                    .collect::<Vec<_>>(),
+            ]));
+        }
         hex::encode(hasher.finalize())
     }
 
@@ -1347,6 +1394,23 @@ mod tests {
         assert_ne!(before, changed(&|m| m.fallback = !m.fallback));
         assert_ne!(before, changed(&|m| m.strategy = Strategy::Cost));
         assert_ne!(before, changed(&|m| m.session_affinity = true));
+        let decided = |instructions: Option<&str>, when: &str| {
+            changed(&|m| {
+                m.decision = Some(DecisionCfg {
+                    model: "d".into(),
+                    instructions: instructions.map(str::to_owned),
+                    timeout_secs: 1.0,
+                    min_confidence: None,
+                });
+                m.targets[0].decision_option = Some(DecisionOption {
+                    name: "a".into(),
+                    when: when.into(),
+                });
+            })
+        };
+        assert_ne!(before, decided(None, "easy"));
+        assert_ne!(decided(None, "easy"), decided(None, "hard"));
+        assert_ne!(decided(None, "easy"), decided(Some("pick"), "easy"));
         assert_ne!(before, changed(&|m| m.targets.swap(0, 1)));
         assert_ne!(before, changed(&|m| m.targets[0].region = "asia".into()));
         assert_ne!(

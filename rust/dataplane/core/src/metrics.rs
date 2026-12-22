@@ -135,6 +135,9 @@ struct Inner {
     /// `einfachllm_mcp_denied_total{reason}`: the MCP gateway's policy
     /// denials, by the audit action's reason slug.
     mcp_denied: BTreeMap<Vec<String>, u64>,
+    /// `einfachllm_routing_decisions_total{model,target,result}`: what the
+    /// decision model of a `routing: decision` alias answered.
+    routing_decisions: BTreeMap<Vec<String>, u64>,
     /// `einfachllm_response_cache_total{model,result}`: lookups that hit or
     /// missed, and answers stored (`crate::response_cache`).
     response_cache: BTreeMap<Vec<String>, u64>,
@@ -306,6 +309,16 @@ impl Metrics {
     pub fn record_mcp_denied(&self, reason: &str) {
         let mut inner = self.inner.lock().expect("metrics lock");
         *inner.mcp_denied.entry(vec![reason.to_owned()]).or_default() += 1;
+    }
+
+    /// One routing decision for the alias `model`. `target` is the option the
+    /// decision model named, "" when there was no usable answer.
+    pub fn record_routing_decision(&self, model: &str, target: &str, result: &str) {
+        let mut inner = self.inner.lock().expect("metrics lock");
+        *inner
+            .routing_decisions
+            .entry(vec![model.to_owned(), target.to_owned(), result.to_owned()])
+            .or_default() += 1;
     }
 
     /// One response-cache outcome for `model`: `hit`, `miss` or `stored`.
@@ -511,6 +524,18 @@ impl Metrics {
                 out,
                 "einfachllm_mcp_denied_total{{{}}} {count}",
                 labels_tag(key, &["reason"])
+            );
+        }
+        let _ = writeln!(
+            out,
+            "# HELP einfachllm_routing_decisions_total Targets named by a decision model (chosen, low_confidence) and decisions not made (failed, skipped).\n\
+             # TYPE einfachllm_routing_decisions_total counter"
+        );
+        for (key, count) in &inner.routing_decisions {
+            let _ = writeln!(
+                out,
+                "einfachllm_routing_decisions_total{{{}}} {count}",
+                labels_tag(key, &["model", "target", "result"])
             );
         }
         let _ = writeln!(

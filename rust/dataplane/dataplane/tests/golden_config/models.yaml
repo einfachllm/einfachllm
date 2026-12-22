@@ -91,6 +91,13 @@ models:
     upstream_model: bench-model
     context_length: 4000
     capabilities: [tools]
+  # Decision models (`POST /v1/systemone`), and one that always answers 500.
+  - name: decision-model
+    provider: fake-decision
+    upstream_model: decision-model
+  - name: decision-failing-model
+    provider: fake-decision
+    upstream_model: failing-model
   # Distinguishable targets for the strategy aliases below.
   - name: alt-model
     provider: fake
@@ -533,6 +540,24 @@ aliases:
     targets: [dear-model, alt-model, cheap-model, half-priced-model]
     policy:
       fallback: true
+  # The fake decider answers by the options' text. The default (first) target
+  # is not the one an easy request goes to, so config order cannot pass for a
+  # decision; without `fallback` the chosen target is the only one tried.
+  - name: decision-alias
+    routing: decision
+    decision:
+      model: decision-model
+      min_confidence: 0.5
+    targets:
+      - { model: alt-model, when: "Hard coding tasks" }
+      - { model: local-model, when: "Easy questions" }
+  - name: decision-failing-alias
+    routing: decision
+    decision:
+      model: decision-failing-model
+    targets:
+      - { model: alt-model, when: "Hard coding tasks" }
+      - { model: local-model, when: "Easy questions" }
   - name: local-first-alias
     targets: [bench-model, local-model]
     policy:

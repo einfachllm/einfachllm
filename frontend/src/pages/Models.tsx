@@ -67,6 +67,7 @@ export const ROUTING_KEYS: Record<string, MessageKey> = {
   round_robin: "models.routing.roundRobin",
   priority: "models.routing.priority",
   weighted: "models.routing.weighted",
+  decision: "models.routing.decision",
 };
 
 export function ModelHealthBadge({ health }: { health?: HealthMap[string] }) {
