@@ -236,7 +236,7 @@ governance:
 
 An egress guardrail (today: `lakera`) sends request content to an **external
 moderation API** — the opposite of the on-prem promise. It exists for tenants
-that have already accepted non-EU egress, and it is fenced accordingly:
+that accept sending content to that service, and it is fenced accordingly:
 
 - The `egress` property is declared in the guardrail's registration, **not in
   user config** — a policy cannot relabel a SaaS type as local.

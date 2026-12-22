@@ -38,6 +38,38 @@ OpenAI directly, set them per project (`.env`) rather than globally in your
 shell profile.
 :::
 
+## Claude Code, Codex and Gemini CLI
+
+The web UI has ready-made settings: open **Keys**, choose your key and copy the
+block under **Connect a client**. By hand, with the key in
+`EINFACHLLM_API_KEY`:
+
+```bash
+# Claude Code
+export ANTHROPIC_BASE_URL="https://llm.your-org.example"   # without /v1
+export ANTHROPIC_AUTH_TOKEN="$EINFACHLLM_API_KEY"
+export ANTHROPIC_MODEL="mistral-large-eu"
+export ANTHROPIC_DEFAULT_HAIKU_MODEL="mistral-large-eu"    # background tasks
+
+# Gemini CLI
+export GOOGLE_GEMINI_BASE_URL="https://llm.your-org.example"
+export GEMINI_API_KEY="$EINFACHLLM_API_KEY"
+gemini --model mistral-large-eu
+```
+
+Codex reads `~/.codex/config.toml`:
+
+```toml
+model = "mistral-large-eu"
+model_provider = "einfachllm"
+
+[model_providers.einfachllm]
+name = "einfachllm"
+base_url = "https://llm.your-org.example/v1"
+env_key = "EINFACHLLM_API_KEY"
+wire_api = "responses"
+```
+
 ## LangChain (Python)
 
 ```python

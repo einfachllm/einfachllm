@@ -423,6 +423,21 @@ export const en = {
   "keys.created":
     "Key “{name}” created — copy it now, it won’t be shown again:",
   "keys.dismiss": "Dismiss",
+  "connect.title": "Connect a client",
+  "connect.client": "Client",
+  "connect.copy": "Copy settings",
+  "connect.model": "Model",
+  "connect.modelPlaceholder": "MODEL_NAME",
+  "connect.keyHint":
+    "The key is not in these snippets. Put it in the environment variable EINFACHLLM_API_KEY first, e.g. from your password manager.",
+  "connect.shell": "In a terminal (bash, zsh)",
+  "connect.codexConfig": "In ~/.codex/config.toml",
+  "connect.cursorSettings": "In Cursor's settings under Models: OpenAI base URL, then the model name",
+  "connect.pythonFile": "In Python (pip install openai)",
+  "connect.cursorHint":
+    "Enter the key as the OpenAI API key in the same place. Cursor calls the endpoint from its own servers, so this gateway must be reachable from the internet and your prompts pass through Cursor.",
+  "connect.httpsHint":
+    "Gemini CLI accepts plain http only for localhost. Serve this gateway over https first.",
   "keys.credential": "Credential",
   "keys.credentialSecret": "Secret (shown once)",
   "keys.credentialWorkload": "Workload identity (no secret)",

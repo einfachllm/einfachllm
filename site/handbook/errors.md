@@ -29,7 +29,7 @@ problem: it points your operator at the record of that exact request.
 | 400 `invalid_request_error` | the request body does not fit | read the message — usually a missing field or a wrong type |
 | 400 `content_policy_violation` | a content rule of your organization blocked the request | adjust the content; if it is a false positive, raise it with your operator |
 | 403 `model_not_allowed` | the model is not enabled for your key or your team | use one from [`GET /v1/models`](./models) |
-| 403 `region_blocked` | the target would sit outside the EU and your rule forbids it | expected behaviour — pick an EU or local model |
+| 403 `region_blocked` | the model runs in a region your organization has closed | expected behaviour — pick a model in an open region |
 | 403 `ip_not_allowed` | the source IP of your call is not on the key's IP list | call from an allowed network; otherwise ask your operator |
 | 403 `permission_error` | your role does not cover this call | mostly admin endpoints, not `/v1/*` |
 | 404 `model_not_found` | the gateway does not know that model name | check the spelling, else it has to be configured |

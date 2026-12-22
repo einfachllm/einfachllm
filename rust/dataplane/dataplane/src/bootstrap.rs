@@ -328,7 +328,7 @@ tenancy:
 /// something else, `*a` is an alias reference, and `no` is YAML 1.1's
 /// `false` — so `serve` would write a config on first run and then fail on
 /// it. Double-quoted, every name survives as itself.
-fn yaml_scalar(name: &str) -> String {
+pub fn yaml_scalar(name: &str) -> String {
     let mut out = String::with_capacity(name.len() + 2);
     out.push('"');
     for ch in name.chars() {
@@ -382,6 +382,49 @@ fn render_routing(models: &[String]) -> String {
 /// The seed config, as `serve` would write it.
 pub fn seed_config(models: &[String]) -> String {
     format!("{}{ACCESS_YAML}{TENANCY_YAML}", render_routing(models))
+}
+
+/// The seed document `init` writes: the same frame as `seed_config`, with the
+/// chosen provider, models, hidden admin pages and price currency.
+pub fn render_seed(
+    provider: &str,
+    models: &str,
+    hidden_pages: &[&str],
+    currency: Option<&str>,
+) -> String {
+    let mut out = format!("{HEADER_YAML}{provider}{MODELS_HEADER_YAML}{models}{ACCESS_YAML}");
+    if !hidden_pages.is_empty() {
+        out.push_str(&format!(
+            "  admin_ui:\n    # Pages left out of the navigation; change them under Settings.\n    \
+             hidden_pages: [{}]\n",
+            hidden_pages.join(", ")
+        ));
+    }
+    if let Some(currency) = currency {
+        out.push_str(&format!(
+            "\nruntime:\n  # The currency of every price above.\n  currency: {currency}\n"
+        ));
+    }
+    out.push_str(TENANCY_YAML);
+    out
+}
+
+/// Where a local install keeps its config: `$EINFACHLLM_CONFIG_DIR`, else
+/// below the data directory.
+pub fn config_dir(data_dir: &Path) -> PathBuf {
+    env_dir("EINFACHLLM_CONFIG_DIR").unwrap_or_else(|| data_dir.join("config"))
+}
+
+/// Where a local install keeps pasted provider keys: `$EINFACHLLM_SECRET_DIR`,
+/// else below the data directory.
+pub fn secrets_dir(data_dir: &Path) -> PathBuf {
+    env_dir("EINFACHLLM_SECRET_DIR").unwrap_or_else(|| data_dir.join("secrets"))
+}
+
+fn env_dir(name: &str) -> Option<PathBuf> {
+    einfachllm_core::config::loader::runtime_env_os(name)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
 }
 
 /// Write the seed config when `config_dir` has no config yet; returns the

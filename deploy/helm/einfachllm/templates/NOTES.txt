@@ -15,7 +15,7 @@ einfachllm has been deployed as release "{{ .Release.Name }}" in namespace "{{ .
 4. Mint an API key (proves DB + migrations + master key + config are wired):
 
    export EINFACHLLM_BASE_URL=http://localhost:8000
-   export EINFACHLLM_MASTER_KEY={{ if .Values.secrets.existingSecret }}<from {{ .Values.secrets.existingSecret }}>{{ else }}{{ .Values.secrets.masterKey }}{{ end }}
+   export EINFACHLLM_MASTER_KEY="$(kubectl get secret {{ include "einfachllm.secretName" . }} -n {{ .Release.Namespace }} -o jsonpath='{.data.EINFACHLLM_MASTER_KEY}' | base64 -d)"
    einfachllm admin mint --team platform --user alice --name smoke
 {{ if not .Values.ingress.enabled }}
 Ingress is disabled (ingress.enabled=false) — use the port-forward above.

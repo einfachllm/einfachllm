@@ -204,13 +204,13 @@ const INTRO = `<!doctype html><html><head><style>
   <div class="node r" style="top:615px">MCP tools<small>GitHub · DBs · APIs</small></div>
   <div class="pain" style="left:470px;top:205px">🔑 Provider keys in .env files &amp; laptops</div>
   <div class="pain" style="left:560px;top:300px">💸 Surprise bill — which team?</div>
-  <div class="pain" style="left:450px;top:395px">🇪🇺 Does data leave the EU? No proof.</div>
+  <div class="pain" style="left:450px;top:395px">🌍 Where does our data go? No idea.</div>
   <div class="pain" style="left:540px;top:490px">🚪 Ex-employee's key still works</div>
   <div class="pain" style="left:470px;top:585px">🤖 Agents call tools — no audit trail</div>
   <div id="door"><div class="n">einfach<span class="grad">llm</span></div><div class="s">one door · your server</div>
     <div class="chk"><i></i>Keys, SSO &amp; SCIM</div>
     <div class="chk"><i></i>Who may use which model</div>
-    <div class="chk"><i></i>EU region ceiling</div>
+    <div class="chk"><i></i>Region control</div>
     <div class="chk"><i></i>Rate limits</div>
     <div class="chk"><i></i>Budgets per team &amp; key</div>
     <div class="chk"><i></i>Guardrails &amp; PII redaction</div>
@@ -218,7 +218,7 @@ const INTRO = `<!doctype html><html><head><style>
     <div class="chk"><i></i>Tamper-evident audit</div>
   </div>
 </div>
-<section class="slide" id="s4"><div class="k">Self-hosted · EU-sovereign · no telemetry · open source</div>
+<section class="slide" id="s4"><div class="k">Self-hosted · no telemetry · open source</div>
   <h2>Apps change two settings:<br><span class="grad">base URL and key.</span></h2>
   <p class="t">Everything else happens in the gateway. Here it is — live.</p></section>
 <script>

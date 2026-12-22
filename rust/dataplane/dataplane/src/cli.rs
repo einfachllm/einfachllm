@@ -13,7 +13,7 @@ use clap::{Args, Parser, Subcommand};
 #[command(
     name = "einfachllm",
     version,
-    about = "EU-sovereign, OpenAI-compatible LLM gateway.",
+    about = "Self-hosted, OpenAI-compatible LLM gateway.",
     disable_help_subcommand = true
 )]
 pub struct Cli {
@@ -37,6 +37,8 @@ pub struct FrontArgs {
 pub enum Command {
     /// bring DATABASE_URL to this binary's schema (no gateway needed)
     Migrate,
+    /// set up a local install step by step: pages to show, first provider, models
+    Init(InitArgs),
     /// run the gateway locally (creates config, database and master key on first run)
     Serve(ServeArgs),
     /// run the gateway from an existing environment (containers): migrates, seeds, serves
@@ -159,6 +161,28 @@ pub struct SnapshotArgs {
     /// config directory (default: $EINFACHLLM_CONFIG_DIR or ./config)
     #[arg(long)]
     pub config_dir: Option<String>,
+}
+
+#[derive(Args)]
+pub struct InitArgs {
+    /// admin-UI pages: everything, personal, team, or a comma-separated list to show
+    #[arg(long)]
+    pub pages: Option<String>,
+    /// first provider: ollama, lmstudio, openrouter or opencode
+    #[arg(long)]
+    pub provider: Option<String>,
+    /// where ollama or lmstudio listens, when it is not on its default port
+    #[arg(long)]
+    pub provider_url: Option<String>,
+    /// environment variable that holds the provider key (never pass a key itself)
+    #[arg(long, value_name = "NAME")]
+    pub provider_key_env: Option<String>,
+    /// model to add, by the provider's id (repeatable; default for a local provider: all)
+    #[arg(long = "model", value_name = "ID")]
+    pub models: Vec<String>,
+    /// config, database and master key location (default: per-user OS path)
+    #[arg(long)]
+    pub data_dir: Option<PathBuf>,
 }
 
 #[derive(Args)]

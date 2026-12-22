@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api, ApiError, canWriteKey, type ApiKeyRow, type CreatedKey, type CreateKeyInput } from "../api";
+import { ConnectClient } from "../components/ConnectClient";
 import { QueryStatus } from "../components/QueryStatus";
 import { Button, Card, copyText, Empty, Field, FormSection, Input, Kpi, rowCls, rowStaticCls, Seg, Select, Th, THead } from "../components/ui";
 import { Form, FormActions, FormHeader, RevealOnSubmit, useUnsavedGuard } from "../components/form";
@@ -618,6 +619,9 @@ function CreatedKeyBanner({ created, onDismiss }: { created: CreatedKey; onDismi
         <Button size="sm" onClick={copy}>
           {copied ? t("common.copied") : t("common.copy")}
         </Button>
+      </div>
+      <div className="mt-4">
+        <ConnectClient secret={created.key} />
       </div>
       </>
       )}
