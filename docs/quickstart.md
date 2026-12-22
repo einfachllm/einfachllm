@@ -83,6 +83,30 @@ Ollama models (or `MISTRAL_API_KEY` if set), mints one initial `ein_…` API key
 - **Flags:** `--host`, `--port` (auto-picks a free port if taken), `--data-dir`, `--no-browser`. Explicit `EINFACHLLM_CONFIG_DIR`, `DATABASE_URL`, and `EINFACHLLM_MASTER_KEY` always override defaults.
 - **Installer options** (pass after `sh -s --` or as env vars): `--version X` (`EINFACHLLM_VERSION`), `--install-dir D` (`EINFACHLLM_INSTALL_DIR`), `--bin-dir D` (`EINFACHLLM_BIN_DIR`), `EINFACHLLM_DOWNLOAD_URL` (mirror base). If no release archive exists for your OS/CPU, use Docker below or [build from source](development.md#build-from-source).
 
+#### Optional: guided setup in the terminal
+
+Run `einfachllm init` **before** the first `serve` to choose what the admin UI
+shows and to connect the first provider:
+
+```bash
+einfachllm init
+einfachllm serve
+```
+
+It asks for the pages (everything, personal, team, or page by page), one
+provider (Ollama, LM Studio, OpenRouter or OpenCode Zen) and its models. Local
+providers are detected; a cloud key is typed hidden, checked with the provider
+and stored in an owner-only file, never in the config. OpenRouter and OpenCode
+run in North America, and their prices are taken over in USD.
+
+`init` only prepares a new install. Once `serve` has run, add providers in the
+admin UI. For scripts, every answer has a flag:
+
+```bash
+einfachllm init --pages personal --provider openrouter \
+  --provider-key-env OPENROUTER_API_KEY --model mistralai/mistral-5-flash
+```
+
 ### Option B: Standalone Docker container (fastest with Docker, no repo checkout)
 
 Run the published image with a named volume for SQLite, config, and secrets:
