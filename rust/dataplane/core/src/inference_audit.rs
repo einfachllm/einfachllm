@@ -134,7 +134,7 @@ impl InferenceAudit {
     /// content the operator asked to redact is the one outcome this sink
     /// must not produce — and the infallible `replace_all` would panic on
     /// the request path instead.
-    fn redact(&self, text: Option<String>) -> Option<String> {
+    pub fn redact(&self, text: Option<String>) -> Option<String> {
         let mut text = text?;
         for (index, pattern) in self.redactors.iter().enumerate() {
             text = match pattern.try_replacen(&text, 0, |_: &fancy_regex::Captures<str>| {

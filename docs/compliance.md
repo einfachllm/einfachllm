@@ -50,7 +50,7 @@ Filter the Audit page or your SIEM on these slugs:
 | Keys and tokens | `key.*` (`mint`, `update`, `rotate`, `revoke`, `delete`, and `revoke.*` for automatic revocation), `operator_token.*` |
 | People and teams | `team.*`, `org.*`, `user.*` (including suspend, resume, disable), `scim.*`, `agent.*` |
 | Configuration | `config.edit`, `config.reload`, `policy.*`, `upstream.model_mismatch` |
-| Exports, reads and purges | `audit.export`, `audit.verify`, `audit.archive`, `audit.purge`, `inference_audit.export`, `inference_audit.view`, `inference_audit.purge`, `usage.export`, `usage.purge`, `tool_calls.purge`, `tool_results.purge`, `a2a_chains.purge`, `a2a_tasks.pseudonymize`, `response_cache.purge` |
+| Exports, reads and purges | `audit.export`, `audit.verify`, `audit.archive`, `audit.purge`, `inference_audit.export`, `inference_audit.view`, `inference_audit.purge`, `usage.export`, `usage.purge`, `tool_calls.purge`, `tool_results.purge`, `tool_results.clear_commands`, `a2a_chains.purge`, `a2a_tasks.pseudonymize`, `response_cache.purge` |
 
 ## Retention (`observability.audit.retention_days`)
 
@@ -385,6 +385,8 @@ observability:
 
 Rows older than the cutoff are purged at startup and then daily, exactly like
 `retention_days`; a purge that removes rows is audited as `inference_audit.purge`.
+The same window clears the shortened commands kept with an opted-in caller's
+tool calls (`tool_results.command`, audited as `tool_results.clear_commands`).
 
 **System of record.** For AI Act retention, this table is the authoritative
 log: it rides the DB-backed sink (billing-grade flush/retry, audited purge,
@@ -449,6 +451,8 @@ observability:
 
 Otherwise the detail view reports that content exists (`content_state:
 "hidden"`) without disclosing it, and points at the export. Every inline view is
-audited as `inference_audit.view`, exactly like an export. Unlike the retention
+audited as `inference_audit.view`, exactly like an export. The session view
+(`GET /admin/api/sessions/detail`) shows an agent's commands under the same three
+conditions and the same audit action. Unlike the retention
 and SIEM settings in this block, this flag is read per request, so
 `POST /admin/reload` switches it immediately.

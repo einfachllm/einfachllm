@@ -164,6 +164,58 @@ pub fn label_call(tool: &str, arguments: &Value) -> Option<CommandLabel> {
     }
 }
 
+/// Label any tool call this module knows: a shell tool by its command, a coding
+/// agent's own file and web tools by their name. `None` for every other tool,
+/// an MCP server's included: a name alone says nothing there.
+pub fn label_tool(tool: &str, arguments: &Value) -> Option<CommandLabel> {
+    if let Some(label) = label_call(tool, arguments) {
+        return Some(label);
+    }
+    let text = |keys: &[&str]| {
+        keys.iter()
+            .find_map(|key| arguments.get(key).and_then(Value::as_str))
+            .unwrap_or("")
+    };
+    let path = text(&[
+        "file_path",
+        "path",
+        "filePath",
+        "notebook_path",
+        "target_file",
+    ]);
+    let name = tool.to_ascii_lowercase();
+    let (action, target) = if matches_pattern("@file_write", tool) {
+        (Action::ChangesFiles, path)
+    } else if matches_pattern("@web", tool) {
+        (
+            Action::ContactsNetwork,
+            text(&["url", "query", "search_term"]),
+        )
+    } else if matches_pattern("@file_read", tool) {
+        match name.as_str() {
+            "grep" => (Action::Searches, text(&["pattern", "query"])),
+            "glob" | "find_by_name" => (Action::Searches, text(&["pattern", "glob_pattern"])),
+            "list_dir" => (Action::ListsFiles, path),
+            _ if is_secret_path(path) => (Action::ReadsSecrets, path),
+            _ => (Action::ReadsFiles, path),
+        }
+    } else {
+        return None;
+    };
+    let target = quote(&mask(target), true);
+    Some(CommandLabel {
+        shown: if target == "\"\"" {
+            clip(tool, MAX_WORD_CHARS)
+        } else {
+            format!("{} {target}", clip(tool, MAX_WORD_CHARS))
+        },
+        actions: vec![action],
+        hosts: host_of(text(&["url"])).into_iter().collect(),
+        effect_unknown: false,
+        confidence: Confidence::High,
+    })
+}
+
 /// Label one shell command line.
 pub fn label_command(command: &str) -> CommandLabel {
     let text: String = command.chars().take(MAX_INPUT_CHARS).collect();
@@ -2120,6 +2172,51 @@ mod tests {
         ] {
             assert!(!label_command(command).actions.is_empty(), "{command:?}");
         }
+    }
+
+    #[test]
+    fn an_agents_own_file_and_web_tools_are_labelled_by_name() {
+        use serde_json::json;
+        for (tool, args, shown, action) in [
+            (
+                "Read",
+                json!({"file_path": "src/a.rs"}),
+                "Read src/a.rs",
+                A::ReadsFiles,
+            ),
+            (
+                "Read",
+                json!({"file_path": "/x/.env"}),
+                "Read /x/.env",
+                A::ReadsSecrets,
+            ),
+            (
+                "Grep",
+                json!({"pattern": "log in"}),
+                "Grep \"log in\"",
+                A::Searches,
+            ),
+            (
+                "Edit",
+                json!({"file_path": "a", "new_string": "body"}),
+                "Edit a",
+                A::ChangesFiles,
+            ),
+            (
+                "WebFetch",
+                json!({"url": "https://x.io/a?k=v"}),
+                "WebFetch https://x.io/a?…",
+                A::ContactsNetwork,
+            ),
+            ("Bash", json!({"command": "ls"}), "ls", A::ListsFiles),
+            ("apply_patch", json!({}), "apply_patch", A::ChangesFiles),
+        ] {
+            let label = label_tool(tool, &args).expect(tool);
+            assert_eq!((label.shown.as_str(), label.primary()), (shown, action));
+        }
+        // An MCP tool's name is its server's choice, so it gets no label.
+        assert_eq!(label_tool("crm__get", &json!({"path": ".env"})), None);
+        assert_eq!(label_tool("Bash", &json!({})), None);
     }
 
     #[test]

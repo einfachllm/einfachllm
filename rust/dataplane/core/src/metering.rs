@@ -123,7 +123,8 @@ pub struct UsageEvent {
     pub tool_calls: Vec<String>,
     /// What became of earlier tool calls: the results this request carried
     /// back (an agent turn), or the MCP call this event meters. One
-    /// `tool_results` row each; names and verdicts only.
+    /// `tool_results` row each: names, verdicts and action labels, plus the
+    /// command itself for a caller that opted into content capture.
     pub tool_results: Vec<crate::tool_outcomes::ToolOutcome>,
     /// Whether the event lands a `usage_logs` row. `false` only for an event
     /// that exists to carry tool outcomes (a failed MCP call), which is not a
@@ -238,6 +239,9 @@ impl UsageEvent {
             strip_nul(&mut outcome.name);
             if let Some(call_id) = &mut outcome.call_id {
                 strip_nul(call_id);
+            }
+            if let Some(command) = &mut outcome.command {
+                strip_nul(command);
             }
         }
     }
@@ -1780,7 +1784,8 @@ const INSERT_COLUMNS: &str = "api_key_id, request_id, team_id, org_id, user_id, 
      response_cache_hit, response_cache_saved_tokens, response_cache_saved_cost";
 
 const OUTCOME_COLUMNS: &str = "ts, request_id, api_key_id, team_id, org_id, user_id, model, \
-     agent, session_id, source, tool_name, call_id, is_error, duration_ms, batch_size";
+     agent, session_id, source, tool_name, call_id, is_error, duration_ms, batch_size, \
+     actions, confidence, command";
 
 /// The receipt's fallback chain as it is stored: JSON, or NULL when nothing
 /// was walked past — including every row written before the column existed,
@@ -1881,7 +1886,7 @@ async fn prune_flush_markers(db: &Db, keep: &[String]) -> Result<(), sqlx::Error
 /// Larger batches split cleanly across a handful of chunked statements.
 const MAX_BINDS_PER_INSERT: usize = 16_384;
 const USAGE_COLUMN_COUNT: usize = 48;
-const OUTCOME_COLUMN_COUNT: usize = 15;
+const OUTCOME_COLUMN_COUNT: usize = 18;
 const TOOL_CALL_COLUMN_COUNT: usize = 11;
 
 /// Each event's timestamp in the dialect's text form, indexed like `events`.
@@ -1934,7 +1939,10 @@ macro_rules! insert_tool_rows {
                     .push_bind(&o.call_id)
                     .push_bind(o.is_error)
                     .push_bind(o.duration_ms)
-                    .push_bind(o.batch_size);
+                    .push_bind(o.batch_size)
+                    .push_bind(&o.actions)
+                    .push_bind(o.confidence)
+                    .push_bind(&o.command);
             });
             q.build().persistent(false).execute(&mut *$tx).await?;
         }
@@ -3668,6 +3676,9 @@ mod tests {
             duration_ms: None,
             source: "llm",
             batch_size,
+            actions: Some("reads_files".to_owned()),
+            confidence: Some("high"),
+            command: None,
         }
     }
 
