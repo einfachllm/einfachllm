@@ -14,9 +14,16 @@ restarts and reloads read the database only. See
 | --- | --- | --- |
 | `routing` | Providers, models, aliases, fallback, resilience | [`routing.providers`](#routingproviders) · [`routing.models` & `aliases`](#routingmodels-and-routingaliases) |
 | `tenancy` | Orgs, teams, users, agents (seed only / `tenancy-sync`) | [`tenancy` (seed only)](#tenancy-seed-only) |
-| `runtime`, `governance`, `access`, `observability` | Gateway-wide settings, custom roles, SSO/SCIM, audit, alerts | [Gateway settings](#runtime-governance-access-observability) |
-| `upstreams` | MCP servers and A2A agents | [`upstreams.mcp`](#upstreamsmcp) · [`upstreams.a2a`](#upstreamsa2a) |
-| Policies & security | Sovereignty ceiling and trusted proxy / IP allowlists | [Sovereignty](#sovereignty-model-summary) · [Source IP](#source-ip--the-ip-allowlist) |
+| `runtime` | Currency, headers, caches, mail relay, stored responses | [Runtime settings](#runtime-settings) |
+| `routing.resilience`, `routing.*` | Timeouts, retries, breaker, Redis | [Routing settings](#routing-settings) |
+| `governance` | Open regions, guardrails, policy seeds | [Governance settings](#governance-settings) |
+| `access` | Login, SSO, SCIM, custom roles | [Access settings](#access-settings) · [Custom roles](#custom-roles-accesscustom_roles) |
+| `observability` | Audit, metrics, alerts, retention, exports | [Observability settings](#observability-settings) |
+| `upstreams` | MCP servers and A2A agents | [`upstreams.mcp`](#upstreamsmcp) · [Tool access policies](#tool-access-policies) · [`upstreams.a2a`](#upstreamsa2a) |
+| Regions and source IP | Sovereignty ceiling and trusted proxy / IP allowlists | [Sovereignty](#sovereignty-model-summary) · [Source IP](#source-ip--the-ip-allowlist) |
+
+Environment variables are listed in
+[operations.md](operations.md#environment-variables).
 
 Snippets below show one section body (e.g. `providers:` inside `routing:`).
 Unknown fields and invalid references are rejected before saving or publishing.
@@ -26,11 +33,22 @@ when `einfachllm.yaml` is absent — see [Legacy split format](#legacy-split-for
 ### Editing sections
 
 In the admin UI, edit entities on their dedicated pages (**Providers**,
-**Models**, **Policies**, **Teams**, **Users**, **Settings**) and apply with
-**Apply (reload)** (`POST /admin/reload`). The **Config** page is read-only;
-raw document writes go through `PUT /admin/api/config/files/{name}` or
-`einfachllm admin config-set` (disable all metadata writes with
-`EINFACHLLM_CONFIG_EDITOR=off`):
+**Models**, **MCP servers**, **Policies**, **Teams**, **Users**, **Settings**)
+and apply with **Apply (reload)** (`POST /admin/reload`).
+
+The **Settings** page covers only the common switches: currency, upstream model
+check, retries and timeouts, circuit breaker, login options, hidden pages, key
+lifetime and open regions. The **Config** page is read-only. Change every other
+setting (SSO, SCIM, Redis, exporters, audit, alerts, guardrails, custom roles)
+in the document itself:
+
+```bash
+einfachllm admin config-edit metadata.json   # opens the draft in $EDITOR
+einfachllm admin reload                      # publishes it; lists restart_required
+```
+
+The API form is `PUT /admin/api/config/files/metadata.json`.
+`EINFACHLLM_CONFIG_EDITOR=off` disables all metadata writes. Who may write what:
 
 | Section | Write rule |
 | --- | --- |
@@ -239,6 +257,20 @@ providers:
     azure_client_secret: ${vault:secret/data/einfachllm/azure#client_secret}
 ```
 
+```yaml
+models:
+  - name: gpt-4o-eu
+    provider: azure-sweden
+    upstream_model: gpt-4o-prod   # the deployment name
+```
+
+`region` is taken as written: tag a provider `eu` only when the resource
+sits in an EU region **and** its deployments are *Standard* (regional) or
+*Data Zone EU*. A *Global* deployment may run inference anywhere, and the
+gateway cannot see the deployment type. The admin providers probe and the
+model picker list the resource's models from `GET /openai/v1/models` with
+the same credential.
+
 ### Google Vertex AI
 
 `protocol: vertex` serves Google Vertex AI (Gemini, and the Model Garden
@@ -307,20 +339,6 @@ parameter (never inside the entry), staged into the credential store, and the
 published config keeps only its `${local:…}` / `${enc:…}` reference. See
 [secrets](secrets.md) for the backends.
 
-```yaml
-models:
-  - name: gpt-4o-eu
-    provider: azure-sweden
-    upstream_model: gpt-4o-prod   # the deployment name
-```
-
-`region` is taken as written: tag a provider `eu` only when the resource
-sits in an EU region **and** its deployments are *Standard* (regional) or
-*Data Zone EU*. A *Global* deployment may run inference anywhere, and the
-gateway cannot see the deployment type. The admin providers probe and the
-model picker list the resource's models from `GET /openai/v1/models` with
-the same credential.
-
 ## `routing.models` and `routing.aliases`
 
 `models` — a non-empty list of public model → provider mappings (Level 1
@@ -346,7 +364,7 @@ routing). `aliases` — optional intent names → ordered targets (Level 2).
 | `max_output_tokens` | int ≥ 1 \| null | `null` | The largest completion the upstream produces, advertised on `/v1/models` so a client can size `max_tokens`. Metadata only; nothing enforces it. |
 | `reference_input_price` | float ≥ 0 \| null | `null` | Cloud-equivalent price for the local-savings estimate. Never used for billing or budgets. |
 | `reference_output_price` | float ≥ 0 \| null | `null` | As above, output side. |
-| `subscription` | bool | `false` | Marks a flat-rate subscription model: its per-token prices are `0` because billing happens outside the gateway. Informational — the catalog and the config editor carry it; routing never reads it. |
+| `subscription` | bool | `false` | Marks a flat-rate subscription model: its per-token prices are `0` because billing happens outside the gateway. Informational — the catalog shows it; routing never reads it. |
 | `capabilities` | list[`tools`\|`vision`\|`json_schema`\|`reasoning`\|`audio`\|`embeddings`\|`rerank`\|`transcriptions`\|`speech`\|`images`\|`responses`] | `[]` | Optional features this model supports. Empty = **undeclared**, not unsupported. See [Model capabilities](#model-capabilities). |
 | `parameter_override` | dict | `{}` | Request params forced for every request served by this entry, e.g. `{temperature: 0.2, top_p: 0.95}`. Merged over the client body — the override wins on conflict; params the client sent but the override doesn't name pass through untouched, except that a forced completion ceiling (`max_tokens`, `max_completion_tokens`, or `max_output_tokens` on a native Responses target) also removes the client's other spellings of it, so the forced figure is the one dispatched and billed. Reserved keys (`model`, `stream`, `messages`, `input`, `query`, `documents`) are rejected at load. On `protocol: anthropic` providers, keys the Messages translation doesn't carry (e.g. `frequency_penalty`) are dropped with a debug log. |
 | `parameter_drop` | list[str] | `[]` | Client params removed from every request served by this entry, e.g. `[logit_bias, reasoning_effort]` — the escape hatch for an upstream that 400s on a parameter it does not know (a 4xx is terminal, no fallback). Applied before `parameter_override`, so a key in both is forced, not removed. The same reserved keys are rejected at load. |
@@ -360,6 +378,7 @@ routing). `aliases` — optional intent names → ordered targets (Level 2).
 | `targets` | list[str \| {model, weight}] | required (≥1) | Model names, in config order. A plain string equals `{model: <name>, weight: 1}`. All must exist. |
 | `routing` | `round_robin` \| `priority` \| `weighted` \| `least_busy` \| `cost` \| `latency` | `round_robin` | How eligible targets are ordered per request (see below). Non-default `weight`s require `routing: weighted`. |
 | `limit_policy` | str \| null | `null` | Limit policy (a record on the Policies page) applied at the model scope **for this alias name**: every request dispatched as the alias counts against its ceilings, whichever key or team sent it — a cap on the alias, not on its targets. Unknown names fail validation. |
+| `budget_policy` | str \| null | `null` | Budget policy applied at the model scope for this alias name. A `lifetime` window is refused here. |
 | `policy.fallback` | bool | `false` | If true, all eligible targets are tried in order (load-balanced + failover); if false, only the first. |
 | `policy.local_first` | bool | `false` | Prefer `type: local` providers; cloud targets serve only as overflow (see below). |
 | `policy.session_affinity` | bool | `false` | Pin a conversation to one target by hashing its session id, so the provider's prompt cache keeps hitting. See [Session affinity](#session-affinity). |
@@ -392,7 +411,6 @@ failure.
   as free (it runs on hardware you already pay for); an unpriced **cloud**
   target sorts last, since unknown cloud spend is not a bet a cost strategy
   should place.
-
 - `latency` — fastest first, by observed time-to-first-byte. Targets with no
   usable measurement **lead**, keeping config order among themselves: unknown is
   not slow, and ranking an unmeasured target last would keep traffic away from
@@ -745,9 +763,9 @@ teams:
 
 **The database owns tenancy.** Organizations, teams, users, memberships and
 team policy knobs are authored through the admin API / SPA and served to the
-request path from a DB-backed snapshot (push-refreshed via
-`pg_notify("tenancy.changed")`, TTL backstop
-`runtime.caches.tenancy_ttl_seconds`).
+request path from the database (a change reaches every pod through
+`pg_notify("tenancy.changed")`; the key and principal cache TTLs are the
+backstop).
 The `tenancy` section is optional and imported exactly once into an **empty** DB
 (first boot / new cluster); afterwards it is ignored and a reload never
 touches tenancy. For GitOps deployments this removes the split-brain: the
@@ -755,10 +773,9 @@ config directory carries routing + policy *definitions* (reviewed diffs),
 while people and teams live in Postgres — which must therefore be backed up
 as access-control state, not just billing data.
 
-The SPA's config editor shows the `tenancy` section **read-only** (the tab is there,
-saving is refused with a 409): it is the file the first boot consumed, not the
-live tenancy. Edit orgs, teams, users and memberships on the Teams and Users
-pages — the AI Act use-case fields below included.
+Edit live orgs, teams, users and memberships on the Organizations, Teams and
+Users pages, the AI Act use-case fields below included. Writing the `tenancy`
+section through the config API is refused with a 409.
 
 Want tenancy managed declaratively past the first boot — e.g. from Git, without
 a Terraform provider? `einfachllm admin tenancy-sync --file desired.yaml`
@@ -804,6 +821,7 @@ The org → team → user structure, imported into Postgres on first boot. Keys
 | `owner` | string \| null | `null` | Free-text owner of the use case. |
 | `contact` | string \| null | `null` | Contact for the use case. |
 | `audit_content` | bool | `false` | Store prompt/response content for this team's requests in the inference audit (opt-in; see [compliance.md](compliance.md)). |
+| `allow_content_export_langfuse` | bool | `false` | Let captured content of this team go to Langfuse when `observability.exporters.langfuse.include_content` is on ([observability.md](observability.md#langfuse)). |
 
 `users`:
 
@@ -1023,86 +1041,144 @@ einfachllm admin tenancy-sync --dir config       # reconcile tenancy + teams/ in
 
 The first boot against an **empty** DB seeds from the same merged view.
 Afterwards `tenancy-sync` is the way in — it creates and updates, never deletes.
-Team files are shown **read-only** in the SPA's config editor, like
-the `tenancy` section, for the same reason: the DB owns tenancy.
 
 ## `runtime`, `governance`, `access`, `observability`
 
-Gateway-wide settings; every section and every field is optional and has a
-default (`SettingsConfig`). Paths below match `einfachllm.yaml` (see
-`rust/dataplane/core/src/config/layout.rs` for the legacy flat `settings.yaml`
-mapping).
+Gateway-wide settings. Every field is optional. Paths match `einfachllm.yaml`
+and the live `metadata.json` document (the legacy flat `settings.yaml` names are
+mapped in `rust/dataplane/core/src/config/layout.rs`).
+
+| You want to change | Go to |
+| --- | --- |
+| Currency, attribution headers, caches, mail relay, stored responses | [Runtime settings](#runtime-settings) |
+| Timeouts, retries, circuit breaker, Redis, body size | [Routing settings](#routing-settings) |
+| Open regions, guardrails, budget holds | [Governance settings](#governance-settings) |
+| Login, SSO, SCIM, passkeys, invites, key lifetime, roles | [Access settings](#access-settings) |
+| Audit, metrics, tracing, alerts, retention, exports | [Observability settings](#observability-settings) |
+
+A change applies on reload unless the note says **restart-only**; the reload
+answer lists what still waits for a restart
+([operations.md](operations.md#hot-reload-vs-restart)).
+
+### Runtime settings
 
 | Field | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `runtime.currency` | str | `EUR` | Money unit the model prices and the spend figures are expressed in. Display only — no conversion; the gateway only multiplies tokens by the configured per-1M prices. |
 | `runtime.headers.end_user` | str | `X-EinfachLLM-End-User` | Header carrying an end-user id (log tag). |
 | `runtime.headers.agent` | str | `X-EinfachLLM-Agent` | Header carrying an agent name (log tag). Absent, the tag is inferred from Codex's `originator` header or a known coding agent's `User-Agent` product (see [api.md](api.md)). |
-| `runtime.headers.session` | str | `X-EinfachLLM-Session` | Header carrying a session/conversation id (log tag, and the `session_affinity` key). Absent, the tag is inferred from the session header the agent sends — Codex's `session_id`, OpenCode's `x-session-id`/`x-session-affinity`, Kilo Code's `x-kilo-session`, OpenCode Go's `x-opencode-session`, DeepSeek Harness's `x-deepseek-harness-session-id` — the `session_<id>` in Claude Code's Anthropic `metadata.user_id`, or, last resort, the body's top-level `prompt_cache_key`. Session-less traffic from a known agent (e.g. DeepSeek Harness) appears in the sessions views as a labeled per-agent bucket (`untagged: true`), never as a session id. |
+| `runtime.headers.session` | str | `X-EinfachLLM-Session` | Header carrying a session/conversation id (log tag, and the `session_affinity` key). Absent, it is inferred (see below the table). |
 | `runtime.caches.key_ttl_seconds` | float `0..=31536000` | `30.0` | In-process key-cache TTL; `0` disables caching. |
-| `runtime.caches.tenancy_ttl_seconds` | float ≥ 1 | `30.0` | TTL backstop for the DB-backed tenancy snapshot: a tenancy write refreshes peers immediately via `pg_notify("tenancy.changed")`, so the TTL only bounds a missed notification. |
 | `runtime.caches.admin_principal_ttl_seconds` | float `0..=31536000` | `30.0` | Per-pod TTL for resolved admin principals (user roles/teams, master revocation instant); bounds how stale a role/team change or revocation can be on a pod that did not serve it. `0` re-resolves every admin request. |
+| `runtime.caches.budget_spend_ttl_seconds` | float `0..=31536000` | `5.0` | Per-pod TTL (0 to 1 year) for cached budget spend reads (with singleflight coalescing, flush-delta continuity, and local in-flight holds layered on top). `0` disables TTL caching and queries the DB live on every request; reduce any legacy values above `31536000` before upgrading. Applies on reload. |
 | `runtime.caches.mcp_tools_ttl_seconds` | float ≥ 0 | `30.0` | Per-pod TTL for the MCP `tools/list` cache; `0` re-queries every list. |
-| `runtime.smtp` | block \| absent | absent | The SMTP relay for everything that mails — budget-alert emails and user invites: `host`, `port` (`587`), `starttls` (`true`; STARTTLS only, no implicit TLS on 465), `username`/`password` (both or neither; the password as a `${…}` ref), `from_addr`, `timeout_seconds` (`10.0`). Messages are plain UTF-8 text. Invites read it live (a reload switches it); the alert evaluator picks up a change on restart. |
 | `runtime.caches.a2a_card_ttl_seconds` | float ≥ 0 | `300.0` | Per-pod TTL for the A2A Agent Card cache; `0` re-fetches every read. Longer than the MCP tool cache — a card describes identity and skills, which change rarely. |
-| `upstreams.a2a.public_base_url` | string \| null | `null` | Public origin (`https://gateway.example`) used to rewrite an upstream Agent Card's `url`/interfaces back to `/a2a/{id}`. Set it behind a TLS-terminating proxy; `null` derives it from the request (dev only). |
-| `routing.cache_ratio` | 0 ≤ float ≤ 1 | `1.0` | Gateway-wide cache discount, used when neither the model (`cached_input_price`) nor the provider (`cache_ratio`) sets one: cached prompt tokens bill at `input_price × cache_ratio`. |
-| `routing.resilience.first_byte_timeout_seconds` | float > 0, ≤ `31536000` \| null | `null` | Global deadline for the upstream's first response byte; a provider's `first_byte_timeout_seconds` overrides it. `null` = no first-byte bound (the request deadline and the HTTP client's own read bound still apply). |
-| `routing.resilience.max_request_body_bytes` | int ≥ 1 | `10485760` (10 MiB) | Hard cap on the buffered request body; over → 413. |
-| `routing.resilience.retries.per_target` | int ≥ 0 | `0` | Extra attempts per target on a transient failure before falling back. |
-| `routing.resilience.retries.backoff_base_seconds` | float ≥ 0 | `0.0` | Base for exponential backoff between retries. |
-| `runtime.http.max_connections` | int ≥ 1 | `1000` | Accepted for compatibility; no effect (concurrency is bounded per provider via `max_concurrency`). Still flagged restart-required on reload. |
+| `runtime.caches.tenancy_ttl_seconds` | float ≥ 1 | `30.0` | Accepted for compatibility; no effect. Tenancy changes reach every pod through Postgres notifications, with `key_ttl_seconds` and `admin_principal_ttl_seconds` as the backstop. |
+| `runtime.smtp` | block \| absent | absent | The SMTP relay for everything that mails — budget-alert emails and user invites: `host`, `port` (`587`), `starttls` (`true`; STARTTLS only, no implicit TLS on 465), `username`/`password` (both or neither; the password as a `${…}` ref), `from_addr`, `timeout_seconds` (`10.0`). Messages are plain UTF-8 text. Invites read it live (a reload switches it); the alert evaluator picks up a change on restart. |
+| `runtime.responses_state.enabled` | bool | `false` | Store Responses API conversations in the gateway's database, so `previous_response_id` also works on models without a native Responses API. Stores content: see [stateful-responses.md](stateful-responses.md). |
+| `runtime.responses_state.ttl_seconds` | int 1–2592000 | `86400` | How long a stored response is kept. |
 | `runtime.http.max_keepalive_connections` | int ≥ 0 | `100` | Idle upstream connections kept open for reuse across requests. Restart-only. |
 | `runtime.http.keepalive_expiry_seconds` | float `0..=31536000` | `30.0` | How long an idle keepalive connection survives before it is closed; keep below the provider's/LB's idle timeout. Restart-only. |
-| `governance.open_regions` | list | all openable regions | Regions open to every organization without its own `allowed_regions` (`local`, `eu`, `north_america`, `south_america`, `asia`, `oceania`, `africa` — all seven open by default; narrow to restrict). Editable live on the Settings page. See [Sovereignty model](#sovereignty-model-summary). |
-| `governance.tpm_default_max_completion_tokens` | int ≥ 0 | `1024` | Completion-token estimate used for TPM only when an upstream returns no `usage`. |
-| `governance.model_rate_limits` | map \| `{}` | `{}` | **First-start seed only:** per-model `total`/`successful` ceilings imported once as limit policies; edit live ceilings on the Policies page ([budgets-and-rate-limits.md](budgets-and-rate-limits.md)). |
-| `governance.limit_policies` | map \| `{}` | `{}` | **First-start seed only:** imported once as versioned rate policies (`rpm`, `tpm`, `successful_rpm`); edit live policies on the Policies page ([budgets-and-rate-limits.md](budgets-and-rate-limits.md)). |
-| `governance.budget_policies` | map \| `{}` | `{}` | **First-start seed only:** imported once as versioned budget policies (`{windows: [{amount, period}]}`); edit live policies on the Policies page ([budgets-and-rate-limits.md](budgets-and-rate-limits.md)). |
-| `governance.defaults` | map \| `{}` | `{}` | **First-start seed only:** global `member` / `member_budget` policy defaults; edit live defaults on the Policies page ([budgets-and-rate-limits.md](budgets-and-rate-limits.md)). |
+| `runtime.http.max_connections` | int ≥ 1 | `1000` | Accepted for compatibility; no effect (concurrency is bounded per provider via `max_concurrency`). Still flagged restart-required on reload. |
+
+**Session tag without the header.** The gateway then reads the session header
+the agent sends itself: Codex's `session_id`, OpenCode's
+`x-session-id`/`x-session-affinity`, Kilo Code's `x-kilo-session`, OpenCode Go's
+`x-opencode-session`, DeepSeek Harness's `x-deepseek-harness-session-id`. Next
+comes the `session_<id>` in Claude Code's Anthropic `metadata.user_id`, and last
+the body's top-level `prompt_cache_key`. Session-less traffic from a known agent
+appears in the sessions views as a labeled per-agent bucket (`untagged: true`),
+never as a session id.
+
+The three attribution headers are **log tags**: they never decide who a caller
+is or what it may reach. The session tag has two more uses: it is the
+[session affinity](#session-affinity) key, and a `session` budget window counts
+by it ([budgets-and-rate-limits.md](budgets-and-rate-limits.md#session-budgets)).
+
+### Routing settings
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `routing.upstream_model_check` | `warn` \| `off` | `warn` | Compare the response's `model` field to the dispatched upstream model on OpenAI-protocol chat. On divergence (e.g. LM Studio silently serving whatever model is loaded): log warning + audit event `upstream.model_mismatch`. Case-insensitive; versioned variants across a separator (`gpt-4o` → `gpt-4o-2024-05-13`, `llama3` → `llama3:latest`) are not flagged. Never blocks or alters the response. |
+| `routing.cache_ratio` | 0 ≤ float ≤ 1 | `1.0` | Gateway-wide cache discount, used when neither the model (`cached_input_price`) nor the provider (`cache_ratio`) sets one: cached prompt tokens bill at `input_price × cache_ratio`. |
+| `routing.resilience.max_request_body_bytes` | int ≥ 1 | `10485760` (10 MiB) | Hard cap on the buffered request body; over → 413. |
+| `routing.resilience.first_byte_timeout_seconds` | float > 0, ≤ `31536000` \| null | `null` | Global deadline for the upstream's first response byte; a provider's `first_byte_timeout_seconds` overrides it. `null` = no first-byte bound (the request deadline and the HTTP client's own read bound still apply). |
+| `routing.resilience.request_deadline_seconds` | float > 0, ≤ `31536000` \| null | `null` | Wall-clock ceiling on one request's walk through the candidate list. `null` = unbounded. |
+| `routing.resilience.retries.per_target` | int ≥ 0 | `0` | Extra attempts per target on a transient failure before falling back. |
+| `routing.resilience.retries.backoff_base_seconds` | float ≥ 0 | `0.0` | Base for exponential backoff between retries. |
 | `routing.resilience.circuit_breaker.failures` | int ≥ 0 | `5` | Consecutive failures before a provider is skipped; `0` disables the breaker. |
 | `routing.resilience.circuit_breaker.cooldown_seconds` | float `0..=31536000` | `30.0` | How long a tripped breaker skips a provider before a half-open trial. |
 | `routing.resilience.circuit_breaker.error_ratio` | 0 ≤ float ≤ 1 | `0.0` | Second breaker trigger: failure share over the window. `0.0` = off (consecutive failures only). See [Provider health](#provider-health). |
 | `routing.resilience.circuit_breaker.window_seconds` | float > 0, ≤ `31536000` | `60.0` | Window the error ratio is measured over. |
-| `routing.resilience.request_deadline_seconds` | float > 0, ≤ `31536000` \| null | `null` | Wall-clock ceiling on one request's walk through the candidate list. `null` = unbounded. |
 | `routing.resilience.provider_cooldown.seconds` | float `0..=31536000` | `60.0` | How long a provider that answered `429` is skipped, and the ceiling for its `Retry-After` hint (see [Upstream rate limits](#upstream-rate-limits-429)). `0` disables parking. |
 | `routing.resilience.provider_cooldown.sync_seconds` | float > 0, ≤ `31536000` | `1.0` | How often each pod pulls peer-discovered provider cooldowns from Redis. Only active with `routing.resilience.redis.url` set. Restart-only. |
 | `routing.resilience.health_check.interval_seconds` | float > 0, ≤ `31536000` \| null | `null` | Active provider health: every pod probes each provider's `/v1/models` with its credential on this interval and skips a provider that fails until a probe passes (see [Provider health](#provider-health)). `null` = off. Restart-only. |
 | `routing.resilience.redis.url` | str \| absent | absent | Optional Redis URL for exact cross-pod rate limits. Fail-open to per-pod on outage. Restart-only. See [budgets-and-rate-limits.md](budgets-and-rate-limits.md#exact-cross-pod-limits-with-redis-optional). |
-| `routing.resilience.redis.timeout_seconds` | float > 0, ≤ `31536000` | `0.25` | Per-operation Redis socket timeout (latched out 5 s when failing). |
-| `runtime.caches.budget_spend_ttl_seconds` | float `0..=31536000` | `5.0` | Per-pod TTL (0 to 1 year) for cached budget spend reads (with singleflight coalescing, flush-delta continuity, and local in-flight holds layered on top). `0` disables TTL caching and queries the DB live on every request; reduce any legacy values above `31536000` before upgrading. Applies on reload. |
-| `access.login.api_key` | bool | — | **Retired, ignored.** API keys no longer log into the admin UI (they are `/v1` credentials only); the key is still accepted so an older config loads. |
-| `access.login.model_catalog` | bool | `false` | `true` = the login page presents every served model with its specification (kind, description, region, context window, output limit, capabilities) beside the sign-in form, under a world map of the continents they run in, from the unauthenticated `GET /admin/public/models`. **Public**: anyone who can open the admin URL sees it. Never prices or upstream model names (providers only with `show_providers`), and no key's entitlements narrow it. Applies on reload; also a switch on the Settings page. |
-| `access.login.show_providers` | bool | `false` | With `model_catalog` on: also name the provider ids behind each model in the public catalog and place them on the login page's map. Its own opt-in because which vendors a deployment uses is **public** once on. Inert without `model_catalog`. Applies on reload; also a switch on the Settings page. |
-| `access.admin_ui.hidden_pages` | list of page ids | `[]` | Admin-UI pages left out of the navigation for **everyone** on this instance, e.g. `[orgs, teams, compliance, mcp, hardware]` for a single-user install. Ids: `dashboard`, `performance`, `usage`, `requests`, `sessions`, `hardware`, `mcp`, `playground`, `governance`, `orgs`, `users`, `teams`, `policies`, `audit`, `compliance`, `setup`, `skills`, `config`. `models`, `providers`, `keys` and `settings` cannot be hidden (validation error). **Display only**: a hidden page's URL redirects to the first visible page, but its API keeps its own permission check, and permissions still hide what a role may not use — to take a capability away, change the role. A user whose permitted pages would all be hidden sees them anyway, so hiding never locks anyone out. Applies on reload; also a checklist on the Settings page. |
+| `routing.resilience.redis.timeout_seconds` | float > 0, ≤ `31536000` | `0.25` | Per-operation Redis socket timeout (latched out 5 s when failing). Restart-only. |
+
+### Governance settings
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `governance.open_regions` | list | all openable regions | Regions open to every organization without its own `allowed_regions` (`local`, `eu`, `north_america`, `south_america`, `asia`, `oceania`, `africa` — all seven open by default; narrow to restrict). Editable live on the Settings page. See [Sovereignty model](#sovereignty-model-summary). |
+| `governance.guardrails.policies` / `governance.guardrails.default` | map / str \| null | `{}` / `null` | Guardrail policies by name, and the one that applies to teams that name none. See [guardrails.md](guardrails.md). |
+| `governance.budget_hold_seconds` | float ≥ 0 | `300` | How long a running request's estimated cost is held against its budgets, so a burst cannot overshoot them. `0` disables holds. |
+| `governance.tpm_default_max_completion_tokens` | int ≥ 0 | `1024` | Completion-token estimate used for TPM only when an upstream returns no `usage`. |
+| `governance.limit_policies` | map \| `{}` | `{}` | **First-start seed only:** imported once as versioned rate policies (`rpm`, `tpm`, `successful_rpm`); edit live policies on the Policies page ([budgets-and-rate-limits.md](budgets-and-rate-limits.md)). |
+| `governance.budget_policies` | map \| `{}` | `{}` | **First-start seed only:** imported once as versioned budget policies (`{windows: [{amount, period}]}`); edit live policies on the Policies page ([budgets-and-rate-limits.md](budgets-and-rate-limits.md)). |
+| `governance.defaults` | map \| `{}` | `{}` | **First-start seed only:** global `member` / `member_budget` policy defaults; edit live defaults on the Policies page ([budgets-and-rate-limits.md](budgets-and-rate-limits.md)). |
+| `governance.model_rate_limits` | map \| `{}` | `{}` | **First-start seed only:** per-model `total`/`successful` ceilings imported once as limit policies; edit live ceilings on the Policies page ([budgets-and-rate-limits.md](budgets-and-rate-limits.md)). |
+
+### Access settings
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
 | `access.login.password` | bool | `true` | `false` = SSO-only for people: username/password login, passkey login and invite links are refused (403; creating an invite 409, audited `auth.login_method_disabled`) and the login page hides the form. Requires the `access.sso` block. Master-key login has its own switch. Applies on reload. See [admin-auth.md](admin-auth.md#sso-only). |
 | `access.login.master_key` | bool | `true` | `false` retires the shared master key as a daily SPA login — per-user passwords/SSO only. The key stays the admin-API Bearer credential. Keeping it on? A master session can enrol TOTP under Security, making the master login itself 2FA. See [admin-auth.md](admin-auth.md). |
+| `access.login.session_cookie_secure` | bool | `true` | Session cookies carry `Secure` and responses carry HSTS. Set `false` only for local use over plain HTTP: with `true`, a browser on `http://` does not keep the login. |
+| `access.login.model_catalog` | bool | `false` | `true` = the login page presents every served model with its specification (kind, description, region, context window, output limit, capabilities) beside the sign-in form, under a world map of the continents they run in, from the unauthenticated `GET /admin/public/models`. **Public**: anyone who can open the admin URL sees it. Never prices or upstream model names (providers only with `show_providers`), and no key's entitlements narrow it. Applies on reload; also a switch on the Settings page. |
+| `access.login.show_providers` | bool | `false` | With `model_catalog` on: also name the provider ids behind each model in the public catalog and place them on the login page's map. Its own opt-in because which vendors a deployment uses is **public** once on. Inert without `model_catalog`. Applies on reload; also a switch on the Settings page. |
+| `access.login.api_key` | bool | — | **Retired, ignored.** API keys no longer log into the admin UI (they are `/v1` credentials only); the key is still accepted so an older config loads. |
+| `access.admin_ui.hidden_pages` | list of page ids | `[]` | Admin-UI pages left out of the navigation for **everyone** on this instance, e.g. `[orgs, teams, compliance, mcp, hardware]` for a single-user install. Ids: `dashboard`, `performance`, `usage`, `requests`, `sessions`, `hardware`, `mcp`, `playground`, `governance`, `orgs`, `users`, `teams`, `policies`, `audit`, `compliance`, `setup`, `skills`, `config`. `models`, `providers`, `keys` and `settings` cannot be hidden (validation error). **Display only**: a hidden page's URL redirects to the first visible page, but its API keeps its own permission check, and permissions still hide what a role may not use — to take a capability away, change the role. A user whose permitted pages would all be hidden sees them anyway, so hiding never locks anyone out. Applies on reload; also a checklist on the Settings page. |
+| `access.sso` | block \| absent | absent | OIDC single sign-on (ADFS 2016+, Keycloak, Okta, …): group→team mappings, JIT user provisioning. See [sso.md](sso.md). |
+| `access.scim` | block \| absent | absent | SCIM 2.0 provisioning server (`/scim/v2`): the IdP pushes user create/deactivate; deactivation revokes all the user's keys immediately. Active only with `enabled: true` (default `false`); `token` is a dedicated bearer secret (`${…}` ref, ≥ 16 chars); requires the `access.sso` block. See [scim.md](scim.md). |
+| `access.oauth` | block \| absent | absent | The gateway as OAuth server for coding agents (`einfachllm login`): `enabled` (`false`), `issuer` (https, or http on loopback), `access_token_ttl_seconds` (`86400`; 60–604800), `refresh_token_ttl_seconds` (`2592000`; 300–7776000), `device_code_ttl_seconds` (`600`; 60–3600), `allow_dynamic_registration` (`true`). See [sso.md](sso.md). |
 | `access.webauthn.rp_id` / `access.webauthn.origin` | str | unset | Passkey relying-party identity; both set = passkey endpoints on. Explicit operator config — never derived from request headers. |
 | `access.invites.base_url` | str \| absent | absent | Public origin of this gateway (`https://llm.example.com`, optionally with a path prefix; no query or fragment) that invite links point at — explicit operator config, never derived from request headers. Absent = `POST /admin/api/users/{id}/invite` answers 409. See [admin-auth.md](admin-auth.md#invite-links). |
 | `access.invites.ttl_hours` | int 1–720 | `24` | How long a new invite link stays valid. Applies on reload to links minted afterwards. |
-| `access.sso` | block \| absent | absent | OIDC single sign-on (ADFS 2016+, Keycloak, Okta, …): group→team mappings, JIT user provisioning. See [sso.md](sso.md). |
-| `access.scim` | block \| absent | absent | SCIM 2.0 provisioning server (`/scim/v2`): the IdP pushes user create/deactivate; deactivation revokes all the user's keys immediately. Active only with `enabled: true` (default `false`); `token` is a dedicated bearer secret (`${…}` ref, ≥ 16 chars); requires the `access.sso` block. See [scim.md](scim.md). |
+| `access.max_key_lifetime_days` | int ≥ 1 \| absent | absent | Maximum lifetime for **newly minted** API keys: a mint without `expires_at` defaults to now + N days; an `expires_at` beyond the cap is rejected (400, never clamped). Applies to every minter incl. the master key; existing keys untouched. The offboarding backstop recommended in [scim.md](scim.md). |
+| `access.custom_roles` | map \| `{}` | `{}` | Config-defined roles: name → `{permission: scope}`. See [Custom roles](#custom-roles-accesscustom_roles). |
+| `access.workload_identity.issuers` | list | `[]` | Trusted issuers of workload tokens (Kubernetes ServiceAccount tokens): a token one of them signed authenticates as the key bound to its subject. Per issuer: `id`, `issuer` (the exact `iss`), `audience` (required in `aud`), exactly one of `discovery: true`, `jwks_uri` or a static `jwks`, `algorithms` (default `[RS256, ES256]`; asymmetric only), `max_token_lifetime_seconds` (default `86400`, at most 7 days). Key sets are fetched at boot and on reload and refreshed in the background. See [workload-identity.md](workload-identity.md). |
 | `access.delegation.header` / `access.delegation.issuers` | string / list | `EinfachLLM-On-Behalf-Of` / `[]` | Stage B: the header that carries a person's access token, and the IdPs trusted for it. An issuer takes the workload issuer fields below plus `user_claim` (default `sub`), the claim holding the person's gateway user id. See [delegation.md](delegation.md). |
 | `access.chains.header` / `access.chains.max_depth` / `access.chains.max_lifetime_seconds` | string / int / int | `EinfachLLM-Chain` / `4` / `3600` | Stage C: the header carrying a chain handle across an A2A hop, the deepest chain (1–16) and a chain node's longest life in seconds (60–86400). The header may be neither `Authorization` nor the delegation header. See [agent-chains.md](agent-chains.md). |
-| `access.workload_identity.issuers` | list | `[]` | Trusted issuers of workload tokens (Kubernetes ServiceAccount tokens): a token one of them signed authenticates as the key bound to its subject. Per issuer: `id`, `issuer` (the exact `iss`), `audience` (required in `aud`), exactly one of `discovery: true`, `jwks_uri` or a static `jwks`, `algorithms` (default `[RS256, ES256]`; asymmetric only), `max_token_lifetime_seconds` (default `86400`, at most 7 days). Key sets are fetched at boot and on reload and refreshed in the background. See [workload-identity.md](workload-identity.md). |
-| `access.max_key_lifetime_days` | int ≥ 1 \| absent | absent | Maximum lifetime for **newly minted** API keys: a mint without `expires_at` defaults to now + N days; an `expires_at` beyond the cap is rejected (400, never clamped). Applies to every minter incl. the master key; existing keys untouched. The offboarding backstop recommended in [scim.md](scim.md). |
-| `access.custom_roles` | map \| `{}` | `{}` | Config-defined roles: name → `{permission: scope}`. See below. |
-| `routing.upstream_model_check` | `warn` \| `off` | `warn` | Compare the response's `model` field to the dispatched upstream model on OpenAI-protocol chat. On divergence (e.g. LM Studio silently serving whatever model is loaded): log warning + audit event `upstream.model_mismatch`. Case-insensitive; versioned variants across a separator (`gpt-4o` → `gpt-4o-2024-05-13`, `llama3` → `llama3:latest`) are not flagged. Never blocks or alters the response. |
-| `observability.alerts` | block | off | Budget threshold notifications via webhook (Slack-compatible JSON) and/or email through `runtime.smtp`; active only when a channel is configured. See [alerts.md](alerts.md). |
-| `observability.audit` | block | keep forever, no feed | Audit-log lifecycle: `retention_days` and `inference_retention_days` (purge at startup + daily; a purge that deleted rows is audited), `redact_patterns` for captured inference content, the opt-in SIEM feed (`syslog` RFC 5424 udp/tcp, `http` JSON POST), and the opt-in `archive` block (scheduled upload to S3-compatible storage; with retention active, rows are never purged before they are archived). Restart-only, except `expose_content_in_admin` (whether the request browser may show captured content): it is read per request and applies on `POST /admin/reload`. See [compliance.md](compliance.md). |
-| `observability.usage`, `observability.audit_log`, `observability.inference_audit` | block | defaults | DB-sink tuning (`batch_size`, `max_queue`, `flush_interval_ms`, `stop_timeout_seconds`) and the block's `enabled` switch. In this binary **all of these are inert**: the three sinks always run with fixed constants (usage: 256/65 536/500 ms; audit and inference audit: 100/10 000/500 ms). See [observability.md](observability.md#sink-tuning). |
 
-The three attribution headers are **log tags only** — never used for any auth,
-routing, or budget decision.
+### Observability settings
+
+All restart-only except `expose_content_in_admin` and the Langfuse
+`include_content` switch.
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `observability.audit` | block | keep forever, no feed | Audit-log lifecycle: `retention_days` and `inference_retention_days` (purge at startup + daily; a purge that deleted rows is audited), `redact_patterns` for captured inference content, the opt-in SIEM feed (`syslog` RFC 5424 udp/tcp, `http` JSON POST), and the opt-in `archive` block (scheduled upload to S3-compatible storage; with retention active, rows are never purged before they are archived). Restart-only, except `expose_content_in_admin` (whether the request browser may show captured content): it is read per request and applies on `POST /admin/reload`. See [compliance.md](compliance.md). |
+| `observability.exporters.prometheus` | block | off | `enabled` (`false`), `token`, `require_auth` (`true`: without a `token`, `/metrics` answers 503). See [observability.md](observability.md#prometheus-metrics). |
+| `observability.exporters.otel` | block | off | `enabled` (`false`), `endpoint`, `metrics` (`true`), `traces` (`false`), `propagate` (`false`). See [observability.md](observability.md#otlp--the-universal-bridge). |
+| `observability.exporters.langfuse` | block | off | `enabled` (`false`), `host`, `public_key`, `secret_key`, `include_content` (`false`), `batch_size` (`50`), `max_queue` (`10000`). Set `host` for a self-hosted instance: the default is `https://cloud.langfuse.com`. See [observability.md](observability.md#langfuse). |
+| `observability.server_timing` | bool | `false` | Send a `Server-Timing` header on `/v1` answers. See [observability.md](observability.md#latency-split). |
+| `observability.alerts` | block | off | Budget threshold notifications via webhook (Slack-compatible JSON) and/or email through `runtime.smtp`; active only when a channel is configured. See [alerts.md](alerts.md). |
+| `observability.usage_retention_days` | int ≥ 35 \| absent | absent | Delete usage rows older than this. Absent = keep forever. See [observability.md](observability.md#usage-rollups-and-retention). |
+| `observability.rollup` | block | on | Hourly pre-aggregation of usage: `enabled` (`true`), `interval_seconds` (`300`, at least 10), `lag_seconds` (`900`). |
+| `observability.s3_export` | block | off | Scheduled usage export to S3-compatible storage. See [observability.md](observability.md#scheduled-s3-usage-export). |
+| `observability.usage`, `observability.audit_log`, `observability.inference_audit` | block | defaults | DB-sink tuning (`batch_size`, `max_queue`, `flush_interval_ms`, `stop_timeout_seconds`) and the block's `enabled` switch. In this binary **all of these are inert**: the three sinks always run with fixed constants (usage: 256/65 536/500 ms; audit and inference audit: 100/10 000/500 ms). See [observability.md](observability.md#sink-tuning). |
 
 ### Custom roles (`access.custom_roles`)
 
 The builtin roles (`admin`, `member`, `team_admin`, `finops`,
 `auditor`) are fixed in code (`rust/dataplane/core/src/rbac.rs`). `access.custom_roles` adds named roles
-as config — for example a "model manager" who may edit and apply the routing
-YAML but sees nothing else:
+as config — for example a "model manager" who may edit and publish the routing
+configuration but sees nothing else:
 
 ```yaml
+# einfachllm.yaml -> access
 custom_roles:
   model_manager:
     "config:write": all     # write the config document (API / `einfachllm admin config-set`); view the Config page
@@ -1139,8 +1215,8 @@ disclosure is an org-wide auditor's job, not a team lead's.
 export it was reserved for is not implemented). A config still naming it fails
 the load with that explanation — delete the line.
 
-`config:write` (editing YAML through the editor / admin CLI) is separate from
-`reload:write` (applying it): builtin `admin` holds both; a role holding only
+`config:write` (saving a draft on the admin pages, API or CLI) is separate from
+`reload:write` (publishing it): builtin `admin` holds both; a role holding only
 `reload:write` can apply but not edit.
 
 ## `upstreams.mcp`
@@ -1206,7 +1282,7 @@ servers:
 |---|---|---|---|
 | `id` | string | — | Unique, `[a-z0-9][a-z0-9-]*` — it prefixes tool and prompt names, resource URIs and URI templates as `{id}__{name}`. |
 | `region` | `local` \| `eu` \| `north_america` \| `south_america` \| `asia` \| `oceania` \| `africa` \| `unassigned` | — | Reachable only when the region is open to the caller's organization, as for providers. |
-| `transport` | `streamable_http` \| `stdio` | `streamable_http` | `stdio` runs the server as this gateway's child process — see below; it is gated by `EINFACHLLM_ENABLE_MCP_STDIO=1` and forces `region: local`. |
+| `transport` | `streamable_http` \| `stdio` | `streamable_http` | `stdio` runs the server as this gateway's child process — see [The stdio transport](#the-stdio-transport); it is gated by `EINFACHLLM_ENABLE_MCP_STDIO=1` and forces `region: local`. |
 | `base_url` | string | — | The upstream's MCP endpoint, an absolute `http(s)` URL (as are `auth.token_url`, `auth.authorization_url` and `auth.redirect_url`). Applies to `streamable_http` only. |
 | `command` | string | — | `transport: stdio` only (required there): the process to run. `${...}` refs are resolved like every other config string. |
 | `args` | list of strings | `[]` | `transport: stdio` only: the child's arguments. |
@@ -1215,12 +1291,12 @@ servers:
 | `allowed_tools` | list of strings | `[]` | **Deprecated** — the tool catalog (the server's Tools tab) supersedes this list; it stays enforced (catalog AND `allowed_tools`) until a later release removes it. Server-level granular tool access: bare upstream tool names the gateway exposes. Empty = every tool. Filters `tools/list`; a `tools/call` to anything else is denied like an unknown tool (and audited as `mcp.denied.tool`). Gates tools only — resources and prompts of a reachable server are not filtered by it, nor by a key's `allowed_mcp_tools`. On the first boot of a catalog-aware binary, a non-empty list is imported once: the listed names become approved catalog rows and `new_tools` becomes `pending` — exactly the semantics the list had. |
 | `new_tools` | `allow` \| `pending` | `allow` | The approval state a newly discovered tool gets in the server's tool catalog. `allow` preserves today's behaviour (callable immediately); `pending` hides the tool from `tools/list` and refuses `tools/call` until an admin approves it on the Tools tab. The SPA's add-server form proposes `pending` for new servers; the schema default stays `allow`. |
 | `on_tool_change` | `keep` \| `pending` | `keep` | What happens when an approved tool's fingerprint (the sha256 of its canonical description + inputSchema, and a second one of title + annotations + outputSchema) changes upstream. `keep` keeps the approval (the Tools tab shows a "changed" badge); `pending` sends the tool back to review — hidden and uncallable until re-approved. A changed definition is checked before the list is served, so an agent never sees it first; while the database cannot confirm a definition, the tool is left out. |
-| `arg_rules` | list of rule objects | `[]` | Argument rules for `tools/call`, evaluated pre-dispatch — see below. |
+| `arg_rules` | list of rule objects | `[]` | Argument rules for `tools/call`, evaluated pre-dispatch — see [Argument rules](#argument-rules-arg_rules). |
 | `tool_call_price` | float ≥ 0 \| null | `null` | Price (in the pricing currency) billed per successful `tools/call` on this server. Unset = free. |
 | `tool_prices` | map tool → float ≥ 0 | `{}` | Per-tool price overrides (bare names, like `allowed_tools`); a tool not listed falls back to `tool_call_price`. With `allowed_tools` set, keys must be a subset (typos fail at load). |
 | `limit_policy` | string \| null | `null` | Limit policy (Policies page) capping this upstream's `tools/call` rate across all keys. Only the policy's `rpm` dimension applies ("calls to this upstream"). Unknown names fail validation. |
 | `auth` | object \| null | `null` | OAuth 2.1 upstream auth. Mutually exclusive with `api_key`. Sub-fields below. |
-| `auth.flow` | `client_credentials` \| `authorization_code` | `client_credentials` | Which grant the gateway runs. `authorization_code` is for IdPs without an M2M grant (GitHub remote MCP): an admin authorizes once, see below. |
+| `auth.flow` | `client_credentials` \| `authorization_code` | `client_credentials` | Which grant the gateway runs. `authorization_code` is for IdPs without an M2M grant (GitHub remote MCP): an admin authorizes once, see [Upstream OAuth](#upstream-oauth-auth). |
 | `auth.token_url` | string | — | The upstream's OAuth token endpoint. |
 | `auth.client_id` | string | — | OAuth client id. |
 | `auth.client_secret` | string | — | OAuth client secret. Use a `${...}` secret reference. |
@@ -1228,7 +1304,9 @@ servers:
 | `auth.authorization_url` | string \| null | `null` | `authorization_code` only (required there): the IdP's authorization endpoint the admin's browser is sent to. |
 | `auth.redirect_url` | string \| null | `null` | `authorization_code` only: explicit callback URL (`https://<gateway>/admin/mcp/{id}/oauth/callback`). Required behind a TLS-terminating proxy; must match the redirect URL registered with the IdP. |
 
-**High-risk tools.** On the Tools tab (or `PATCH
+### High-risk tools
+
+On the Tools tab (or `PATCH
 /admin/api/mcp-servers/{id}/tools/{name}` with `{"high_risk": true}`,
 `config:write`) an admin marks a catalog tool high risk; `false` clears it.
 That is a hint for the agent, not a gate — blocking stays the way to forbid
@@ -1243,12 +1321,94 @@ know is a 404. Marking and clearing are audited (`mcp.tool.risk_high`,
 `mcp.tool.risk_cleared`) and apply cluster-wide at once, cached tool lists
 included. Catalog rows carry `high_risk`.
 
+### How agents reach the tools
+
+Agents connect to `POST /mcp` with their normal einfachllm API key — there is
+no separate MCP credential for them to refresh. The gateway aggregates each
+upstream's `tools`, `resources` and `prompts` under one endpoint, namespaced
+`{server}__…`. Which servers a key may reach is scoped at mint via
+`allowed_mcp_servers` (`POST /admin/keys`; empty = all servers the tenant may
+use), and `allowed_mcp_tools` narrows further to individual tools:
+fnmatch patterns over the namespaced name, e.g. `github__search_*` — a tool
+outside the patterns is absent from `tools/list` and a call to it is denied
+exactly like an unknown tool. Both columns are **deprecated**: tool access
+policies ([below](#tool-access-policies)) supersede them; they stay enforced as an extra conjunct
+during the transition, and a one-time import copies each distinct non-empty
+pair into an active `migrated-<hash8>` policy attached to its keys, so
+effective access is unchanged. Every invocation (`tools/call`,
+`resources/read`, `prompts/get`) is audited as `mcp.call` with the namespaced
+*identifier* only — never arguments or results.
+
+A refusal is audited as
+`mcp.denied.<reason>`, where the reason is `allowlist` (server outside the
+key's `allowed_mcp_servers`), `region` (server outside the sovereignty
+ceiling), `catalog_pending` / `catalog_blocked` (tool not approved in the
+server's catalog), `tool` (tool the server does not expose), `policy_ceiling`
+(org or team tool access policy), `policy_personal` (the key/user/default
+tool access policy) or `key_tool` (tool outside the key's `allowed_mcp_tools`).
+A defensive `reach` slug exists for a configured server withheld by any future
+filter. The caller always sees the same `unknown …` error, and an unconfigured
+server id or a name without the separator is not audited at all — the reason
+is for the auditor, not a probe oracle. The same reasons feed
+`einfachllm_mcp_denied_total{reason}`.
+
+### Upstream OAuth (`auth`)
+
 An `auth` upstream needs no fixed token: the gateway obtains a short-lived
 access token from `token_url`, caches it per pod, re-mints it on the next
 call once it is within a minute of expiry, and re-mints on a 401 — refresh
 happens in the gateway, never inside the agent. A mint that fails is not
 retried for ten seconds; calls to that server fail fast meanwhile, so a wrong
 secret does not turn every `tools/list` into a request to the IdP.
+
+Under `flow: authorization_code` there is one human step: an admin (a
+`config:write` principal) opens `GET /admin/mcp/{id}/oauth/authorize` — or
+clicks **connect** on the admin UI's *MCP servers* page, which also shows each
+server's connection status, reachability, tool allowlist, and per-call prices —
+signs in at the IdP, and lands on `/admin/mcp/{id}/oauth/callback`, which
+stores the access + refresh token in Postgres (`mcp_oauth_tokens` — tokens
+rotate on refresh, so YAML/env cannot hold them). From then on the gateway
+refreshes the token via the refresh-token grant, lazily, exactly like the
+client-credentials path. `DELETE /admin/mcp/{id}/oauth/token` (the UI's
+*disconnect*) removes the stored token. For GitHub: register an OAuth app
+whose authorization callback URL is
+`https://<gateway>/admin/mcp/{id}/oauth/callback`.
+
+#### Per-user connections (`oauth/user/*`)
+
+The admin connect is deployment-wide: one credential, and every key works one
+shared upstream identity. A user who wants the tools to act as *themselves*
+connects **their own** account: `GET /admin/mcp/{id}/oauth/user/authorize`
+(or **connect own account** on the *MCP servers* page) runs the same flow
+from any signed-in user session — no `config:write` — and stores the tokens
+per user (`mcp_user_oauth_tokens`). At call time the requesting key's owner
+row wins: a user who has connected uses their own credential, everyone else
+keeps the deployment-wide one. The connect and refresh discipline is
+identical (lazy refresh grant, rotation persisted per user row);
+`DELETE /admin/mcp/{id}/oauth/user/token` (**disconnect own account**)
+removes a user's row and falls them back to the shared credential. The IdP's
+authorization callback URL is the same endpoint for both flows — the state
+cookie carries which scope the tokens land in, so one registered callback
+serves the admin and the per-user connect.
+
+### Prices and rate limits of tool calls
+
+Priced tool calls (`tool_call_price`, `tool_prices`) are billed like
+LLM requests: each successful `tools/call` lands a token-free `usage_logs` row
+(`model` = the namespaced `{server}__{tool}` name) and counts toward the
+member, team and org budgets, budget alerts, and the same soft budget checks — an exhausted
+budget denies further `tools/call`s (in-band JSON-RPC error `-32000`, audited
+`mcp.budget.*`) while `tools/list` keeps working. Unpriced servers stay free
+and analytics-only. Billing requires the usage sink (like all spend).
+
+Tool calls are rate-limited on the same `rpm` counter as `/v1` traffic — the
+`rpm` dimension of a limit policy attached to a team, its members,
+the org, or the server itself (where it means calls to that
+upstream, across all callers). One counter counts every metered request, so a
+tool-heavy key and an LLM-heavy one share the same allowance. A denial is the
+in-band JSON-RPC error `-32001` (with `data.retry_after`), audited
+`mcp.ratelimit.*`. See
+[budgets-and-rate-limits.md](budgets-and-rate-limits.md#mcp-tool-calls).
 
 ### The stdio transport
 
@@ -1302,53 +1462,6 @@ Rules of the road:
   requests (sampling, elicitation) are refused on the child's stdin, like
   the HTTP path refuses them mid-stream. One exchange is bounded at ten
   minutes.
-
-Under `flow: authorization_code` there is one human step: an admin (a
-`config:write` principal) opens `GET /admin/mcp/{id}/oauth/authorize` — or
-clicks **connect** on the admin UI's *MCP servers* page, which also shows each
-server's connection status, reachability, tool allowlist, and per-call prices —
-signs in at the IdP, and lands on `/admin/mcp/{id}/oauth/callback`, which
-stores the access + refresh token in Postgres (`mcp_oauth_tokens` — tokens
-rotate on refresh, so YAML/env cannot hold them). From then on the gateway
-refreshes the token via the refresh-token grant, lazily, exactly like the
-client-credentials path. `DELETE /admin/mcp/{id}/oauth/token` (the UI's
-*disconnect*) removes the stored token. For GitHub: register an OAuth app
-whose authorization callback URL is
-`https://<gateway>/admin/mcp/{id}/oauth/callback`.
-
-#### Per-user connections (`oauth/user/*`)
-
-The admin connect is deployment-wide: one credential, and every key works one
-shared upstream identity. A user who wants the tools to act as *themselves*
-connects **their own** account: `GET /admin/mcp/{id}/oauth/user/authorize`
-(or **connect own account** on the *MCP servers* page) runs the same flow
-from any signed-in user session — no `config:write` — and stores the tokens
-per user (`mcp_user_oauth_tokens`). At call time the requesting key's owner
-row wins: a user who has connected uses their own credential, everyone else
-keeps the deployment-wide one. The connect and refresh discipline is
-identical (lazy refresh grant, rotation persisted per user row);
-`DELETE /admin/mcp/{id}/oauth/user/token` (**disconnect own account**)
-removes a user's row and falls them back to the shared credential. The IdP's
-authorization callback URL is the same endpoint for both flows — the state
-cookie carries which scope the tokens land in, so one registered callback
-serves the admin and the per-user connect.
-
-Priced tool calls (LiteLLM `mcp_server_cost_info` equivalent) are billed like
-LLM requests: each successful `tools/call` lands a token-free `usage_logs` row
-(`model` = the namespaced `{server}__{tool}` name) and counts toward key/team/
-org spend, budget alerts, and the same soft budget checks — an exhausted
-budget denies further `tools/call`s (in-band JSON-RPC error `-32000`, audited
-`mcp.budget.*`) while `tools/list` keeps working. Unpriced servers stay free
-and analytics-only. Billing requires the usage sink (like all spend).
-
-Tool calls are rate-limited on the same `rpm` counter as `/v1` traffic — the
-`rpm` dimension of a limit policy attached to the key, a team (or its
-members), the org, or the server itself (where it means calls to that
-upstream, across all callers). One counter counts every metered request, so a
-tool-heavy key and an LLM-heavy one share the same allowance. A denial is the
-in-band JSON-RPC error `-32001` (with `data.retry_after`), audited
-`mcp.ratelimit.*`. See
-[budgets-and-rate-limits.md](budgets-and-rate-limits.md#mcp-tool-calls).
 
 ### Argument rules (`arg_rules`)
 
@@ -1410,33 +1523,6 @@ answer truthfully. The sample arguments are never stored or logged.
 Publishing still validates every regex, so a bad pattern fails the publish
 with the same compile error.
 
-Agents connect to `POST /mcp` with their normal einfachllm API key — there is
-no separate MCP credential for them to refresh. The gateway aggregates each
-upstream's `tools`, `resources` and `prompts` under one endpoint, namespaced
-`{server}__…`. Which servers a key may reach is scoped at mint via
-`allowed_mcp_servers` (`POST /admin/keys`; empty = all servers the tenant may
-use), and `allowed_mcp_tools` narrows further to individual tools:
-fnmatch patterns over the namespaced name, e.g. `github__search_*` — a tool
-outside the patterns is absent from `tools/list` and a call to it is denied
-exactly like an unknown tool. Both columns are **deprecated**: tool access
-policies (below) supersede them; they stay enforced as an extra conjunct
-during the transition, and a one-time import copies each distinct non-empty
-pair into an active `migrated-<hash8>` policy attached to its keys, so
-effective access is unchanged. Every invocation (`tools/call`,
-`resources/read`, `prompts/get`) is audited as `mcp.call` with the namespaced
-*identifier* only — never arguments or results. A refusal is audited as
-`mcp.denied.<reason>`, where the reason is `allowlist` (server outside the
-key's `allowed_mcp_servers`), `region` (server outside the sovereignty
-ceiling), `catalog_pending` / `catalog_blocked` (tool not approved in the
-server's catalog), `tool` (tool the server does not expose), `policy_ceiling`
-(org or team tool access policy), `policy_personal` (the key/user/default
-tool access policy) or `key_tool` (tool outside the key's `allowed_mcp_tools`).
-A defensive `reach` slug exists for a configured server withheld by any future
-filter. The caller always sees the same `unknown …` error, and an unconfigured
-server id or a name without the separator is not audited at all — the reason
-is for the auditor, not a probe oracle. The same reasons feed
-`einfachllm_mcp_denied_total{reason}`.
-
 ### Tool access policies
 
 The catalog decides which tools are approved for use at all; **tool access
@@ -1493,6 +1579,8 @@ every catalog tool with allowed/denied and which layer decided; pending and
 blocked rows are deployment configuration, shown only to readers with
 `config:write`. See [api.md](api.md#tool-access-policies) for the routes.
 
+#### Tools in `/v1` requests (`llm_tools`)
+
 A third section, `llm_tools`, applies the same allow/deny patterns to the
 tools of `/v1` requests: `llm_tool_mode` `filter` drops a declaration that is
 not permitted, `reject` refuses the request with 403 `tool_access_denied`.
@@ -1544,9 +1632,15 @@ agents:
 | `region` | `local` \| `eu` \| `north_america` \| `south_america` \| `asia` \| `oceania` \| `africa` \| `unassigned` | — | Reachable only when the region is open to the caller's organization, as for providers. |
 | `base_url` | string | — | The upstream's A2A JSON-RPC endpoint (its Agent Card `url`). |
 | `card_url` | string \| null | `null` | Where the upstream publishes its card. Default: the A2A well-known URI at `base_url`'s origin (`https://host/.well-known/agent-card.json`). |
-| `api_key` | string \| null | `null` | Static bearer sent to the upstream. Use a `${...}` secret reference. OAuth 2.1 upstream auth is a follow-up. |
+| `api_key` | string \| null | `null` | Static bearer sent to the upstream. Use a `${...}` secret reference. OAuth upstream auth is not supported for A2A agents. |
 | `message_price` | float ≥ 0 \| null | `null` | Price (in the pricing currency) billed per successful message send. Unset = free. Task reads are always free. |
 | `limit_policy` | string \| null | `null` | Limit policy (Policies page) capping this agent's sends across all keys. Only the policy's `rpm` dimension applies ("sends to this agent"). Unknown names fail validation. |
+
+One gateway-wide setting sits beside the `agents` list:
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `upstreams.a2a.public_base_url` | string \| null | `null` | Public origin (`https://gateway.example`) used to rewrite an upstream Agent Card's `url`/interfaces back to `/a2a/{id}`. Set it behind a TLS-terminating proxy; `null` derives it from the request (dev only). |
 
 **The card is rewritten before it reaches a client.** Its `url` and its
 interface list (`additionalInterfaces` in A2A 0.3, `supportedInterfaces` in
@@ -1641,7 +1735,7 @@ would let a leaked key be replayed from anywhere). The one exception is a proxy
 the operator trusts: `serve` and `gateway` read the list from
 `FORWARDED_ALLOW_IPS` (comma-separated addresses or CIDR networks; `*` as the
 whole value trusts every peer, beside other entries it is a literal that matches
-nothing) and always add loopback (`127.0.0.1`); the bare binary form takes the
+nothing) and always add loopback (`127.0.0.1` and `::1`); the bare binary form takes the
 same list from `--trusted-proxies`. Only a trusted peer's `X-Forwarded-For` is
 honoured, walked right-to-left to the first hop that is not a trusted proxy (the
 rule lives in `rust/dataplane/core/src/clientip.rs`). When every hop is trusted,

@@ -61,13 +61,16 @@ not host them.
 - **OpenAI-compatible, plus the native shapes.** `/v1/chat/completions`,
   `/v1/responses`, Anthropic-native `/v1/messages`, the Gemini API's
   `generateContent` (Gemini CLI), embeddings and rerank —
-  behind per-key fallback and retries across providers (OpenAI, Anthropic,
+  with fallback and retries across providers (OpenAI, Anthropic,
   AWS Bedrock, Azure OpenAI, Google Vertex AI, local Ollama).
 - **Agents as first-class citizens.** Serve MCP servers (stdio and HTTP,
   OAuth, tool-access policies, argument rules) and A2A agents (agent identity,
-  delegation chains, chain attribution) with the same governance as keys.
-- **Budgets and rate limits that bite.** Versioned limit policies per key,
+  delegation chains, chain attribution) with the same governance as keys. MCP
+  `2025-06-18` and `2026-07-28` work side by side, and Codex keeps its editing
+  tools on local models.
+- **Budgets and rate limits that bite.** Versioned limit policies per member,
   team and organization; calendar-period budgets with alerts before they blow.
+  An emergency stop refuses every key of a team or organization at once.
 - **Enterprise access, self-hosted.** OIDC single sign-on, SCIM provisioning,
   orgs and teams, RBAC with custom roles, invite flows — all database-owned,
   all in your instance.
@@ -84,20 +87,25 @@ not host them.
 
 ## Quick start
 
-Try it on one machine in about 15 minutes. You need a Linux machine (or
-Docker) and either a provider API key or a local Ollama with one model pulled.
-The [Quickstart guide](docs/quickstart.md) walks through every step, including
-where to find the master key and what to click in the setup wizard.
+Try it on one machine in about 15 minutes. You need Linux, macOS, Windows or
+Docker, and either a provider API key or a local Ollama with one model pulled.
+Pick one of the three options, then [sign in](#sign-in). The
+[Quickstart guide](docs/quickstart.md) walks through every step, including
+Windows and what to click in the setup wizard.
 
 ### 1. Local app (native binary, SQLite — no Docker)
 
-Installs the latest release binary (checksum verified, no root, into `~/.local`)
-and launches the gateway with a local admin UI:
+On Linux or macOS, this installs the latest release binary (checksum verified,
+no root, into `~/.local`) and launches the gateway with a local admin UI:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/einfachllm/einfachllm/main/install.sh | sh
 einfachllm serve
 ```
+
+The terminal shows the path of the `master-key` file. To choose the admin pages
+and the first provider in the terminal, run `einfachllm init` before the first
+`einfachllm serve`.
 
 ### 2. Docker (prebuilt image, SQLite — no repo checkout)
 
@@ -118,16 +126,6 @@ Read the generated master key from the container:
 docker exec einfachllm cat /home/app/.local/share/einfachllm/master-key
 ```
 
-To build the standalone image from local source instead of pulling from GHCR:
-
-```bash
-docker build -f docker/Dockerfile -t einfachllm .
-docker run -d --name einfachllm -p 127.0.0.1:8000:8000 \
-  -v einfachllm-data:/home/app \
-  -e EINFACHLLM_CONFIG_DIR= \
-  einfachllm einfachllm serve --host 0.0.0.0 --port 8000 --no-browser
-```
-
 ### 3. Docker Compose (local build + Postgres + load balancer)
 
 Clone the repository and build/start the stack locally — no files to copy:
@@ -136,16 +134,21 @@ Clone the repository and build/start the stack locally — no files to copy:
 git clone https://github.com/einfachllm/einfachllm.git
 cd einfachllm
 # 32+ random characters; shorter keys are refused at startup
-export EINFACHLLM_MASTER_KEY="$(head -c 32 /dev/urandom | base64)"
+grep -qs ^EINFACHLLM_MASTER_KEY= .env ||
+  echo "EINFACHLLM_MASTER_KEY=$(head -c 32 /dev/urandom | base64)" >> .env
 docker compose up --build
 ```
+
+The master key is now in `.env`. Keep that file: later starts need the same key.
+
+### Sign in
 
 Open `http://localhost:8000/admin/app`, sign in with the master key, and follow
 the setup wizard to connect a provider, pick a model, mint an `ein_…` API key,
 and send a test request.
 
-See the **[Quickstart guide](docs/quickstart.md)** for Windows installation,
-troubleshooting, your first API call, and production prerequisites.
+See the **[Quickstart guide](docs/quickstart.md)** for troubleshooting, your
+first API call, and production prerequisites.
 
 ## Stack overview
 

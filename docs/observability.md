@@ -41,7 +41,7 @@ observability:
       propagate: false       # opt-in (with traces): traceparent to the upstream
     langfuse:
       enabled: true
-      host: https://langfuse.internal          # your self-hosted / EU instance
+      host: https://langfuse.internal          # default is cloud.langfuse.com: set your own
       public_key: ${LANGFUSE_PUBLIC_KEY}       # secret refs, never literals
       secret_key: ${LANGFUSE_SECRET_KEY}
     prometheus:
@@ -74,26 +74,26 @@ Metrics (attributes: `model`, `provider`, `protocol`, `team`, `status`):
 | `einfachllm_errors_total` | counter (no `status` label — it would be the constant `error`) |
 | `einfachllm_tokens_total` (`direction`: `in`/`out`) | counter |
 | `einfachllm_cached_tokens_total` | counter |
-| `einfachllm_response_cache_total` (`model`, `result`: `hit`/`miss`/`stored`) | counter — the gateway's own response cache ([response-cache.md](response-cache.md)) |
-| `einfachllm_response_cache_saved_tokens_total` / `einfachllm_response_cache_saved_cost_total` (`model`) | counter — tokens and cost not spent again thanks to cache hits |
-| `einfachllm_response_cache_l1_total` (`result`: `hit`/`miss`/`fill`/`stale`) | counter — the per-pod L1 in front of the response-cache table ([response-cache.md](response-cache.md)) |
-| `einfachllm_response_cache_l1_entries` / `einfachllm_response_cache_l1_bytes` / `einfachllm_response_cache_l1_enabled` | gauge — answers and bytes the L1 holds; `enabled` is `0` while a PostgreSQL pod's peer listener is not subscribed |
+| `einfachllm_response_cache_total` (`model`, `result`: `hit`/`miss`/`stored`) | counter, *Prometheus-only* — the gateway's own response cache ([response-cache.md](response-cache.md)) |
+| `einfachllm_response_cache_saved_tokens_total` / `einfachllm_response_cache_saved_cost_total` (`model`) | counter, *Prometheus-only* — tokens and cost not spent again thanks to cache hits |
+| `einfachllm_response_cache_l1_total` (`result`: `hit`/`miss`/`fill`/`stale`) | counter, *Prometheus-only* — the per-pod L1 in front of the response-cache table ([response-cache.md](response-cache.md)) |
+| `einfachllm_response_cache_l1_entries` / `einfachllm_response_cache_l1_bytes` / `einfachllm_response_cache_l1_enabled` | gauge, *Prometheus-only* — answers and bytes the L1 holds; `enabled` is `0` while a PostgreSQL pod's peer listener is not subscribed |
 | `einfachllm_cost_total` | counter (billed cost, in `runtime.currency` — default EUR) |
 | `einfachllm_request_duration_seconds` | histogram (buckets up to 600 s — sized for LLM latencies) |
 | `einfachllm_ttft_seconds` | histogram (streaming only: time to first token; buckets up to 60 s) |
 | `einfachllm_gateway_overhead_seconds` | histogram — arrival until the first upstream request was sent (buckets 1 ms – 5 s); attributes `model`, `provider`, `status` only |
 | `einfachllm_upstream_ttfb_seconds` | histogram — the serving attempt's wait for response headers (buckets 10 ms – 600 s); attributes `model`, `provider`, `status` only |
 | `einfachllm_audit_events_total` (`action`, `status`) | counter — security/policy outcomes (see below) |
-| `einfachllm_sink_queue_depth` (`sink`) | gauge — background-sink queue fill |
-| `einfachllm_sink_dropped_total` (`sink`) | counter — items this sink lost: rejected by a full or closed queue, abandoned by a flush that exhausted its retries, or rejected by an exporter delivery. Shutdown-drain timeouts are logged but are not added to this counter |
-| `einfachllm_stranded_spend` | gauge — billed cost (in `runtime.currency`, default EUR) counted against the lifetime budgets that no `usage_logs` row will ever carry: a flush that failed permanently, or an event a full or closed queue dropped before any flush saw it. Non-zero means the ledger and the budgets have diverged on this pod. These causes also bump `einfachllm_sink_dropped_total{sink="usage"}` (which does not tell them apart); queue failures additionally log at every power of two |
-| `einfachllm_budget_spend_cache_total` (`result`: `hit`/`miss`/`coalesced`/`stale_fallback`/`unread`) | counter — per-pod budget spend cache lookups (`runtime.caches.budget_spend_ttl_seconds`): fresh cache hits, DB-fetched misses, singleflight-coalesced waiters, stale D8 fallbacks (including error-cooldown hits), and unread DB failures judged on local spend alone |
+| `einfachllm_mcp_denied_total` (`reason`) | counter, *Prometheus-only* — tool calls and MCP reads the gateway refused; reasons in [configuration.md](configuration.md#how-agents-reach-the-tools) |
+| `einfachllm_mcp_catalog_tools` (`status`: `pending`/`approved`/`blocked`) | gauge, *Prometheus-only* — tools in the MCP catalog; `pending` ones wait for an admin |
+| `einfachllm_sink_queue_depth` (`sink`) | gauge, *Prometheus-only* — background-sink queue fill |
+| `einfachllm_sink_dropped_total` (`sink`) | counter, *Prometheus-only* — items this sink lost: rejected by a full or closed queue, abandoned by a flush that exhausted its retries, or rejected by an exporter delivery. Shutdown-drain timeouts are logged but are not added to this counter |
+| `einfachllm_stranded_spend` | gauge, *Prometheus-only* — billed cost (in `runtime.currency`, default EUR) counted against the lifetime budgets that no `usage_logs` row will ever carry: a flush that failed permanently, or an event a full or closed queue dropped before any flush saw it. Non-zero means the ledger and the budgets have diverged on this pod. These causes also bump `einfachllm_sink_dropped_total{sink="usage"}` (which does not tell them apart); queue failures additionally log at every power of two |
+| `einfachllm_budget_spend_cache_total` (`result`: `hit`/`miss`/`coalesced`/`stale_fallback`/`unread`) | counter, *Prometheus-only* — per-pod budget spend cache lookups (`runtime.caches.budget_spend_ttl_seconds`): fresh cache hits, DB-fetched misses, singleflight-coalesced waiters, stale D8 fallbacks (including error-cooldown hits), and unread DB failures judged on local spend alone |
 
-The four response-cache rows and the last four rows are **Prometheus-only**:
-the OTLP exporter defines ten instruments (`dataplane/src/otel.rs`) and
-neither the response-cache counters, the sink series,
-`einfachllm_stranded_spend` nor `einfachllm_budget_spend_cache_total` is among
-them, so an OTLP-only deployment cannot alert on any of them.
+The OTLP exporter defines ten instruments (`dataplane/src/otel.rs`) and
+none of the rows marked *Prometheus-only* is among them, so an OTLP-only
+deployment cannot alert on any of them.
 
 Six sinks report: `sink="usage"` (the write-behind usage meter),
 `sink="audit_logs"` and `sink="inference_audit"`, plus — only when
@@ -216,7 +216,7 @@ tags but exports no span.
 One content-free **trace + generation** per request: model, token usage, cost,
 latency (incl. `completionStartTime` from time-to-first-token on streaming
 responses), status, and attribution metadata (team/org/end-user/session/agent).
-Point `host` at a self-hosted (EU) Langfuse instance for sovereignty.
+Set `host` to your self-hosted Langfuse: the default is `https://cloud.langfuse.com`.
 
 Implementation note: einfachllm posts to Langfuse's public **batch ingestion
 API** (`POST /api/public/ingestion`) over the gateway's own HTTP client — no
@@ -228,7 +228,7 @@ same way. Queue depth and drops ride the `sink="langfuse"` series.
 ### Prompt/response content: three switches
 
 By design the exporter carries no prompt or response text — it is the one
-place request data can leave an EU deployment. Three opt-in switches change
+place request content can leave the deployment. Three opt-in switches change
 that, and content leaves only when **all three** are on for a request:
 
 1. **Capture** (exists): `audit_content` on the team or key — see
@@ -267,9 +267,8 @@ automated egress.
 
 A native pull endpoint for setups without an OTel collector. Serves the OTLP
 exporter's metric set in Prometheus text format at `GET /metrics` (404 while
-the exporter is disabled), **plus** the three series OTLP does not carry:
-`einfachllm_sink_queue_depth`, `einfachllm_sink_dropped_total` and
-`einfachllm_stranded_spend`.
+the exporter is disabled), **plus** the rows marked *Prometheus-only* in the
+[metrics table](#otlp--the-universal-bridge).
 
 **Security:** `/metrics` requires `Authorization: Bearer <token>` by default
 (`observability.exporters.prometheus.require_auth`, fail-closed: with
@@ -307,7 +306,7 @@ A receiver-agnostic Prometheus rule set ships at
 (loaded automatically by the compose overlay): target down, error rate > 5%,
 p95 duration > 60 s, sink drops (data loss), sink queue backlog, auth-failure
 spike, 429 spike. Point Prometheus at an Alertmanager to deliver them. On
-Kubernetes the same rules are available as a `PrometheusRule` (and a
+Kubernetes the same rules, except target down, are available as a `PrometheusRule` (and a
 `ServiceMonitor` for scraping) via the Helm chart — `prometheusRule.enabled` /
 `serviceMonitor.enabled` in values.yaml. These are *operational* alerts;
 budget-threshold notifications are built into the gateway itself
@@ -333,9 +332,10 @@ docker compose -f docker-compose.yml -f docker-compose.observability.yml up --bu
 ```
 
 Enable the exporter in `config/einfachllm.yaml`
-(`observability.exporters.prometheus.enabled: true`) — or, on a stack that
-already seeded its database, on the Settings page (or through the config API) and
-then restart the gateway — then open Grafana at
+(`observability.exporters.prometheus`: `enabled: true` and `require_auth: false`,
+because the bundled scrape sends no token). On a stack that already seeded its
+database, make the change with `einfachllm admin config-edit metadata.json` and
+`einfachllm admin reload`, then restart the gateway. Open Grafana at
 `http://localhost:3000` (admin / admin, or set `GRAFANA_ADMIN_PASSWORD`) and
 Prometheus at `http://localhost:9090`. Scrape settings live in
 [`deploy/prometheus/prometheus.yml`](../deploy/prometheus/prometheus.yml).
@@ -352,7 +352,7 @@ observability:
     enabled: true            # default — hourly pre-aggregation of usage
     # interval_seconds: 300  # how often closed hours are folded in
     # lag_seconds: 900       # safety margin for the async writer's stragglers
-  usage_retention_days: 180  # purge usage_logs/tool_call_logs/tool_results, pseudonymize a2a_tasks; default: keep forever
+  usage_retention_days: 180  # purge usage_logs/tool_call_logs/tool_results/a2a_chains, pseudonymize a2a_tasks; default: keep forever
 ```
 
 **Rollup** (`usage_rollup_hourly`): a background aggregator folds closed hours
@@ -363,8 +363,8 @@ sums, so the numbers are exact, not approximate. One pod aggregates per cycle
 (advisory-locked); backfill of existing history happens automatically in
 bounded steps. Raw rows are never moved: the rollup is a query accelerator.
 
-**Retention**: `usage_retention_days` purges `usage_logs`, `tool_call_logs` and
-`tool_results` rows older than N days (chunked deletes, one purging pod via advisory lock,
+**Retention**: `usage_retention_days` purges `usage_logs`, `tool_call_logs`,
+`tool_results` and `a2a_chains` rows older than N days (chunked deletes, one purging pod via advisory lock,
 daily + at startup — same machinery as the audit retention in
 [compliance.md](compliance.md)). The A2A task ledger (`a2a_tasks`) is not
 deleted on that window: it records which team owns a task or context, and

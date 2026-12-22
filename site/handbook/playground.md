@@ -15,7 +15,8 @@ Depending on how your organization set things up there is a single sign-on
 button and/or the **Password** tab for the username and password your operator
 set up for you; afterwards you can add a passkey under **Security**. The
 **Master key** tab is for operators. Your `ein_…` key does not sign you in —
-it is the credential for your applications and for the playground.
+it is the credential for your applications and for the playground. Without an
+account you cannot open the playground; ask your operator for one.
 
 ![Sign-in screen with username and password](/img/ui-login-en.png)
 
@@ -31,7 +32,7 @@ credentials are managed at the bottom via **Security**.
 
 The playground assembles a request for you, without code:
 
-1. Paste your key and hit **Load** — the model dropdown fills with exactly the
+1. Paste your `ein_…` key and hit **Load** — the model dropdown fills with exactly the
    models your key may use.
 2. Pick a model. **Compare another model** puts up to three models side by
    side; each answers the same prompt.
@@ -64,7 +65,7 @@ application.
 
 ## From playground to code
 
-**Code snippet** renders the current request as a ready-to-run call — with the
+**Code Snippet** renders the current request as a ready-to-run call — with the
 gateway's base URL and your parameters. The key appears in it as a placeholder
 (`$EINFACHLLM_API_KEY` and `EINFACHLLM_API_KEY` respectively); copy it,
 substitute your key, done.

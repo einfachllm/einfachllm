@@ -1,10 +1,11 @@
 # Guardrails: PII redaction, DLP, content filtering
 
 Guardrails inspect the **request body's text content** in the shared
-pre-dispatch path — once, for every endpoint (chat, embeddings, rerank,
-responses, messages) — and block, redact, or log what they find. Detection runs
+pre-dispatch path — once, for every `/v1` and `/v1beta` endpoint, the MCP
+gateway and the A2A gateway — and block, redact, or log what they find. Audio
+and image data is not inspected, only text. Detection runs
 **on-prem by default**: content never leaves the box, even when the request is
-then routed to an (EU) cloud provider. The single exception, external SaaS
+then routed to a cloud provider. The single exception, external SaaS
 guardrails, is strictly gated (see [Egress guardrails](#egress-saas-guardrails)).
 
 Everything is opt-in and off by default: no `governance.guardrails.policies`
@@ -34,7 +35,7 @@ buffered and streamed):
   `custom_tool_call`, and the Responses calls the client executes itself:
   `local_shell_call`, `shell_call`, `apply_patch_call`, `computer_call`) are
   held only until the call's arguments/input JSON is
-  complete (bounded by `settings.max_request_body_bytes`), then inspected:
+  complete (bounded by `routing.resilience.max_request_body_bytes`), then inspected:
   - **block**: non-streaming responses return `400 content_policy_violation`;
     streaming responses suppress the tool call, emit a terminal protocol
     error event and close the stream. Usage already consumed upstream is

@@ -2645,8 +2645,8 @@ fn target_pricing_status(target: &Target) -> &'static str {
     }
 }
 
-/// Attach live exact cost & session pricing headers to a `/v1`, `/mcp`, or `/a2a`
-/// response:
+/// Attach live exact cost & session pricing headers to a non-streamed `/v1` or
+/// `/mcp` response:
 /// - `einfachllm-request-cost` (when settled before headers are sent)
 /// - `einfachllm-session-cost` (when `session_id` is present)
 /// - `einfachllm-session-budget-remaining` (when a `"session"` budget cap applies)

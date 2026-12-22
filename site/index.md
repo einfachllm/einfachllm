@@ -21,7 +21,7 @@ import { withBase } from "vitepress";
       Self-hosted, no telemetry.
     </p>
     <div class="landing-actions">
-      <a class="landing-btn landing-btn-brand" href="reference/quickstart">Start in 5 minutes</a>
+      <a class="landing-btn landing-btn-brand" href="reference/quickstart">Start with the quickstart</a>
       <a class="landing-btn" href="#demo">Watch the 90-second demo</a>
       <a class="landing-btn" href="reference/introduction">New to gateways? Start here</a>
       <a class="landing-btn" href="#architecture">See the architecture</a>
@@ -122,16 +122,16 @@ claude
     <div class="landing-features">
       <div class="landing-feature">
         <h3>Rate limits</h3>
-        <p>Hard RPM, TPM with up-front reservation. Named policies per key, member, team, model and provider — exact across pods with optional Redis.</p>
+        <p>Hard RPM, TPM with up-front reservation. Named policies per member, team, organization, model and provider — exact across pods with optional Redis.</p>
       </div>
       <div class="landing-feature">
         <h3>Budgets</h3>
-        <p>Per key, team and organization, with time windows and a reservation before the upstream call. Alerts via webhook (Slack, Teams, Mattermost) or email.</p>
+        <p>Per member, team and organization, with time windows and a reservation before the upstream call. Alerts via webhook (Slack, Teams, Mattermost) or email.</p>
       </div>
       <div class="landing-feature">
         <h3>Organizational hierarchy</h3>
         <p class="landing-hier"><span>Organization</span><span>Team</span><span>Member</span><span>API key</span></p>
-        <p>Per-team roles, delegated administration, limits that only narrow on the way down.</p>
+        <p>Per-team roles, delegated administration, limits that only narrow on the way down. An emergency stop refuses every key of a team or organization at once.</p>
       </div>
       <div class="landing-feature">
         <h3>Audit</h3>
@@ -283,7 +283,7 @@ claude
         <h3>Usage and budgets</h3>
         <p>
           Spend, requests, tokens and latency for the window you choose.
-          Budgets apply per key, team and organization — enforced
+          Budgets apply per member, team and organization — enforced
           server-side.
         </p>
       </figure>

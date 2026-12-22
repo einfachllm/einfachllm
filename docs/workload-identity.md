@@ -10,6 +10,9 @@ audit actor, and revoking it stops the workload at once.
 No secret is created, copied or stored. A token is valid for minutes to hours,
 only for the gateway's audience, and the kubelet rotates it.
 
+Not on Kubernetes, or acting for a person? See
+[Which credential for an agent](api.md#which-credential-for-an-agent).
+
 ## 1. Trust the cluster's issuer
 
 Add the cluster as a workload issuer (config editor, section `access`, then

@@ -1,7 +1,9 @@
 # First request
 
-Goal: an answer from a model in under five minutes. Replace the base URL and
-the model name with the values you were given.
+Goal: an answer from a model. The examples read the base URL and the key from
+the two environment variables set in [Access and API key](./access). Replace
+`mistral-large-eu` with a model your key may use; `GET /v1/models`
+[lists them](./models).
 
 ## With curl
 
@@ -79,7 +81,9 @@ Alongside `/chat/completions` you get these endpoints:
 | --- | --- |
 | `POST /v1/chat/completions` | chat, tool calls, streaming |
 | `POST /v1/responses` | the newer Responses API |
-| `POST /v1/embeddings` | vectors for search and RAG |
+| `POST /v1/messages` | the Anthropic API, for Claude Code and the Anthropic SDK |
+| `POST /v1beta/models/{model}:generateContent` | the Gemini API, for Gemini CLI |
+| `POST /v1/embeddings` | vectors for search in your own documents |
 | `POST /v1/rerank` | reorder result lists |
 | `GET /v1/models` | [what your key may use](./models) |
 
@@ -114,4 +118,5 @@ exact request.
 curl -i "$EINFACHLLM_BASE_URL/models" -H "Authorization: Bearer $EINFACHLLM_API_KEY" | head -20
 ```
 
-What the error codes mean is on [Error messages](./errors).
+What the error codes mean is on [Error messages](./errors). If the request
+worked, continue with [Connecting tools](./tools).

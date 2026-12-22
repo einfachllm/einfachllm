@@ -74,12 +74,11 @@ in.
 
 ## A model is missing from the list
 
-One of two reasons:
+One of three reasons:
 
 1. **It is not enabled for your key or your team.** Calling it returns 403
    `model_not_allowed`. The allowlist can be widened for you.
 2. **It is not configured in the gateway at all.** Calling it returns 404
-   `model_not_found`. A provider or model has to be added to the configuration.
-
-If you need a model that runs in a certain region, your organization may have
-closed that region — see [Data protection](./data-protection).
+   `model_not_found`. Your operator has to add it.
+3. **It runs in a region your organization has closed.** Calling it returns 403
+   `region_blocked` — see [Data protection](./data-protection).

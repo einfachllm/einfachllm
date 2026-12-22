@@ -54,6 +54,11 @@ In the admin UI: **MCP servers → Add server**
 | base URL | `http://mcp-starter:9000/mcp` |
 | auth | none |
 
+The form proposes that new tools wait for approval. Approve `echo`, `add` and
+`web_search` on the server's **Tools** tab, or set new tools to be allowed;
+until then they are not listed and calls are refused. A server added through the API
+allows new tools by default.
+
 Or through the API, then publish:
 
 ```bash

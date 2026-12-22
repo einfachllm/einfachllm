@@ -17,7 +17,11 @@ Three things, all from whoever runs your gateway:
 | **API key** | `ein_a1b2c3…` | your authentication |
 | **Model name** | `mistral-large-eu` | which model you are calling |
 
-Without all three you cannot get started — ask for them first.
+Without the base URL and the key you cannot get started — ask for them first.
+The model names you can [look up yourself](./models).
+
+The examples in this handbook use `llm.your-org.example` and
+`mistral-large-eu`. Replace both with your own values.
 
 ## What einfachllm is, for you
 
@@ -33,7 +37,7 @@ What the gateway adds without any work on your side:
 
 - it checks that your key is valid and which models it may use;
 - it enforces budgets and request limits;
-- it makes sure your data does not leave the permitted region;
+- it refuses models that run in a region your organization has closed;
 - it meters what your requests cost.
 
 ## Fastest path to a result
@@ -41,7 +45,10 @@ What the gateway adds without any work on your side:
 1. [Access and API key](./access) — obtain a key and keep it safe
 2. [First request](./first-request) — one call to copy and paste
 3. [Available models](./models) — find out what your key may use
-4. [Try it in the browser](./playground) — no code required
+4. [Connecting tools](./tools) — Claude Code, Codex, Gemini CLI, editors
+
+If you have an account for the web UI, you can also
+[try it in the browser](./playground), without code.
 
 When something breaks, the answer is usually in
 [Error messages](./errors).

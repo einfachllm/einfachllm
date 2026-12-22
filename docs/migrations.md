@@ -50,19 +50,21 @@ The Helm chart runs `einfachllm migrate` as an init container in every
 gateway pod (`migrations.mode: initContainer`, the default) or once per
 rollout as a pre-install/pre-upgrade hook Job (`migrations.mode: job`, for
 `replicaCount > 1` or with autoscaling enabled). Both use the gateway image;
-no extra image is needed. The chart renders the init container like this
-(the Secret is the release's own `<fullname>-secrets`, or
-`secrets.existingSecret` when set; it carries `DATABASE_URL` alongside the
-master key and provider credentials):
+no extra image is needed. With chart-managed credentials the init container
+looks like this. With `secrets.existingSecret` it gets that whole Secret through
+`envFrom` instead, so the Secret must carry `DATABASE_URL`:
 
 ```yaml
 initContainers:
   - name: migrate
     image: <the release's gateway image>
     command: ["einfachllm", "migrate"]
-    envFrom:
-      - secretRef:
-          name: <fullname>-secrets
+    env:
+      - name: DATABASE_URL
+        valueFrom:
+          secretKeyRef:
+            name: <fullname>-secrets
+            key: DATABASE_URL
 ```
 
 With `migrations.mode: job` and `secrets.existingSecret`, the hook Job gets
@@ -139,21 +141,30 @@ The tables, in short:
 | `organizations`, `teams`, `users`, `team_membership` | tenancy — authored through the admin API/SPA, seeded once from the config's `tenancy` section into an empty database |
 | `api_keys` | minted keys: the SHA-256 hash and a 12-character display prefix, never the secret; allowlists, spend, sovereignty flag, expiry, revocation |
 | `operator_tokens` | scoped admin tokens (hash + prefix) |
+| `providers`, `models`, `model_aliases`, `metadata_sections`, `metadata_versions`, `metadata_state` | live configuration, as draft and published versions ([database-metadata.md](database-metadata.md)) |
+| `config_imports` | markers of the one-time config imports |
+| `policies`, `policy_versions`, `policy_state`, `policy_defaults` | rate, budget, tool access and cache policies with their versions |
+| `team_sso_groups`, `user_invites` | IdP group mappings; open invite links |
+| `agents`, `a2a_chains` | the agent register; agent-chain nodes (purged with `usage_retention_days`) |
+| `mcp_tools`, `mcp_catalog_state`, `skills` | the MCP tool catalog with approvals; the skill register |
+| `oauth_clients`, `oauth_auth_codes`, `oauth_device_codes`, `oauth_tokens` | sign-in of coding agents (`access.oauth`) |
+| `response_cache`, `response_state` | opt-in stored answers ([response-cache.md](response-cache.md), [stateful-responses.md](stateful-responses.md)) |
+| `hardware_servers`, `hardware_deployments` | the hardware inventory |
 | `admin_credentials`, `master_credential`, `webauthn_credentials`, `webauthn_consumed_challenges` | admin login: password hashes, TOTP secrets, passkeys, and single-use consumed WebAuthn challenge hashes |
 | `usage_logs`, `usage_rollup_hourly`, `rollup_watermarks` | one row per request (success or error) and the hourly rollup the aggregator folds them into |
 | `tool_call_logs`, `tool_results`, `a2a_tasks`, `mcp_oauth_tokens`, `mcp_user_oauth_tokens` | the MCP and A2A gateways' ledgers (`a2a_tasks` — one row per task ever created through the gateway — is never deleted, since it is the ownership record, but with `usage_retention_days` set its creating key (`api_key_id`) is cleared once the window has passed. `tool_call_logs` and `tool_results` are purged with `usage_retention_days`; `mcp_user_oauth_tokens` holds each user's own upstream MCP OAuth tokens) |
 | `audit_logs` | the hash-chained audit trail (`prev_hash`/`row_hash`) |
 | `inference_audit` | prompt/response capture for keys or teams with `audit_content` |
 | `alert_states` | the cross-pod dedup ledger for fired budget alerts |
+| `spend_deltas` | spend increments not yet added to the `spend` columns |
 | `usage_flushes` | the write-behind flush markers that keep a re-delivered usage batch from being billed twice |
 | `deleted_entities` | tombstones for deleted keys/teams/users, for reporting |
 | `schema_version` | the one-row version stamp described above |
 
-The `spend` columns on `api_keys`, `teams` and `organizations` are the
-canonical source for budget enforcement: the usage sink bumps all three in
-one transaction per batch, and the budget check reads them fresh and adds
-the in-flight holds of requests not yet flushed, so a follow-up request on
-the same key is blocked at once rather than racing the flush.
+The lifetime spend of a team or organization is its `spend` column plus its rows
+in `spend_deltas`: the usage writer stores increments there, and a background
+task folds them into the column about once a second. Reading the column alone
+can miss the last moments. `api_keys.spend` is for reporting; a key has no budget.
 
 
 ## Metadata initialization

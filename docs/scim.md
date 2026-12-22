@@ -166,6 +166,7 @@ How it maps:
 | Endpoint | Behavior |
 |---|---|
 | `GET /scim/v2/Groups` (+ `filter=displayName eq "…"`) | Mapped groups with their IdP-sourced members. |
+| `GET /scim/v2/Groups/{name}` | One group; an unmapped one reads back with no members (200). |
 | `POST /scim/v2/Groups` | Okta creates the group before pushing — echoed, nothing stored. |
 | `PATCH /scim/v2/Groups/{name}` | `add`/`remove`/`replace` on `members` — both Okta (`value: [{value}]`) and Entra (`members[value eq "…"]` path) shapes. |
 | `DELETE /scim/v2/Groups/{name}` | 204, no effect on memberships. |
@@ -173,8 +174,3 @@ How it maps:
 IdP setup: in Okta, enable **Push Groups** for the groups mapped on a team; in
 Entra, provision the groups alongside users. Groups not mapped on any team may
 be pushed freely — they do nothing.
-
-## Migration
-
-Uses the `users.disabled` column, which is part of the schema baseline every
-install starts from.

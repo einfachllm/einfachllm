@@ -138,13 +138,14 @@ mapping must never provision a role that no longer resolves.
 - One user's mapped teams must all belong to one organization (tenancy
   invariant); logins spanning orgs are rejected (`org_conflict`).
 - **Single logout (RP-initiated)**: for an SSO user "Sign out" ends the IdP
-  session too — `GET /admin/sso/logout` clears the local cookies and redirects
-  to the provider's `end_session_endpoint` with the `client_id`, the
+  session too. `POST /admin/sso/logout` revokes the session, clears the local
+  cookies and answers `{"redirect_url": …}`, where the UI then goes: the
+  provider's `end_session_endpoint` with the `client_id`, the
   `id_token_hint` from its httpOnly cookie (seamless, no IdP confirmation) and
   `post_logout_redirect_uri=<origin>/admin/app`, where `<origin>` comes from
   the configured `redirect_url` — there is no request-derived fallback. If the
   IdP publishes no end-session endpoint (or no `redirect_url` is configured),
-  the local session is still cleared and the browser lands on `/admin/app`.
+  the local session is still ended and `redirect_url` is `/admin/app`.
   Master-key and password sessions log out locally as before.
 - **SSO-only mode**: set `access.login.password: false` to switch off local
   username/password and passkey login — people must come through the IdP
@@ -301,8 +302,10 @@ einfachllm token --url https://gateway.example.com   # prints a fresh Bearer tok
 einfachllm logout --url https://gateway.example.com  # revokes the grant chain at the gateway
 ```
 
-Tokens are scoped to the user's selected team and granted scopes (`llm` for
-`/v1`, `mcp` for `/mcp`). Refresh tokens rotate on every use with reuse
+Tokens act as the user in the selected team, within the granted scopes: `llm`
+(`/v1`, `/v1beta`), `mcp` (`/mcp`) and `a2a` (`/a2a`). The endpoints are listed
+in [api.md](api.md#oauth-endpoints); whether a login, a key or a workload token
+fits your agent is in [api.md](api.md#which-credential-for-an-agent). Refresh tokens rotate on every use with reuse
 detection, and user/team deprovisioning revokes live OAuth grants immediately.
 
 ### Stdio MCP bridge (`einfachllm mcp-bridge`)

@@ -297,13 +297,25 @@ access:
   credential the session does not own is a 404 either way — the check never
   distinguishes "another user's passkey" from "no such passkey".
 
+## Login throttle
+
+Five failures inside 15 minutes block an IP (an IPv6 client by its /64 prefix)
+or an account for 60 seconds. Each further failure while blocked doubles the
+block, up to one hour. A blocked attempt is a 429, audited as
+`auth.login_throttled`.
+
+The throttle also guards the re-checks of a signed-in user: changing the own
+password, enrolling or disabling TOTP, and adding or removing a passkey. It is
+per pod, so a fleet of N pods allows N times as many failures.
+
 ## Authentication order and body size
 
 The session and login routes authenticate from the request head **before**
 buffering the body, and cap that body at 64 KiB (an over-limit request is a
-413). Only `/admin/login`, `/admin/login/webauthn/options` and
-`/admin/invite/accept` are unauthenticated by nature; the login throttle runs
-on those as before, and the 64 KiB cap bounds the buffer either way. A request
+413). The login routes (`/admin/login`, `/admin/login/webauthn/options`,
+`/admin/login/webauthn`) and the invite routes (`/admin/invite/check`,
+`/admin/invite/accept`) are unauthenticated by nature; the 64 KiB cap bounds
+the buffer there too. A request
 that arrives without a valid credential therefore cannot make a pod buffer an
 upload on a session route, and no route buffers past 64 KiB before a
 credential or a throttle decision.
@@ -312,22 +324,11 @@ credential or a throttle decision.
 
 `auth.login` (per-user subject as actor), `auth.login_invalid` (password /
 totp / webauthn as target), `auth.reauth_invalid` (password / totp as target:
-a failed re-authentication of a signed-in user), `auth.login_method_disabled`,
+a failed re-authentication of a signed-in user), `auth.login_throttled`,
+`auth.login_method_disabled`,
 `auth.password_set`, `auth.invite_accepted`, `auth.totp_enrolled`,
 `auth.totp_disabled`, `auth.passkey_registered`, `auth.passkey_removed`,
 `auth.operator_token_invalid` (distinct from `auth.master_invalid`, so an
 expired CI token does not read as an attempt on the master key),
 `operator_token.mint`, `operator_token.revoke` — all content-free, all
 riding the tamper-evident chain.
-
-## Known follow-ups
-
-- The login throttle is per pod (it also guards the signed-in re-checks:
-  the current password on `POST /admin/security/password`, the password or
-  master key on `DELETE /admin/security/totp`, and passkey registration):
-  five failures inside 15 minutes block an IP (an IPv6 client by its /64
-  prefix) or account for 60 seconds, each further failure while blocked doubles the
-  block (capped at one hour), and a fleet of N pods therefore allows N times
-  that before an IP or account is blocked.
-- QR-code rendering for the TOTP enrolment (the secret + otpauth URI cover
-  manual entry today).

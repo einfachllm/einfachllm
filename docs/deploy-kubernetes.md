@@ -17,11 +17,18 @@ Postgres is an **optional** bitnami subchart (`postgresql.enabled`, default
 - `kubectl`
 - `helm` >= 3
 
-## 1. Build the image
+## 1. Choose the image
 
-The chart defaults to `einfachllm:dev` with `pullPolicy: IfNotPresent`, so
-build the image locally, load it into the cluster, or override
-`image.repository`/`image.tag` with your registry instead:
+Releases are published as `ghcr.io/einfachllm/einfachllm:<version>` (for example
+`0.4.1`). To use one, add this to every install and upgrade command below and
+skip the build:
+
+```bash
+--set image.repository=ghcr.io/einfachllm/einfachllm --set image.tag=<version>
+```
+
+The chart itself defaults to `einfachllm:dev` with `pullPolicy: IfNotPresent`,
+a locally built image:
 
 ```bash
 docker build -f docker/Dockerfile -t einfachllm:dev .
@@ -62,9 +69,11 @@ Default install (in-cluster Postgres):
 export EINFACHLLM_MASTER_KEY="$(head -c 32 /dev/urandom | base64)"
 helm install einfachllm deploy/helm/einfachllm \
   --set secrets.masterKey="$EINFACHLLM_MASTER_KEY" \
-  --set postgresql.auth.password="$(openssl rand -hex 24)" \
-  --set secrets.providerKeys.OPENAI_API_KEY=unused
+  --set postgresql.auth.password="$(openssl rand -hex 24)"
 ```
+
+The bundled Postgres comes from Bitnami's `bitnamilegacy` namespace, which gets
+no updates: use it for trials, and an external database in production.
 
 The chart ships no usable credentials: without `secrets.existingSecret` it
 refuses to render while `secrets.masterKey` is empty, `change-me` or shorter
@@ -74,11 +83,9 @@ the bundled Postgres) while `postgresql.auth.password` is empty or
 file; bitnami does not change the password of an existing database.
 
 The default `routing.providers` references `${OPENAI_API_KEY}`, and the chart's
-Secret already carries `OPENAI_API_KEY: unused` (mirroring Compose's
-`${OPENAI_API_KEY:-unused}`), so the install boots without a real key. Replace
-that placeholder with a real key; in general the config loader fail-fasts at
-startup if a referenced `${VAR}` is unset, so add an entry here for every
-`${VAR}` you use in the chart's `config` value.
+Secret already carries `OPENAI_API_KEY: unused`. Replace that placeholder with a
+real key. The gateway refuses to start while a referenced `${VAR}` is unset, so
+add a `secrets.providerKeys` entry for every `${VAR}` in your `config` value.
 
 ## 4. Smoke test
 
@@ -108,9 +115,29 @@ helm install einfachllm deploy/helm/einfachllm \
   --set secrets.providerKeys.OPENAI_API_KEY="$OPENAI_API_KEY"
 ```
 
+Each pod opens up to 10 database connections (8, plus 2 for the usage writer).
+Size `max_connections` for the highest replica count; the variables are in
+[operations.md](operations.md#environment-variables).
+
 Or supply a pre-created Secret (carrying `EINFACHLLM_MASTER_KEY`, `DATABASE_URL`,
 and any provider `${VAR}`s) via `--set secrets.existingSecret=my-secret`; the
 chart then creates no application Secret of its own.
+
+## Common Helm values
+
+The full list with comments is
+[`values.yaml`](../deploy/helm/einfachllm/values.yaml). The ones most installs
+touch:
+
+| Value | Purpose |
+| --- | --- |
+| `image.repository`, `image.tag`, `imagePullSecrets` | Which image to run, and access to a private registry. |
+| `secrets.existingSecret` | Use your own Secret instead of the chart's. |
+| `secrets.providerKeys.<NAME>` | One entry per `${NAME}` the config references. |
+| `extraEnv` | Process variables ([operations.md](operations.md#environment-variables)), e.g. `FORWARDED_ALLOW_IPS` with the ingress addresses: without it, key IP allowlists see the ingress, not the client. |
+| `ingress.*`, `service.*`, `resources` | How the gateway is reached and what it may use. |
+| `serviceMonitor.enabled`, `prometheusRule.enabled` | Scraping and alert rules for the Prometheus Operator ([observability.md](observability.md#operational-alert-rules)). |
+| `autoscaling.*`, `podDisruptionBudget.*`, `networkPolicy.*`, `migrations.*`, `tenancySync.*` | See the sections below. |
 
 ## Production hardening
 
@@ -120,7 +147,7 @@ Recommended layout for high availability and high load:
 
 - **Stateless horizontal scaling:** run at least 2 replicas across availability zones with **HPA** (`autoscaling.enabled=true`), **PodDisruptionBudget** (`podDisruptionBudget.enabled=true`), and **`migrations.mode=job`** so schema updates run once per upgrade instead of racing across pods. No sticky sessions are required.
 - **Cross-pod consistency without a control plane:** Postgres `LISTEN/NOTIFY` broadcasts API key revocations, tenancy changes, and published config reloads to every replica in milliseconds.
-- **High-load streaming capacity:** each active LLM stream holds one upstream HTTP connection for the full generation. Size `runtime.http.max_connections` and `max_keepalive_connections` together with HPA replica count for your peak concurrent streams, and configure generous Ingress/LB read timeouts for long streaming completions.
+- **High-load streaming capacity:** each active LLM stream holds one upstream HTTP connection for the full generation. The gateway sets no limit on those connections; cap a provider with its `max_concurrency`, size the HPA replica count for your peak concurrent streams, and configure generous Ingress/LB read timeouts for long streaming completions.
 - **Client connection hygiene:** the gateway closes an inbound connection that has not delivered a complete request head within 75 s (`DP_HEADER_READ_TIMEOUT_SECS`) — a silent connect, a trickled head, a stalled HTTP/2 preface, or an idle keep-alive. Keep the Ingress/LB upstream keep-alive idle timeout below that value (ingress-nginx and AWS ALB default to 60 s; Google Cloud load balancers and Envoy hold idle connections longer, so raise the variable there), or the proxy can reuse a connection the gateway just closed and answer 502. An in-flight request or stream is never cut by this bound.
 - **Exact multi-replica rate limits:** attach a shared HA **Redis** (`routing.resilience.redis.url`) for cross-pod RPM/TPM buckets and provider cooldowns (money budgets always enforce cross-pod via Postgres; Redis outages fail open to per-pod buckets).
 - **Existing enterprise identity & secrets:** connect your existing corporate OIDC IdP (Entra ID, ADFS, Okta, or production Keycloak) + SCIM and an external secret manager (Vault / KMS / External Secrets), and retire master-key UI login. Do **not** deploy the Compose `docker-compose.sso.yml` dev Keycloak container in production.
@@ -153,7 +180,7 @@ and hold across replicas.
 
 Redis is optional for a single replica. Treat it as a prerequisite when you run
 more than one replica, or autoscaling, and a configured limit has to mean that
-number. Deploy any Redis (in-cluster or a managed EU instance; the chart does
+number. Deploy any Redis (in-cluster or managed; the chart does
 not ship one), set `routing.resilience.redis.url`, and with
 `networkPolicy.enabled` allow egress to it via
 `networkPolicy.egress.extraEgress` — the built-in egress rules cover only DNS,
@@ -201,13 +228,13 @@ and failed Jobs are kept for debugging until the next rollout replaces them.
 
 ```bash
 --set networkPolicy.enabled=true \
---set networkPolicy.egress.providerCidrs[0]=<EU provider CIDR> \
+--set networkPolicy.egress.providerCidrs[0]=<provider CIDR> \
 --set networkPolicy.egress.databaseCidr=<DB CIDR>      # external DB only
 ```
 
 Default-denies egress for the gateway pods, then allowlists DNS, the in-cluster
 Postgres (automatic when `postgresql.enabled`) or the external DB CIDR, and the
-provider CIDRs on port 443 — the pod *cannot* reach a non-EU endpoint that
+provider CIDRs on port 443 — the pod *cannot* reach an endpoint that
 isn't listed, regardless of configuration bugs. Ingress is allowed only on the
 gateway port, and only from the peers in `networkPolicy.ingressFrom`: an
 empty list denies all ingress, so list at least your ingress controller's
@@ -227,8 +254,8 @@ SMTP relay that alert emails and invites go through (`runtime.smtp`) — via
 The chart ships its own seed config under `config.einfachllm.yaml` (one key per
 config file). It is *not* a verbatim copy of the repo-root
 `config/einfachllm.yaml`: it is a reduced version with its own provider, model
-and tenancy ids (`acme` / `platform` / `alice`) and no `access` section. Keep
-the file's contents self-consistent rather than syncing it with the repo seed;
+and tenancy ids (`acme` / `platform` / `alice`) and an example `access.sso`
+block for a local Keycloak. Keep the file's contents self-consistent rather than syncing it with the repo seed;
 override per-environment with a values file:
 
 ```bash
@@ -243,8 +270,8 @@ pods yourself after changing it.
 
 ### The admin UI edits the shared database
 
-The Providers, Models and Settings pages save database records. The chart enables
-the editor by default (`EINFACHLLM_CONFIG_EDITOR: "on"`); set it to `"off"` to
+The admin pages save database records. The chart enables
+metadata writes by default (`EINFACHLLM_CONFIG_EDITOR: "on"`); set it to `"off"` to
 disable writes explicitly. The config volume remains read-only because runtime
 editing no longer writes files. Database revisions reject stale edits with 409
 across all pods.
@@ -255,7 +282,8 @@ Save through the admin UI/API and publish with `POST /admin/reload` or
 `einfachllm admin reload`. One request publishes a shared database version.
 Every pod refreshes its snapshot via Postgres notifications, with five-second
 polling if an event was missed. Local YAML is never reread on reload.
-`DATABASE_URL` and HTTP client timeouts still require a pod restart.
+Some settings still require a pod restart
+([operations.md](operations.md#hot-reload-vs-restart)).
 
 See [Database metadata](database-metadata.md) for the first-start import and
 storage layout.

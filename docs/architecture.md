@@ -51,11 +51,9 @@ everything once, in order (conditionals in parentheses):
    the guardrail pipeline is compiled from the snapshot on first use after a
    reload, not at boot.
 7. Create the shared upstream HTTP client (long read timeout for generation;
-   pool sized by `runtime.http.max_connections`,
-   `runtime.http.max_keepalive_connections` and
-   `runtime.http.keepalive_expiry_seconds` — streams hold their connection
-   for the whole generation, so the pool ceiling bounds concurrent upstream
-   requests per pod); start the config reloader (SIGHUP, peer
+   idle connections kept per `runtime.http.max_keepalive_connections` and
+   `runtime.http.keepalive_expiry_seconds`; concurrent upstream requests are
+   bounded only by a provider's `max_concurrency`); start the config reloader (SIGHUP, peer
    `config.reload` events); bind the port.
 
 The built admin SPA, when present, is served at `/admin/app`. On SIGTERM (or
@@ -107,12 +105,13 @@ responses:
    the Anthropic `metadata.user_id`), `end_user` (the configured header) and
    `agent` (the configured header, else inferred from a known coding agent's
    `User-Agent`).
-7. **Rate limits** — the global per-model ceiling, then the named limit
-   policies attached to the key, the member, the team and the model. RPM is
+7. **Rate limits** — the named limit policies attached to the member, the
+   team, the organization and the model. RPM is
    hard (429 + `Retry-After` before any upstream call); TPM is soft, but
    reserves the prompt estimate up front and settles the rest after the
    response, so concurrent requests cannot all read one allowance.
-8. **Budgets** — key → team → org (soft), then windowed policy budgets. Over →
+8. **Budgets** — every budget window of the member, team, organization, model
+   and session must have room (soft). Over →
    429 `insufficient_quota`, no upstream call. See
    [budgets-and-rate-limits.md](budgets-and-rate-limits.md).
 9. **Guardrails** — the team's policy runs over the buffered body: block
@@ -235,13 +234,13 @@ back on the hot path. Instead:
 - **Budgets are soft and DB-canonical.** Checked before the call against
   persisted spend plus a per-pod unflushed delta and worst-case in-flight
   holds; the request that crosses the line still completes, the next is
-  blocked. Hierarchy key → team → org. See
+  blocked. Member, team and organization are checked independently. See
   [budgets-and-rate-limits.md](budgets-and-rate-limits.md).
 - **Named limit policies** add reusable, attachable ceilings on top: RPM/TPM
-  and windowed cost budgets — rolling day/week/month (or calendar month) sums
-  read live from the DB, so they are cross-pod-correct — attachable to key,
-  team, org, model, provider, MCP server, A2A agent, and (for cost)
-  individual team members. `rpm` is one counter for `/v1`, MCP `tools/call`
+  and windowed cost budgets — rolling day/week/month, calendar month, lifetime or
+  session sums read from the DB, so they are cross-pod-correct — attachable to
+  members, teams, organizations, models and providers (session windows: the first
+  three; rate limits also to MCP servers and A2A agents). A key carries none. `rpm` is one counter for `/v1`, MCP `tools/call`
   and A2A sends. A request must pass every applicable scope.
 - **Everything fans out from one completed-request event** (`metering.rs`
   in `einfachllm-core`). Each request emits a **content-free** usage payload;
@@ -286,8 +285,7 @@ closing the gap where staleness matters most:
   fail-open to per-pod during an outage. A limit's value is part of its
   bucket's identity, so admission and settlement each read it from its live
   source at the moment they touch the bucket — the DB-backed principal for
-  inline key and team ceilings, the published metadata snapshot for configured ceilings and
-  named policies. Provider cooldowns are shared
+  which policies apply, the published metadata snapshot for their values. Provider cooldowns are shared
   via Redis when present, but that connection is bound at boot: a gateway
   started while Redis was down keeps them per-pod until it restarts.
 - **Startup races** — schema creation, the tenancy seed and maintenance jobs
@@ -323,7 +321,7 @@ The authenticated planes are all guarded in the handler itself
   network-gated.
 
 On top of that: key CRUD and tenancy CRUD, read-only JSON for the SPA, stats
-and self-service cost views, audit list/export/verify, the config-file editor,
+and self-service cost views, audit list/export/verify, the config document API,
 `POST /admin/reload`, and the **React admin SPA** at `/admin/app`. Also
 unauthenticated: `GET /health`, `GET /admin/setup-status` (login-page
 booleans), `GET /admin/public/models` (the login page's model catalog — a
@@ -335,8 +333,8 @@ like the admin SPA at `/admin/app`.
 
 `einfachllm serve` runs the same binary as a local app: it seeds a per-user
 config + data directory (probing a local Ollama for installed models),
-generates a master key (printed once), migrates a local SQLite database,
-mints the first API key and opens the admin UI on `127.0.0.1`; then it boots
+generates a master key (stored in a file whose path it prints), migrates a local
+SQLite database, mints the first API key (printed once) and opens the admin UI on `127.0.0.1`; then it boots
 exactly as `gateway` does. Explicit `EINFACHLLM_CONFIG_DIR` / `DATABASE_URL`
 / `EINFACHLLM_MASTER_KEY` always win — the same command serves an existing
 deployment. See [quickstart.md](quickstart.md#option-a-local-app-fastest-single-machine-sqlite).

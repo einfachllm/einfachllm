@@ -93,7 +93,7 @@ The receiver answers `200` to every POST and logs one JSON line per payload.
   restarting does not change it. Use the admin SPA /
   `PATCH /admin/api/config/items/...` / `POST /admin/reload` for live changes.
 - **Audit archive:** `interval_seconds: 60`, `lag_seconds: 0` are deliberately
-  short for a test cluster. Raise them in the Config editor and restart the
+  short for a test cluster. Raise them with `einfachllm admin config-edit metadata.json` and restart the
   gateway for longer-lived clusters (the archive task is spawned at boot). The
   bucket is `einfachllm-audit` (`audit/` prefix); an `einfachllm-usage` bucket
   is also created for optional usage export.

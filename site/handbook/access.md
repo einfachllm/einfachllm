@@ -2,10 +2,17 @@
 
 ## Where the key comes from
 
-Keys are issued by whoever runs the gateway — either by hand in the web UI, or
-by you, when your role allows it in the web UI. Sign in at
-`https://llm.your-org.example/admin/app` (single sign-on, password, or an
-existing key) and mint one for yourself under **Keys**.
+Either whoever runs the gateway gives you a key, or you create one yourself. For
+that you need an account in the web UI:
+
+1. Sign in at `https://llm.your-org.example/admin/app` with single sign-on, your
+   password or a passkey. An `ein_…` key does not sign you in.
+2. Open **Keys** and click **Add key**. If the button is missing, your role does
+   not allow it; ask your operator for a key.
+3. Copy the key. Below it, **Connect a client** shows ready-made
+   [settings for your tool](./tools).
+
+No account? A key alone is enough for API calls and tools.
 
 A key looks like this:
 
@@ -53,16 +60,18 @@ to its identity provider, deactivating your account revokes your keys too.
 
 ## What the key carries
 
-A key has settings attached that were configured for you and that you cannot
-change:
+These rules apply to every request you make with a key:
 
 - **allowed models** — a list on the key; when it is empty the key does not
   restrict anything (your team can still limit models);
 - **budget** — a spending ceiling for you, your team and your organization,
-  depending on the setup as a total or per period;
-- **rate limits** — requests and tokens per minute;
+  depending on the setup as a total or per period. A second key does not give
+  you a second budget;
+- **rate limits** — requests and tokens per minute, shared by all your keys in
+  a team;
 - **region rule** — which regions requests may go to (set for the whole gateway or on
   the organization; all are open by default).
 
-Which of these apply to you is visible in the web UI — see
-[Cost and limits](./cost-and-limits).
+Your budgets are visible in the web UI — see
+[Cost and limits](./cost-and-limits). Next step: your
+[first request](./first-request).
