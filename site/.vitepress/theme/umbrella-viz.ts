@@ -7,11 +7,11 @@
 // variables, start/stop driven by the Vue wrapper (UmbrellaViz.vue).
 //
 // What it shows, in the order the gateway admits a request (proxy.rs, mcp.rs):
-// clients on the left pass the access gate (model or MCP tool allowlist, EU
+// clients on the left pass the access gate (model or MCP tool allowlist,
 // region, rate limits, budgets — decided from who asks, never the content),
 // cross the gateway (the card under the umbrella), and pass the guardrail gate
 // (PII masked, injections stopped) before an open-weights model, an MCP server
-// or an A2A agent chain; the non-EU route stays dashed and unused. Answers come
+// or an A2A agent chain; the closed-region route stays dashed and unused. Answers come
 // back on the lower arc of each wire: agent and MCP results and complete tool
 // calls are inspected on the way in, streamed model text passes unbuffered.
 // Shapes: square = client, circle = model, diamond = agent or agent result,
@@ -47,7 +47,7 @@ const STRINGS: Record<Lang, Strings> = {
   en: {
     gate: "Guardrails",
     access: "Access & limits",
-    checks: ["Model & tool allowlist", "EU region", "Rate limits", "Budgets"],
+    checks: ["Model & tool allowlist", "Region", "Rate limits", "Budgets"],
     modelDenied: "model not allowed",
     toolDenied: "tool not allowed",
     rateLimited: "rate limit · 429",
@@ -57,9 +57,9 @@ const STRINGS: Record<Lang, Strings> = {
     guards: ["PII masking", "Prompt injection", "Secret scan", "Topic filter"],
     masked: "PII masked",
     blocked: "Injection blocked",
-    nonEu: "outside the EU",
+    nonEu: "region closed",
     openWeights: "open weights · eu",
-    nonEuSub: "outside the EU · blocked",
+    nonEuSub: "closed region · blocked",
     resultMasked: "result masked",
     resultBlocked: "agent result blocked",
     toolBlocked: "tool call blocked",
@@ -67,7 +67,7 @@ const STRINGS: Record<Lang, Strings> = {
   de: {
     gate: "Guardrails",
     access: "Zugang & Limits",
-    checks: ["Modell- & Tool-Freigabe", "EU-Region", "Rate-Limits", "Budgets"],
+    checks: ["Modell- & Tool-Freigabe", "Region", "Rate-Limits", "Budgets"],
     modelDenied: "Modell nicht freigegeben",
     toolDenied: "Tool nicht freigegeben",
     rateLimited: "Rate-Limit · 429",
@@ -77,9 +77,9 @@ const STRINGS: Record<Lang, Strings> = {
     guards: ["PII-Maskierung", "Prompt-Injection", "Secrets-Scan", "Themen-Filter"],
     masked: "PII maskiert",
     blocked: "Injection geblockt",
-    nonEu: "außerhalb der EU",
+    nonEu: "Region gesperrt",
     openWeights: "open weights · eu",
-    nonEuSub: "außerhalb der EU · gesperrt",
+    nonEuSub: "gesperrte Region · blockiert",
     resultMasked: "Ergebnis maskiert",
     resultBlocked: "Agenten-Ergebnis geblockt",
     toolBlocked: "Tool-Call geblockt",

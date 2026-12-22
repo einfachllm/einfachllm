@@ -428,6 +428,21 @@ export const de: Record<MessageKey, string> = {
   "keys.created":
     "Schlüssel „{name}“ erstellt — jetzt kopieren, er wird nicht erneut angezeigt:",
   "keys.dismiss": "Ausblenden",
+  "connect.title": "Client verbinden",
+  "connect.client": "Client",
+  "connect.copy": "Einstellungen kopieren",
+  "connect.model": "Modell",
+  "connect.modelPlaceholder": "MODELLNAME",
+  "connect.keyHint":
+    "Der Schlüssel steht nicht in diesen Beispielen. Legen Sie ihn zuerst in der Umgebungsvariable EINFACHLLM_API_KEY ab, z. B. aus Ihrem Passwortmanager.",
+  "connect.shell": "Im Terminal (bash, zsh)",
+  "connect.codexConfig": "In ~/.codex/config.toml",
+  "connect.cursorSettings": "In den Cursor-Einstellungen unter Models: OpenAI-Base-URL, dann der Modellname",
+  "connect.pythonFile": "In Python (pip install openai)",
+  "connect.cursorHint":
+    "Tragen Sie den Schlüssel dort als OpenAI-API-Key ein. Cursor ruft den Endpunkt von eigenen Servern auf: Das Gateway muss aus dem Internet erreichbar sein, und Ihre Prompts laufen über Cursor.",
+  "connect.httpsHint":
+    "Gemini CLI akzeptiert http nur für localhost. Stellen Sie das Gateway zuerst über https bereit.",
   "keys.credential": "Credential",
   "keys.credentialSecret": "Secret (einmal angezeigt)",
   "keys.credentialWorkload": "Workload-Identität (kein Secret)",

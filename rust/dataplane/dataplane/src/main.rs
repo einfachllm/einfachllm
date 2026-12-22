@@ -1,4 +1,4 @@
-//! einfachllm — the EU-sovereign, OpenAI-compatible LLM gateway, as one
+//! einfachllm — the self-hosted, OpenAI-compatible LLM gateway, as one
 //! binary. Serves the `/v1` surface, the MCP and A2A gateways, the admin API
 //! and SPA, `/metrics` and `/health`, against one SQLite or Postgres
 //! database. See the sibling modules for the pieces: `auth` (principal +
@@ -81,6 +81,7 @@ mod docs_site;
 mod export_api;
 mod gemini;
 mod hardware_api;
+mod init_cli;
 mod invite_api;
 mod keys_api;
 mod login_cli;
@@ -596,10 +597,7 @@ async fn serve_command(args: cli::ServeArgs) -> Result<Args, String> {
         .map_err(|e| format!("cannot create {}: {e}", data_dir.display()))?;
     // An explicit environment always wins: this command is also a convenient
     // way to run against an existing config directory or Postgres database.
-    let config_dir = einfachllm_core::config::loader::runtime_env_os("EINFACHLLM_CONFIG_DIR")
-        .filter(|v| !v.is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| data_dir.join("config"));
+    let config_dir = bootstrap::config_dir(&data_dir);
     let database_url = einfachllm_core::config::loader::runtime_env("DATABASE_URL")
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| {
@@ -643,10 +641,7 @@ async fn serve_command(args: cli::ServeArgs) -> Result<Args, String> {
     einfachllm_core::config::loader::set_runtime_env("EINFACHLLM_CONFIG_DIR", &config_dir);
     einfachllm_core::config::loader::set_runtime_env("DATABASE_URL", &database_url);
     einfachllm_core::config::loader::set_runtime_env("EINFACHLLM_MASTER_KEY", &master_key);
-    let secrets_dir = einfachllm_core::config::loader::runtime_env_os("EINFACHLLM_SECRET_DIR")
-        .filter(|v| !v.is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| data_dir.join("secrets"));
+    let secrets_dir = bootstrap::secrets_dir(&data_dir);
     bootstrap::create_dir_private(&secrets_dir)
         .map_err(|e| format!("cannot create private provider credential directory: {e}"))?;
     einfachllm_core::config::loader::set_runtime_env("EINFACHLLM_SECRET_DIR", secrets_dir);
@@ -835,6 +830,13 @@ fn main() -> Result<(), String> {
         );
         return Ok(());
     }
+    if let Some(cli::Command::Init(args)) = &cli.command {
+        if let Err(message) = init_cli::run(args) {
+            eprintln!("{message}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if let Some(cli::Command::Login(args)) = &cli.command {
         if let Err(message) = login_cli::run_login(args) {
             eprintln!("{message}");
@@ -957,7 +959,8 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
             return Ok(());
         }
         Some(
-            cli::Command::Admin(_)
+            cli::Command::Init(_)
+            | cli::Command::Admin(_)
             | cli::Command::Snapshot(_)
             | cli::Command::Health(_)
             | cli::Command::Routes

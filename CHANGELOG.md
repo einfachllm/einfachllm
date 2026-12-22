@@ -11,6 +11,12 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- `einfachllm init`: a guided first setup in the terminal. It asks which admin
+  pages to show and connects one provider (Ollama, LM Studio, OpenRouter or
+  OpenCode Zen) with its models, then writes the config `serve` starts from.
+- **Connect a client** on a new key and on the key page: ready-to-copy settings
+  for Claude Code, Codex, Gemini CLI, Cursor, Python and MCP with this
+  gateway's URL and a model the key may use. The key itself is never in them.
 - Gemini-native ingress for Gemini CLI and the Google Gen AI SDKs:
   `POST /v1beta/models/{model}:generateContent`, `:streamGenerateContent`
   (`alt=sse` or a streamed JSON array) and `:countTokens`, plus
@@ -65,6 +71,12 @@ under **Changed** with a migration note.
 - Audit rows about a caller's own request (model, limit, budget, guardrail, MCP
   and A2A decisions) carry the caller's team, so a team admin sees the refusals
   of their team. Rows written before the upgrade keep no team.
+- The Helm chart installs with its default values again: the example SSO block,
+  which needed a secret the chart does not provide, is commented out, and the
+  bundled trial Postgres is pulled from `bitnamilegacy`, where Bitnami moved it.
+- The Helm install notes read the master key from the Secret instead of printing
+  it.
+- The rate-limit alert rule also counts refusals of the MCP and A2A gateways.
 - `shell_call`, `apply_patch_call` and batched `computer_call` items in a
   Responses answer go through the response guardrails, `llm_tools` and
   `arg_rules`, buffered and streamed, as `local_shell_call` did. Argument rules
@@ -74,6 +86,11 @@ under **Changed** with a migration note.
   before they reach the upstream.
 - A 200 from Presidio or Lakera that carries no verdict (a proxy's error page)
   fails closed. It counted as "nothing found".
+- The documentation and the website no longer say that only on-prem and the EU
+  are open by default. All regions are open by default and can be closed for the
+  deployment (`governance.open_regions`) or per organization
+  (`allowed_regions`); behaviour is unchanged. Deployments that relied on the
+  old wording should close the regions they do not want.
 - On Postgres, a NUL character in a client- or upstream-supplied usage field
   (a session tag, a tool name) no longer discards the usage rows flushed with
   it. The character is removed, in the retained prompts and responses too, and
