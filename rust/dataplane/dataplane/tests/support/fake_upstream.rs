@@ -240,6 +240,8 @@ pub const TOOL_CALL_LEAK_PROMPT: &str = "trigger-tool-call-leak";
 /// The item carries a spoofed `name` the policy allows: a built-in call is
 /// named by its type, so it is still refused.
 pub const LOCAL_SHELL_CALL_PROBE: &str = "trigger-local-shell-call";
+/// A prompt whose chat answer calls every function the request declares.
+pub const CALL_DECLARED_TOOLS_PROMPT: &str = "call-declared-tools";
 /// The same for `shell_call`, whose commands are a list.
 pub const SHELL_CALL_PROBE: &str = "trigger-shell-call";
 /// A text the Presidio fake answers with a 200 that is no verdict, as a proxy
@@ -263,6 +265,26 @@ fn wants_tool_call_leak(body: &Value) -> bool {
     let contains =
         |v: Option<&Value>| v.is_some_and(|val| val.to_string().contains(TOOL_CALL_LEAK_PROMPT));
     contains(body.get("messages")) || contains(body.get("input"))
+}
+
+/// One call per function the request declares, each with a custom tool's
+/// argument, so a case records what the client is told was called.
+fn declared_calls(body: &Value) -> Vec<Value> {
+    let asked = body
+        .get("messages")
+        .is_some_and(|m| m.to_string().contains(CALL_DECLARED_TOOLS_PROMPT));
+    body.get("tools")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|_| asked)
+        .enumerate()
+        .map(|(index, tool)| {
+            json!({"index": index, "id": format!("call_{index}"), "type": "function",
+                   "function": {"name": tool["function"]["name"],
+                                "arguments": "{\"input\":\"*** Begin Patch\\n+\\\"hi\\\"\"}"}})
+        })
+        .collect()
 }
 
 fn wants_local_shell_call(body: &Value) -> bool {
@@ -608,7 +630,10 @@ async fn chat_completions(Json(body): Json<Value>) -> Response {
             "model": model,
             "choices": [{
                 "index": 0,
-                "message": if wants_tool_call_leak(&body) {
+                "message": if !declared_calls(&body).is_empty() {
+                    json!({"role": "assistant", "content": Value::Null,
+                           "tool_calls": declared_calls(&body)})
+                } else if wants_tool_call_leak(&body) {
                     json!({
                         "role": "assistant",
                         "content": "running tool",
@@ -694,6 +719,16 @@ async fn chat_completions(Json(body): Json<Value>) -> Response {
         let error = json!({"error": {"message": "upstream exploded", "type": "server_error"}});
         events.push(format!("data: {error}\n\n"));
         return sse_breaking(events, None);
+    }
+    for call in declared_calls(&body) {
+        // The arguments arrive in two pieces, cut inside an escape.
+        let arguments = call["function"]["arguments"].as_str().unwrap_or("");
+        let cut = arguments.find("\\n").map_or(0, |at| at + 1);
+        let mut first = call.clone();
+        first["function"]["arguments"] = json!(arguments[..cut]);
+        events.push(chunk(&model, json!({"tool_calls": [first]}), None));
+        let rest = json!({"index": call["index"], "function": {"arguments": arguments[cut..]}});
+        events.push(chunk(&model, json!({"tool_calls": [rest]}), None));
     }
     if wants_tool_call_leak(&body) {
         events.push(chunk(&model, json!({"content": "running tool"}), None));

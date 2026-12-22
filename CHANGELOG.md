@@ -11,6 +11,15 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- Coding agents on `/v1/responses` (Codex) keep their tools on models reached
+  through the Chat translation, local ones included. `custom` tools such as
+  `apply_patch` and `namespace` groups used to be dropped without notice; they
+  are now carried as functions and answered in the client's own form, streamed
+  or not. Tools that still have no equivalent (hosted web search, computer use)
+  are listed in the `x-einfachllm-dropped-tools` response header, on
+  `/v1/messages` too.
+- `llm_tools` policies and skill bounds check the members of a Responses
+  `namespace`, not only the group's own name.
 - `einfachllm init`: a guided first setup in the terminal. It asks which admin
   pages to show and connects one provider (Ollama, LM Studio, OpenRouter or
   OpenCode Zen) with its models, then writes the config `serve` starts from.

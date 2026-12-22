@@ -349,19 +349,32 @@ fn command_variants(payload: Value) -> Vec<Value> {
 
 /// Drop the declarations `is_permitted` refuses from a tool list, recording
 /// each name in `removed`. An entry that cannot be named cannot be checked,
-/// so it is not forwarded either.
+/// so it is not forwarded either. A Responses `namespace` is checked by its
+/// own name and by each member's, which is the name a call to it carries; a
+/// group left without members goes too.
 fn retain_permitted(
     tools: &mut Vec<Value>,
     name_of: fn(&Value) -> Option<&str>,
     is_permitted: &dyn Fn(&str) -> bool,
     removed: &mut Vec<String>,
 ) {
-    tools.retain(|tool| match name_of(tool) {
-        Some(name) if is_permitted(name) => true,
-        name => {
-            removed.push(name.unwrap_or("<unnamed>").to_owned());
-            false
+    tools.retain_mut(|tool| {
+        match name_of(tool) {
+            Some(name) if is_permitted(name) => {}
+            name => {
+                removed.push(name.unwrap_or("<unnamed>").to_owned());
+                return false;
+            }
         }
+        if tool.get("type").and_then(Value::as_str) != Some("namespace") {
+            return true;
+        }
+        let Some(members) = tool.get_mut("tools").and_then(Value::as_array_mut) else {
+            return true;
+        };
+        let before = removed.len();
+        retain_permitted(members, name_of, is_permitted, removed);
+        !(members.is_empty() && removed.len() > before)
     });
 }
 
@@ -1184,6 +1197,24 @@ mod tests {
         let mut open = body.clone();
         assert!(remove_denied_tools(&mut open, &|_| true).is_empty());
         assert_eq!(open, body);
+        // A group is checked by its name and by each member's.
+        let group = json!({"tools": [{"type": "namespace", "name": "crm", "tools": [
+            {"type": "function", "name": "find"}, {"type": "custom", "name": "Bash"}]}]});
+        let mut some = group.clone();
+        assert_eq!(remove_denied_tools(&mut some, &|n| n != "Bash"), ["Bash"]);
+        assert_eq!(
+            some["tools"][0]["tools"],
+            json!([{"type": "function", "name": "find"}])
+        );
+        let mut members = group.clone();
+        assert_eq!(
+            remove_denied_tools(&mut members, &|n| n == "crm"),
+            ["find", "Bash"]
+        );
+        assert_eq!(members["tools"], json!([]));
+        let mut whole = group;
+        assert_eq!(remove_denied_tools(&mut whole, &|n| n != "crm"), ["crm"]);
+        assert_eq!(whole["tools"], json!([]));
         // An absent connector is not a declaration.
         let mut none = json!({"mcp_servers": [], "web_search_options": null});
         assert!(remove_denied_tools(&mut none, &|_| false).is_empty());
