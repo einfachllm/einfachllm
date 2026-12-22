@@ -55,6 +55,12 @@ under **Changed** with a migration note.
   should keep using them needs those names on it.
 
 ### Fixed
+- The Helm chart installs with its default values again: the example SSO block,
+  which needed a secret the chart does not provide, is commented out, and the
+  bundled trial Postgres is pulled from `bitnamilegacy`, where Bitnami moved it.
+- The Helm install notes read the master key from the Secret instead of printing
+  it.
+- The rate-limit alert rule also counts refusals of the MCP and A2A gateways.
 - `shell_call`, `apply_patch_call` and batched `computer_call` items in a
   Responses answer go through the response guardrails, `llm_tools` and
   `arg_rules`, buffered and streamed, as `local_shell_call` did. Argument rules
