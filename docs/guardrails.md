@@ -73,7 +73,10 @@ keys, numbers and booleans are never touched. It runs after the server's
 - **log**: the call passes and the hit is audited.
 
 The `arguments` of a `prompts/get` are inspected the same way; a block there
-reads `prompt arguments blocked by guardrail (…)`. The `uri` of a
+reads `prompt arguments blocked by guardrail (…)`. So are the user's answers to
+a server that asked for input ([api.md](api.md#mcp-revisions)), on every method
+(`input response blocked by guardrail (…)`), and the server's questions before
+the client gets them (`input request blocked by guardrail (…)`). The `uri` of a
 `resources/read` is a locator and is not inspected.
 
 The fail-closed rules are those of `/v1`, answered in-band with `-32603`: a

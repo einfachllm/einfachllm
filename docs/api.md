@@ -506,9 +506,9 @@ Auth: an API key, like `/v1`. Answers 404 while `upstreams.mcp` configures
 no server. Two routes, both **sessionless toward the client** — the gateway
 issues no `Mcp-Session-Id`, so any pod serves any request:
 
-- `POST /mcp` — one MCP Streamable HTTP JSON-RPC message per request
-  (revision `2025-06-18`; a client that offers `2025-03-26` is answered with
-  `2025-06-18`, and a JSON-RPC batch is refused with `-32600`). A
+- `POST /mcp` — one MCP Streamable HTTP JSON-RPC message per request, under
+  revision `2025-06-18` or `2026-07-28` ([below](#mcp-revisions)). A JSON-RPC
+  batch is refused with `-32600`. A
   notification, or a posted *response*, is accepted with 202 and dropped.
   Tools, resources, resource templates and prompts of every server the key
   may reach are listed under the namespace `{server_id}__{name}` — a resource
@@ -540,6 +540,46 @@ issues no `Mcp-Session-Id`, so any pod serves any request:
   keep-alive comments every 15 s. Pod-local: each pod holds its own upstream
   stream per server while it has a connected client, and drops it when the
   last one leaves.
+
+### MCP revisions
+
+The gateway serves two revisions on the same URL and picks per request, so old
+and new clients can share it. Which one a client speaks and which one a server
+speaks are independent: the gateway translates between them.
+
+| | `2025-06-18` | `2026-07-28` |
+| --- | --- | --- |
+| Start | `initialize`; an offer of another revision is answered with `2025-06-18` | none; `server/discover` lists the versions and capabilities |
+| Version | negotiated once | on every request, in `params._meta` and the `MCP-Protocol-Version` header |
+| Change notifications | `GET /mcp` | `subscriptions/listen` on `POST /mcp`; the three `list_changed` kinds, not single resources |
+| A server needs input from the user | refused | the result is `input_required`, and the client repeats the call with its answers |
+
+A request belongs to `2026-07-28` when its `_meta` or its version header says
+so. The gateway then holds it to that revision:
+
+- `MCP-Protocol-Version`, `Mcp-Method` and, for `tools/call`, `prompts/get` and
+  `resources/read`, `Mcp-Name` must repeat the body, else HTTP 400 with
+  `-32020`. Only the body decides what a request may do.
+- An unknown version is HTTP 400 with `-32022` and the supported ones in
+  `data.supported`; missing `_meta` fields are HTTP 400 with `-32602`; an
+  unknown method, `initialize` and `ping` included, is HTTP 404 with `-32601`.
+- Results carry `resultType`, and lists and reads `ttlMs` with
+  `cacheScope: private`, because what is listed depends on the key.
+- Extensions, tasks among them, are not passed on.
+
+**When a server asks for input** (`elicitation`, `sampling` or `roots`), each
+round is a complete request: authorization, argument rules, guardrails, rate
+limits and budgets all run again.
+
+- The client is asked only what it declared it can answer. Otherwise the call
+  fails with `-32603`, or with the server's own `-32021`.
+- Questions and answers pass through the team's guardrails, like results and
+  arguments ([guardrails.md](guardrails.md#mcp-tool-calls)).
+- `requestState` is sealed for this key and this target and is valid for one
+  hour. Any other value is refused with `-32602` and audited as
+  `mcp.state.denied`.
+- The question is audited as `mcp.input_required` and not billed. The call that
+  finishes is billed.
 
 Only `tools/call` is metered (`docs/budgets-and-rate-limits.md`,
 [MCP tool calls](budgets-and-rate-limits.md#mcp-tool-calls)); lists and reads

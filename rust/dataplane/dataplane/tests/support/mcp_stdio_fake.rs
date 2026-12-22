@@ -6,7 +6,9 @@
 //! `notifications/tools/list_changed` after the handshake, which exercises
 //! the gateway's stdio notification fan-out. A call whose `q` is `__env__`
 //! answers instead with which of [`PROBED_ENV`] the child can see, so the
-//! golden run pins what a stdio server inherits from the gateway.
+//! golden run pins what a stdio server inherits from the gateway. With
+//! `STDIO_FAKE_MODERN` set it knows MCP 2026-07-28 only: no `initialize`, and
+//! every request states its version.
 //!
 //! Deliberately dependency-light: std + serde_json only.
 
@@ -27,6 +29,8 @@ fn main() {
     use std::io::{BufRead, Write};
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
+    const MODERN: &str = "2026-07-28";
+    let modern = std::env::var_os("STDIO_FAKE_MODERN").is_some();
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
         let Ok(message) = serde_json::from_str::<serde_json::Value>(&line) else {
@@ -40,7 +44,26 @@ fn main() {
             .get("method")
             .and_then(|m| m.as_str())
             .unwrap_or_default();
+        let stated = message
+            .get("params")
+            .and_then(|p| p.get("_meta"))
+            .and_then(|m| m.get("io.modelcontextprotocol/protocolVersion"));
+        if modern && !id.is_null() && stated.and_then(|v| v.as_str()) != Some(MODERN) {
+            let refusal = serde_json::json!({"jsonrpc": "2.0", "id": id, "error": {
+                "code": -32022, "message": "unsupported protocol version",
+                "data": {"supported": [MODERN]}}});
+            writeln!(stdout.lock(), "{refusal}").ok();
+            continue;
+        }
         let reply = match method {
+            "server/discover" if modern => {
+                serde_json::json!({"jsonrpc": "2.0", "id": id, "result": {
+                    "resultType": "complete", "supportedVersions": [MODERN],
+                    "capabilities": {"tools": {"listChanged": true}},
+                }})
+            }
+            // Open for as long as the child runs, so not answered.
+            "subscriptions/listen" if modern => continue,
             "initialize" => {
                 // One notification right after the handshake: the gateway's
                 // stdio reader must forward it to the GET-stream audience.

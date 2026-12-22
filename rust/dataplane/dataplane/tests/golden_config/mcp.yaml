@@ -100,6 +100,15 @@ servers:
         argument: q
         pattern: "(?i)forbidden"
         action: block
+  # The same helper speaking MCP 2026-07-28 only: it refuses the handshake the
+  # gateway tries first.
+  - id: golden-mcp-stdio-modern
+    region: local
+    transport: stdio
+    command: ${FAKE_STDIO_BIN}
+    env:
+      STDIO_FAKE_MODERN: "1"
+    allowed_tools: [stdio_search]
   # The same fake tagged as North America, reachable: keys of an org that
   # follows the default (on-prem, Europe) must neither list nor call its tools.
   - id: golden-mcp-other
@@ -107,6 +116,15 @@ servers:
     base_url: ${FAKE_UPSTREAM_URL}/mcp
     api_key: ${GOLDEN_MCP_KEY}
     allowed_tools: [search]
+  # An MCP server that knows only revision 2026-07-28: it refuses
+  # `initialize`, checks every mirrored header against the body and asks the
+  # client for input. Outside the default regions, so only the cases about it
+  # reach it.
+  - id: golden-mcp-modern
+    region: north_america
+    base_url: ${FAKE_UPSTREAM_URL}/mcp-modern
+    api_key: ${GOLDEN_MCP_KEY}
+    tool_call_price: 0.001
   - id: bench-mcp-plain
     region: eu
     base_url: http://127.0.0.1:1/mcp
