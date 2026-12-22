@@ -53,7 +53,7 @@ With einfachllm: one door, provider keys stay inside
   Claude Code ─┼──▶│  einfachllm   │───┼──▶ Mistral (EU)
   script ──────┘   │ (your server) │   └──▶ Ollama (on-prem)
      ein_… keys    └───────────────┘
-                   limits, budgets, audit, EU rules
+                   limits, budgets, audit, region rules
 ```
 
 Each application or person gets its own einfachllm key (it starts with
@@ -91,7 +91,7 @@ web console (the admin UI); no YAML editing is needed after the first start.
 | Who is using AI, and with which keys? | One `ein_…` key per app or person, stored hashed; revoke one without touching the others. Provider keys stay in the gateway. | [Admin login](admin-auth.md) · [Secrets](secrets.md) |
 | How much are we spending? | Cost per key, person, team and model on a dashboard; budgets that stop requests when they run out; alerts by email or Slack before that. | [Budgets & rate limits](budgets-and-rate-limits.md) · [Alerts](alerts.md) |
 | Can one runaway script burn the budget? | Rate limits (requests and tokens per minute) per key, team or model. | [Budgets & rate limits](budgets-and-rate-limits.md) |
-| Does our data stay in the EU? | Every provider is marked Local, EU or Outside the EU. Non-EU traffic is blocked unless you explicitly allow it, and a key can never allow more than its organization does. | [Configuration](configuration.md) |
+| Where does our data go? | Every provider is marked with its region: on-prem or a continent. All regions are open by default. To keep data in the EU, for example, leave only on-prem and Europe open, for everyone or per organization; the gateway then refuses every other region, and no key can widen that. | [Configuration](configuration.md) |
 | What happens when someone leaves? | Sign-in with your existing company login (Entra ID, Okta, Keycloak, …) via SSO; with SCIM, disabling the user in your directory revokes their keys. | [SSO](sso.md) · [SCIM](scim.md) |
 | Can we prove who changed what? | A tamper-evident audit log of every security-relevant change. Prompt and response content is **not** logged by default. | [Compliance](compliance.md) |
 | What if a provider is down? | Model aliases with fallback and retries across providers. | [Configuration](configuration.md) |
@@ -200,7 +200,7 @@ security reports: [SECURITY.md](../SECURITY.md).
 | **Budget** | A spend limit (in money) for a period, per key, team or organization. |
 | **Rate limit (RPM / TPM)** | Requests per minute / tokens per minute. |
 | **Guardrail** | A check on prompts or answers, for example PII redaction. |
-| **Region** | Where a provider runs: on-prem (`local`) or a continent. Only on-prem and the EU are open by default; an organization can be given its own list. |
+| **Region** | Where a provider runs: on-prem (`local`) or a continent. All regions are open by default; close them for the whole deployment, or give an organization its own list. |
 | **SSO / OIDC** | Sign-in with your company's existing identity provider. |
 | **SCIM** | Your identity provider tells einfachllm about new and departed users automatically. |
 | **MCP** | Model Context Protocol: a standard way for AI tools such as Claude Code to call external tools. einfachllm can serve MCP tool servers behind the same keys. |

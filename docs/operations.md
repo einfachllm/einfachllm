@@ -19,6 +19,7 @@ running gateway.
 | Command | What it does |
 | --- | --- |
 | `einfachllm serve [--host 127.0.0.1] [--port 8000] [--data-dir DIR] [--no-browser]` | Local single-machine mode (SQLite, auto-seeded config & master key). |
+| `einfachllm init [--pages P] [--provider ID] [--provider-key-env NAME] [--model ID …] [--data-dir DIR]` | Guided first setup for `serve`: admin pages, one provider, models. Refuses an existing setup. |
 | `einfachllm gateway [--host 0.0.0.0] [--port 8000]` | Container entry point: migrate, seed if empty, serve. Requires `EINFACHLLM_MASTER_KEY`. |
 | `einfachllm migrate` | Bring `DATABASE_URL` to the binary's schema and exit (for init containers / Jobs). |
 | `einfachllm admin <subcommand>` | Operator CLI against `EINFACHLLM_BASE_URL` (see [Key lifecycle](#key-lifecycle-einfachllm-admin)). |

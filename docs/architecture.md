@@ -175,7 +175,7 @@ health.
 `/a2a/{agent}` fronts upstream A2A agents (JSON-RPC + streaming relay, with
 rewritten Agent Cards) behind the same API keys. Both derive authorization
 from the authenticated key row only — per-key server/agent and tool
-allowlists, the same non-EU sovereignty ceiling — meter on the same `rpm`
+allowlists, the same region ceiling — meter on the same `rpm`
 counter as `/v1` (one counter counts every metered request: LLM, tool call and
 agent send) plus budgets, and log identifiers only,
 never tool arguments, results, or message content. A2A task ownership is bound

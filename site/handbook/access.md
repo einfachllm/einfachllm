@@ -61,8 +61,8 @@ change:
 - **budget** — a spending ceiling for you, your team and your organization,
   depending on the setup as a total or per period;
 - **rate limits** — requests and tokens per minute;
-- **region rule** — whether requests may leave the EU (on the key and on the
-  organization).
+- **region rule** — which regions requests may go to (set for the whole gateway or on
+  the organization; all are open by default).
 
 Which of these apply to you is visible in the web UI — see
 [Cost and limits](./cost-and-limits).

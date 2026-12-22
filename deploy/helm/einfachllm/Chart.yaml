@@ -1,6 +1,6 @@
 apiVersion: v2
 name: einfachllm
-description: Sovereign EU-first OpenAI-compatible LLM gateway
+description: Self-hosted OpenAI-compatible LLM gateway with region control
 type: application
 # Chart version (SemVer), independent of the app version below.
 version: 0.2.3

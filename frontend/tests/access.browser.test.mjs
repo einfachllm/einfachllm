@@ -109,6 +109,10 @@ async function fixture(t, permissions = adminPermissions) {
         (reach.everything || reach.teams.includes(team.id))).map(({ id, name }) => ({ id, name })));
     }
     if (pathname === "/admin/api/orgs") return json(state.orgs);
+    if (pathname === "/v1/models") {
+      const ids = req.headers.authorization === "Bearer test-secret" ? ["local-model", "team/model"] : [];
+      return json({ data: ids.map(id => ({ id })) });
+    }
     if (pathname === "/admin/api/keys") return json(state.keys);
     const detailKey = state.keys.find(key => pathname === `/admin/api/keys/${key.id}`);
     if (detailKey) return json({ ...detailKey, created_at: null, last_used: null, usage: { requests: 0, tokens: 0, cost: 0, avg_latency_ms: null } });
@@ -1009,4 +1013,34 @@ test("a team-scoped admin sees a stop but cannot lift it", async t => {
   await f.open("/teams/team-a");
   await f.page.getByText("Access is stopped", { exact: true }).waitFor();
   assert.equal(await f.page.getByRole("button", { name: "Resume access", exact: true }).count(), 0);
+  assert.deepEqual(f.errors, []);
+});
+
+test("a new key and the key page show client settings without the key", async t => {
+  const f = await fixture(t);
+  f.state.keys = [{ ...key, id: "live-key", name: "Live", expires_at: null, credential: "secret", allowed_models: ["only-model"] }];
+  await f.open("/keys");
+  await f.page.evaluate(() => { window.__copied = []; navigator.clipboard.writeText = async text => { window.__copied.push(text); }; });
+  await openKeyForm(f);
+  await f.page.getByRole("combobox", { name: "Team", exact: true }).selectOption("team-a");
+  await f.page.getByRole("combobox", { name: "User", exact: true }).selectOption("alice");
+  await f.page.getByRole("textbox", { name: "Key name", exact: true }).fill("connect-me");
+  await f.page.getByRole("button", { name: "Create key", exact: true }).click();
+
+  const panel = f.page.getByRole("region", { name: "Connect a client" });
+  await panel.getByLabel("Model").selectOption("team/model");
+  for (const client of ["Claude Code", "Codex", "Gemini CLI", "Cursor", "Python", "MCP"]) {
+    await panel.getByRole("button", { name: client, exact: true }).click();
+    await panel.getByRole("button", { name: /^(Copy settings|Copied)/ }).first().click();
+  }
+  const copied = await f.page.evaluate(() => window.__copied);
+  assert.equal(copied.length, 6);
+  assert.ok(copied.every(text => !text.includes("test-secret")), "a snippet carries the key");
+  assert.ok(copied[0].includes("ANTHROPIC_MODEL='team/model'"), copied[0]);
+  await panel.getByRole("button", { name: "Claude Code", exact: true }).click();
+  await screenshot(f.page, "key-connect-client");
+
+  await f.open("/keys/live-key");
+  await panel.getByRole("button", { name: "Codex", exact: true }).click();
+  assert.match(await panel.locator("pre").first().innerText(), /^model = "only-model"/);
 });

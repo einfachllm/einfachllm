@@ -83,6 +83,30 @@ Ollama models (or `MISTRAL_API_KEY` if set), mints one initial `ein_…` API key
 - **Flags:** `--host`, `--port` (auto-picks a free port if taken), `--data-dir`, `--no-browser`. Explicit `EINFACHLLM_CONFIG_DIR`, `DATABASE_URL`, and `EINFACHLLM_MASTER_KEY` always override defaults.
 - **Installer options** (pass after `sh -s --` or as env vars): `--version X` (`EINFACHLLM_VERSION`), `--install-dir D` (`EINFACHLLM_INSTALL_DIR`), `--bin-dir D` (`EINFACHLLM_BIN_DIR`), `EINFACHLLM_DOWNLOAD_URL` (mirror base). If no release archive exists for your OS/CPU, use Docker below or [build from source](development.md#build-from-source).
 
+#### Optional: guided setup in the terminal
+
+Run `einfachllm init` **before** the first `serve` to choose what the admin UI
+shows and to connect the first provider:
+
+```bash
+einfachllm init
+einfachllm serve
+```
+
+It asks for the pages (everything, personal, team, or page by page), one
+provider (Ollama, LM Studio, OpenRouter or OpenCode Zen) and its models. Local
+providers are detected; a cloud key is typed hidden, checked with the provider
+and stored in an owner-only file, never in the config. OpenRouter and OpenCode
+run in North America, and their prices are taken over in USD.
+
+`init` only prepares a new install. Once `serve` has run, add providers in the
+admin UI. For scripts, every answer has a flag:
+
+```bash
+einfachllm init --pages personal --provider openrouter \
+  --provider-key-env OPENROUTER_API_KEY --model mistralai/mistral-5-flash
+```
+
 ### Option B: Standalone Docker container (fastest with Docker, no repo checkout)
 
 Run the published image with a named volume for SQLite, config, and secrets:
@@ -184,9 +208,10 @@ The **Setup guide** walks through four steps — no YAML editing required:
 1. Choose a **Provider type** preset (**Ollama**, **Mistral**, or **Custom OpenAI-compatible provider**).
 2. Enter a **Provider ID** (e.g. `ollama`, `mistral`, `openai`) and the **Provider URL** without a trailing `/v1` (a trailing `/v1` is stripped automatically). From Docker, use `http://host.docker.internal:11434` to reach Ollama on the host.
 3. Select the actual **Provider location**:
-   - `Local` — self-hosted / on-prem runtime
-   - `EU` — cloud endpoint hosted in the EU
-   - `Outside the EU` — non-EU cloud endpoint (blocked by default until you explicitly opt in during Step 3)
+   - `On-prem` — self-hosted runtime on your own servers
+   - `Europe`, `North America`, `Asia`, … — the continent the cloud endpoint runs in
+
+   All regions are open by default. You can close regions later under **Settings → Open regions (default)** or per organization.
 4. Provide the **Provider API key** (optional for local runtimes):
    - By default, the gateway stores the key encrypted in the database (or in its private local secret store on single-node SQLite) — never in browser storage or YAML.
    - Alternatively, switch **Provider credential source** to **Environment or secret reference** and enter `${MY_PROVIDER_KEY}` if the secret is already exported in the gateway environment.
@@ -205,7 +230,7 @@ The **Setup guide** walks through four steps — no YAML editing required:
 ### Step 3 — Application access
 
 1. Choose the **Team** and **Key owner** (on a fresh `serve` install, `Default` and `me` are preselected; if no team exists yet, the wizard lets you create a workspace right here) and give the key a name (e.g. `first-app`).
-2. **If your provider is outside the EU (`Outside the EU`):** non-EU traffic is blocked by default on both the `Local` organization and new API keys. Tick **Allow non-EU routing for this key and organization "Local"** so the wizard enables it for you — otherwise Step 4 will be rejected with `403`.
+2. **Only if you have closed the provider's region:** the wizard shows **Region not open** and offers to open it for the key's organization. Tick that box, otherwise Step 4 is rejected with `403`. On a fresh install all regions are open and there is nothing to do.
 3. Click **Create application key**. The new `ein_…` key is restricted to the selected model and kept only in page memory (copy it on the next step; it cannot be shown again after leaving or reloading).
 
 ### Step 4 — Test connection
