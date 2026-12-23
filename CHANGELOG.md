@@ -10,155 +10,127 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
+Gemini CLI connects natively, Codex keeps its tools on translated models, a team
+or organization can be stopped in one step, and MCP speaks the 2026-07-28
+revision.
+
+**Upgrading:** some changes need action; read the **Migration** notes under
+**Changed** first. The database is migrated at start and cannot be downgraded,
+so back it up. 0.4.2 was never published as a release: coming from 0.4.1, you
+get the 0.4.2 changes below as well.
+
 ### Added
-- The session view shows what each tool call did: a label such as "Sends data
-  out" and how sure it is, decided by fixed rules in the gateway. For a team or
-  key with `audit_content`, an org-wide auditor also sees the command and the
-  raw call (`expose_content_in_admin` must be on; each view is audited).
-  Commands are cleared on `inference_retention_days`, audited as
-  `tool_results.clear_commands`.
-- Two MCP server templates that need no credential: Microsoft Learn and AWS
-  Knowledge, both public documentation servers.
-- MCP revision `2026-07-28` next to `2025-06-18`, on the same `/mcp` and per
-  request: no handshake, `server/discover`, `subscriptions/listen`, headers
-  that must repeat the body. Upstream servers are asked which revision they
-  speak, so old and new clients and servers can be mixed without configuration;
-  `mcp-bridge` carries both. A server can now ask the user for input in the
-  middle of a call (`input_required`): questions and answers pass through the
-  guardrails, the server's state is sealed to the key and the target, and only
-  the finished call is billed. New audit actions `mcp.input_required` and
-  `mcp.state.denied`.
-- **Emergency stop** for a team or an organization: `POST
-  /admin/api/teams/{id}/suspend` and `/resume` (the same for `orgs`), and
-  **Stop access** on both pages. Every key, token and workload identity is
-  refused with 403 `access_suspended` until access is resumed; nothing is
-  revoked. Needs global `tenancy:write`; audited as `team.suspend`,
-  `team.resume`, `org.suspend`, `org.resume`, and each refusal as
-  `auth.suspended`.
-- Coding agents on `/v1/responses` (Codex) keep their tools on models reached
-  through the Chat translation, local ones included. `custom` tools such as
-  `apply_patch` and `namespace` groups used to be dropped without notice; they
-  are now carried as functions and answered in the client's own form, streamed
-  or not. Tools that still have no equivalent (hosted web search, computer use)
-  are listed in the `x-einfachllm-dropped-tools` response header, on
-  `/v1/messages` too.
-- `llm_tools` policies and skill bounds check the members of a Responses
-  `namespace`, not only the group's own name.
-- `einfachllm init`: a guided first setup in the terminal. It asks which admin
-  pages to show and connects one provider (Ollama, LM Studio, OpenRouter or
-  OpenCode Zen) with its models, then writes the config `serve` starts from.
-- **Connect a client** on a new key and on the key page: ready-to-copy settings
-  for Claude Code, Codex, Gemini CLI, Cursor, Python and MCP with this
-  gateway's URL and a model the key may use. The key itself is never in them.
-- Gemini-native ingress for Gemini CLI and the Google Gen AI SDKs:
-  `POST /v1beta/models/{model}:generateContent`, `:streamGenerateContent`
-  (`alt=sse` or a streamed JSON array) and `:countTokens`, plus
-  `GET /v1beta/models[/{model}]`. The key is read from `x-goog-api-key` (or
-  `Authorization: Bearer`); requests are translated into chat completions and
-  served by the chat pipeline, so every governance check applies and every
-  target protocol is reachable. Errors use the Google API envelope.
-- The public website (GitHub Pages) serves its own `llms.txt`, linked from
-  every page's footer. It is generated at build time from the gateway's
-  `/llms.txt`, with the docs entries pointing at the rendered reference pages
-  and the handbook pages added. The `/docs` copy the gateway serves links the
-  gateway's `/llms.txt` instead.
+- **Gemini API:** Gemini CLI and the Google Gen AI SDKs connect directly
+  (`/v1beta/models/…`) and reach any model the key may use, with the same limits,
+  guardrails and policies as the other APIs.
+- **Emergency stop:** **Stop access** on a team or organization page refuses all
+  its keys, tokens and workload identities until access is resumed. Nothing is
+  revoked. Also `POST /admin/api/{teams,orgs}/{id}/suspend` and `/resume`; needs
+  global `tenancy:write`.
+- **MCP 2026-07-28** next to `2025-06-18` on the same `/mcp`. Old and new clients
+  and servers can be mixed without configuration. A server can ask the user for
+  input in the middle of a call.
+- **Coding agents keep their tools:** Codex tools such as `apply_patch` now work
+  on models reached through the Chat translation, local ones included. Tools
+  without an equivalent are named in the `x-einfachllm-dropped-tools` header.
+- **Conversation state for `/v1/responses`:** the gateway can keep the
+  conversation behind `previous_response_id` for models that do not, encrypted
+  and with an expiry. Off by default (`runtime.responses_state.enabled`); see
+  `docs/stateful-responses.md`.
+- **Guided setup:** `einfachllm init` connects a first provider (Ollama, LM
+  Studio, OpenRouter or OpenCode Zen) from the terminal.
+- **Connect a client:** ready-to-copy settings for Claude Code, Codex, Gemini
+  CLI, Cursor, Python and MCP on every key page.
+- **Session view:** each tool call shows what it did, with a label such as "Sends
+  data out" and how sure it is. The command itself is stored only for teams or
+  keys with `audit_content`, and shown only to an org-wide auditor when
+  `expose_content_in_admin` is on.
+- **Hide admin pages** a small installation does not need
+  (`access.admin_ui.hidden_pages`, or the Settings page). Display only;
+  permissions are unchanged.
+- MCP server templates for Microsoft Learn and AWS Knowledge, which need no
+  credential.
+- The public website serves an `llms.txt`.
 
 ### Changed
-- `POST /v1/responses` with `background: true` is refused with a 400. The
-  gateway has no route to fetch the result, and its tokens were not metered.
-  **Migration:** send the request without `background`.
-- Every timeout, cooldown, interval and cache-lifetime setting that becomes a
-  timer is capped at one year (`31536000` seconds), like
-  `runtime.caches.budget_spend_ttl_seconds` already was: the routing
-  resilience timeouts and cooldowns, `runtime.http.keepalive_expiry_seconds`,
-  the key and admin-principal cache TTLs, the Redis timeout, the health-check
-  interval, a provider's `first_byte_timeout_seconds` / `read_timeout_seconds`
-  and the rollup / S3 export `interval_seconds` and `lag_seconds`.
-  **Migration:** a stored value above one year is now refused at load; lower
-  it before upgrading.
-- An API key authenticates only while its owner is a member of the key's team,
-  as OAuth tokens already did. **Migration:** a key left behind by a membership
-  that was removed without revoking it stops working with this release; add the
-  owner back to the team or mint a new key.
-- A message role the target's protocol has no form for (the legacy `function`,
-  a typo) is a 400 on the translated chat and Messages paths. It used to be
-  left out of the upstream request without notice.
-- Guardrails read every Responses `input[]` item that is not a message, item
-  types unknown to this gateway included, instead of the two function-output
-  types. **Migration:** a coding agent on `/v1/responses` whose shell output or
-  patches match a blocking policy is refused where it used to pass.
-- `llm_tools` policies and skill bounds cover tools declared outside `tools[]`:
-  Anthropic `mcp_servers` (as `mcp_toolset`), Chat `web_search_options` (as
-  `web_search`), and tools in Responses `additional_tools` and
-  `tool_search_output` items. **Migration:** a caller under an allowlist that
-  should keep using them needs those names on it.
+- An API key works only while its owner is a member of the key's team.
+  **Migration:** a key whose owner has left the team stops working; add the owner
+  back or create a new key.
+- Guardrails read every tool result and unknown item in a `/v1/responses`
+  request. **Migration:** a coding agent whose shell output or patches match a
+  blocking rule is now refused; review blocking rules that apply to agents.
+- Tool policies also cover tools declared outside `tools[]` (Anthropic
+  `mcp_servers`, Chat `web_search_options`, legacy `functions`, and
+  `additional_tools`, `tool_search_output`, `namespace` and built-in tools on
+  Responses), and `@shell` includes `local_shell`. **Migration:** add the tools
+  callers should keep to their allowlist.
+- `/v1/responses` with `background: true` is refused with a 400, because its
+  result could not be fetched. **Migration:** send the request without
+  `background`.
+- A message role the target model does not support is a 400 instead of being
+  dropped without notice. **Migration:** replace legacy roles such as `function`.
+- Timeouts, cooldowns, intervals and cache lifetimes are limited to one year.
+  **Migration:** lower any larger stored value before upgrading, or the
+  configuration is refused.
+- A guardrail deny list may not contain empty terms. **Migration:** remove them
+  before upgrading, or the configuration is refused.
+- Redirects from a secret manager are no longer followed. **Migration:**
+  configure its final address.
+- An answer from the response cache counts towards `successful_rpm`.
 
 ### Fixed
-- Claude Code sessions get their real session id again: current versions send
-  `metadata.user_id` as JSON, and a fragment of that JSON was shown as the id.
-- On an MCP server with `on_tool_change: pending`, a changed tool definition is
-  judged before the tool list is served. It used to be checked in the
-  background, so an agent could read the unreviewed definition once. A
-  definition the database cannot confirm is left out of the list.
-- A changed `title`, `annotations` or `outputSchema` counts as a changed MCP
-  tool, like `description` and `inputSchema`. Existing approvals stay valid: the
-  first list after the upgrade records the current values.
-- Audit rows about a caller's own request (model, limit, budget, guardrail, MCP
-  and A2A decisions) carry the caller's team, so a team admin sees the refusals
-  of their team. Rows written before the upgrade keep no team.
-- The Helm chart installs with its default values again: the example SSO block,
-  which needed a secret the chart does not provide, is commented out, and the
-  bundled trial Postgres is pulled from `bitnamilegacy`, where Bitnami moved it.
-- The Helm install notes read the master key from the Secret instead of printing
-  it.
-- The rate-limit alert rule also counts refusals of the MCP and A2A gateways.
-- `shell_call`, `apply_patch_call` and batched `computer_call` items in a
-  Responses answer go through the response guardrails, `llm_tools` and
-  `arg_rules`, buffered and streamed, as `local_shell_call` did. Argument rules
-  now match their commands, which are lists on the wire; a rule on
-  `local_shell` / `command` never matched before.
-- The arguments of an MCP `prompts/get` go through the team's guardrail policy
-  before they reach the upstream.
-- A 200 from Presidio or Lakera that carries no verdict (a proxy's error page)
-  fails closed. It counted as "nothing found".
-- The documentation and the website no longer say that only on-prem and the EU
-  are open by default. All regions are open by default and can be closed for the
-  deployment (`governance.open_regions`) or per organization
-  (`allowed_regions`); behaviour is unchanged. Deployments that relied on the
-  old wording should close the regions they do not want.
-- On Postgres, a NUL character in a client- or upstream-supplied usage field
-  (a session tag, a tool name) no longer discards the usage rows flushed with
-  it. The character is removed, in the retained prompts and responses too, and
-  a batch the database refuses is split until only the refused row is lost.
-- A stream from an Anthropic-protocol or Bedrock upstream that ends before the
-  final usage event bills the reported prompt plus an estimated completion,
-  marked `estimated`, instead of zero output tokens.
-- On Postgres, an API key minted or rotated while its owner was being removed
-  from the team stayed live. The two are now serialized.
-- A first start that failed while importing the limit policies left a database
-  the next start served from without them. The first start now stores
-  everything or nothing. `governance.defaults.member_budget` may name a policy
-  of the same file, as documented. **Check** a deployment whose very first
-  start failed once: its limits may be missing and are set on the Policies
-  page.
-- `developer` messages reach Anthropic and Bedrock models as system
-  instructions, and `system` turns inside a `/v1/messages` conversation reach
-  OpenAI-protocol and Converse models. Both were silently left out.
-- A finite but huge duration setting (`1e300`, say) passed validation and then
-  panicked `Duration::from_secs_f64`: on every proxied request for the breaker,
-  cooldown, deadline and first-byte settings, on every start for
-  `runtime.http.keepalive_expiry_seconds`, and under the client-cache lock
-  (poisoning it) for a provider's `read_timeout_seconds`. Such values are now
-  refused by the schema and by the snapshot check. `einfachllm rollup
-  --lag-seconds` with a negative, NaN or absurd value is an error, not a panic.
-- An Entra ID or Vertex token response with an absurd `expires_in` panicked
-  every mint to that provider (with no failure backoff recorded) or cached
-  one token indefinitely; the trusted lifetime is now clamped to 24 hours.
-- Gemini CLI requests are tagged `gemini-cli` in the per-agent statistics:
-  its `User-Agent` is `GeminiCLI/…`, which the known-agent table did not match.
-- On Postgres, the skills registry (`/admin/api/skills`) rendered its
-  timestamps with a bare `+00` offset (`…+00Z`); they now use the same
-  `…Z` form as every other admin read.
+
+**Usage and budgets**
+- A stream that breaks off before reporting its usage is billed with an
+  estimate instead of zero output tokens.
+- On Postgres, one invalid usage value no longer discards the usage rows saved
+  with it, and statistics read from the usage rollup load again.
+- Anthropic cache tokens are counted correctly in streams.
+
+**Models and clients**
+- `developer` and `system` messages reach Anthropic, Bedrock and
+  OpenAI-protocol models; some were left out without notice.
+- Anthropic `tool_choice` `auto` and `any` are no longer refused under a tool
+  allowlist.
+- Claude Code sessions show their real session id, and Gemini CLI requests are
+  recognized in the per-agent statistics.
+
+**MCP**
+- Reconnecting an MCP server that uses OAuth works at once instead of waiting
+  for an earlier failure to expire.
+- The rate-limit alert rule also counts MCP and A2A refusals.
+
+**Installation and operation**
+- The Helm chart installs with its default values again, and its install notes
+  no longer print the master key.
+- A first start that fails can be repeated without losing the configured limits.
+  **Check** the Policies page if your very first start once failed.
+- An unknown database schema is explained, with the ways out, instead of a bare
+  version error.
+- An extreme duration or token lifetime no longer crashes requests or the start.
+- Team admins see the refusals of their own team in the audit log (new entries
+  only).
+- The documentation now says what the gateway always did: all regions are open
+  by default. Close the ones you do not want (`governance.open_regions`, or
+  `allowed_regions` per organization).
+- Skills registry timestamps on Postgres use the same format as elsewhere.
+
+### Security
+- A changed MCP tool is judged before an agent can see it, and changes to its
+  title, annotations or output schema count too. Existing approvals stay valid.
+- Skill approval and limits are enforced on `/mcp`, and
+  `POST /v1/policy/authorize-tool` gives the same answer as a real MCP call.
+- Shell, patch and computer calls in a model's answer, and the arguments of an
+  MCP prompt, go through guardrails and tool policies.
+- Presidio or Lakera answering without a verdict blocks the request instead of
+  letting it pass, and very long deny lists are always applied.
+- The login throttle counts IPv6 clients per `/64` network, so changing
+  addresses no longer avoids it.
+- Logging out, disabling a user or removing a member can no longer be outrun by
+  a password change, login or key creation running at the same moment.
+- `ecdsa` updated for RUSTSEC-2026-0675, along with other dependency updates.
 
 ## [0.4.2] - 2026-12-13
 
