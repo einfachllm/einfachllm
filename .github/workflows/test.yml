@@ -68,9 +68,12 @@ jobs:
       - name: cargo test
         run: cargo test --manifest-path "$MANIFEST" --locked
       - name: cargo test (ignored, Postgres + Redis) — core
-        run: cargo test --manifest-path "$MANIFEST" --locked -p einfachllm-core -- --ignored
+        run: cargo test --manifest-path "$MANIFEST" --locked --no-fail-fast -p einfachllm-core -- --ignored
+      # The live Bedrock test calls AWS and needs an account this job does not
+      # have. Every other ignored test runs, each binary even when one before it
+      # failed: a failure must not hide the results after it.
       - name: cargo test (ignored, Postgres) — binary
-        run: cargo test --manifest-path "$MANIFEST" --locked -p einfachllm -- --ignored
+        run: cargo test --manifest-path "$MANIFEST" --locked --no-fail-fast -p einfachllm -- --ignored --skip live_bedrock
 
   frontend:
     name: Admin SPA (unit, browser, integration)
@@ -123,7 +126,15 @@ jobs:
         with:
           persist-credentials: false
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-      - run: helm dependency build "$CHART"
+      # The chart's one dependency comes from a public registry whose errors are
+      # not this change's: back off and try again before failing the job.
+      - name: helm dependency build
+        run: |
+          for wait in 10 30 60 120 0; do
+            helm dependency build "$CHART" && exit 0
+            sleep "$wait"
+          done
+          exit 1
       - name: Lint and render the toggle matrix
         run: |
           set -eu
