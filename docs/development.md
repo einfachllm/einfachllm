@@ -151,8 +151,8 @@ cargo run --manifest-path rust/dataplane/Cargo.toml --bin einfachllm -- docs che
 ## Release archives
 
 Pushing a tag `v<version>` (matching the Cargo workspace version) runs
-`.github/workflows/build-release.yml`, building Linux (`x86_64`, `aarch64`)
-archives and `ghcr.io/einfachllm/einfachllm:<version>` / `:latest`.
+`.github/workflows/build-release.yml`, building Linux, macOS and Windows
+archives (`x86_64` and `aarch64` each) and `ghcr.io/einfachllm/einfachllm:<version>` / `:latest`.
 
 The workflow signs what it publishes with its GitHub OIDC identity (no key to
 manage): build-provenance attestations for the archives and `SHA256SUMS`, a
@@ -168,7 +168,8 @@ sh scripts/test-install.sh                   # tests install.sh against a local 
 ```
 
 Archives must be named
-`einfachllm-<version>-<linux|macos>-<x86_64|aarch64>.tar.gz` with one top-level
+`einfachllm-<version>-<linux|macos>-<x86_64|aarch64>.tar.gz` or
+`einfachllm-<version>-windows-<x86_64|aarch64>.zip` with one top-level
 directory containing the binary and `static/`. Build Linux archives on the
 oldest supported glibc (e.g. Debian bookworm) and macOS Intel archives with
 `--target x86_64-apple-darwin`, then run
