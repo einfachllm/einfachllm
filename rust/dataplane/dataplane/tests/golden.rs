@@ -367,22 +367,36 @@ fn case(
 /// The most a stream case waits for the text it is about.
 const STREAM_PATIENCE: Duration = Duration::from_secs(10);
 
+/// Return once the clock has left the current millisecond. A session or an
+/// OAuth state issued in the millisecond of its user's `session_revoked_at`
+/// (stamped at creation, sign-out and password change) is refused, and a
+/// local request can finish within that millisecond.
+fn next_millisecond() {
+    let start = chrono::Utc::now().timestamp_millis();
+    while chrono::Utc::now().timestamp_millis() <= start {
+        std::thread::sleep(Duration::from_micros(100));
+    }
+}
+
+/// A session cookie for `subject`, issued strictly after every revocation
+/// stamp already written: the only way this suite mints one.
+fn session_cookie(subject: &str) -> String {
+    next_millisecond();
+    einfachllm_core::session::issue_session(MASTER_KEY, subject, None)
+}
+
 /// The MCP OAuth callback as its own case, with the state cookie the
 /// authorize endpoint would have set minted right here: the harness has no
 /// cookie jar, so a redirect-followed flow would arrive without one. The
 /// `code` matches the fake's `authorization_code` grant, so the exchange
 /// runs against the real token endpoint.
 fn callback_as(name: &'static str, server_id: &str, actor: &'static str) -> Case {
-    // The state counts whole seconds, and one from the second its user was
-    // created or
-    // signed out in is refused: start in a fresh second.
-    let into_second = u64::from(chrono::Utc::now().timestamp_subsec_millis()) % 1000;
-    std::thread::sleep(Duration::from_millis(1000 - into_second));
+    next_millisecond();
     let (cookie, csrf, _verifier) = einfachllm_core::mcp_state::mint_state(
         MASTER_KEY,
         server_id,
         actor,
-        chrono::Utc::now().timestamp(),
+        chrono::Utc::now().timestamp_millis(),
     );
     let path: &'static str = Box::leak(
         format!("/admin/mcp/{server_id}/oauth/callback?state={csrf}&code=user-code")
@@ -400,6 +414,11 @@ fn until(marker: &'static str, mut case: Case) -> Case {
     case.read_until = Some(marker);
     case
 }
+
+/// The time a session's client spends running tools between two turns. A
+/// turn's end is stamped once its answer is out, so results sent back the
+/// instant it arrives can read as an overlapping turn, which has no tool time.
+const TOOL_RUN: Duration = Duration::from_millis(250);
 
 /// How long a stream that must stay silent is watched past its marker:
 /// the gateway's listeners connect within milliseconds when they exist.
@@ -1313,7 +1332,7 @@ async fn observe_guided_setup(
     let app_key = key["key"].as_str().unwrap();
     // A console session for the member: API keys no longer sign in, and a
     // service user has no password, so the session is minted directly.
-    let member_cookie = einfachllm_core::session::issue_session(MASTER_KEY, "u:app", None);
+    let member_cookie = session_cookie("u:app");
     for trip in [
         case(
             "setup-not-ready-after-key",
@@ -2378,9 +2397,9 @@ async fn observe_mcp_catalog(
 /// this section's fixture) and before the invites.
 ///
 /// Every list either certainly refetches (a catalog decision bumped the
-/// revision just before) or certainly hits the warm cache (the section runs
-/// in a few seconds, well inside the 30s tools TTL), so the recorded
-/// upstream hit counts do not depend on timing.
+/// revision just before) or certainly hits the warm cache (the golden config's
+/// tools TTL outlasts the run), so the recorded upstream hit counts do not
+/// depend on timing.
 async fn observe_mcp_tool_policies(
     observed: &mut BTreeMap<String, Value>,
     client: &reqwest::Client,
@@ -3105,11 +3124,7 @@ async fn observe_mcp_tool_policies(
     assert_eq!(find("golden-mcp-pending__fetch")["allowed"], json!(false));
     assert_eq!(find("golden-mcp-pending__fetch")["layer"], json!("catalog"));
     assert_eq!(find("golden-mcp__search")["layer"], json!("reach"));
-    let lead = Auth::Cookie(einfachllm_core::session::issue_session(
-        MASTER_KEY,
-        "u:lead-user",
-        None,
-    ));
+    let lead = Auth::Cookie(session_cookie("u:lead-user"));
     let (n, got) = step(
         "mcp-ta-access-foreign",
         case(
@@ -3463,11 +3478,7 @@ async fn observe_agents(
             "agents-get-owner-hidden",
             "GET",
             "/admin/api/users/agent-gated",
-            Auth::Cookie(einfachllm_core::session::issue_session(
-                MASTER_KEY,
-                "u:lead-user",
-                None,
-            )),
+            Auth::Cookie(session_cookie("u:lead-user")),
             None,
         ),
     ]);
@@ -4520,18 +4531,6 @@ async fn observe_delegation(
         if trip.settle_before {
             settle(client, base).await;
         }
-        if trip.name == "dg-mcp-tools-list" {
-            // The case pins a list served from the 30 s tools cache: fill it now,
-            // so a slow machine cannot let it expire in between.
-            let warm = case(
-                "dg-mcp-tools-list",
-                "POST",
-                "/mcp",
-                key.clone(),
-                Some(rpc(json!(1), "tools/list", json!({}))),
-            );
-            observe(client, base, upstream, config_dir, &warm).await;
-        }
         observed.insert(
             trip.name.into(),
             observe(client, base, upstream, config_dir, &trip).await,
@@ -5065,11 +5064,7 @@ async fn observe_agent_provisioning(
             "agents-put-without-keys-write",
             "PUT",
             "/admin/api/agents/writer-bot",
-            Auth::Cookie(einfachllm_core::session::issue_session(
-                MASTER_KEY,
-                "u:org-writer",
-                None,
-            )),
+            Auth::Cookie(session_cookie("u:org-writer")),
             Some(json!({"org": "golden", "owner": "agent-owner"})),
         ),
         case(
@@ -6563,12 +6558,6 @@ async fn observe_unified_tool_skill_policy(
             ),
         ),
     ] {
-        if name == "mcp-skill-tools-list-filtered" {
-            // The case pins that a filtered list costs no upstream call, which
-            // holds only while the 30 s tools cache is warm: fill it now, so a
-            // slow machine cannot let it expire in between.
-            observe(client, base, upstream, config_dir, &c).await;
-        }
         let (n, got) = step(name, c).await;
         match n {
             "mcp-skill-attenuation-allow" => assert!(
@@ -7564,13 +7553,7 @@ async fn observe_p0_hardening(
 ) {
     // `h2-config-editor` (custom role `model_manager`: `config:write` at
     // `all`, not a full admin) was created by `observe_high_risk_audit`.
-    let editor = || {
-        Auth::Cookie(einfachllm_core::session::issue_session(
-            MASTER_KEY,
-            "u:h2-config-editor",
-            None,
-        ))
-    };
+    let editor = || Auth::Cookie(session_cookie("u:h2-config-editor"));
     let master = || Auth::Bearer(MASTER_KEY.to_owned());
     let files: Value = client
         .get(format!("{base}/admin/api/config/files"))
@@ -7744,13 +7727,7 @@ async fn observe_p0_hardening(
         .await
         .expect("create p0-tenancy-writer");
     assert_eq!(created.status(), 201, "create p0-tenancy-writer");
-    let writer = || {
-        Auth::Cookie(einfachllm_core::session::issue_session(
-            MASTER_KEY,
-            "u:p0-tenancy-writer",
-            None,
-        ))
-    };
+    let writer = || Auth::Cookie(session_cookie("u:p0-tenancy-writer"));
     for trip in [
         case(
             "p0-team-patch-sso-group-escalation-denied",
@@ -7834,10 +7811,8 @@ async fn observe_high_risk_audit(
             .expect("create h2 user");
         assert_eq!(resp.status(), 201, "create h2 user");
     }
-    let editor_session =
-        einfachllm_core::session::issue_session(MASTER_KEY, "u:h2-config-editor", None);
-    let admin_session =
-        einfachllm_core::session::issue_session(MASTER_KEY, "u:h2-full-admin", None);
+    let editor_session = session_cookie("u:h2-config-editor");
+    let admin_session = session_cookie("u:h2-full-admin");
 
     // Restricted user: denied on protected setting (`access.*`), allowed on `runtime.*`.
     observed.insert(
@@ -7999,8 +7974,7 @@ async fn observe_high_risk_audit(
         .expect("set passkey user password");
     assert_eq!(set_pw.status(), 200);
 
-    let pk_session =
-        einfachllm_core::session::issue_session(MASTER_KEY, "u:h56-passkey-user", None);
+    let pk_session = session_cookie("u:h56-passkey-user");
     let rp_id = "conformance.example";
     let origin = "https://conformance.example";
     let passkey_a = SoftPasskey::new(0x51, b"golden-passkey-a");
@@ -8438,7 +8412,7 @@ async fn observe_low_risk_audit(
         .await
         .expect("create l10-user");
     assert_eq!(resp.status(), 201, "create l10-user");
-    let l10_cookie = einfachllm_core::session::issue_session(MASTER_KEY, "u:l10-user", None);
+    let l10_cookie = session_cookie("u:l10-user");
     observed.insert(
         "l10-password-set-denied".into(),
         observe(
@@ -8677,7 +8651,7 @@ async fn observe_medium_risk_audit(
     assert_eq!(resp.status(), 200, "assign m5-user team");
 
     // --- M-4: cookie CSRF & POST-only /admin/sso/logout ---
-    let m5_cookie = einfachllm_core::session::issue_session(MASTER_KEY, "u:m5-user", None);
+    let m5_cookie = session_cookie("u:m5-user");
     let m5_cookie_hdr = leak(format!("einfachllm_admin={m5_cookie}"));
     let mut c = case(
         "m4-cookie-csrf-missing-header",
@@ -8859,7 +8833,7 @@ async fn observe_medium_risk_audit(
     }
 
     // --- M-5: session revocation on password reset, own password change, and TOTP disable ---
-    let pre_admin_reset = einfachllm_core::session::issue_session(MASTER_KEY, "u:m5-user", None);
+    let pre_admin_reset = session_cookie("u:m5-user");
     let resp = client
         .post(format!("{base}/admin/users/m5-user/password"))
         .bearer_auth(MASTER_KEY)
@@ -8886,7 +8860,7 @@ async fn observe_medium_risk_audit(
         .await,
     );
 
-    let pre_own_change = einfachllm_core::session::issue_session(MASTER_KEY, "u:m5-user", None);
+    let pre_own_change = session_cookie("u:m5-user");
     let resp = client
         .post(format!("{base}/admin/security/password"))
         .header("Cookie", format!("einfachllm_admin={pre_own_change}"))
@@ -8963,7 +8937,7 @@ async fn observe_medium_risk_audit(
         .expect("m5 totp confirm");
     assert_eq!(totp_confirm.status(), 200);
 
-    let pre_totp_disable = einfachllm_core::session::issue_session(MASTER_KEY, "u:m5-user", None);
+    let pre_totp_disable = session_cookie("u:m5-user");
     let resp = client
         .delete(format!("{base}/admin/security/totp"))
         .header("Cookie", format!("einfachllm_admin={pre_totp_disable}"))
@@ -9049,8 +9023,7 @@ async fn observe_medium_risk_audit(
     // --- M-11: seed export scope & self-service key restrictions ---
     // `h2-config-editor` (created in observe_high_risk_audit) has global
     // `config:write` (`model_manager`) but lacks `tenancy:read` and `policies:read`.
-    let editor_session =
-        einfachllm_core::session::issue_session(MASTER_KEY, "u:h2-config-editor", None);
+    let editor_session = session_cookie("u:h2-config-editor");
     observed.insert(
         "m11-seed-export-denied".into(),
         observe(
@@ -9468,7 +9441,7 @@ async fn observe_session_commands(
     }
     // The team's own lead sees that a command was captured, not the command;
     // the auditor's look above is itself on the audit trail.
-    let lead = einfachllm_core::session::issue_session(MASTER_KEY, "u:lead-user", None);
+    let lead = session_cookie("u:lead-user");
     for c in [
         case(
             "session-commands-hidden-from-team-lead",
@@ -9532,11 +9505,7 @@ async fn observe_invites(
             "invite-without-tenancy-write",
             "POST",
             invite,
-            Auth::Cookie(einfachllm_core::session::issue_session(
-                MASTER_KEY,
-                "u:selector-user",
-                None,
-            )),
+            Auth::Cookie(session_cookie("u:selector-user")),
             None,
         ),
         case(
@@ -9638,11 +9607,7 @@ async fn observe_invites(
         "invite-password-set",
         "GET",
         "/admin/security",
-        Auth::Cookie(einfachllm_core::session::issue_session(
-            MASTER_KEY,
-            "u:invitee",
-            None,
-        )),
+        Auth::Cookie(session_cookie("u:invitee")),
         None,
     );
     for step in [
@@ -9844,14 +9809,7 @@ async fn observe_credential_races(
         &["race-totp"],
     )
     .await;
-    tokio::time::sleep(Duration::from_millis(2)).await;
-    let cookie = |user: &str| {
-        Auth::Cookie(einfachllm_core::session::issue_session(
-            MASTER_KEY,
-            &format!("u:{user}"),
-            None,
-        ))
-    };
+    let cookie = |user: &str| Auth::Cookie(session_cookie(&format!("u:{user}")));
 
     const CREDENTIAL_MUTATION: &str =
         "UPDATE admin_credentials SET password_hash = ? WHERE user_id = ?";
@@ -12344,7 +12302,7 @@ async fn golden(postgres: bool) {
             with_header(
                 "X-EinfachLLM-Session",
                 "golden-tools-session",
-                case(
+                after(TOOL_RUN, case(
                     "chat-tools-session-results",
                     "POST",
                     "/v1/chat/completions",
@@ -12362,7 +12320,7 @@ async fn golden(postgres: bool) {
                         {"role": "tool", "tool_call_id": "c1", "content": "fn main() {}"},
                         {"role": "tool", "tool_call_id": "c2", "content": "Error: exit status 1"}
                     ]})),
-                ),
+                )),
             ),
         ),
         with_header(
@@ -12371,7 +12329,7 @@ async fn golden(postgres: bool) {
             with_header(
                 "X-EinfachLLM-Session",
                 "golden-tools-session",
-                case(
+                after(TOOL_RUN, case(
                     "messages-tools-session-results",
                     "POST",
                     "/v1/messages",
@@ -12385,7 +12343,7 @@ async fn golden(postgres: bool) {
                                 "tool_use_id": "t1", "is_error": true, "content": "still failing"}]}
                         ]}),
                     ),
-                ),
+                )),
             ),
         ),
         with_header(
@@ -12394,7 +12352,7 @@ async fn golden(postgres: bool) {
             with_header(
                 "X-EinfachLLM-Session",
                 "golden-tools-session",
-                case(
+                after(TOOL_RUN, case(
                     "responses-tools-session-results",
                     "POST",
                     "/v1/responses",
@@ -12405,7 +12363,7 @@ async fn golden(postgres: bool) {
                          "arguments": "{}"},
                         {"type": "function_call_output", "call_id": "f1", "output": "patched"}
                     ]})),
-                ),
+                )),
             ),
         ),
         // The configured attribution header still wins over an inferred
@@ -14258,11 +14216,7 @@ async fn golden(postgres: bool) {
             "mcp-oauth-user-authorize",
             "GET",
             "/admin/mcp/golden-mcp-useroauth/oauth/user/authorize",
-            Auth::Cookie(einfachllm_core::session::issue_session(
-                MASTER_KEY,
-                "u:golden-user",
-                None,
-            )),
+            Auth::Cookie(session_cookie("u:golden-user")),
             None,
         ),
         callback_as(
@@ -14285,11 +14239,7 @@ async fn golden(postgres: bool) {
             "mcp-oauth-user-disconnect",
             "DELETE",
             "/admin/mcp/golden-mcp-useroauth/oauth/user/token",
-            Auth::Cookie(einfachllm_core::session::issue_session(
-                MASTER_KEY,
-                "u:golden-user",
-                None,
-            )),
+            Auth::Cookie(session_cookie("u:golden-user")),
             None,
         ),
         // The stdio transport: the argument policy composes across transports
@@ -16437,11 +16387,7 @@ async fn golden(postgres: bool) {
             "policy-list-team-scoped",
             "GET",
             "/admin/api/policies",
-            Auth::Cookie(einfachllm_core::session::issue_session(
-                MASTER_KEY,
-                "u:lead-user",
-                None,
-            )),
+            Auth::Cookie(session_cookie("u:lead-user")),
             None,
         ),
         case(
@@ -16451,11 +16397,7 @@ async fn golden(postgres: bool) {
                 "/admin/api/policies/{}",
                 einfachllm_core::policy::policy_id("golden-rate")
             ),
-            Auth::Cookie(einfachllm_core::session::issue_session(
-                MASTER_KEY,
-                "u:lead-user",
-                None,
-            )),
+            Auth::Cookie(session_cookie("u:lead-user")),
             None,
         ),
         case(
@@ -16465,11 +16407,7 @@ async fn golden(postgres: bool) {
                 "/admin/api/policies/{}/impact",
                 einfachllm_core::policy::policy_id("golden-rate")
             ),
-            Auth::Cookie(einfachllm_core::session::issue_session(
-                MASTER_KEY,
-                "u:lead-user",
-                None,
-            )),
+            Auth::Cookie(session_cookie("u:lead-user")),
             None,
         ),
         // --- a policy that would enforce nothing is refused when attached ---
@@ -16867,11 +16805,7 @@ async fn golden(postgres: bool) {
                 "/admin/api/policies/{}",
                 einfachllm_core::policy::policy_id("golden-doomed")
             ),
-            Auth::Cookie(einfachllm_core::session::issue_session(
-                MASTER_KEY,
-                "u:lead-user",
-                None,
-            )),
+            Auth::Cookie(session_cookie("u:lead-user")),
             None,
         ),
         case(
@@ -17249,7 +17183,7 @@ async fn golden(postgres: bool) {
     .await;
     // A live session for the (service) user, minted directly: what is under
     // test is that disabling the user ends it, not how it was opened.
-    let user_cookie = einfachllm_core::session::issue_session(MASTER_KEY, "u:gated-user", None);
+    let user_cookie = session_cookie("u:gated-user");
     observed.insert(
         "admin-session-disable-active".to_owned(),
         observe(
@@ -17312,7 +17246,7 @@ async fn golden(postgres: bool) {
         json!({"name": "lead", "team_id": "gated-team", "user_id": "lead-user"}),
     )
     .await;
-    let lead_cookie = einfachllm_core::session::issue_session(MASTER_KEY, "u:lead-user", None);
+    let lead_cookie = session_cookie("u:lead-user");
     for (name, user_id) in [
         ("admin-key-mint-above-reach", "ops-user"),
         ("admin-key-mint-cross-team", "cross-lead"),
@@ -17344,7 +17278,7 @@ async fn golden(postgres: bool) {
         json!({"name": "peer", "team_id": "gated-team", "user_id": "gated-peer"}),
     )
     .await;
-    let peer_cookie = einfachllm_core::session::issue_session(MASTER_KEY, "u:gated-peer", None);
+    let peer_cookie = session_cookie("u:gated-peer");
     observed.insert(
         "admin-key-mint-self".to_owned(),
         observe(
@@ -17381,7 +17315,7 @@ async fn golden(postgres: bool) {
     );
     // The admin password reset revoked the earlier lead_cookie (M-5); mint a
     // fresh post-reset session for TOTP enrolment.
-    let lead_cookie = einfachllm_core::session::issue_session(MASTER_KEY, "u:lead-user", None);
+    let lead_cookie = session_cookie("u:lead-user");
     // TOTP enrolment re-authenticates the primary factor (M-09).
     let setup = client
         .post(format!("{}/admin/security/totp/setup", &server.base))
@@ -17487,8 +17421,7 @@ async fn golden(postgres: bool) {
     settle(&client, &server.base).await;
     // `lead-user`'s password was set above, which stamped `session_revoked_at`
     // and invalidated the cookies baked into `stats_cases` before that write.
-    let fresh_lead_cookie =
-        einfachllm_core::session::issue_session(MASTER_KEY, "u:lead-user", None);
+    let fresh_lead_cookie = session_cookie("u:lead-user");
     for c in &mut stats_cases {
         if c.name.starts_with("policy-") && c.name.ends_with("-team-scoped") {
             c.auth = Auth::Cookie(fresh_lead_cookie.clone());
@@ -17514,11 +17447,7 @@ async fn golden(postgres: bool) {
         "admin-session-mixed-team-reach",
         "GET",
         "/admin/session",
-        Auth::Cookie(einfachllm_core::session::issue_session(
-            MASTER_KEY,
-            "u:cross-lead",
-            None,
-        )),
+        Auth::Cookie(session_cookie("u:cross-lead")),
         None,
     );
     observed.insert(
@@ -17765,11 +17694,7 @@ async fn golden(postgres: bool) {
             name,
             "GET",
             path,
-            Auth::Cookie(einfachllm_core::session::issue_session(
-                MASTER_KEY,
-                &format!("u:{subject}"),
-                None,
-            )),
+            Auth::Cookie(session_cookie(&format!("u:{subject}"))),
             None,
         );
         observed.insert(
@@ -17835,11 +17760,7 @@ async fn golden(postgres: bool) {
             name,
             "GET",
             path,
-            Auth::Cookie(einfachllm_core::session::issue_session(
-                MASTER_KEY,
-                &format!("u:{subject}"),
-                None,
-            )),
+            Auth::Cookie(session_cookie(&format!("u:{subject}"))),
             None,
         );
         observed.insert(
@@ -17886,11 +17807,7 @@ async fn golden(postgres: bool) {
             name,
             "PATCH",
             "/admin/api/orgs/golden",
-            Auth::Cookie(einfachllm_core::session::issue_session(
-                MASTER_KEY,
-                "u:org-writer",
-                None,
-            )),
+            Auth::Cookie(session_cookie("u:org-writer")),
             Some(body),
         )
     };
@@ -17900,11 +17817,7 @@ async fn golden(postgres: bool) {
                 name,
                 method,
                 path,
-                Auth::Cookie(einfachllm_core::session::issue_session(
-                    MASTER_KEY,
-                    "u:org-writer",
-                    None,
-                )),
+                Auth::Cookie(session_cookie("u:org-writer")),
                 Some(body),
             )
         };

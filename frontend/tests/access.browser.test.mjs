@@ -310,7 +310,8 @@ test("the limit policy list says which policies enforce nothing and flags a refe
   assert.equal(await row("team-budget").getByText("Budget", { exact: true }).count(), 1);
   await f.page.getByLabel("Type", { exact: true }).selectOption("tool_access");
   await f.page.waitForURL(/kind=tool_access/);
-  assert.equal(await f.page.locator("tbody tr[data-kind]:not([data-kind=tool_access])").count(), 0);
+  // The URL changes before the list re-renders: wait for the rows to go.
+  await f.page.waitForFunction(() => !document.querySelector("tbody tr[data-kind]:not([data-kind=tool_access])"));
   assert.equal(await row("mcp-open").count(), 1);
   await screenshot(f.page, "policies-list");
   assert.deepEqual(f.errors, []);

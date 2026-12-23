@@ -35,7 +35,8 @@ All from `rust/dataplane/` unless noted.
 - Redis/Postgres-gated tests are ignored by default and panic when the env var is missing. Run the whole ignored set, not a name filter:
   `REDIS_URL=redis://127.0.0.1:6379/0 POSTGRES_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres cargo test -p einfachllm-core -- --ignored`
   and, for the binary (the golden scenario on Postgres, the shared-config tests):
-  `POSTGRES_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres cargo test -p einfachllm -- --ignored`
+  `POSTGRES_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres cargo test --no-fail-fast -p einfachllm -- --ignored --skip live_bedrock`
+  (`live_bedrock` calls AWS and needs the `BEDROCK_TEST_*` account; run it by hand when the Bedrock adapter changes).
 - Golden test is the safety net: the real binary on a fresh SQLite db against `dataplane/tests/golden_config/`, every provider the in-process fake upstream; responses compared with `golden_expected.json` (volatile keys and secrets scrubbed). After an **intended** behaviour change, re-record in the same commit: `GOLDEN_RECORD=1 cargo test --test golden`, then run `cargo test --test golden` twice to prove it is stable. A diff is a behaviour change; a case observed but not recorded fails too. The ignored Postgres run replays the same cases against the same recording; never record from it — a Postgres-only diff is a dialect bug.
 - Run locally: `cargo run --release -- serve --no-browser` (seeds its own data dir); or `EINFACHLLM_CONFIG_DIR=../../config EINFACHLLM_MASTER_KEY=… cargo run --release -- gateway --host 127.0.0.1`
 - Migrate (prod): `DATABASE_URL=… einfachllm migrate` (see `docs/migrations.md`); `gateway` and `serve` migrate at boot.
