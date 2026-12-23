@@ -1,5 +1,9 @@
 end_user_header: X-EinfachLLM-End-User
 key_cache_ttl_seconds: 30
+# Longer than any run: `upstream_calls` of a `tools/list` case says whether the
+# cache answered, which must not depend on how fast the machine got there. Only
+# a catalog revision, a config change or `tools/list_changed` empties it.
+mcp_tools_list_ttl_seconds: 3600
 # Gateway-held Responses state for translated targets (`previous_response_id`):
 # enabled for the golden suite so the translated chain, mixed-target refusal,
 # response `store`/header fields and `/v1/models` `response_state` are pinned.
