@@ -4048,8 +4048,8 @@ fn opencode_session_header(
 /// precedence order: the first session header the agent sent (Codex's
 /// `session_id`, OpenCode's `x-session-id`/`x-session-affinity`, Kilo Code's
 /// `x-kilo-session`, OpenCode Go's `x-opencode-session`, DeepSeek Harness's
-/// `x-deepseek-harness-session-id`), then the
-/// `session_<id>` Claude Code embeds in the Anthropic `metadata.user_id`,
+/// `x-deepseek-harness-session-id`), then the session id Claude Code embeds
+/// in the Anthropic `metadata.user_id` (see [`claude_code_session`]),
 /// then the last-resort top-level `prompt_cache_key` some clients put on
 /// chat and responses bodies. Feeds the usage row and — on an alias with
 /// `session_affinity` — the routing pin, so an agent's conversation keeps
@@ -4064,14 +4064,28 @@ fn infer_session(headers: &HeaderMap, payload: &serde_json::Value) -> Option<Str
         .get("metadata")
         .and_then(|m| m.get("user_id"))
         .and_then(|u| u.as_str())
-        .and_then(|user_id| user_id.rsplit_once("session_").map(|(_, s)| s))
-        .and_then(session_tag);
+        .and_then(claude_code_session);
     user_id.or_else(|| {
         payload
             .get("prompt_cache_key")
             .and_then(|k| k.as_str())
             .and_then(session_tag)
     })
+}
+
+/// The session id in Claude Code's `metadata.user_id`: the `session_id` of the
+/// JSON object newer versions send as a string, else what follows `session_`
+/// in the older `user_…_account_…_session_<id>` form.
+fn claude_code_session(user_id: &str) -> Option<String> {
+    if let Ok(serde_json::Value::Object(fields)) = serde_json::from_str(user_id) {
+        return fields
+            .get("session_id")
+            .and_then(|s| s.as_str())
+            .and_then(session_tag);
+    }
+    user_id
+        .rsplit_once("session_")
+        .and_then(|(_, s)| session_tag(s))
 }
 
 /// A session label taken from a body field: trimmed, without `\0` (a header
@@ -9046,6 +9060,38 @@ pub(crate) mod tests {
             infer_session(&HeaderMap::new(), &claude).as_deref(),
             Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
         );
+        // Newer Claude Code sends `user_id` as a JSON object in a string.
+        let claude_json = |user_id: serde_json::Value| {
+            serde_json::json!({
+                "metadata": {"user_id": user_id.to_string()},
+                "prompt_cache_key": "ses_from_body"
+            })
+        };
+        assert_eq!(
+            infer_session(
+                &HeaderMap::new(),
+                &claude_json(serde_json::json!({
+                    "device_id": "9f",
+                    "account_uuid": "",
+                    "session_id": "312d8073-e21b-4867-9b75-9287787400ba",
+                    "cc_entrypoint": "cli"
+                }))
+            )
+            .as_deref(),
+            Some("312d8073-e21b-4867-9b75-9287787400ba")
+        );
+        // An object without a usable session id is no session, whatever its
+        // other fields contain: the body fallback applies.
+        for user_id in [
+            serde_json::json!({"device_id": "session_9f"}),
+            serde_json::json!({"session_id": " "}),
+            serde_json::json!({"session_id": 42}),
+        ] {
+            assert_eq!(
+                infer_session(&HeaderMap::new(), &claude_json(user_id)).as_deref(),
+                Some("ses_from_body")
+            );
+        }
         // Last resort: the `prompt_cache_key` some clients put on chat and
         // responses bodies, read only when no header and no Claude metadata
         // offered a session.

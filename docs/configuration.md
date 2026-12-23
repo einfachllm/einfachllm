@@ -1085,7 +1085,8 @@ answer lists what still waits for a restart
 the agent sends itself: Codex's `session_id`, OpenCode's
 `x-session-id`/`x-session-affinity`, Kilo Code's `x-kilo-session`, OpenCode Go's
 `x-opencode-session`, DeepSeek Harness's `x-deepseek-harness-session-id`. Next
-comes the `session_<id>` in Claude Code's Anthropic `metadata.user_id`, and last
+comes the session id in Claude Code's Anthropic `metadata.user_id` (its
+`session_id` field, or `session_<id>` from older versions), and last
 the body's top-level `prompt_cache_key`. Session-less traffic from a known agent
 appears in the sessions views as a labeled per-agent bucket (`untagged: true`),
 never as a session id.
