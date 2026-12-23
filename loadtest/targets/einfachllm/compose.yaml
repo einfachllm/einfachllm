@@ -108,6 +108,9 @@ configs:
       http {
         access_log off;
         client_max_body_size 0;
+        # Larger bodies are spooled to a temp file, which added ~40 ms to
+        # every 65 KB agentic request (measured): keep them in memory.
+        client_body_buffer_size 256k;
         # Generations and SSE must stream: never collect the response here.
         proxy_buffering off;
 
