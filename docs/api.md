@@ -1397,8 +1397,29 @@ The correlation id ([Response headers](#response-headers)) is stored on `usage_l
 The Traffic → Sessions views. Auth and scoping are those of the usage API
 above (`costs:read`; `own` / `team` / `all`): the session and agent tags are
 client-chosen labels, never a scope, so two tenants tagging the same session id
-each see only their own rows. Names, counts and timings only — no prompt,
-argument or result text is stored or returned.
+each see only their own rows. Names, counts, timings and action labels only — no
+prompt, argument or result text is stored or returned. The one exception is the
+shortened command of a tool call, for callers that opted into content capture
+(below).
+
+**What a call did.** A shell command, and a coding agent's own file, search and
+web tools, get `actions` (ids such as `reads_files`, `runs_script`,
+`sends_data`, `reads_secrets`, the most noteworthy first) and a `confidence`:
+`high`, `medium` or `low`. Fixed rules in the gateway decide both from the
+command text; no model is asked, and the agent's own description is ignored. A
+script's name says nothing about its content, so `python fix.py` is
+`runs_script`, not a guess. The labels describe what the agent *asked for* as
+the client replayed it: use them to look, not to enforce. Other tools have an
+empty `actions` and a null `confidence`.
+
+**The command itself** is content. It is stored (shortened, after guardrail
+redaction, with known secret shapes masked and `redact_patterns` applied) only
+when the key or its team has `audit_content`, and returned only under the
+[inline-view conditions](compliance.md#inference-content-audit-trail-opt-in-inference_audit):
+`expose_content_in_admin` and org-wide `audit:read`. The detail read's
+`content_state` says which case applies: `none` (nothing captured), `hidden`
+(captured, not shown to this caller) or `visible` (audited as
+`inference_audit.view`).
 
 **Tool outcomes.** A model's tool call is recorded when the response asks for
 it (`tool_call_logs`, now with the `request_id` of that response). What became
@@ -1453,7 +1474,8 @@ it matches nothing.
   tool: `requested`, `results`, `errors`, `avg_duration_ms` over `timed`
   outcomes, `max_duration_ms`) and `turns` in order — each with `client_ms`
   since the previous turn ended, `tools_requested` (`[{tool_name, calls}]`)
-  and `tool_results` (`[{tool_name, call_id, is_error, duration_ms, source}]`).
+  and `tool_results` (`[{tool_name, call_id, is_error, duration_ms, source, actions, confidence,
+  command}]`), plus `content_state`.
   At most 2000 turns (`truncated: true` past that). A missing `session_id` is
   422; a tag nothing in reach carries is 404.
 - `GET /admin/api/sessions/agents?window=&since=&until=&team_id=` — per agent tag, over
@@ -1469,7 +1491,8 @@ it matches nothing.
   `timed`, `avg_duration_ms`, `max_duration_ms`, busiest first; plus `totals`.
 
 `tool_results` rows follow `observability.usage_retention_days` like the other
-usage facts.
+usage facts; their `command` is cleared earlier when
+`observability.audit.inference_retention_days` is shorter.
 
 ## Alert history (`/admin/api/alerts`)
 

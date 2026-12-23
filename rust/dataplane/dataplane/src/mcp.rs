@@ -5011,6 +5011,9 @@ fn mcp_outcome(ident: &str, is_error: bool, started: Instant) -> ToolOutcome {
         duration_ms: Some(i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX)),
         source: "mcp",
         batch_size: 1,
+        actions: None,
+        confidence: None,
+        command: None,
     }
 }
 

@@ -337,6 +337,20 @@ fn retention_policies(cfg: &DpConfig) -> Vec<einfachllm_core::retention::Policy>
             archive_watermark: None,
             pseudonymize: None,
         });
+        // The commands of an opted-in caller's tool calls are content too.
+        policies.push(Policy {
+            table: "tool_results",
+            purge_action: "tool_results.clear_commands",
+            retention_days: days,
+            prefix_by_id: false,
+            archive_watermark: None,
+            pseudonymize: Some(einfachllm_core::retention::Pseudonymize {
+                column: "command",
+                ts_column: "ts",
+                key: "id",
+                own_lock: true,
+            }),
+        });
     }
     if let Some(days) = cfg.usage_retention_days {
         // One window for every usage fact table.
@@ -369,6 +383,7 @@ fn retention_policies(cfg: &DpConfig) -> Vec<einfachllm_core::retention::Policy>
                 column: "api_key_id",
                 ts_column: "created_at",
                 key: "agent_id, task_id",
+                own_lock: false,
             }),
         });
     }

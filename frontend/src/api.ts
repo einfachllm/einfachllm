@@ -1286,6 +1286,14 @@ export interface ToolOutcomeRow {
   is_error: boolean;
   duration_ms: number | null;
   source: string | null;
+  // What the call did, the most noteworthy first; empty for a tool the
+  // gateway does not know.
+  actions: string[];
+  // How sure `actions` is.
+  confidence: "high" | "medium" | "low" | null;
+  // The shortened command: only for a key or team with content capture, and
+  // only when `content_state` is visible.
+  command: string | null;
 }
 
 export interface SessionTurn {
@@ -1367,6 +1375,8 @@ export interface SessionDetailResponse {
   tools: ToolStatRow[];
   turns: SessionTurn[];
   truncated: boolean;
+  // Whether commands were captured, and whether this viewer may see them.
+  content_state: "none" | "hidden" | "visible";
 }
 
 export interface AgentStatRow {

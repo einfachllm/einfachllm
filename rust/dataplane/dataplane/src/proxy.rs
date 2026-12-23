@@ -3744,7 +3744,7 @@ async fn precheck(
     // rewrites `payload` here, before dispatch and before the token
     // estimates below, so every fallback candidate sees only the redacted
     // text.
-    let tool_results = Arc::new(request_tool_results(&payload, endpoint));
+    let mut tool_results = request_tool_results(&payload, endpoint);
     let phase = Instant::now();
     payload = apply_guardrails(
         state,
@@ -3785,6 +3785,14 @@ async fn precheck(
         .then(|| audit_prompt(&payload, endpoint))
         .flatten()
         .map(Arc::from);
+    // A tool call's command is content like the prompt: kept only for a
+    // caller that opted in, and only as the guardrails left it.
+    let redacted = (principal.audit_content && !tool_results.is_empty())
+        .then(|| request_tool_results(&payload, endpoint));
+    einfachllm_core::tool_outcomes::keep_commands(&mut tool_results, redacted, |command| {
+        state.inference_audit.redact(Some(command))
+    });
+    let tool_results = Arc::new(tool_results);
     let beta = (endpoint == Endpoint::Messages)
         .then(|| headers.get("anthropic-beta").cloned())
         .flatten();

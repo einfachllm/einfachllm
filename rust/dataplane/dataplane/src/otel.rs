@@ -680,6 +680,9 @@ mod tests {
             duration_ms: Some(5),
             source: "mcp",
             batch_size: 1,
+            actions: None,
+            confidence: None,
+            command: None,
         }];
         event.session_id = Some("ses_run".to_owned());
         event.agent = Some("codex".to_owned());
@@ -754,6 +757,9 @@ mod tests {
             duration_ms: Some(1),
             source: "mcp",
             batch_size: 1,
+            actions: None,
+            confidence: None,
+            command: None,
         }];
         event.status = "error";
         event.usage_row = false;
