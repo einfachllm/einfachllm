@@ -60,7 +60,7 @@ pub fn json_spaced_len(value: &serde_json::Value) -> usize {
     match value {
         serde_json::Value::Null | serde_json::Value::Bool(true) => 4,
         serde_json::Value::Bool(false) => 5,
-        serde_json::Value::Number(n) => n.to_string().len(),
+        serde_json::Value::Number(n) => display_len(n),
         serde_json::Value::String(s) => json_str_len(s),
         serde_json::Value::Array(items) => {
             framing(items.len()) + items.iter().map(json_spaced_len).sum::<usize>()
@@ -75,6 +75,44 @@ pub fn json_spaced_len(value: &serde_json::Value) -> usize {
     }
 }
 
+/// The character count of `serde_json::Value::to_string()` (compact JSON,
+/// raw UTF-8 for non-ASCII) without building the string.
+pub fn json_compact_utf8_char_len(value: &serde_json::Value) -> usize {
+    let framing = |entries: usize| 2 + entries.saturating_sub(1);
+    match value {
+        serde_json::Value::Null | serde_json::Value::Bool(true) => 4,
+        serde_json::Value::Bool(false) => 5,
+        serde_json::Value::Number(n) => display_len(n),
+        serde_json::Value::String(s) => json_compact_str_char_len(s),
+        serde_json::Value::Array(items) => {
+            framing(items.len()) + items.iter().map(json_compact_utf8_char_len).sum::<usize>()
+        }
+        serde_json::Value::Object(map) => {
+            framing(map.len())
+                + map
+                    .iter()
+                    .map(|(key, val)| {
+                        json_compact_str_char_len(key) + 1 + json_compact_utf8_char_len(val)
+                    })
+                    .sum::<usize>()
+        }
+    }
+}
+
+/// The formatted byte length of a `Display` value without allocating.
+fn display_len(value: impl std::fmt::Display) -> usize {
+    struct Counter(usize);
+    impl std::fmt::Write for Counter {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0 += s.len();
+            Ok(())
+        }
+    }
+    let mut counter = Counter(0);
+    let _ = std::fmt::write(&mut counter, format_args!("{value}"));
+    counter.0
+}
+
 /// The length [`write_json_str`] writes for `s` with `ascii` on.
 fn json_str_len(s: &str) -> usize {
     2 + s
@@ -84,6 +122,18 @@ fn json_str_len(s: &str) -> usize {
             ' '..='~' => 1,
             _ if ch as u32 > 0xffff => 12,
             _ => 6,
+        })
+        .sum::<usize>()
+}
+
+/// The character count `serde_json` writes for a JSON string literal.
+fn json_compact_str_char_len(s: &str) -> usize {
+    2 + s
+        .chars()
+        .map(|ch| match ch {
+            '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+            '\u{0}'..='\u{1f}' => 6,
+            _ => 1,
         })
         .sum::<usize>()
 }
@@ -327,6 +377,11 @@ mod tests {
             assert_eq!(
                 json_spaced_len(&value),
                 json_spaced(&value).len(),
+                "{value}"
+            );
+            assert_eq!(
+                json_compact_utf8_char_len(&value),
+                value.to_string().chars().count(),
                 "{value}"
             );
         }

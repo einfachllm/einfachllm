@@ -333,7 +333,7 @@ fn str_len(v: &serde_json::Value) -> u64 {
     match v {
         serde_json::Value::String(s) => s.chars().count() as u64,
         serde_json::Value::Null => 0,
-        other => other.to_string().chars().count() as u64,
+        other => einfachllm_core::textfmt::json_compact_utf8_char_len(other) as u64,
     }
 }
 
