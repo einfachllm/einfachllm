@@ -10,6 +10,8 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-23
+
 ### Fixed
 - **Requests with many tools no longer stall the gateway below full CPU:** large
   agentic requests made the worker threads wait on each other in the memory
