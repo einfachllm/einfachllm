@@ -13,6 +13,9 @@ axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync", "net", "time", "process"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "rustls-tls-native-roots", "blocking"] }
 serde_json = "1"
+# The process allocator (`main.rs`). Needs only a C compiler, so it builds in
+# the slim image and on every release target, Windows MSVC included.
+mimalloc = "3.7.3"
 sha2 = "0.10"
 hex = "0.4"
 # `protocol: bedrock`: SigV4 request signing (HMAC-SHA256), the base64

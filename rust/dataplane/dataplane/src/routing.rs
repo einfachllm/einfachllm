@@ -333,7 +333,7 @@ fn str_len(v: &serde_json::Value) -> u64 {
     match v {
         serde_json::Value::String(s) => s.chars().count() as u64,
         serde_json::Value::Null => 0,
-        other => other.to_string().chars().count() as u64,
+        other => einfachllm_core::textfmt::json_compact_utf8_char_len(other) as u64,
     }
 }
 
@@ -368,18 +368,15 @@ pub fn estimate_prompt_tokens(payload: &serde_json::Value) -> u64 {
         }
     }
     if let Some(tools) = payload.get("tools").and_then(|t| t.as_array()) {
-        for tool in tools.iter().filter_map(|t| t.as_object()) {
+        for tool in tools.iter().filter(|t| t.is_object()) {
             let schema = tool
                 .get("function")
                 .filter(|f| !f.is_null())
-                .cloned()
-                .unwrap_or_else(|| serde_json::Value::Object(tool.clone()));
-            // `json_spaced`, not serde's compact form: `", "` / `": "` separators and
+                .unwrap_or(tool);
+            // The `json_spaced` length, not serde's compact form: `", "` / `": "` separators and
             // `ensure_ascii`, or every space-separated key and non-ASCII
             // character undercounts against the gateway.
-            chars += einfachllm_core::textfmt::json_spaced(&schema)
-                .chars()
-                .count() as u64;
+            chars += einfachllm_core::textfmt::json_spaced_len(schema) as u64;
         }
     }
     chars.div_ceil(CHARS_PER_TOKEN)
