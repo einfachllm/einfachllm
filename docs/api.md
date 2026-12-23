@@ -202,8 +202,9 @@ Known coding agents need no setup. Without the header, the gateway infers:
 - **the session** from the first of: the agent's own session header (Codex
   `session_id`, OpenCode `x-session-id` / `x-session-affinity`, Kilo Code
   `x-kilo-session`, OpenCode Go `x-opencode-session`, DeepSeek Harness
-  `x-deepseek-harness-session-id`), the `session_<id>` in Claude Code's
-  `metadata.user_id`, the body's `prompt_cache_key`.
+  `x-deepseek-harness-session-id`), the session id in Claude Code's
+  `metadata.user_id` (its `session_id` field, or `session_<id>` from older
+  versions), the body's `prompt_cache_key`.
 
 Traffic of a known agent without a session id appears in the session views as
 **one bucket per agent**: `session_id` is `null` and `untagged` is `true`.

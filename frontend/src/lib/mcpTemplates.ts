@@ -79,6 +79,22 @@ export const MCP_TEMPLATES: readonly McpTemplate[] = [
     summary: "Up-to-date library and framework documentation",
   },
   {
+    id: "microsoft-learn",
+    name: "Microsoft Learn",
+    base_url: "https://learn.microsoft.com/api/mcp",
+    region: "north_america",
+    authMode: "none",
+    summary: "Search and fetch Microsoft and Azure documentation",
+  },
+  {
+    id: "aws-knowledge",
+    name: "AWS Knowledge",
+    base_url: "https://knowledge-mcp.global.api.aws",
+    region: "north_america",
+    authMode: "none",
+    summary: "AWS documentation and guidance",
+  },
+  {
     id: "internal-mcp",
     name: "Self-hosted MCP",
     base_url: "https://mcp.internal.example/mcp",

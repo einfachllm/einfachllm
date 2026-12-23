@@ -513,6 +513,21 @@ test("popular MCP templates prefill the form without writing until saved", async
   assert.equal(await page.getByLabel("ID", { exact: true }).inputValue(), "internal-mcp");
   assert.equal(await page.getByLabel("Upstream auth").inputValue(), "none");
   assert.equal(state.writes.length, 0);
+  // The public documentation servers need no credential: prefilled, they save as they are.
+  await page.getByRole("button", { name: "Microsoft Learn", exact: true }).click();
+  assert.equal(await page.getByLabel("ID", { exact: true }).inputValue(), "microsoft-learn");
+  assert.equal(await page.getByLabel("Upstream auth").inputValue(), "none");
+  await page.getByRole("button", { name: "AWS Knowledge", exact: true }).click();
+  assert.equal(await page.getByLabel("Upstream auth").inputValue(), "none");
+  assert.equal(await page.getByLabel("Bearer token", { exact: true }).count(), 0);
+  await page.getByRole("button", { name: "Save and apply" }).click();
+  await page.getByRole("button", { name: "Save and apply" }).waitFor({ state: "detached" });
+  const [write] = state.writes;
+  assert.equal(write.entry.id, "aws-knowledge");
+  assert.equal(write.entry.base_url, "https://knowledge-mcp.global.api.aws");
+  assert.equal(write.entry.region, "north_america");
+  assert.equal(write.entry.api_key, undefined);
+  assert.equal(write.entry.auth, undefined);
 });
 
 test("a half-written argument rule in the folded section blocks the save and is shown", async (t) => {

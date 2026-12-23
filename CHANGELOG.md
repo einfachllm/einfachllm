@@ -17,6 +17,8 @@ under **Changed** with a migration note.
   raw call (`expose_content_in_admin` must be on; each view is audited).
   Commands are cleared on `inference_retention_days`, audited as
   `tool_results.clear_commands`.
+- Two MCP server templates that need no credential: Microsoft Learn and AWS
+  Knowledge, both public documentation servers.
 - MCP revision `2026-07-28` next to `2025-06-18`, on the same `/mcp` and per
   request: no handshake, `server/discover`, `subscriptions/listen`, headers
   that must repeat the body. Upstream servers are asked which revision they
@@ -92,6 +94,8 @@ under **Changed** with a migration note.
   should keep using them needs those names on it.
 
 ### Fixed
+- Claude Code sessions get their real session id again: current versions send
+  `metadata.user_id` as JSON, and a fragment of that JSON was shown as the id.
 - On an MCP server with `on_tool_change: pending`, a changed tool definition is
   judged before the tool list is served. It used to be checked in the
   background, so an agent could read the unreviewed definition once. A
