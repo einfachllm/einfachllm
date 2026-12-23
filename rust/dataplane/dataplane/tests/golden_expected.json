@@ -8362,7 +8362,7 @@
       "strict-transport-security": "max-age=31536000"
     },
     "body": {
-      "version": "0.5.0",
+      "version": "0.5.1",
       "currency": "EUR",
       "max_key_lifetime_days": 365,
       "session_header": "X-EinfachLLM-Session",
@@ -14113,7 +14113,7 @@
       "successful_requests": true,
       "local_secrets_available": false,
       "secret_storage": "encrypted",
-      "version": "0.5.0"
+      "version": "0.5.1"
     },
     "upstream_calls": 0
   },
@@ -36893,7 +36893,7 @@
         },
         "serverInfo": {
           "name": "einfachllm",
-          "version": "0.5.0"
+          "version": "0.5.1"
         }
       }
     },
@@ -36925,7 +36925,7 @@
         },
         "serverInfo": {
           "name": "einfachllm",
-          "version": "0.5.0"
+          "version": "0.5.1"
         }
       }
     },
@@ -37020,7 +37020,7 @@
         "_meta": {
           "io.modelcontextprotocol/serverInfo": {
             "name": "einfachllm",
-            "version": "0.5.0"
+            "version": "0.5.1"
           }
         }
       }
@@ -37051,7 +37051,7 @@
       "x-content-type-options": "nosniff",
       "strict-transport-security": "max-age=31536000"
     },
-    "body": "event: message\ndata: {\"jsonrpc\": \"2.0\", \"id\": \"c-1\", \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"\\\"Ada\\\" answered; the client can {\\\"elicitation\\\":{}}\"}], \"isError\": false, \"resultType\": \"complete\", \"_meta\": {\"io.modelcontextprotocol/serverInfo\": {\"name\": \"einfachllm\", \"version\": \"0.5.0\"}}}}\n\n",
+    "body": "event: message\ndata: {\"jsonrpc\": \"2.0\", \"id\": \"c-1\", \"result\": {\"content\": [{\"type\": \"text\", \"text\": \"\\\"Ada\\\" answered; the client can {\\\"elicitation\\\":{}}\"}], \"isError\": false, \"resultType\": \"complete\", \"_meta\": {\"io.modelcontextprotocol/serverInfo\": {\"name\": \"einfachllm\", \"version\": \"0.5.1\"}}}}\n\n",
     "upstream_calls": 1
   },
   "mcp-modern-ask": {
@@ -37087,7 +37087,7 @@
         "_meta": {
           "io.modelcontextprotocol/serverInfo": {
             "name": "einfachllm",
-            "version": "0.5.0"
+            "version": "0.5.1"
           }
         }
       }
@@ -37157,7 +37157,7 @@
         "_meta": {
           "io.modelcontextprotocol/serverInfo": {
             "name": "einfachllm",
-            "version": "0.5.0"
+            "version": "0.5.1"
           }
         }
       }
@@ -37186,7 +37186,7 @@
         "_meta": {
           "io.modelcontextprotocol/serverInfo": {
             "name": "einfachllm",
-            "version": "0.5.0"
+            "version": "0.5.1"
           }
         }
       }
@@ -37226,7 +37226,7 @@
         "_meta": {
           "io.modelcontextprotocol/serverInfo": {
             "name": "einfachllm",
-            "version": "0.5.0"
+            "version": "0.5.1"
           }
         }
       }
@@ -37333,7 +37333,7 @@
         "_meta": {
           "io.modelcontextprotocol/serverInfo": {
             "name": "einfachllm",
-            "version": "0.5.0"
+            "version": "0.5.1"
           }
         },
         "ttlMs": 60000,
@@ -37424,7 +37424,7 @@
         "_meta": {
           "io.modelcontextprotocol/serverInfo": {
             "name": "einfachllm",
-            "version": "0.5.0"
+            "version": "0.5.1"
           }
         }
       }
@@ -37500,7 +37500,7 @@
         "_meta": {
           "io.modelcontextprotocol/serverInfo": {
             "name": "einfachllm",
-            "version": "0.5.0"
+            "version": "0.5.1"
           }
         }
       }

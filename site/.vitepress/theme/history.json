@@ -77,5 +77,13 @@
       "sec": ["MCP tool changes judged before use", "Wider tool-policy coverage"],
       "ops": ["Guided setup in the terminal", "Copy-ready client settings"]
     }
+  },
+  {
+    "version": "0.5.1",
+    "date": "2026-12-23",
+    "title": "High-concurrency tool requests",
+    "features": {
+      "ops": ["mimalloc allocator and zero-copy tool-schema sizing"]
+    }
   }
 ]

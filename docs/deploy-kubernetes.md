@@ -20,7 +20,7 @@ Postgres is an **optional** bitnami subchart (`postgresql.enabled`, default
 ## 1. Choose the image
 
 Releases are published as `ghcr.io/einfachllm/einfachllm:<version>` (for example
-`0.5.0`). To use one, add this to every install and upgrade command below and
+`0.5.1`). To use one, add this to every install and upgrade command below and
 skip the build:
 
 ```bash
