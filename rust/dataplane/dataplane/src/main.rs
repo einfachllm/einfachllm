@@ -44,6 +44,13 @@
 //! - `DP_MAX_RESPONSE_BYTES`                      buffered non-streaming
 //!   response cap (default 67108864)
 
+/// Every request body is parsed into a tree of small allocations, and a
+/// request with many tool schemas makes thousands of them. glibc's malloc
+/// serializes the worker threads on its arena locks there: they wait on each
+/// other with CPU to spare, and latency climbs long before the cores are busy.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 mod a2a;
 
 /// The delegation issuers' key-set fields, which the workload store reads.

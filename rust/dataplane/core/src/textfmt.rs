@@ -6,7 +6,7 @@
 //!   `\uXXXX` escapes. These byte formats are contracts of their own: the
 //!   routing snapshot's `config_hash` is the sha256 of [`json_sorted`], the
 //!   compliance export's digest covers [`json_spaced_utf8`] rows, and the
-//!   token estimator sizes tool schemas by [`json_spaced`]. Changing a byte
+//!   token estimator sizes tool schemas by [`json_spaced_len`]. Changing a byte
 //!   changes those values.
 //! - [`utc_timestamp`]: every instant the API returns.
 //! - [`float_text`]: a float in messages and in the canonical JSON.
@@ -49,6 +49,43 @@ pub fn json_spaced(value: &serde_json::Value) -> String {
     let mut out = String::new();
     write_json(value, &mut out, true);
     out
+}
+
+/// The length of [`json_spaced`]'s text without building it. The token
+/// estimator sizes every tool schema of a request with this, on the request
+/// path, where rendering the text only to measure it is all allocation.
+pub fn json_spaced_len(value: &serde_json::Value) -> usize {
+    // `", "` between entries, inside one pair of brackets.
+    let framing = |entries: usize| 2 + 2 * entries.saturating_sub(1);
+    match value {
+        serde_json::Value::Null | serde_json::Value::Bool(true) => 4,
+        serde_json::Value::Bool(false) => 5,
+        serde_json::Value::Number(n) => n.to_string().len(),
+        serde_json::Value::String(s) => json_str_len(s),
+        serde_json::Value::Array(items) => {
+            framing(items.len()) + items.iter().map(json_spaced_len).sum::<usize>()
+        }
+        serde_json::Value::Object(map) => {
+            framing(map.len())
+                + map
+                    .iter()
+                    .map(|(key, val)| json_str_len(key) + 2 + json_spaced_len(val))
+                    .sum::<usize>()
+        }
+    }
+}
+
+/// The length [`write_json_str`] writes for `s` with `ascii` on.
+fn json_str_len(s: &str) -> usize {
+    2 + s
+        .chars()
+        .map(|ch| match ch {
+            '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+            ' '..='~' => 1,
+            _ if ch as u32 > 0xffff => 12,
+            _ => 6,
+        })
+        .sum::<usize>()
 }
 
 /// [`json_spaced`], but non-ASCII written as UTF-8 (C0 controls are still
@@ -273,6 +310,26 @@ mod tests {
         );
         // The length is what the token estimator actually consumes.
         assert_eq!(rendered.chars().count(), 148);
+    }
+
+    #[test]
+    fn json_spaced_len_is_the_rendered_length() {
+        for value in [
+            serde_json::json!(null),
+            serde_json::json!([true, false, null]),
+            serde_json::json!([0, -17, 1.5, 1e300, u64::MAX]),
+            serde_json::json!([]),
+            serde_json::json!({}),
+            serde_json::json!([[], {}, [1], {"a": []}]),
+            serde_json::json!("quote \" slash \\ \n\r\t\u{8}\u{c} \u{1} \u{7f} é 日本 😀"),
+            serde_json::json!({"ключ \"k\"": {"b": [1, "x", {"c": null}]}, "z": "ü"}),
+        ] {
+            assert_eq!(
+                json_spaced_len(&value),
+                json_spaced(&value).len(),
+                "{value}"
+            );
+        }
     }
 
     #[test]

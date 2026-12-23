@@ -10,6 +10,12 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+### Fixed
+- **Requests with many tools no longer stall the gateway below full CPU:** large
+  agentic requests made the worker threads wait on each other in the memory
+  allocator, so latency jumped while cores were still free. The gateway now uses
+  mimalloc and sizes tool schemas without copying them.
+
 ## [0.5.0] - 2026-12-23
 
 Gemini CLI connects natively, Codex keeps its tools on translated models, a team
