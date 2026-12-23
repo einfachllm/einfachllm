@@ -339,10 +339,10 @@ pub(crate) fn oauth_event_payload(server_id: &str, user_id: Option<&str>) -> Str
 async fn user_scope_still_valid(
     state: &AppState,
     user_id: &str,
-    issued_at: i64,
+    issued_at_ms: i64,
 ) -> Result<bool, sqlx::Error> {
     let mut tx = einfachllm_core::dbx::begin(&state.db).await?;
-    let valid = user_scope_current_in_tx(&mut tx, user_id, issued_at).await?;
+    let valid = user_scope_current_in_tx(&mut tx, user_id, issued_at_ms).await?;
     tx.rollback().await;
     Ok(valid)
 }
@@ -350,7 +350,7 @@ async fn user_scope_still_valid(
 async fn user_scope_current_in_tx(
     tx: &mut einfachllm_core::dbx::Tx,
     user_id: &str,
-    issued_at: i64,
+    issued_at_ms: i64,
 ) -> Result<bool, sqlx::Error> {
     let sql = if tx.is_postgres() {
         "SELECT disabled, to_char(session_revoked_at AT TIME ZONE 'UTC', \
@@ -372,7 +372,7 @@ async fn user_scope_current_in_tx(
         .opt_string("session_revoked_at")
         .as_deref()
         .and_then(einfachllm_core::adminauth::parse_revoked_epoch);
-    Ok(!revoked.is_some_and(|ms| issued_at.saturating_mul(1000) <= ms))
+    Ok(!revoked.is_some_and(|ms| issued_at_ms <= ms))
 }
 
 /// The state cookie's scope marker for the per-user flow. The deployment
@@ -493,7 +493,7 @@ async fn start_flow(
         &state.master_key,
         &server.id,
         &actor,
-        chrono::Utc::now().timestamp(),
+        chrono::Utc::now().timestamp_millis(),
     );
     let mut query = vec![
         ("response_type", "code".to_owned()),
@@ -568,13 +568,13 @@ pub async fn callback(
             &state.master_key,
             &server_id,
             state_param,
-            chrono::Utc::now().timestamp(),
+            chrono::Utc::now().timestamp_millis(),
         ),
         _ => None,
     };
     let config = state.current_config();
     let routed = delegated(&config, &server_id, &request_id).ok();
-    let (Some((actor, verifier, issued_at)), Some((server, auth))) = (verified, routed) else {
+    let (Some((actor, verifier, issued_at_ms)), Some((server, auth))) = (verified, routed) else {
         // The target names the server only once it is known to be one:
         // the path segment is unbounded caller text otherwise.
         let target = match config.mcp_registry.iter().find(|s| s.id == server_id) {
@@ -594,7 +594,7 @@ pub async fn callback(
     // the deployment-wide credential.
     let user_scope = actor.strip_prefix(USER_SCOPE_PREFIX).map(str::to_owned);
     if let Some(user) = user_scope.as_deref() {
-        match user_scope_still_valid(&state, user, issued_at).await {
+        match user_scope_still_valid(&state, user, issued_at_ms).await {
             Ok(true) => {}
             Ok(false) => {
                 audit(
@@ -718,7 +718,7 @@ pub async fn callback(
         &state,
         &server.id,
         user_scope.as_deref(),
-        issued_at,
+        issued_at_ms,
         &access,
         refresh,
         expires_at,
@@ -779,7 +779,7 @@ async fn store_token(
     state: &Arc<AppState>,
     server_id: &str,
     user_id: Option<&str>,
-    issued_at: i64,
+    issued_at_ms: i64,
     access: &str,
     refresh: Option<String>,
     expires_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -799,7 +799,7 @@ async fn store_token(
         .await
         .map_err(|err| format!("token store unavailable: {err}"))?;
     if let Some(user_id) = user_id {
-        match user_scope_current_in_tx(&mut tx, user_id, issued_at).await {
+        match user_scope_current_in_tx(&mut tx, user_id, issued_at_ms).await {
             Ok(true) => {}
             Ok(false) => {
                 tx.rollback().await;
@@ -1118,13 +1118,19 @@ mod tests {
         assert!(!user_scope_current_in_tx(&mut tx, "alice", 1000)
             .await
             .unwrap());
-        assert!(user_scope_current_in_tx(&mut tx, "alice", 1_900_000_000)
+        // Later in the very second of the stamp is after it; its own
+        // millisecond is not.
+        let revoked_ms = 1_893_456_000_000;
+        assert!(!user_scope_current_in_tx(&mut tx, "alice", revoked_ms)
+            .await
+            .unwrap());
+        assert!(user_scope_current_in_tx(&mut tx, "alice", revoked_ms + 1)
             .await
             .unwrap());
         tx.execute("UPDATE users SET disabled = 1 WHERE id = 'alice'", &[])
             .await
             .unwrap();
-        assert!(!user_scope_current_in_tx(&mut tx, "alice", 1_900_000_000)
+        assert!(!user_scope_current_in_tx(&mut tx, "alice", revoked_ms + 1)
             .await
             .unwrap());
         tx.rollback().await;

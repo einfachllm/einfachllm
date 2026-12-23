@@ -10,6 +10,14 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+### Fixed
+- **Connecting an own MCP account right after an account change works:** a
+  connection started in the same second as the user's creation, sign-out or
+  password change was refused with "The account that started this connection is
+  no longer active". The connect flow now dates its state in milliseconds, like
+  the revocation it is compared with. A flow already in progress during the
+  upgrade completes.
+
 ## [0.5.1] - 2026-12-23
 
 ### Fixed
