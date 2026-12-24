@@ -19,7 +19,6 @@ pub use snapshot::*;
 
 pub mod checks;
 pub mod encrypted_secrets;
-pub mod entries;
 pub mod guardrails;
 pub mod layout;
 pub mod loader;

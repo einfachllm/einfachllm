@@ -171,11 +171,6 @@ impl RegionCeiling {
         self.effective(default).contains(normalize(region))
     }
 
-    /// Whether this ceiling follows the deployment default.
-    pub fn follows_default(self) -> bool {
-        self.follows_default
-    }
-
     /// An organization's `allowed_regions` as the admin API shows it: `null`
     /// when it follows the default, else its own list in display order (an
     /// unreadable column shows as the empty list it is enforced as).

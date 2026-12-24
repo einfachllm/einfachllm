@@ -56,14 +56,6 @@ impl ArgAction {
             Self::Log => "log",
         }
     }
-
-    /// The audit action the outcome is recorded under.
-    pub fn audit_action(self) -> &'static str {
-        match self {
-            Self::Block => "mcp.arg.denied",
-            Self::Log => "mcp.arg.log",
-        }
-    }
 }
 
 /// One configured rule, config order kept.

@@ -89,14 +89,6 @@ impl Storage {
     }
 }
 
-/// Encrypt `plaintext` and return the `${enc:v1.…}` reference that replaces it.
-pub fn encrypt(plaintext: &str) -> Result<String, String> {
-    let key = key().ok_or_else(|| {
-        format!("{PREFIX}storage needs EINFACHLLM_MASTER_KEY; use an environment or secret-manager reference")
-    })?;
-    encrypt_with(&key, plaintext, None)
-}
-
 /// The canonical AEAD scope of a `${enc:v2.…}` credential: the config
 /// `section` (`providers`, `mcp`), the `entry` it belongs to (the provider or
 /// MCP server id; `None` outside a list entry) and the `field` within it.

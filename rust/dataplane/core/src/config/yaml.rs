@@ -74,50 +74,6 @@ impl Value {
             .find(|(k, _)| matches!(k, Value::Str(s) if s == key))
             .map(|(_, v)| v)
     }
-
-    pub fn get_mut<'a>(dict: &'a mut [(Value, Value)], key: &str) -> Option<&'a mut Value> {
-        dict.iter_mut()
-            .find(|(k, _)| matches!(k, Value::Str(s) if s == key))
-            .map(|(_, v)| v)
-    }
-
-    /// Equality of parsed documents: mapping order is irrelevant, and numbers
-    /// compare by value.
-    pub fn loose_eq(a: &Value, b: &Value) -> bool {
-        match (a, b) {
-            (Value::Dict(x), Value::Dict(y)) => {
-                if x.len() != y.len() {
-                    return false;
-                }
-                x.iter().all(|(k, v)| {
-                    Value::get(y, k.as_str().unwrap_or_default())
-                        .is_some_and(|other| Value::loose_eq(v, other))
-                        || y.iter().any(|(k2, v2)| k2 == k && Value::loose_eq(v, v2))
-                })
-            }
-            (Value::List(x), Value::List(y)) => {
-                x.len() == y.len() && x.iter().zip(y).all(|(a, b)| Value::loose_eq(a, b))
-            }
-            // By value: `30 == 30.0` and `true == 1` hold, NaN differs from
-            // itself.
-            (x, y) if Self::numeric(x) && Self::numeric(y) => Self::num(x) == Self::num(y),
-            _ => a == b,
-        }
-    }
-
-    /// Whether the value compares as a number (a boolean counts as 0 / 1).
-    fn numeric(v: &Value) -> bool {
-        matches!(v, Value::Int(_) | Value::Float(_) | Value::Bool(_))
-    }
-
-    fn num(v: &Value) -> Option<f64> {
-        match v {
-            Value::Int(i) => Some(*i as f64),
-            Value::Float(f) => Some(*f),
-            Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
-            _ => None,
-        }
-    }
 }
 
 /// Parse one YAML document. Errors are failures of the load itself (syntax,
@@ -450,22 +406,6 @@ fn resolve_scalar(text: &str, style: TScalarStyle) -> Value {
         return Value::Str(text.to_string());
     }
     resolve_plain(text)
-}
-
-/// The type a plain scalar resolves to ("str", "bool", "int", "float",
-/// "date", "null") — the emitter quotes anything that would not read back
-/// as a string. `None` means str.
-pub fn plain_resolution_kind(text: &str) -> Option<&'static str> {
-    match resolve_plain(text) {
-        Value::Str(_) => None,
-        Value::Null => Some("null"),
-        Value::Bool(_) => Some("bool"),
-        Value::Int(_) => Some("int"),
-        Value::Float(_) => Some("float"),
-        Value::Date(_) => Some("date"),
-        Value::DateTime { .. } => Some("datetime"),
-        _ => None,
-    }
 }
 
 fn resolve_plain(s: &str) -> Value {

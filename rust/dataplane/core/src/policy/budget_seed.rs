@@ -11,10 +11,6 @@ use crate::dbx::{self, Val};
 
 /// Who the audit columns name for seeded rows.
 pub const ACTOR: &str = "config-import";
-
-/// `policies.origin` of the budget policies the upgrade import derived (an
-/// earlier release); kept so those rows still group as custom amounts.
-pub const ORIGIN_IMPORT: &str = "import";
 /// `policies.origin` of the budget policies the UI's "Custom amount…" finds
 /// or creates.
 pub const ORIGIN_CUSTOM: &str = "custom";

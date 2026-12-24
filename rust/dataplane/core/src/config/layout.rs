@@ -246,9 +246,6 @@ pub const SECTIONS: &[&str] = &[
 /// Master-key or full-admin human only: roles, login switches and spend policies.
 pub const PROTECTED_SECTIONS: &[&str] = &["access", "governance"];
 
-/// The database owns tenancy; the section is a one-time seed.
-pub const READ_ONLY_SECTIONS: &[&str] = &["tenancy"];
-
 fn ancestors(path: &str) -> Vec<String> {
     let parts: Vec<&str> = path.split('.').collect();
     (1..parts.len()).map(|i| parts[..i].join(".")).collect()
