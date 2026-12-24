@@ -41,10 +41,6 @@ pub fn cache_hit_count(db: &Db, column: &str) -> String {
     }
 }
 
-/// `_HAS_DECODE`: a row that streamed and spent measurable time decoding.
-pub const HAS_DECODE: &str =
-    "usage_logs.ttft_ms IS NOT NULL AND usage_logs.latency_ms > usage_logs.ttft_ms";
-
 /// `_error_rate`: errors over *all* recorded rows, `0.0` when there are none.
 pub fn error_rate(requests: i64, errors: i64) -> f64 {
     let total = requests + errors;

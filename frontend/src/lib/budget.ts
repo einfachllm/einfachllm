@@ -22,7 +22,7 @@ export const BUDGET_PERIODS: BudgetPeriod[] = [
 ];
 
 /** "€500 per calendar month", "€1,500 in total". */
-export function windowText(window: BudgetWindow, money: Money, t: T): string {
+function windowText(window: BudgetWindow, money: Money, t: T): string {
   const amount = money(window.amount);
   if (window.period === "lifetime") return t("budget.inTotal", { amount });
   return t("budget.per", {

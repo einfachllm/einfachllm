@@ -105,13 +105,6 @@ impl std::fmt::Debug for ServiceAccountJson {
 }
 
 impl ServiceAccountJson {
-    /// Read the key out of a provider's `google_service_account_json`.
-    /// `None` when none is configured (absent, empty or blank).
-    fn of_json(provider_id: &str, json: &Option<String>) -> Option<ServiceAccountJson> {
-        let json = json.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
-        ServiceAccountJson::parse(provider_id, json).ok()
-    }
-
     /// The key fields of the JSON, with the token endpoint defaulting to
     /// Google's. Errors name the provider and what the key lacks, never a
     /// field of it.
@@ -162,16 +155,6 @@ impl ServiceAccountJson {
             private_key: field("private_key")?,
             token_uri,
         })
-    }
-
-    /// The key configured on a target; `None` when it carries none.
-    pub fn of(target: &Target) -> Option<ServiceAccountJson> {
-        ServiceAccountJson::of_json(&target.provider_id, &target.google_service_account_json)
-    }
-
-    /// The key configured on a provider entry; `None` when it carries none.
-    pub fn of_provider(provider: &ProviderCfg) -> Option<ServiceAccountJson> {
-        ServiceAccountJson::of_json(&provider.id, &provider.google_service_account_json)
     }
 }
 
@@ -742,15 +725,8 @@ mod tests {
 
     #[test]
     fn a_key_that_is_not_a_service_account_key_is_refused() {
-        // Absent, empty and blank are all "no credentials", not an error.
-        for json in [None, Some(String::new()), Some("   ".to_owned())] {
-            assert!(
-                ServiceAccountJson::of_json("p", &json).is_none(),
-                "{json:?}"
-            );
-        }
-        // Anything else the key cannot be used for is an error naming the
-        // provider and the reason — never the key's content.
+        // The error names the provider and the reason — never the key's
+        // content.
         let cases = [
             ("not json at all", "is not JSON"),
             (

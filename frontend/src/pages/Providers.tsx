@@ -38,7 +38,7 @@ export function HealthBadge({ status, latency }: { status?: HealthStatus; latenc
   );
 }
 
-export type KeySource = "encrypted" | "local" | "reference" | "entra" | "set" | "none";
+type KeySource = "encrypted" | "local" | "reference" | "entra" | "set" | "none";
 
 /** Where a provider's credential comes from. The raw entry (config:write) tells
  * a stored key from a reference; without it only "set or not" is known. */

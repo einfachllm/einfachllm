@@ -87,10 +87,6 @@ pub struct Principal {
     /// `clientip`.
     pub ip_allowlist: Vec<String>,
     pub audit_content: bool, // key- or team-level content audit opt-in
-    /// The team's consent to export captured content to the Langfuse mirror.
-    /// Team-level only: a key cannot widen it. Read with the key's
-    /// authentication, so a revoke applies on the team's next request.
-    pub allow_content_export_langfuse: bool,
     /// Team entitlement entries (literal names and/or config group names);
     /// empty = unrestricted.
     pub team_allowed_models: Vec<String>,
@@ -248,7 +244,6 @@ const SQLITE_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.r
      CAST(k.ip_allowlist AS TEXT) AS ip_allowlist, \
      CAST(k.allowed_a2a_agents AS TEXT) AS allowed_a2a_agents, CAST(k.allowed_mcp_servers AS TEXT) AS allowed_mcp_servers, CAST(k.allowed_mcp_tools AS TEXT) AS allowed_mcp_tools, \
      (k.audit_content OR t.audit_content) AS audit_content, \
-     t.allow_content_export_langfuse AS allow_content_export_langfuse, \
      COALESCE(k.risk_class, t.risk_class) AS risk_class, \
      COALESCE(k.use_case, t.use_case) AS use_case, \
      CAST(t.allowed_models AS TEXT) AS team_allowed_models, \
@@ -288,7 +283,6 @@ const SQLITE_OAUTH_QUERY: &str = "SELECT ot.id, ot.access_token_hash AS hashed_k
      '[]' AS ip_allowlist, \
      '[]' AS allowed_a2a_agents, '[]' AS allowed_mcp_servers, '[]' AS allowed_mcp_tools, \
      t.audit_content AS audit_content, \
-     t.allow_content_export_langfuse AS allow_content_export_langfuse, \
      t.risk_class AS risk_class, \
      t.use_case AS use_case, \
      CAST(t.allowed_models AS TEXT) AS team_allowed_models, \
@@ -326,7 +320,6 @@ const PG_OAUTH_QUERY: &str = "SELECT ot.id, ot.access_token_hash AS hashed_key, 
      '[]'::text AS ip_allowlist, \
      '[]'::text AS allowed_a2a_agents, '[]'::text AS allowed_mcp_servers, '[]'::text AS allowed_mcp_tools, \
      t.audit_content AS audit_content, \
-     t.allow_content_export_langfuse AS allow_content_export_langfuse, \
      t.risk_class AS risk_class, \
      t.use_case AS use_case, \
      t.allowed_models::text AS team_allowed_models, \
@@ -362,7 +355,6 @@ const PG_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.revok
      k.ip_allowlist::text AS ip_allowlist, \
      k.allowed_a2a_agents::text AS allowed_a2a_agents, k.allowed_mcp_servers::text AS allowed_mcp_servers, k.allowed_mcp_tools::text AS allowed_mcp_tools, \
      (k.audit_content OR t.audit_content) AS audit_content, \
-     t.allow_content_export_langfuse AS allow_content_export_langfuse, \
      COALESCE(k.risk_class, t.risk_class) AS risk_class, \
      COALESCE(k.use_case, t.use_case) AS use_case, \
      t.allowed_models::text AS team_allowed_models, \
@@ -450,7 +442,6 @@ fn principal_from_row_with(
         allowed_mcp_servers: mcp_servers,
         allowed_mcp_tools: mcp_tools,
         audit_content: row.bool_("audit_content"),
-        allow_content_export_langfuse: row.bool_("allow_content_export_langfuse"),
         team_allowed_models: team_allowed,
         allowlist_unparseable: !(allowed_ok
             && team_ok
@@ -1137,7 +1128,6 @@ pub mod testutil {
             allowed_mcp_servers: vec![],
             allowed_mcp_tools: vec![],
             audit_content: false,
-            allow_content_export_langfuse: false,
             team_allowed_models: vec![],
             allowlist_unparseable: false,
             regions: crate::region::RegionCeiling::DEFAULT,

@@ -10,11 +10,6 @@ import { useT } from "../lib/i18n";
 
 export type ScopeMode = "all" | "only";
 
-/** Initial mode for a stored list: empty means all. */
-export function scopeModeOf(selected: string[]): ScopeMode {
-  return selected.length === 0 ? "all" : "only";
-}
-
 /** The list to store: empty for "all", the picks otherwise. */
 export function scopeValue(mode: ScopeMode, selected: string[]): string[] {
   return mode === "all" ? [] : selected;

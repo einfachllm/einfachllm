@@ -116,7 +116,7 @@ function buildDots() {
 
 /** The stations the map draws: one per named provider, or one per continent
  * that serves a model when the catalog names no providers. */
-export function mapStations(
+function mapStations(
   models: PublicModel[],
   providers: PublicProvider[] | undefined,
   regions?: PublicRegionLatency[],

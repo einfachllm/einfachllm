@@ -7,7 +7,7 @@ import { NAMED_WINDOWS, type TimeRange } from "../components/RangeControls";
 // A value equal to its default is left out, keeping plain page URLs plain.
 
 /** Keys to set; null or "" removes the key. */
-export type UrlPatch = Record<string, string | null | undefined>;
+type UrlPatch = Record<string, string | null | undefined>;
 
 export function useUrlState(): [
   URLSearchParams,
@@ -128,7 +128,7 @@ export function useUrlRange(
 }
 
 /** Non-negative integer URL value (a pager offset). */
-export function parseOffset(raw: string | null): number {
+function parseOffset(raw: string | null): number {
   const n = Number(raw);
   return Number.isInteger(n) && n > 0 ? n : 0;
 }

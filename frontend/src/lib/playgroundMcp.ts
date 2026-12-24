@@ -25,7 +25,7 @@ export interface ToolCall {
   arguments: string; // the model's raw JSON text
 }
 
-export interface ToolResult {
+interface ToolResult {
   text: string;
   isError: boolean;
   // The gateway marks results of admin-flagged high-risk tools with
@@ -37,7 +37,7 @@ export interface ToolResult {
  * called. The model's output is untrusted (indirect prompt injection): only
  * the user's live selection may execute, and a destructive/high-risk call
  * needs an explicit user acceptance — never an auto-run. */
-export interface ToolCallPolicy {
+interface ToolCallPolicy {
   /** The user's selected tool names — the allowlist, checked first. */
   selected: ReadonlySet<string>;
   /** The listed catalog, for the call's annotations. */
@@ -91,7 +91,7 @@ async function readRpc(response: Response, id: number): Promise<unknown> {
   throw new Error("MCP: the event stream ended without a response");
 }
 
-export async function mcpRequest(
+async function mcpRequest(
   apiKey: string,
   method: string,
   params: Record<string, unknown>,

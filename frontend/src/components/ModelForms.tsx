@@ -16,7 +16,7 @@ import { BudgetPicker, LimitPicker } from "./PolicyPickers";
 // logic belongs where there are tests, not in untested TypeScript that rewrites
 // the user's config file.
 
-export type Routing = "round_robin" | "priority" | "weighted" | "least_busy" | "cost" | "latency";
+type Routing = "round_robin" | "priority" | "weighted" | "least_busy" | "cost" | "latency";
 
 const ROUTINGS: Routing[] = [
   "round_robin",

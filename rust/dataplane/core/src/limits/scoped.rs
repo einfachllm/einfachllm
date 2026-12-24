@@ -145,39 +145,14 @@ impl PolicyCatalog {
         }
     }
 
-    /// The resolved policy per scope, public so the windowed cost budgets
-    /// (`limits::cost`) enforce the *same* resolution the rate dimensions do
-    /// rather than re-deriving it — one ladder, one place to be wrong.
-    pub fn resolved_member(&self, attached: &Attachments<'_>) -> Option<&LimitPolicy> {
-        self.member_policy(attached.member_policy)
-    }
-
-    pub fn resolved_team(&self, attached: &Attachments<'_>) -> Option<&LimitPolicy> {
-        self.team_policy(attached.team_policy)
-    }
-
-    /// The org scope, or nothing when the caller's team has no org: an empty
-    /// id would mint one `org:` bucket shared by every org-less team, so a
-    /// key whose team sits under no organization has no org ceiling at all.
-    pub fn resolved_org(&self, attached: &Attachments<'_>) -> Option<&LimitPolicy> {
-        self.org_policy(attached.org_id, attached.org_policy)
-    }
-
-    pub fn resolved_model(&self, model: &str) -> Option<&LimitPolicy> {
-        self.model_policy(model)
-    }
-
-    pub fn resolved_provider(&self, provider_id: &str) -> Option<&LimitPolicy> {
-        self.provider_policy(provider_id)
-    }
-
     fn member_policy(&self, attached: Option<&str>) -> Option<&LimitPolicy> {
         self.resolve(attached, self.default_member.as_deref())
     }
 
     /// The org scope has no default either: a deployment-wide default would
     /// have to be per-org to be meaningful, and there is none yet. `None`
-    /// when there is no org to bucket against (see [`Self::resolved_org`]).
+    /// when the caller's team has no org: an empty id would mint one `org:`
+    /// bucket shared by every org-less team.
     fn org_policy(&self, org_id: &str, attached: Option<&str>) -> Option<&LimitPolicy> {
         if org_id.is_empty() {
             return None;

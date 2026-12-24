@@ -28,7 +28,6 @@ hex = "0.4"
 p256 = "0.14"
 ring = "0.17"
 futures-util = "0.3"
-http-body-util = "0.1"
 # The egress guard (`egress`): a reqwest connector layer that reads the
 # connected peer address before the request is written. These are the
 # versions reqwest itself links, named directly for their trait and type.

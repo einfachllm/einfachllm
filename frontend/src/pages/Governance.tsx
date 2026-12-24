@@ -47,7 +47,7 @@ type Line = { labelKey: MessageKey; count: number; warn?: boolean };
 
 /** Organization counts for the governance card. "Without teams" is derived
  * from the team list — the same source the structure tree groups by. */
-export function orgCounts(orgs: Org[], teams: Team[]): Line[] {
+function orgCounts(orgs: Org[], teams: Team[]): Line[] {
   const withTeam = new Set(teams.map((tm) => tm.org_id));
   return [
     // The money ceiling is a `budget` policy reference now, so "no budget"
@@ -59,7 +59,7 @@ export function orgCounts(orgs: Org[], teams: Team[]): Line[] {
   ];
 }
 
-export function userCounts(users: User[]): Line[] {
+function userCounts(users: User[]): Line[] {
   const by = (source: string) => users.filter((u) => u.source === source).length;
   return [
     // Local users carry source "local": DB-authored, credentials in this gateway.
@@ -72,7 +72,7 @@ export function userCounts(users: User[]): Line[] {
 
 /** `budgets` is the Budgets overview (policies:read); without it the
  * near-budget line is left out rather than shown as a reassuring zero. */
-export function teamCounts(teams: Team[], budgets?: BudgetRow[]): Line[] {
+function teamCounts(teams: Team[], budgets?: BudgetRow[]): Line[] {
   const near: Line[] = budgets
     ? [
         {
@@ -95,7 +95,7 @@ export function teamCounts(teams: Team[], budgets?: BudgetRow[]): Line[] {
 }
 
 /** Revoked wins over expired: a revoked key is dead whatever its date says. */
-export function keyCounts(keys: ApiKeyRow[], now: number): { active: number; lines: Line[] } {
+function keyCounts(keys: ApiKeyRow[], now: number): { active: number; lines: Line[] } {
   const live = keys.filter((k) => !k.revoked);
   const expiry = (k: ApiKeyRow) => (k.expires_at ? new Date(k.expires_at).getTime() : null);
   const expired = live.filter((k) => {
@@ -123,7 +123,7 @@ export function keyCounts(keys: ApiKeyRow[], now: number): { active: number; lin
 /** Policy counts for the governance card. The version records (`active`,
  * `draft`) are sent to all-scope readers only, so a team-scoped reader sees
  * the totals without a misleading zero on the version lines. */
-export function policyCounts(pol: PoliciesResponse): Line[] {
+function policyCounts(pol: PoliciesResponse): Line[] {
   const list = pol.limit_policies;
   const lines: Line[] = [];
   if (list.some((p) => p.active !== undefined)) {

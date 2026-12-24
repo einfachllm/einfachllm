@@ -366,7 +366,7 @@ function ToolDiffTable({
 
 // The active body as the list shows it: the sections' pattern counts, with
 // the deny lists called out — they are the point of the kind.
-export function ToolDims({ body }: { body: ToolAccessBody | null }) {
+function ToolDims({ body }: { body: ToolAccessBody | null }) {
   const t = useT();
   if (!body) return <span className="text-xs text-slate-400">{t("policies.enforcesNothing")}</span>;
   const parts: string[] = [];

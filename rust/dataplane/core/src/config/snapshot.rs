@@ -677,9 +677,8 @@ pub struct DpConfig {
     /// gateway's callback — a reload does not rebuild them there either.
     #[serde(default)]
     pub redact_patterns: Vec<String>,
-    /// `observability.inference_audit.enabled`: whether the content sink
-    /// runs at all. Off means a key that opted in is not served here, since
-    /// the record would go unwritten.
+    /// `observability.inference_audit.enabled`. Accepted but inert: the
+    /// content sink always runs (docs/configuration.md).
     #[serde(default)]
     pub inference_audit_enabled: bool,
     /// Retention windows in days; `None` = keep forever. The audit one

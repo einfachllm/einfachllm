@@ -131,7 +131,7 @@ export interface ModelCatalogEntry {
   local_first: boolean | null;
 }
 
-export interface StatsSummary {
+interface StatsSummary {
   requests: number;
   tokens: number;
   tokens_in: number;
@@ -162,7 +162,7 @@ export interface StatsSummary {
   response_cache_saved_cost?: number;
 }
 
-export interface TimeseriesPoint {
+interface TimeseriesPoint {
   bucket: string;
   requests: number;
   tokens: number;
@@ -172,7 +172,7 @@ export interface TimeseriesPoint {
   error_rate: number;
 }
 
-export interface TimeseriesResponse {
+interface TimeseriesResponse {
   window: string;
   bucket: string;
   points: TimeseriesPoint[];
@@ -182,7 +182,7 @@ export interface TimeseriesResponse {
 // per series, plus the folded remainder. Deliberately not TimeseriesResponse's
 // shape — a stacked chart wants columns, and the flat point list has four other
 // callers.
-export interface SeriesEntry {
+interface SeriesEntry {
   key: string;
   values: number[];
   total: number;
@@ -201,9 +201,9 @@ export type SeriesMetric =
   | "reasoning_tokens";
 
 // `team` series are keyed by team id and carry the team's `name`.
-export type SeriesGroup = "model" | "provider" | "team";
+type SeriesGroup = "model" | "provider" | "team";
 
-export interface SeriesResponse {
+interface SeriesResponse {
   window: string;
   bucket: string;
   group_by: SeriesGroup;
@@ -218,7 +218,7 @@ export interface SeriesResponse {
 
 // Refusals per audit action (rate limits, budgets, allowlists, guardrails).
 // Denials are audit rows and carry no usage row, so they appear nowhere else.
-export interface DenialsResponse {
+interface DenialsResponse {
   window: string;
   total: number;
   items: { action: string; count: number }[];
@@ -238,7 +238,7 @@ export type TopRow = {
   avg_ttft_ms: number;
 } & Record<string, string | number>;
 
-export interface TopResponse {
+interface TopResponse {
   dimension: string;
   window: string;
   items: TopRow[];
@@ -303,7 +303,7 @@ export type PerformanceRow = {
   error_rate: number;
 } & Record<string, string | number | null>;
 
-export interface PerformanceResponse {
+interface PerformanceResponse {
   window: string;
   window_seconds: number | null;
   // Active drill-down, echoed back: both groupings are narrowed to it, so with
@@ -315,7 +315,7 @@ export interface PerformanceResponse {
   models: PerformanceRow[];
 }
 
-export interface PerformanceFilters {
+interface PerformanceFilters {
   model?: string;
   provider?: string;
 }
@@ -330,7 +330,7 @@ export interface Provider {
   max_concurrency: number | null;
 }
 
-export interface ModelRow {
+interface ModelRow {
   name: string;
   provider: string;
   upstream_model: string;
@@ -338,7 +338,7 @@ export interface ModelRow {
   output_price: number | null;
 }
 
-export interface ProvidersResponse {
+interface ProvidersResponse {
   providers: Provider[];
   models: ModelRow[];
 }
@@ -389,7 +389,7 @@ export interface HardwareServer {
   deployments: HardwareDeployment[];
 }
 
-export interface HardwareOverview {
+interface HardwareOverview {
   servers: HardwareServer[];
   unplaced_providers: string[];
   totals: {
@@ -403,7 +403,7 @@ export interface HardwareOverview {
   usage_visible: boolean;
 }
 
-export interface HardwareServerInput {
+interface HardwareServerInput {
   location?: string | null;
   gpu_model: string;
   gpu_count: number;
@@ -411,7 +411,7 @@ export interface HardwareServerInput {
   notes?: string | null;
 }
 
-export interface HardwareDeploymentInput {
+interface HardwareDeploymentInput {
   server_id: string;
   gpus: number[];
   memory_gb?: number | null;
@@ -435,7 +435,7 @@ export type HardwareReconcile = Record<
 
 // The upstream's own model list (`GET /admin/api/providers/{id}/models`): the
 // same probe, with the ids it listed on `ok`.
-export interface ProviderModels {
+interface ProviderModels {
   status: HealthStatus;
   http_status?: number;
   latency_ms?: number;
@@ -466,7 +466,7 @@ export interface McpServerRow {
 }
 
 // Server ids for the key form's allowed_mcp_servers picker (catalog:read).
-export interface McpCatalogEntry {
+interface McpCatalogEntry {
   id: string;
   region: string;
 }
@@ -493,7 +493,7 @@ export interface McpToolRow {
   inputSchema: unknown | null;
 }
 
-export interface McpToolsView {
+interface McpToolsView {
   revision: number;
   upstream: "ok" | "unavailable";
   tools: McpToolRow[];
@@ -502,7 +502,7 @@ export interface McpToolsView {
 // One argument rule of an MCP server (`arg_rules`), config order kept:
 // a matching block rule wins, else the first matching log rule. `pattern` is a server-side fancy-regex — the test
 // endpoint exists because the browser's RegExp flavour differs.
-export interface McpArgRule {
+interface McpArgRule {
   tool: string;
   argument: string;
   pattern: string;
@@ -519,7 +519,7 @@ export interface McpArgRulesTestResult {
 }
 
 // Agent ids for the key form's allowed_a2a_agents picker (catalog:read).
-export interface A2aCatalogEntry {
+interface A2aCatalogEntry {
   id: string;
   region: string;
 }
@@ -560,7 +560,7 @@ export interface ApiKeyRow {
 }
 
 // The list row plus the fields the per-key detail view adds.
-export interface KeyDetail extends ApiKeyRow {
+interface KeyDetail extends ApiKeyRow {
   created_at: string | null; // ISO 8601; null for keys predating the column
   last_used: string | null; // ISO 8601; null if never used (derived from usage logs)
   usage: StatsSummary;
@@ -583,11 +583,6 @@ export interface ResolvedPolicy {
 }
 
 export type BudgetPeriod = "lifetime" | "day" | "week" | "month" | "calendar_month";
-
-export interface BudgetWindowDef {
-  amount: number;
-  period: BudgetPeriod;
-}
 
 // A scope's `budget` policy with its provenance, the budget counterpart of
 // ResolvedPolicy. `windows` is empty unless an active version applies; each
@@ -631,7 +626,7 @@ export interface EffectiveLimits {
 // `GET /admin/api/teams/{id}/member-limits`: the members list. The rate and
 // budget policies are the team's (no per-member overrides); the windows
 // carry each member's own spend.
-export interface TeamMemberLimits {
+interface TeamMemberLimits {
   team_id: string;
   policy: ResolvedPolicy;
   budget: { source: ResolvedBudget["source"]; name: string | null };
@@ -644,7 +639,7 @@ export interface TeamMemberLimits {
   }[];
 }
 
-export interface KeyCreationOptions {
+interface KeyCreationOptions {
   teams: { id: string; name: string }[];
   users: { id: string }[];
   // For a caller who may set a key's cache policy (team- or org-wide
@@ -683,7 +678,7 @@ export interface CreatedKey {
   workload?: { issuer: string; subject: string };
 }
 
-export interface RotatedKey extends CreatedKey {
+interface RotatedKey extends CreatedKey {
   key: string;
   replaces: string;
   // When the old secret stops working; null = it was revoked immediately.
@@ -749,7 +744,7 @@ export interface Team {
 
 // POST /admin/api/users/{id}/invite: the link, shown once (only its hash is
 // stored), and whether it also went out by email.
-export interface InviteLink {
+interface InviteLink {
   user_id: string;
   url: string;
   expires_at: string;
@@ -757,7 +752,7 @@ export interface InviteLink {
 }
 
 // POST /admin/invite/check: whose invite a token is.
-export interface InviteInfo {
+interface InviteInfo {
   user_id: string;
   email: string | null;
   expires_at: string;
@@ -804,7 +799,7 @@ export interface CatalogEntry {
   snippet: string;
 }
 
-export interface Meta {
+interface Meta {
   version: string;
   currency: string;
   // Maximum key lifetime policy (settings.max_key_lifetime_days), if set:
@@ -902,7 +897,7 @@ export interface LimitPolicyVersion {
   activated_at: string | null;
 }
 
-export interface LimitPolicyRecord {
+interface LimitPolicyRecord {
   id: string;
   kind: string;
   name: string;
@@ -989,7 +984,7 @@ export interface SkillRow {
   updated_at: string;
 }
 
-export interface UpsertSkillBody {
+interface UpsertSkillBody {
   kind?: "agent_skill" | "a2a_skill";
   version?: string;
   content_hash: string;
@@ -1011,7 +1006,7 @@ export interface ToolAccessVersion {
   activated_at: string | null;
 }
 
-export interface ToolAccessRecord {
+interface ToolAccessRecord {
   id: string;
   kind: string;
   name: string;
@@ -1022,7 +1017,7 @@ export interface ToolAccessRecord {
   draft: ToolAccessVersion | null;
 }
 
-export interface ToolAccessDetail {
+interface ToolAccessDetail {
   policy: ToolAccessRecord;
   versions: ToolAccessVersion[];
 }
@@ -1056,12 +1051,12 @@ export interface CacheVersion extends Omit<ToolAccessVersion, "body"> {
   body: CacheBody;
 }
 
-export interface CacheRecord extends Omit<ToolAccessRecord, "active" | "draft"> {
+interface CacheRecord extends Omit<ToolAccessRecord, "active" | "draft"> {
   active: CacheVersion | null;
   draft: CacheVersion | null;
 }
 
-export interface CacheDetail {
+interface CacheDetail {
   policy: CacheRecord;
   versions: CacheVersion[];
 }
@@ -1081,15 +1076,15 @@ export interface CachePolicy {
 // The reserved key attachment that opts a key out of its team's cache policy.
 export const CACHE_OFF = "off";
 
-export interface BudgetVersion extends Omit<ToolAccessVersion, "body"> {
+interface BudgetVersion extends Omit<ToolAccessVersion, "body"> {
   body: BudgetPolicyBody;
 }
 
 // A version or record of any policy kind, as the shared create, draft and
 // activate endpoints answer: the body is the kind's own.
-export type AnyPolicyVersion = LimitPolicyVersion | BudgetVersion | ToolAccessVersion | CacheVersion;
+type AnyPolicyVersion = LimitPolicyVersion | BudgetVersion | ToolAccessVersion | CacheVersion;
 
-export interface AnyPolicyRecord extends Omit<LimitPolicyRecord, "active" | "draft"> {
+interface AnyPolicyRecord extends Omit<LimitPolicyRecord, "active" | "draft"> {
   active: AnyPolicyVersion | null;
   draft: AnyPolicyVersion | null;
 }
@@ -1111,13 +1106,13 @@ export interface McpAccessTool {
   reason: string | null;
 }
 
-export interface McpAccessResponse {
+interface McpAccessResponse {
   id: string;
   layers: { org: ToolAccessLayer; team: ToolAccessLayer; personal: ToolAccessLayer };
   tools: McpAccessTool[];
 }
 
-export interface PolicyDetail {
+interface PolicyDetail {
   policy: LimitPolicyRecord;
   versions: LimitPolicyVersion[];
 }
@@ -1190,14 +1185,14 @@ export interface PoliciesResponse {
 // org's windows with their spend. Keys carry no limits of their own.
 export type UsageBudgetLine = BudgetRow;
 
-export interface UsageSummaryResponse {
+interface UsageSummaryResponse {
   scope: string; // "own" | "team" | "all"
   window: string;
   summary: StatsSummary;
   budgets: UsageBudgetLine[];
 }
 
-export interface UsageModelsResponse {
+interface UsageModelsResponse {
   window: string;
   items: TopRow[];
 }
@@ -1205,7 +1200,7 @@ export interface UsageModelsResponse {
 // Per-session breakdown: one row per session-attribution tag in reach, plus
 // the labeled per-agent bucket for served rows with no session tag but a
 // known agent (`untagged`, `session_id` null, the agent on the row).
-export interface UsageSessionRow {
+interface UsageSessionRow {
   session_id: string | null;
   agent?: string | null;
   untagged: boolean;
@@ -1221,7 +1216,7 @@ export interface UsageSessionRow {
   avg_ttft_ms: number;
 }
 
-export interface UsageSessionsResponse {
+interface UsageSessionsResponse {
   window: string;
   items: UsageSessionRow[];
 }
@@ -1263,7 +1258,7 @@ export interface SessionRow {
   response_cache_saved_cost?: number;
 }
 
-export interface SessionListResponse {
+interface SessionListResponse {
   scope: string;
   window: string;
   total: number;
@@ -1272,7 +1267,7 @@ export interface SessionListResponse {
 
 export type SessionSort = "recent" | "cost" | "requests" | "duration";
 
-export interface SessionListParams extends RangeParams {
+interface SessionListParams extends RangeParams {
   agent?: string;
   team?: string;
   sort?: SessionSort;
@@ -1401,13 +1396,13 @@ export interface AgentStatRow {
   top_tools: { tool_name: string; results: number; errors: number }[];
 }
 
-export interface AgentStatsResponse {
+interface AgentStatsResponse {
   scope: string;
   window: string;
   items: AgentStatRow[];
 }
 
-export interface ToolStatsResponse {
+interface ToolStatsResponse {
   scope: string;
   window: string;
   totals: { requested: number; results: number; errors: number; error_rate: number };
@@ -1436,12 +1431,12 @@ export interface AuditRow {
   request_id: string;
 }
 
-export interface AuditListResponse {
+interface AuditListResponse {
   total: number;
   items: AuditRow[];
 }
 
-export interface AuditVerification {
+interface AuditVerification {
   ok: boolean;
   checked: number;
   pre_chain: number;
@@ -1451,7 +1446,7 @@ export interface AuditVerification {
 
 // A hard-deleted key or team, as its id used to resolve. Read-only history:
 // retained usage/audit rows keep the id, this says what it meant.
-export interface DeletedRow {
+interface DeletedRow {
   id: number;
   kind: "key" | "team";
   entity_id: string;
@@ -1465,12 +1460,12 @@ export interface DeletedRow {
   deleted_at: string; // ISO 8601
 }
 
-export interface DeletedListResponse {
+interface DeletedListResponse {
   total: number;
   items: DeletedRow[];
 }
 
-export interface AuditListParams {
+interface AuditListParams {
   actor?: string;
   action?: string;
   // Case-insensitive substring match on the target column.
@@ -1545,13 +1540,13 @@ export interface RequestLogRow {
   response_cache_saved_cost?: number;
 }
 
-export interface RequestLogListResponse {
+interface RequestLogListResponse {
   scope: string;
   total: number;
   items: RequestLogRow[];
 }
 
-export interface RequestLogDetail {
+interface RequestLogDetail {
   request_id: string;
   requests: RequestLogRow[];
   // Audit events emitted while serving the request — how a denied request
@@ -1564,7 +1559,7 @@ export interface RequestLogDetail {
   content: { prompt: string | null; response: string | null; finish_reason: string | null } | null;
 }
 
-export interface RequestLogParams extends RangeParams {
+interface RequestLogParams extends RangeParams {
   request_id?: string;
   model?: string;
   provider_id?: string;
@@ -1579,7 +1574,7 @@ export interface RequestLogParams extends RangeParams {
 }
 
 // Advanced metadata editor: generated JSON with secret references unresolved.
-export interface ConfigFilesResponse {
+interface ConfigFilesResponse {
   dir: string;
   writable: boolean;
   reason: ConfigWriteBlock | null;
@@ -1589,7 +1584,7 @@ export interface ConfigFilesResponse {
 
 // First-run setup. setup-status is unauthenticated (login banner);
 // the detailed checks are reload:write-gated.
-export interface SetupStatus {
+interface SetupStatus {
   first_run: boolean;
   master_key_configured: boolean;
   // A sso: block is configured — the login page shows the SSO button.
@@ -1637,7 +1632,7 @@ export interface PublicRegionLatency {
   latency_ms: number | null;
 }
 
-export interface PublicCatalog {
+interface PublicCatalog {
   models: PublicModel[];
   // The deployment default (governance.open_regions).
   open_regions?: string[];
@@ -1648,13 +1643,13 @@ export interface PublicCatalog {
 }
 
 // Per-admin credentials: own security status + enrolment.
-export interface PasskeyInfo {
+interface PasskeyInfo {
   credential_id: string;
   label: string;
   created_at?: string | null;
 }
 
-export interface SecurityStatus {
+interface SecurityStatus {
   password_set: boolean;
   totp_enrolled: boolean;
   passkeys: PasskeyInfo[];
@@ -1707,7 +1702,7 @@ export type ConfigItem = Record<string, unknown>;
 /** Why config editing is off: turned off, in a cluster, or a read-only dir. */
 export type ConfigWriteBlock = "disabled" | "kubernetes" | "read_only";
 
-export interface ConfigItemsResponse {
+interface ConfigItemsResponse {
   section: string;
   key_field: string;
   writable: boolean;
@@ -1719,7 +1714,7 @@ export interface ConfigItemsResponse {
 }
 
 // `mcp_servers` edits upstreams.mcp.servers; the other three routing lists.
-export type ConfigSection = "providers" | "models" | "aliases" | "mcp_servers";
+type ConfigSection = "providers" | "models" | "aliases" | "mcp_servers";
 
 export interface ConfigValue {
   path: string;
@@ -1728,7 +1723,7 @@ export interface ConfigValue {
   protected: boolean; // only a full admin session or the master key may change it
 }
 
-export interface ConfigValuesResponse {
+interface ConfigValuesResponse {
   writable: boolean;
   reason: ConfigWriteBlock | null;
   revision: string;

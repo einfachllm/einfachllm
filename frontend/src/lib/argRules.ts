@@ -15,8 +15,6 @@ export interface ArgRuleDraft {
   action: "block" | "log";
 }
 
-export const ARG_RULE_ACTIONS = ["block", "log"] as const;
-
 export function emptyRule(): ArgRuleDraft {
   return { tool: "", argument: "", pattern: "", action: "block" };
 }
