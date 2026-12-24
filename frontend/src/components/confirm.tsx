@@ -13,7 +13,7 @@ import type { ReactNode } from "react";
 import { Button, Input } from "./ui";
 import { useT } from "../lib/i18n";
 
-export interface ConfirmOptions {
+interface ConfirmOptions {
   title: string;
   /** What happens, in a sentence or two; may hold <strong> names. */
   body?: ReactNode;

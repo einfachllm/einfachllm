@@ -43,7 +43,7 @@ export interface PanelRow<TBody> {
 
 /** One policy with its history, as the per-policy read returns it. Both
  * kinds' record types satisfy this shape. */
-export interface PanelRecord<TBody> {
+interface PanelRecord<TBody> {
   id: string;
   name: string;
   description: string | null;

@@ -69,7 +69,7 @@ export const ROUTING_KEYS: Record<string, MessageKey> = {
   weighted: "models.routing.weighted",
 };
 
-export function ModelHealthBadge({ health }: { health?: HealthMap[string] }) {
+function ModelHealthBadge({ health }: { health?: HealthMap[string] }) {
   const t = useT();
   if (!health) return <span className="text-xs text-slate-400">—</span>;
   const styles: Record<string, string> = {

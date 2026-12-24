@@ -55,7 +55,7 @@ function isBedrockProtocol(protocol: string): boolean {
   return protocol === "bedrock" || protocol === "bedrock_converse";
 }
 
-export interface ProviderDraft {
+interface ProviderDraft {
   id: string;
   type: string;
   region: string;
@@ -100,7 +100,7 @@ export interface ProviderDraft {
   aws_session_token: string;
 }
 
-export function draftFrom(item: ConfigItem | null): ProviderDraft {
+function draftFrom(item: ConfigItem | null): ProviderDraft {
   const value = (key: string) => {
     const raw = item?.[key];
     return raw == null ? "" : String(raw);

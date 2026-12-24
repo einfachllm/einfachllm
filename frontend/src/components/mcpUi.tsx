@@ -15,7 +15,7 @@ export const needsConnect = (s: McpServerRow) =>
   s.auth_mode === "oauth_authorization_code" && !s.connected;
 
 /** Two-character uppercase monogram derived from a server id (e.g. "jira-internal" -> "JI"). */
-export function mcpInitials(id: string): string {
+function mcpInitials(id: string): string {
   const parts = id
     .trim()
     .split(/[^a-zA-Z0-9]+/)

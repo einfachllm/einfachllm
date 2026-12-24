@@ -12,7 +12,7 @@ export type UsageWindow = (typeof USAGE_WINDOWS)[number];
 
 const TOP_LIMIT = 100;
 
-export interface UsageLookup {
+interface UsageLookup {
   /** The row for `name`, a zero row when the window had none, or null when unknown. */
   get: (name: string) => TopRow | null;
   isLoading: boolean;

@@ -34,12 +34,12 @@ export interface Column<R> {
 // The first column is the row's handle: always shown, linked to `href`.
 
 /** The plain text of a value: numbers localised, null as "". */
-export function plainValue(value: CellValue): string {
+function plainValue(value: CellValue): string {
   return value == null ? "" : typeof value === "number" ? num.format(value) : value;
 }
 
 /** Download `rows` as a CSV file; values, not formatted labels. */
-export function downloadCsv(filename: string, rows: string[][]): void {
+function downloadCsv(filename: string, rows: string[][]): void {
   const csv = rows.map((r) => r.map(csvCell).join(",")).join("\n") + "\n";
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
   const a = document.createElement("a");
@@ -120,7 +120,7 @@ function ColumnPicker<R>({
   );
 }
 
-export interface DataTableProps<R> {
+interface DataTableProps<R> {
   /** Storage key for the column choice, and the CSV file name. */
   table: string;
   columns: Column<R>[];
