@@ -54,8 +54,8 @@ fn str_map(pairs: &[(String, String)]) -> Json {
     Json::Object(map)
 }
 
-/// `Router.route_for(mapping.name)` rendered as one snapshot target
-/// (`_target`): the provider's identity and credential, the model entry's
+/// One model's route rendered as one snapshot target:
+/// the provider's identity and credential, the model entry's
 /// prices and window, the effective cache ratio.
 fn sorted_capabilities(mapping: &ModelMapping) -> Vec<String> {
     let mut capabilities = mapping.capabilities.clone();

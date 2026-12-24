@@ -120,7 +120,7 @@ fn keep_cache_control(block: &serde_json::Value, part: &mut serde_json::Value) {
     }
 }
 
-/// One Anthropic user turn → OpenAI messages (`_user_to_openai`).
+/// One Anthropic user turn → OpenAI messages.
 ///
 /// `tool_result` blocks become `role: tool` messages (emitted first — they
 /// answer the assistant's preceding `tool_calls`); the remaining text/image
@@ -178,8 +178,8 @@ fn user_to_openai(content: &serde_json::Value) -> Vec<serde_json::Value> {
     out
 }
 
-/// The Anthropic `system` field → an OpenAI system message, or None
-/// (`_system_to_openai`). Block-shaped system content carrying a
+/// The Anthropic `system` field → an OpenAI system message, or None.
+/// Block-shaped system content carrying a
 /// `cache_control` breakpoint keeps the parts shape so the marker survives
 /// the round trip; anything else collapses to plain text.
 fn system_to_openai(system: &serde_json::Value) -> Option<serde_json::Value> {
@@ -213,8 +213,8 @@ fn system_to_openai(system: &serde_json::Value) -> Option<serde_json::Value> {
     (!text.is_empty()).then(|| serde_json::json!({"role": "system", "content": text}))
 }
 
-/// One Anthropic assistant turn → an OpenAI assistant message
-/// (`_assistant_to_openai`). `tool_use` blocks become `tool_calls`; thinking
+/// One Anthropic assistant turn → an OpenAI assistant message.
+/// `tool_use` blocks become `tool_calls`; thinking
 /// blocks are dropped (the gateway never relays extended thinking).
 fn assistant_to_openai(content: &serde_json::Value) -> serde_json::Value {
     if let Some(text) = content.as_str() {
@@ -257,7 +257,7 @@ fn assistant_to_openai(content: &serde_json::Value) -> serde_json::Value {
     message
 }
 
-/// Anthropic `tools` → OpenAI function tools (`_tools_to_openai`). Server
+/// Anthropic `tools` → OpenAI function tools. Server
 /// tools (computer use, …) have no OpenAI equivalent and are skipped.
 fn tools_to_openai(tools: Option<&serde_json::Value>) -> Vec<serde_json::Value> {
     let Some(tools) = tools.and_then(|t| t.as_array()) else {
@@ -310,7 +310,7 @@ pub(crate) fn dropped_tools(body: &serde_json::Value) -> Vec<String> {
     dropped
 }
 
-/// Anthropic `tool_choice` → OpenAI `tool_choice` (`_tool_choice_to_openai`).
+/// Anthropic `tool_choice` → OpenAI `tool_choice`.
 fn tool_choice_to_openai(choice: Option<&serde_json::Value>) -> Option<serde_json::Value> {
     let obj = choice?.as_object()?;
     match obj.get("type").and_then(|t| t.as_str())? {
@@ -437,7 +437,7 @@ fn stop_reason(finish_reason: Option<&str>) -> &'static str {
     }
 }
 
-/// OpenAI `usage` → Anthropic shape (`_usage_to_anthropic`). OpenAI's
+/// OpenAI `usage` → Anthropic shape. OpenAI's
 /// `prompt_tokens` includes cache reads with `cached_tokens` a subset;
 /// Anthropic's `input_tokens` excludes them.
 fn usage_to_anthropic(usage: &serde_json::Value) -> serde_json::Value {
@@ -785,7 +785,7 @@ impl MessagesStreamTranslator {
         out
     }
 
-    /// The closing events for a stream that ended (`_finalize`).
+    /// The closing events for a stream that ended.
     pub fn finalize(&mut self) -> Vec<u8> {
         if self.done {
             return Vec::new();
@@ -890,7 +890,7 @@ impl MessagesStreamTranslator {
 // endpoint
 // --------------------------------------------------------------------------- //
 
-/// The error message inside a drained pipeline error body (`_error_message`).
+/// The error message inside a drained pipeline error body.
 pub(crate) fn error_message(body: &[u8], status: u16) -> String {
     serde_json::from_slice::<serde_json::Value>(body)
         .ok()
@@ -978,7 +978,7 @@ pub(crate) async fn authenticate_surface(
     Ok(principal)
 }
 
-/// Anthropic Messages (`messages_endpoint`): the shared pipeline on the
+/// Anthropic Messages: the shared pipeline on the
 /// Messages endpoint (`proxy::serve_messages`). An Anthropic or Bedrock
 /// target gets the client's own body and answers in its own events — the
 /// native relay, thinking included; a Bedrock Converse target gets it

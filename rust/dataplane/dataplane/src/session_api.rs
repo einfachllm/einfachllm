@@ -1166,8 +1166,7 @@ pub async fn session(
 
 /// The session cookie's subject and issue instant (in epoch millis), or `None`
 /// when there is no session to speak of. An empty master key means no cookie
-/// can verify, so the answer is unauthenticated — never a 503 (`session_routes.session`
-/// has no master check; only `login` 503s without a key).
+/// can verify, so the answer is unauthenticated — never a 503 (only `login` 503s without a key).
 fn session_subject(master_key: &str, headers: &HeaderMap) -> Option<(String, i64)> {
     if master_key.is_empty() {
         return None;
@@ -1180,7 +1179,7 @@ fn session_subject(master_key: &str, headers: &HeaderMap) -> Option<(String, i64
 // security overview + passwords
 // --------------------------------------------------------------------------- //
 
-/// The `SetOwnPassword` body: a missing `new_password` fails to parse (422).
+/// The set-own-password body: a missing `new_password` fails to parse (422).
 #[derive(Debug, Deserialize)]
 struct SetOwnPasswordRequest {
     new_password: String,
@@ -1188,7 +1187,7 @@ struct SetOwnPasswordRequest {
     current_password: Option<String>,
 }
 
-/// The `SetUserPassword` body.
+/// The set-user-password body.
 #[derive(Debug, Deserialize)]
 struct SetUserPasswordRequest {
     new_password: String,
@@ -1392,7 +1391,7 @@ fn self_user_id(principal: &Principal, request_id: &str) -> Result<String, Respo
     }
 }
 
-/// `_local_human`'s rule mapping as a pure function: `None` when the row may
+/// The local-credential rule as a pure function: `None` when the row may
 /// hold local login credentials, else the status + detail to answer.
 pub(crate) fn local_human_error(
     row: Option<(&str, Option<&str>)>,
@@ -1551,7 +1550,7 @@ async fn store_own_password_if_unchanged(
     }
 }
 
-/// Insert or replace the user's password hash (the `_local_human` + length
+/// Insert or replace the user's password hash (the local-credential + length
 /// checks already passed). The caller rolls back and answers on `Err`.
 pub(crate) async fn store_password(
     tx: &mut dbx::Tx,
@@ -2042,7 +2041,7 @@ pub async fn set_user_password(
 // TOTP enrolment
 // --------------------------------------------------------------------------- //
 
-/// The `TotpConfirm` body: a missing (or mistyped) `code` fails to parse
+/// The TOTP confirm body: a missing (or mistyped) `code` fails to parse
 /// (422). The re-authentication fields are optional in the schema — a missing
 /// one fails the credential check (403), not the parse — and an empty body is
 /// still rejected here: confirming needs the fresh code either way.
@@ -2069,7 +2068,7 @@ impl TotpConfirmRequest {
     }
 }
 
-/// The `TotpDisable` body: both re-authentication fields optional — a
+/// The TOTP disable body: both re-authentication fields optional — a
 /// missing one fails the check, not the parse.
 #[derive(Debug, Default, Deserialize)]
 struct TotpDisableRequest {
@@ -2753,7 +2752,7 @@ pub async fn totp_disable(
 // WebAuthn passkeys
 // --------------------------------------------------------------------------- //
 
-/// The `PasskeyRegister` body: the credential must be an object (anything
+/// The passkey register body: the credential must be an object (anything
 /// else is a 422), the label defaults to `"passkey"`. Re-authentication
 /// happens earlier, on `register/options`: only a re-authenticated user is
 /// handed the challenge this body must answer.
@@ -2764,7 +2763,7 @@ struct PasskeyRegisterRequest {
     label: String,
 }
 
-/// The `PasskeyRegisterOptions` body: the re-authentication (`password`, plus
+/// The passkey register-options body: the re-authentication (`password`, plus
 /// `totp_code` when TOTP is enrolled). Both are optional in the schema, and an
 /// empty body is accepted, so a missing factor answers 403 rather than 422,
 /// matching `TotpDisableRequest`.
@@ -2784,19 +2783,19 @@ fn default_passkey_label() -> String {
     "passkey".to_owned()
 }
 
-/// The `PasskeyLoginStart` body: a missing username fails to parse (422).
+/// The passkey login-start body: a missing username fails to parse (422).
 #[derive(Debug, Deserialize)]
 struct PasskeyLoginStartRequest {
     username: String,
 }
 
-/// The `PasskeyLogin` body.
+/// The passkey login body.
 #[derive(Debug, Deserialize)]
 struct PasskeyLoginRequest {
     credential: serde_json::Map<String, serde_json::Value>,
 }
 
-/// `_webauthn_settings`: the RP identity, or the gateway's 503 without it.
+/// The RP identity, or the gateway's 503 without it.
 /// Empty strings count as unconfigured.
 fn webauthn_settings(config: &DpConfig) -> Option<(&str, &str)> {
     match (

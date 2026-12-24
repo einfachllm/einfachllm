@@ -75,7 +75,7 @@ impl TrustedHosts {
         trusted
     }
 
-    /// `host in self` — `_compute_trust`.
+    /// Whether `host` is a trusted proxy.
     pub fn contains(&self, host: &str) -> bool {
         if self.always_trust {
             return true;
@@ -94,7 +94,7 @@ impl TrustedHosts {
         }
     }
 
-    /// `get_trusted_client_address`: the first untrusted hop, right to left.
+    /// The first untrusted hop, right to left.
     /// The hop is canonicalized before it is returned, so a mapped IPv4 hop
     /// is handed on in the form the allowlists are written with.
     fn trusted_client_address(&self, forwarded: &str) -> String {
@@ -172,7 +172,7 @@ pub fn client_host(peer: &str, forwarded: &[String], trusted: &TrustedHosts) -> 
     host
 }
 
-/// `ipfilter.ip_allowed`. An empty allowlist is unrestricted; an
+/// Whether the client may use the key. An empty allowlist is unrestricted; an
 /// unparseable client address or a malformed stored entry never grants
 /// access — the restriction denies rather than leaks when it cannot be
 /// evaluated.

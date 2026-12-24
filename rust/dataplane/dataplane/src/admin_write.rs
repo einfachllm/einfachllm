@@ -142,7 +142,7 @@ impl WriteCtx {
         db_unavailable(&self.request_id)
     }
 
-    /// Queue one error-status row (`emit_audit(status="error")`): a refused
+    /// Queue one error-status row: a refused
     /// reload — the same row, reported to a SIEM at warning severity.
     pub(crate) fn audit_error(&self, state: &AppState, action: &str, target: &str) {
         state.audit.record(AuditEvent::new_error(
@@ -153,7 +153,7 @@ impl WriteCtx {
         ));
     }
 
-    /// Queue one audit row the way the gateway's `emit_audit` does.
+    /// Queue one audit row.
     pub(crate) fn audit(&self, state: &AppState, action: &str, target: &str, team: Option<&str>) {
         state.audit.record(AuditEvent {
             // A write that reached here succeeded.
@@ -314,7 +314,7 @@ pub(crate) fn ts_text(postgres: bool, expr: &str, alias: &str) -> String {
 }
 
 /// Parse a client-supplied datetime: ISO-8601, with or without an offset. A naive value is
-/// read as UTC (`_bounded_expiry`: naive datetimes are ambiguous on Postgres,
+/// read as UTC (naive datetimes are ambiguous on Postgres,
 /// so the gateway pins them to UTC).
 pub(crate) fn parse_client_datetime(raw: &str) -> Option<DateTime<Utc>> {
     let text = raw.trim();
@@ -500,7 +500,7 @@ fn parse_cidr(entry: &str) -> Result<(), String> {
 }
 
 /// The mint/PATCH allowlist checks, shared so the two authoring surfaces
-/// cannot drift (`_validate_key_scopes`). `None` = the field is not being
+/// cannot drift. `None` = the field is not being
 /// set; an empty list is a real value ("all"). Returns the gateway's 400
 /// detail string.
 #[allow(clippy::too_many_arguments)]
@@ -584,7 +584,7 @@ pub(crate) fn validate_key_scopes(
     Ok(())
 }
 
-/// `_bounded_expiry`: normalize to UTC and bound by the lifetime policy
+/// Normalize to UTC and bound by the lifetime policy
 ///. A missing expiry defaults to the maximum; one beyond the cap is
 /// rejected, never silently clamped.
 pub(crate) fn bounded_expiry(
@@ -1272,7 +1272,7 @@ fn read_key(row: &dyn einfachllm_core::auth::RowLike) -> KeyRow {
     }
 }
 
-/// `_key_in_write_reach`: load a key the principal may write to, or the
+/// Load a key the principal may write to, or the
 /// gateway's 404/403. Reach, not scope — the writable set is a union of whole
 /// teams and (for an `own` grant) the caller's own keys.
 async fn key_in_write_reach(

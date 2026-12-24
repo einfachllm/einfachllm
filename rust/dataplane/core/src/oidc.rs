@@ -26,13 +26,13 @@ use crate::config::SsoSnapshot;
 use crate::sso_groups::GroupMapping;
 
 /// 10 minutes: enough for a login form + MFA prompt, short enough to bound
-/// replay (`oidc_state.MAX_AGE_SECONDS`).
+/// replay.
 pub const MAX_AGE_SECONDS: i64 = 600;
-/// The state cookie name (`oidc_state.STATE_COOKIE`).
+/// The state cookie name.
 pub const STATE_COOKIE: &str = "einfachllm_sso_state";
 const PREFIX: &str = "v1";
 
-/// Discovery + JWKS re-fetch interval (`oidc._CACHE_TTL_SECONDS`). Key
+/// Discovery + JWKS re-fetch interval. Key
 /// rotations are additionally handled by an immediate one-shot refetch when
 /// a token names an unknown kid.
 const CACHE_TTL: Duration = Duration::from_secs(3600);
@@ -60,8 +60,7 @@ impl std::fmt::Display for OidcError {
     }
 }
 
-/// The round-trip values a fresh authorization request mints
-/// (`oidc_state.SsoState`).
+/// The round-trip values a fresh authorization request mints.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SsoState {
     pub state: String,
@@ -155,7 +154,7 @@ pub fn verify_state(
     })
 }
 
-/// The discovery document, cached ~1h (`oidc.load_provider`).
+/// The discovery document, cached ~1h.
 #[derive(Debug, Clone)]
 pub struct Discovery {
     pub authorization_endpoint: String,
@@ -172,8 +171,7 @@ struct CacheInner {
     /// The `sso.issuer` the cached endpoints were fetched from. A hot
     /// reload that changes the issuer must not keep redirecting to and
     /// redeeming codes at the old IdP, so an entry keyed by any other
-    /// issuer is discarded (the gateway's reload path clears
-    /// `oidc_cache`). `client_id` needs no key: it never feeds the
+    /// issuer is discarded. `client_id` needs no key: it never feeds the
     /// cached discovery/JWKS documents — it is read live from the
     /// snapshot for the authorize redirect, the code exchange, and the
     /// audience check.
@@ -351,7 +349,7 @@ pub async fn load_provider(
     Ok(discovery)
 }
 
-/// The exact algorithm allowlist (`oidc.verify_id_token`) — EdDSA excluded.
+/// The exact algorithm allowlist — EdDSA excluded.
 pub(crate) fn allowed_algorithm(name: &str) -> Option<jsonwebtoken::Algorithm> {
     use jsonwebtoken::Algorithm;
     match name {
@@ -591,7 +589,7 @@ async fn key_for(
 
 /// The ID-token validation profile: the token's own (allowlisted) algorithm,
 /// exact issuer and audience, and PyJWT's claim checks — no expiry leeway,
-/// `nbf` honored when present (`oidc.verify_id_token`).
+/// `nbf` honored when present.
 fn id_token_validation(
     alg: jsonwebtoken::Algorithm,
     sso: &SsoSnapshot,
@@ -611,8 +609,8 @@ fn id_token_validation(
     validation
 }
 
-/// Verify signature, issuer, audience, expiry, and nonce; return the claims
-/// (`oidc.verify_id_token`). The allowlist mirrors the gateway exactly —
+/// Verify signature, issuer, audience, expiry, and nonce; return the claims.
+/// The allowlist mirrors the gateway exactly —
 /// RS256/384/512 + ES256/384, EdDSA excluded.
 pub async fn verify_id_token(
     client: &reqwest::Client,

@@ -730,7 +730,7 @@ pub async fn seed_tenancy_in_transaction(
     Ok(true)
 }
 
-/// `reconcile_tenancy`: upsert organizations, teams and users, then replace
+/// Upsert organizations, teams and users, then replace
 /// the reconciled users' memberships in one delete plus one insert.
 async fn reconcile(tx: &mut dbx::Tx, tenancy: &TenancyConfig) -> Result<(), sqlx::Error> {
     for org in &tenancy.organizations {

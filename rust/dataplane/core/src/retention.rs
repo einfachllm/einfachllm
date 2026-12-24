@@ -36,7 +36,7 @@ use std::time::Duration;
 use crate::audit::{Audit, AuditEvent};
 use crate::auth::Db;
 
-/// The per-transaction delete cap (`_CHUNK_ROWS`): a backlog is purged in
+/// The per-transaction delete cap: a backlog is purged in
 /// bounded transactions rather than one long one.
 const CHUNK_ROWS: i64 = 10_000;
 const DAY: Duration = Duration::from_secs(86_400);
@@ -339,7 +339,7 @@ pub fn parse_watermark(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
         .map(|naive| naive.and_utc())
 }
 
-/// `_fmt`: how the archive writes a watermark back.
+/// How the archive writes a watermark back.
 pub fn format_watermark(ts: chrono::DateTime<chrono::Utc>) -> String {
     ts.format("%Y-%m-%dT%H:%M:%S").to_string()
 }

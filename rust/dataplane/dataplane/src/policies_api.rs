@@ -355,7 +355,7 @@ pub fn spawn_health_checks(state: Arc<AppState>, interval: Duration) {
 /// mode, pricing and, for delegated (authorization_code) servers, whether an
 /// admin has completed the connect flow. `?probe=true` adds a bounded
 /// reachability probe per server: one `ping` through the MCP client, with
-/// the gateway's own credentials, never a caller key (`probe_mcp_server`).
+/// the gateway's own credentials, never a caller key.
 pub async fn list_mcp_servers(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -1231,7 +1231,7 @@ async fn budget_overview(
     Ok(rows)
 }
 
-/// `_guardrail_policies`: the content-guardrail policies from the live
+/// The content-guardrail policies from the live
 /// snapshot, with the teams attached to each. Like the limit policies, the
 /// definitions live in the config (`settings.guardrail_policies`) and are
 /// edited on the Config page — this is a read view only. A step's
@@ -1281,7 +1281,7 @@ fn guardrail_policies(config: &DpConfig, teams: &[Box<dyn RowLike>]) -> Vec<Valu
         .collect()
 }
 
-/// `_role_matrix`: the builtin grants plus `settings.custom_roles`, which
+/// The builtin grants plus `settings.custom_roles`, which
 /// override a builtin of the same name.
 fn role_matrix(config: &DpConfig) -> Value {
     let mut matrix = serde_json::Map::new();
@@ -1300,8 +1300,7 @@ fn role_matrix(config: &DpConfig) -> Value {
             .collect();
         matrix.insert(role.to_owned(), Value::Object(rendered));
     }
-    // A custom role replaces a builtin of the same name, exactly as
-    // `_role_matrix`'s second pass overwrites the first's entry. The grants
+    // A custom role replaces a builtin of the same name. The grants
     // are already `{permission: scope}` strings — the loader validated them
     // before the snapshot was exported.
     for (name, grants) in &config.custom_roles {

@@ -13,7 +13,7 @@
 //! Auth is the dedicated SCIM bearer token (`require_scim_token`): every
 //! route 404s when SCIM is unconfigured, and a wrong token 401s — both in
 //! the gateway's OpenAI-style error envelope, never the SCIM one. SCIM-shaped
-//! failures (`ScimError`: `{status, detail, scimType?}`) render as
+//! failures (`{status, detail, scimType?}`) render as
 //! `application/scim+json`, exactly like the gateway's handler.
 //!
 //! The membership and key-revoke SQL is not duplicated here: user/group sync
@@ -105,7 +105,7 @@ async fn gate(state: &Arc<AppState>, headers: &HeaderMap, path: &str) -> Result<
     })
 }
 
-/// A SCIM-shaped success body, the gateway's `_json`.
+/// A SCIM-shaped success body.
 fn scim_json(status: StatusCode, value: Value, request_id: &str) -> Response {
     let mut resp = (status, axum::Json(value)).into_response();
     resp.headers_mut()
@@ -119,7 +119,7 @@ fn unhandled_500() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
 }
 
-/// A SCIM-shaped failure (`ScimError.response`): `{schemas, status, detail,
+/// A SCIM-shaped failure: `{schemas, status, detail,
 /// scimType?}` as `application/scim+json`.
 fn scim_error(
     status: StatusCode,
@@ -138,7 +138,7 @@ fn scim_error(
     scim_json(status, body, request_id)
 }
 
-/// The request body as JSON (`_body`): unreadable means `invalidSyntax`, a
+/// The request body as JSON: unreadable means `invalidSyntax`, a
 /// non-object means `invalidSyntax` too.
 #[allow(clippy::result_large_err)] // `Response` errors are this module's shape
 fn parse_body(bytes: &[u8], request_id: &str) -> Result<serde_json::Map<String, Value>, Response> {
@@ -190,8 +190,7 @@ fn audit(state: &AppState, action: &str, target: &str, team_id: Option<&str>, re
     });
 }
 
-/// Post-commit bookkeeping for revoked keys: local cache drop + audit
-/// (`_finish_revokes`).
+/// Post-commit bookkeeping for revoked keys: local cache drop + audit.
 async fn finish_revokes(state: &AppState, revoked: &[RevokedKey], action: &str, request_id: &str) {
     for key in revoked {
         state.cache.invalidate(&key.hashed_key).await;
@@ -235,7 +234,7 @@ fn eq_filter_value(filter: &str, attr: &str) -> Option<String> {
     Some(inner[..end].to_owned())
 }
 
-/// `members[value eq "id"]`, keywords case-insensitive (`_MEMBER_PATH_RE`).
+/// `members[value eq "id"]`, keywords case-insensitive.
 fn member_path_value(path: &str) -> Option<String> {
     let s = path.trim();
     let head = s.get(..7)?;
@@ -269,7 +268,7 @@ fn member_path_value(path: &str) -> Option<String> {
     Some(inner[..end].to_owned())
 }
 
-/// The `active` flag across IdP dialects (`_coerce_active`): Entra sends the
+/// The `active` flag across IdP dialects: Entra sends the
 /// *string* `"True"`/`"False"`, others a real boolean. `None` = unrecognized.
 fn coerce_active(value: Option<&Value>) -> Option<bool> {
     match value {
@@ -296,8 +295,7 @@ fn truthy(value: &Value) -> bool {
     }
 }
 
-/// First primary (else first) e-mail value from a SCIM `emails` list
-/// (`_email_from`).
+/// First primary (else first) e-mail value from a SCIM `emails` list.
 fn email_from(emails: Option<&Value>) -> Option<String> {
     let list = emails?.as_array()?;
     let mut first: Option<String> = None;
@@ -316,8 +314,8 @@ fn email_from(emails: Option<&Value>) -> Option<String> {
     first
 }
 
-/// SCIM `groups` entries → ({team: role}, base role) via the DB mappings
-/// (`_map_teams_role`): a mapping's role applies inside its own team only.
+/// SCIM `groups` entries → ({team: role}, base role) via the DB mappings:
+/// a mapping's role applies inside its own team only.
 fn map_teams_role(
     mappings: &[GroupMapping],
     default_role: &str,
@@ -361,7 +359,7 @@ fn map_teams_role(
 }
 
 /// The single org the mapped teams belong to; without teams, the single org
-/// in tenancy (`_org_for`).
+/// in tenancy.
 async fn org_for(
     tx: &mut dbx::Tx,
     teams: &BTreeMap<String, Option<String>>,
@@ -1006,7 +1004,7 @@ pub async fn create_user(State(state): State<Arc<AppState>>, req: Request) -> Re
     )
 }
 
-/// Flat PUT/PATCH/DELETE updates (`_patch_updates` output + PUT mapping).
+/// Flat PUT/PATCH/DELETE updates (parsed PATCH operations + PUT mapping).
 #[derive(Debug, Default)]
 struct UserUpdates {
     email: Option<Option<String>>,
@@ -1015,8 +1013,8 @@ struct UserUpdates {
     active: Option<bool>,
 }
 
-/// RFC 7644 `Operations` → flat updates across the IdP dialects
-/// (`_patch_updates`): Entra (`op: "Replace"`, `path: "active"`, string
+/// RFC 7644 `Operations` → flat updates across the IdP dialects:
+/// Entra (`op: "Replace"`, `path: "active"`, string
 /// booleans), Okta (no path, value object), Keycloak (real booleans,
 /// `groups`).
 #[allow(clippy::result_large_err)] // `Response` errors are this module's shape
@@ -1084,7 +1082,7 @@ fn collect_update(path: &str, value: Option<&Value>, updates: &mut UserUpdates) 
     }
 }
 
-/// Shared PUT/PATCH/DELETE core (`_apply_updates`): email/groups/active
+/// Shared PUT/PATCH/DELETE core: email/groups/active
 /// transitions. Deactivation revokes ALL the user's keys; reactivation only
 /// re-enables the user.
 #[allow(clippy::result_large_err)] // `Response` errors are this module's shape
@@ -1627,8 +1625,7 @@ fn op_path(value: Option<&Value>) -> String {
     }
 }
 
-/// Member ids from a PATCH value: [{value: id}] (Okta/Entra) or [id]
-/// (`_member_ids`).
+/// Member ids from a PATCH value: [{value: id}] (Okta/Entra) or [id].
 fn member_ids(value: Option<&Value>) -> BTreeSet<String> {
     let mut ids = BTreeSet::new();
     if let Some(Value::Array(list)) = value {
@@ -2013,7 +2010,7 @@ mod tests {
         assert_eq!(email_from(Some(&list)), Some("b@x".to_owned()));
         let list = serde_json::json!([{"value": "a@x"}]);
         assert_eq!(email_from(Some(&list)), Some("a@x".to_owned()));
-        // Malformed entries are skipped, not fatal (gateway `_email_from`).
+        // Malformed entries are skipped, not fatal.
         let list = serde_json::json!([{}, {"value": 5}, {"value": "a@b.c", "primary": true}]);
         assert_eq!(email_from(Some(&list)), Some("a@b.c".to_owned()));
         let list = serde_json::json!([{}, {"value": 5}, {"value": "first@x"}, {"value": "b@x"}]);
@@ -2036,8 +2033,7 @@ mod tests {
         let updates = patch_updates(okta.as_object().unwrap(), "req").unwrap();
         assert_eq!(updates.active, Some(true));
 
-        // Explicit null path behaves like an omitted path (gateway
-        // `_patch_updates`): fields are collected from the value object.
+        // Explicit null path behaves like an omitted path: fields are collected from the value object.
         let null_path = serde_json::json!({
             "Operations": [{"op": "replace", "path": null, "value": {"active": false}}],
         });
