@@ -134,8 +134,10 @@ get the 0.4.2 changes below as well.
 - Skills registry timestamps on Postgres use the same format as elsewhere.
 
 ### Security
-- A changed MCP tool is judged before an agent can see it, and changes to its
-  title, annotations or output schema count too. Existing approvals stay valid.
+- With `on_tool_change: pending`, a changed MCP tool goes back to review before
+  an agent can see it, and changes to its title, annotations or output schema
+  count too. The default, `keep`, leaves it approved. Existing approvals stay
+  valid.
 - Skill approval and limits are enforced on `/mcp`, and
   `POST /v1/policy/authorize-tool` gives the same answer as a real MCP call.
 - Shell, patch and computer calls in a model's answer, and the arguments of an
