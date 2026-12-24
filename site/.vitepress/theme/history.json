@@ -74,7 +74,7 @@
       "apis": ["Gemini API for Gemini CLI", "Conversation state for Responses"],
       "agents": ["MCP 2026-07-28", "Codex tools on translated models"],
       "gov": ["Emergency stop for teams and organizations"],
-      "sec": ["MCP tool changes judged before use", "Wider tool-policy coverage"],
+      "sec": ["Changed MCP tools can require re-approval", "Wider tool-policy coverage"],
       "ops": ["Guided setup in the terminal", "Copy-ready client settings"]
     }
   },
