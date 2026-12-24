@@ -31,8 +31,8 @@ available from the licensor, Oleksandr Levchenko (info@levchenko-it.com); see
 docs/licensing.md.
 
 einfachllm is an independent implementation, inspired by concepts found in
-other LLM gateways (notably LiteLLM and new-api). No source code from those
-projects is included.
+other LLM gateways (notably LiteLLM, agentgateway and new-api). No source code
+from those projects is included.
 
 LiteLLM is a trademark of its respective owner. This project is not affiliated
 with, endorsed by, or sponsored by it. No source code from that project is
