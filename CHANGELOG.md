@@ -11,6 +11,8 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Fixed
+- An alias accepts `budget_policy`, as documented and offered by its form; it was
+  refused as an unknown field.
 - **Connecting an own MCP account right after an account change works:** a
   connection started in the same second as the user's creation, sign-out or
   password change was refused with "The account that started this connection is

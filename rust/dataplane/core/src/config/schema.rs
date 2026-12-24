@@ -2297,6 +2297,7 @@ fn validate_alias(input: &Value) -> Result<Alias, VErrs> {
             "targets",
             "routing",
             "limit_policy",
+            "budget_policy",
             "policy",
         ],
     );
@@ -6869,6 +6870,15 @@ mod bounds {
             let err = full_models_error(yaml);
             assert!(err.contains("must not be empty"), "{yaml}: {err}");
         }
+    }
+
+    #[test]
+    fn alias_accepts_a_budget_policy() {
+        let input = parse("models:\n  - name: m\n    provider: p\n    upstream_model: u\naliases:\n  - name: a\n    targets: [m]\n    budget_policy: monthly\n").expect("yaml");
+        let config = validate_models(&input)
+            .map_err(|e| e.render())
+            .expect("valid");
+        assert_eq!(config.aliases[0].budget_policy.as_deref(), Some("monthly"));
     }
 
     #[test]
