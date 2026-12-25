@@ -48,7 +48,7 @@ use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
+use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use futures_util::{StreamExt, TryStreamExt};
 
@@ -74,7 +74,7 @@ use einfachllm_core::limits::cooldowns::CooldownSync;
 use einfachllm_core::limits::cost;
 use einfachllm_core::limits::cost::ScopedCostExceeded;
 use einfachllm_core::limits::scoped::{
-    Attachments, PolicyCatalog, ScopedLimitExceeded, ScopedLimiter,
+    Attachments, PolicyCatalog, RateHeadroom, ScopedLimitExceeded, ScopedLimiter,
 };
 use einfachllm_core::metering::{
     compute_cost, compute_reference_cost, parse_usage, to_int, HoldGuard, Meter, ParsedUsage,
@@ -1534,7 +1534,7 @@ pub(crate) fn unreadable_allowlist(request_id: &str) -> Response {
 /// naming a group is *replaced* by the group's members, so a group that
 /// shadows a model name does not grant the model itself. Unknown entries
 /// expand to nothing — a non-empty list of danglers denies everything.
-fn team_entitlement(p: &Principal, cfg: &DpConfig, model: &str) -> bool {
+pub(crate) fn team_entitlement(p: &Principal, cfg: &DpConfig, model: &str) -> bool {
     // Stage B: a delegated call is also bound by the delegating team's
     // entitlement (`docs/delegation.md`, B6).
     // Stage C: within a chain-only agent's chain, the team of every key
@@ -2645,6 +2645,140 @@ fn target_pricing_status(target: &Target) -> &'static str {
     }
 }
 
+tokio::task_local! {
+    /// Per-request rate/budget headers assembled while the request is being
+    /// admitted; `with_limit_headers` copies them onto the response after the
+    /// handler (or its error-envelope wrapper) returns.
+    static LIMIT_HEADERS: Arc<Mutex<Vec<(&'static str, String)>>>;
+}
+
+/// Middleware: install the per-request header slot and attach whatever
+/// `push_limit_headers` recorded. Runs outside the handlers so streaming
+/// responses and the Anthropic/Gemini error envelopes all carry the headers.
+pub(crate) async fn with_limit_headers(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let slot = Arc::new(Mutex::new(Vec::<(&'static str, String)>::new()));
+    let mut response = LIMIT_HEADERS.scope(Arc::clone(&slot), next.run(req)).await;
+    let pairs = slot.lock().expect("limit headers lock").clone();
+    for (name, value) in pairs {
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            response
+                .headers_mut()
+                .insert(HeaderName::from_static(name), value);
+        }
+    }
+    response
+}
+
+fn push_limit_headers(pairs: Vec<(&'static str, String)>) {
+    if pairs.is_empty() {
+        return;
+    }
+    let _ = LIMIT_HEADERS.try_with(|slot| {
+        slot.lock().expect("limit headers lock").extend(pairs);
+    });
+}
+
+/// OpenAI's duration form for `x-ratelimit-reset-*`: `45s`, `1m5s`.
+fn format_reset(secs: u64) -> String {
+    if secs < 60 {
+        format!("{secs}s")
+    } else {
+        format!("{}m{}s", secs / 60, secs % 60)
+    }
+}
+
+fn headroom_headers(headroom: &RateHeadroom) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    if let Some(h) = headroom.requests {
+        out.push(("x-ratelimit-limit-requests", h.limit.to_string()));
+        out.push(("x-ratelimit-remaining-requests", h.remaining.to_string()));
+        out.push(("x-ratelimit-reset-requests", format_reset(h.reset_secs)));
+    }
+    if let Some(h) = headroom.tokens {
+        out.push(("x-ratelimit-limit-tokens", h.limit.to_string()));
+        out.push(("x-ratelimit-remaining-tokens", h.remaining.to_string()));
+        out.push(("x-ratelimit-reset-tokens", format_reset(h.reset_secs)));
+    }
+    out
+}
+
+fn rate_denial_headers(err: &ScopedLimitExceeded) -> Vec<(&'static str, String)> {
+    let (limit, remaining, reset) = match err.kind.as_str() {
+        "rpm" => (
+            "x-ratelimit-limit-requests",
+            "x-ratelimit-remaining-requests",
+            "x-ratelimit-reset-requests",
+        ),
+        "tpm" => (
+            "x-ratelimit-limit-tokens",
+            "x-ratelimit-remaining-tokens",
+            "x-ratelimit-reset-tokens",
+        ),
+        _ => return Vec::new(),
+    };
+    vec![
+        (limit, err.limit.to_string()),
+        (remaining, "0".to_owned()),
+        (reset, format_reset(err.retry_after.max(0.0).ceil() as u64)),
+    ]
+}
+
+/// The tightest applicable budget window for this caller, from the same
+/// reading the admission check used plus this pod's pending cost and holds.
+fn budget_headroom(
+    state: &AppState,
+    reading: &cost::BudgetReading,
+) -> Option<(&'static str, cost::Period, f64)> {
+    let mut best: Option<(&'static str, cost::Period, f64)> = None;
+    for scope in &reading.scopes {
+        for window in &scope.windows {
+            let spent = state.meter.live_spend(scope, window);
+            let remaining = (window.window.limit - spent).max(0.0);
+            if best.is_none_or(|(_, _, tightest)| remaining < tightest) {
+                best = Some((scope.scope.label(), window.window.period, remaining));
+            }
+        }
+    }
+    best
+}
+
+fn budget_headers(
+    scope: &'static str,
+    period: cost::Period,
+    remaining: f64,
+    currency: &str,
+) -> Vec<(&'static str, String)> {
+    let mut out = vec![
+        ("einfachllm-budget-remaining", format!("{remaining:.6}")),
+        ("einfachllm-budget-scope", scope.to_owned()),
+        ("einfachllm-budget-period", period.label().to_owned()),
+    ];
+    if let Some(at) = cost::resets_at(chrono::Utc::now(), period) {
+        out.push((
+            "einfachllm-budget-resets-at",
+            einfachllm_core::textfmt::utc_timestamp(at),
+        ));
+    }
+    if !currency.is_empty() {
+        out.push(("einfachllm-currency", currency.to_owned()));
+    }
+    out
+}
+
+fn budget_exceeded_message(err: &ScopedCostExceeded, now: chrono::DateTime<chrono::Utc>) -> String {
+    let mut message = format!("budget exceeded ({}, {})", err.scope, err.period.label());
+    if let Some(at) = cost::resets_at(now, err.period) {
+        message.push_str(&format!(
+            "; resets at {}",
+            einfachllm_core::textfmt::utc_timestamp(at)
+        ));
+    }
+    message
+}
+
 /// Attach live exact cost & session pricing headers to a non-streamed `/v1` or
 /// `/mcp` response:
 /// - `einfachllm-request-cost` (when settled before headers are sent)
@@ -2911,10 +3045,11 @@ fn provider_policy_denial_response(
                 &ctx.model,
                 &ctx.request_id,
             );
+            push_limit_headers(budget_headers(err.scope, err.period, 0.0, &ctx.currency));
             error_response(
                 StatusCode::TOO_MANY_REQUESTS,
                 "insufficient_quota",
-                &format!("budget exceeded ({})", err.scope),
+                &budget_exceeded_message(&err, chrono::Utc::now()),
                 &ctx.request_id,
             )
         }
@@ -3697,12 +3832,25 @@ async fn precheck(
             &model,
             &request_id,
         );
+        push_limit_headers(rate_denial_headers(&err));
         return Err(rate_limit_response(
             "rate_limit_exceeded",
             &format!("{} limit exceeded ({})", err.kind, err.scope),
             &request_id,
             Some(err.retry_after),
         ));
+    }
+    // Report the tightest remaining allowance without consuming again. Read
+    // the live snapshot first: a bucket's capacity is its identity, and a
+    // reload between the check above and this read must not size it with the
+    // old limit.
+    let live = policy_catalog(&state.config.read().expect("config lock").clone());
+    if let Some(headroom) = state
+        .scoped_limiter
+        .headroom(&live, &attachments, &model)
+        .await
+    {
+        push_limit_headers(headroom_headers(&headroom));
     }
 
     // The money check: every `budget` window of the member, team, org and
@@ -3728,10 +3876,11 @@ async fn precheck(
                 &model,
                 &request_id,
             );
+            push_limit_headers(budget_headers(err.scope, err.period, 0.0, &config.currency));
             return Err(error_response(
                 StatusCode::TOO_MANY_REQUESTS,
                 "insufficient_quota",
-                &format!("budget exceeded ({})", err.scope),
+                &budget_exceeded_message(&err, chrono::Utc::now()),
                 &request_id,
             ));
         }
@@ -3889,14 +4038,18 @@ async fn precheck(
                 &model,
                 &ctx.request_id,
             );
+            push_limit_headers(budget_headers(err.scope, err.period, 0.0, &config.currency));
             return Err(error_response(
                 StatusCode::TOO_MANY_REQUESTS,
                 "insufficient_quota",
-                &format!("budget exceeded ({})", err.scope),
+                &budget_exceeded_message(&err, chrono::Utc::now()),
                 &ctx.request_id,
             ));
         }
     };
+    if let Some((scope, period, remaining)) = budget_headroom(state, &budget) {
+        push_limit_headers(budget_headers(scope, period, remaining, &config.currency));
+    }
 
     let stream = endpoint.streams()
         && payload
@@ -6326,7 +6479,7 @@ pub async fn retrieve_model(
 /// The retrieve path's remaining checks — the key's allowlist and the
 /// sovereignty ceiling; the team entitlement is fail-closed before this runs
 /// (`retrieve_model`), so only literal grants get here.
-fn model_requestable(principal: &Principal, config: &DpConfig, name: &str) -> bool {
+pub(crate) fn model_requestable(principal: &Principal, config: &DpConfig, name: &str) -> bool {
     if !principal.allowed_models.is_empty() && !principal.allowed_models.iter().any(|m| m == name) {
         return false;
     }

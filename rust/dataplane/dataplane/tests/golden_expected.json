@@ -27325,11 +27325,14 @@
       "content-type": "application/json",
       "x-request-id": "golden-chat-budget-exhausted",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "einfachllm-budget-remaining": "0.000000",
+      "einfachllm-budget-scope": "member",
+      "einfachllm-budget-period": "lifetime"
     },
     "body": {
       "error": {
-        "message": "budget exceeded (member)",
+        "message": "budget exceeded (member, lifetime)",
         "type": "insufficient_quota",
         "request_id": "golden-chat-budget-exhausted"
       }
@@ -27343,7 +27346,10 @@
       "x-request-id": "golden-chat-budget-first",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "einfachllm-budget-remaining": "0.000000",
+      "einfachllm-budget-scope": "member",
+      "einfachllm-budget-period": "lifetime"
     },
     "body": {
       "id": "chatcmpl-bench",
@@ -28084,7 +28090,10 @@
       "retry-after": "<elapsing>",
       "x-request-id": "golden-chat-key-rpm-denied",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "1",
+      "x-ratelimit-remaining-requests": "0",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "error": {
@@ -28102,7 +28111,10 @@
       "x-request-id": "golden-chat-key-rpm-first",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "1",
+      "x-ratelimit-remaining-requests": "0",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "id": "chatcmpl-bench",
@@ -28134,7 +28146,10 @@
       "retry-after": "<elapsing>",
       "x-request-id": "golden-chat-key-rpm-other-key",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "1",
+      "x-ratelimit-remaining-requests": "0",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "error": {
@@ -28344,7 +28359,10 @@
       "retry-after": "<elapsing>",
       "x-request-id": "golden-chat-model-policy-denied",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "2",
+      "x-ratelimit-remaining-requests": "0",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "error": {
@@ -28362,7 +28380,10 @@
       "x-request-id": "golden-chat-model-policy-first",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "2",
+      "x-ratelimit-remaining-requests": "1",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "id": "chatcmpl-bench",
@@ -28394,7 +28415,10 @@
       "x-request-id": "golden-chat-model-policy-second",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "2",
+      "x-ratelimit-remaining-requests": "0",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "id": "chatcmpl-bench",
@@ -28493,7 +28517,10 @@
       "retry-after": "<elapsing>",
       "x-request-id": "golden-chat-model-total-denied",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "2",
+      "x-ratelimit-remaining-requests": "0",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "error": {
@@ -28511,7 +28538,10 @@
       "x-request-id": "golden-chat-model-total-first",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "2",
+      "x-ratelimit-remaining-requests": "1",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "id": "chatcmpl-bench",
@@ -28543,7 +28573,10 @@
       "x-request-id": "golden-chat-model-total-second",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "2",
+      "x-ratelimit-remaining-requests": "0",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "id": "chatcmpl-bench",
@@ -29223,7 +29256,10 @@
       "retry-after": "<elapsing>",
       "x-request-id": "golden-chat-team-rpm-denied",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "3",
+      "x-ratelimit-remaining-requests": "0",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "error": {
@@ -29241,7 +29277,10 @@
       "x-request-id": "golden-chat-team-rpm-first",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "3",
+      "x-ratelimit-remaining-requests": "2",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "id": "chatcmpl-bench",
@@ -29273,7 +29312,10 @@
       "x-request-id": "golden-chat-team-rpm-second",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "3",
+      "x-ratelimit-remaining-requests": "1",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "id": "chatcmpl-bench",
@@ -29305,7 +29347,10 @@
       "x-request-id": "golden-chat-team-rpm-third",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "3",
+      "x-ratelimit-remaining-requests": "0",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "id": "chatcmpl-bench",
@@ -29566,7 +29611,10 @@
       "retry-after": "<elapsing>",
       "x-request-id": "golden-chat-tpm-debt",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-tokens": "1",
+      "x-ratelimit-remaining-tokens": "0",
+      "x-ratelimit-reset-tokens": "<elapsing>"
     },
     "body": {
       "error": {
@@ -29584,7 +29632,10 @@
       "x-request-id": "golden-chat-tpm-first",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-tokens": "1",
+      "x-ratelimit-remaining-tokens": "0",
+      "x-ratelimit-reset-tokens": "<elapsing>"
     },
     "body": {
       "id": "chatcmpl-bench",
@@ -29616,7 +29667,10 @@
       "x-request-id": "golden-chat-tpm-non-json",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-tokens": "100",
+      "x-ratelimit-remaining-tokens": "98",
+      "x-ratelimit-reset-tokens": "<elapsing>"
     },
     "body": "upstream said something else entirely",
     "upstream_calls": 1
@@ -29628,7 +29682,10 @@
       "retry-after": "<elapsing>",
       "x-request-id": "golden-chat-tpm-non-json-next",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-tokens": "100",
+      "x-ratelimit-remaining-tokens": "0",
+      "x-ratelimit-reset-tokens": "<elapsing>"
     },
     "body": {
       "error": {
@@ -29646,7 +29703,10 @@
       "retry-after": "<elapsing>",
       "x-request-id": "golden-chat-tpm-other-key",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-tokens": "1",
+      "x-ratelimit-remaining-tokens": "0",
+      "x-ratelimit-reset-tokens": "<elapsing>"
     },
     "body": {
       "error": {
@@ -29664,7 +29724,10 @@
       "retry-after": "<elapsing>",
       "x-request-id": "golden-chat-tpm-reserved",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-tokens": "1",
+      "x-ratelimit-remaining-tokens": "0",
+      "x-ratelimit-reset-tokens": "<elapsing>"
     },
     "body": {
       "error": {
@@ -30770,7 +30833,10 @@
       "x-request-id": "golden-dg-chat-own-ungated",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "100",
+      "x-ratelimit-remaining-requests": "99",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "id": "chatcmpl-bench",
@@ -44432,6 +44498,266 @@
     },
     "upstream_calls": 0
   },
+  "me": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-me",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "credential": {
+        "kind": "api_key",
+        "id": "<hex32>",
+        "name": "plain",
+        "prefix": "<secret>",
+        "client_id": null,
+        "scope": null,
+        "expires_at": "<instant>",
+        "workload": null
+      },
+      "user": {
+        "id": "golden-user",
+        "email": null
+      },
+      "team": {
+        "id": "golden-team",
+        "name": "Golden Team"
+      },
+      "org": {
+        "id": "golden",
+        "name": "Golden Org"
+      },
+      "currency": "EUR",
+      "window": "24h",
+      "usage": {
+        "requests": 0,
+        "tokens": 0,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 0,
+        "cost": 0.0,
+        "tool_calls": 0,
+        "avg_latency_ms": "<volatile>",
+        "avg_ttft_ms": "<volatile>",
+        "local_savings": 0.0,
+        "tokens_local": 0,
+        "tokens_cloud": 0,
+        "errors": 0,
+        "error_rate": 0.0,
+        "response_cache_hits": 0,
+        "response_cache_saved_tokens": 0,
+        "response_cache_saved_cost": 0.0
+      },
+      "limits": {
+        "user_id": "golden-user",
+        "team_id": "golden-team",
+        "key": {
+          "policy": null,
+          "budget": null
+        },
+        "member": {
+          "policy": {
+            "source": "none",
+            "name": null,
+            "rpm": null,
+            "tpm": null,
+            "successful_rpm": null
+          },
+          "budget": {
+            "source": "none",
+            "name": null,
+            "windows": []
+          }
+        },
+        "team": {
+          "policy": {
+            "source": "none",
+            "name": null,
+            "rpm": null,
+            "tpm": null,
+            "successful_rpm": null
+          },
+          "budget": {
+            "source": "none",
+            "name": null,
+            "windows": []
+          }
+        },
+        "org": {
+          "id": "golden",
+          "policy": {
+            "source": "none",
+            "name": null,
+            "rpm": null,
+            "tpm": null,
+            "successful_rpm": null
+          },
+          "budget": {
+            "source": "none",
+            "name": null,
+            "windows": []
+          }
+        },
+        "binding": {
+          "rpm": null,
+          "tpm": null,
+          "successful_rpm": null,
+          "budget": null
+        }
+      }
+    },
+    "upstream_calls": 0
+  },
+  "me-model": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-me-model",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "credential": {
+        "kind": "api_key",
+        "id": "<hex32>",
+        "name": "plain",
+        "prefix": "<secret>",
+        "client_id": null,
+        "scope": null,
+        "expires_at": "<instant>",
+        "workload": null
+      },
+      "user": {
+        "id": "golden-user",
+        "email": null
+      },
+      "team": {
+        "id": "golden-team",
+        "name": "Golden Team"
+      },
+      "org": {
+        "id": "golden",
+        "name": "Golden Org"
+      },
+      "currency": "EUR",
+      "window": "24h",
+      "usage": {
+        "requests": 0,
+        "tokens": 0,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "cached_tokens": 0,
+        "cache_write_tokens": 0,
+        "reasoning_tokens": 0,
+        "cost": 0.0,
+        "tool_calls": 0,
+        "avg_latency_ms": "<volatile>",
+        "avg_ttft_ms": "<volatile>",
+        "local_savings": 0.0,
+        "tokens_local": 0,
+        "tokens_cloud": 0,
+        "errors": 0,
+        "error_rate": 0.0,
+        "response_cache_hits": 0,
+        "response_cache_saved_tokens": 0,
+        "response_cache_saved_cost": 0.0
+      },
+      "limits": {
+        "user_id": "golden-user",
+        "team_id": "golden-team",
+        "key": {
+          "policy": null,
+          "budget": null
+        },
+        "member": {
+          "policy": {
+            "source": "none",
+            "name": null,
+            "rpm": null,
+            "tpm": null,
+            "successful_rpm": null
+          },
+          "budget": {
+            "source": "none",
+            "name": null,
+            "windows": []
+          }
+        },
+        "team": {
+          "policy": {
+            "source": "none",
+            "name": null,
+            "rpm": null,
+            "tpm": null,
+            "successful_rpm": null
+          },
+          "budget": {
+            "source": "none",
+            "name": null,
+            "windows": []
+          }
+        },
+        "org": {
+          "id": "golden",
+          "policy": {
+            "source": "none",
+            "name": null,
+            "rpm": null,
+            "tpm": null,
+            "successful_rpm": null
+          },
+          "budget": {
+            "source": "none",
+            "name": null,
+            "windows": []
+          }
+        },
+        "model": {
+          "name": "bench-model",
+          "policy": {
+            "source": "none",
+            "name": null,
+            "rpm": null,
+            "tpm": null,
+            "successful_rpm": null
+          },
+          "budget": {
+            "source": "none",
+            "name": null,
+            "windows": []
+          }
+        },
+        "providers": [
+          {
+            "id": "fake",
+            "policy": {
+              "source": "none",
+              "name": null,
+              "rpm": null,
+              "tpm": null,
+              "successful_rpm": null
+            },
+            "budget": {
+              "source": "none",
+              "name": null,
+              "windows": []
+            }
+          }
+        ],
+        "binding": {
+          "rpm": null,
+          "tpm": null,
+          "successful_rpm": null,
+          "budget": null
+        }
+      }
+    },
+    "upstream_calls": 0
+  },
   "membership-options-disjoint-teams": {
     "status": 200,
     "headers": {
@@ -50982,7 +51308,10 @@
       "x-request-id": "golden-policy-call-first",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "2",
+      "x-ratelimit-remaining-requests": "1",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "id": "chatcmpl-bench",
@@ -51014,7 +51343,10 @@
       "x-request-id": "golden-policy-call-second",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "2",
+      "x-ratelimit-remaining-requests": "0",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "id": "chatcmpl-bench",
@@ -51046,7 +51378,10 @@
       "retry-after": "<elapsing>",
       "x-request-id": "golden-policy-call-third",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-requests": "2",
+      "x-ratelimit-remaining-requests": "0",
+      "x-ratelimit-reset-requests": "<elapsing>"
     },
     "body": {
       "error": {
@@ -59627,11 +59962,14 @@
       "content-type": "application/json",
       "x-request-id": "golden-responses-provider-cost-denied",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "einfachllm-budget-remaining": "0.000000",
+      "einfachllm-budget-scope": "provider",
+      "einfachllm-budget-period": "day"
     },
     "body": {
       "error": {
-        "message": "budget exceeded (provider)",
+        "message": "budget exceeded (provider, day)",
         "type": "insufficient_quota",
         "request_id": "golden-responses-provider-cost-denied"
       }
@@ -59837,7 +60175,10 @@
       "x-request-id": "golden-responses-tpm-first",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-tokens": "1",
+      "x-ratelimit-remaining-tokens": "0",
+      "x-ratelimit-reset-tokens": "<elapsing>"
     },
     "body": {
       "id": "resp_bench",
@@ -59878,7 +60219,10 @@
       "retry-after": "<elapsing>",
       "x-request-id": "golden-responses-tpm-reserved",
       "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
+      "strict-transport-security": "max-age=31536000",
+      "x-ratelimit-limit-tokens": "1",
+      "x-ratelimit-remaining-tokens": "0",
+      "x-ratelimit-reset-tokens": "<elapsing>"
     },
     "body": {
       "error": {

@@ -1002,6 +1002,17 @@ async fn observe(
         "content-security-policy",
         "x-frame-options",
         "referrer-policy",
+        // Rate-limit and budget headroom, when a limit applies.
+        "x-ratelimit-limit-requests",
+        "x-ratelimit-remaining-requests",
+        "x-ratelimit-reset-requests",
+        "x-ratelimit-limit-tokens",
+        "x-ratelimit-remaining-tokens",
+        "x-ratelimit-reset-tokens",
+        "einfachllm-budget-remaining",
+        "einfachllm-budget-scope",
+        "einfachllm-budget-period",
+        "einfachllm-budget-resets-at",
     ] {
         if let Some(value) = resp.headers().get(name) {
             let value = value.to_str().unwrap_or("<non-utf8>");
@@ -1015,6 +1026,36 @@ async fn observe(
                 let seconds: u64 = value.parse().expect("Retry-After in seconds");
                 assert!(seconds > 0, "{}: Retry-After {value}", case.name);
                 headers.insert(name.to_owned(), json!("<elapsing>"));
+                continue;
+            }
+            if matches!(
+                name,
+                "x-ratelimit-reset-requests" | "x-ratelimit-reset-tokens"
+            ) {
+                // A bucket refills continuously: the duration is a timing,
+                // its shape is the behaviour.
+                assert!(
+                    value.ends_with('s')
+                        && value[..value.len() - 1]
+                            .chars()
+                            .all(|c| c.is_ascii_digit() || c == 'm'),
+                    "{}: {name} {value}",
+                    case.name
+                );
+                headers.insert(name.to_owned(), json!("<elapsing>"));
+                continue;
+            }
+            if name == "einfachllm-budget-remaining" {
+                let amount: f64 = value.parse().expect("budget remaining is a number");
+                assert!(amount >= 0.0, "{}: {name} {value}", case.name);
+                headers.insert(name.to_owned(), json!(format!("{amount:.6}")));
+                continue;
+            }
+            if name == "einfachllm-budget-resets-at" {
+                headers.insert(
+                    name.to_owned(),
+                    json!(volatile_string(value).unwrap_or("<volatile>")),
+                );
                 continue;
             }
             headers.insert(name.to_owned(), json!(value));
@@ -10368,6 +10409,14 @@ async fn golden(postgres: bool) {
         )),
         // --- the /v1 surface --------------------------------------------
         case("models-list", "GET", "/v1/models", key.clone(), None),
+        case("me", "GET", "/v1/me", key.clone(), None),
+        case(
+            "me-model",
+            "GET",
+            "/v1/me?window=24h&model=bench-model",
+            key.clone(),
+            None,
+        ),
         case(
             "model-retrieve",
             "GET",
