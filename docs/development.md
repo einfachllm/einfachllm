@@ -115,8 +115,6 @@ cargo run --manifest-path rust/dataplane/Cargo.toml --bin einfachllm -- docs che
 - **Tenant-scope test (`dataplane/tests/tenant_scope.rs`):** Seeds multiple
   orgs/teams and probes every tenant-scoped route and listing with foreign IDs
   and filters to verify zero cross-tenant reads or writes.
-- **Load testing (`loadtest/`):** Reproducible k6 rig with pinned CPU/memory.
-  See [loadtest/README.md](../loadtest/README.md).
 
 ## Layout
 
