@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api, currencySymbol, type CreatedKey } from "../api";
+import { api, ApiError, currencySymbol, type CreatedKey } from "../api";
 import { secretStorage } from "../lib/secretStorage";
 import { ConfigWriteNotice } from "../components/ConfigWriteNotice";
 import { QueryStatus } from "../components/QueryStatus";
+import { UsageSets } from "../components/UsageSets";
 import { Button, Card, CopyButton, Field, Input, Select, Tag, ToggleChip } from "../components/ui";
 import { Form, RevealOnSubmit } from "../components/form";
 import { useT, type MessageKey } from "../lib/i18n";
 import { dismissSetup } from "../lib/prefs";
+import { publish, writeErrorMessage } from "../lib/publish";
 import { OPENABLE_REGIONS, effectiveRegions, normalizeRegion, regionLabelKey, regionOpen } from "../lib/regions";
 
 const STEPS: MessageKey[] = ["guided.provider", "guided.model", "guided.access", "guided.test"];
@@ -168,6 +170,28 @@ export function Setup() {
       ? t("form.errIdentifier")
       : null;
 
+  // Which pages the navigation shows. Applied at once, like every step here.
+  const chooseSet = useMutation({
+    mutationFn: async (hidden: string[]) => {
+      const current = await api.configValues();
+      if (!current.writable) throw new Error(t("guided.readOnly"));
+      const path = "access.admin_ui.hidden_pages";
+      await api.saveConfigValues(
+        hidden.length ? { [path]: hidden } : {},
+        hidden.length ? [] : [path],
+        current.revision,
+      );
+      await publish("reload:write" in permissions);
+    },
+    // Also after a refused publish: the draft changed. The sidebar reads the
+    // hidden pages from the session.
+    onSettled: async () => {
+      qc.invalidateQueries({ queryKey: ["config-values"] });
+      qc.invalidateQueries({ queryKey: ["config-items"] });
+      await qc.invalidateQueries({ queryKey: ["session"] });
+    },
+  });
+
   const saveProvider = useMutation({
     gcTime: 0,
     mutationFn: async () => {
@@ -315,7 +339,7 @@ export function Setup() {
     refetchInterval: query => realTest.isSuccess && query.state.data?.first_run !== false ? 500 : false,
   });
 
-  const busy = saveProvider.isPending || saveModel.isPending || createWorkspace.isPending || mintKey.isPending || realTest.isPending;
+  const busy = chooseSet.isPending || saveProvider.isPending || saveModel.isPending || createWorkspace.isPending || mintKey.isPending || realTest.isPending;
   const canAdvance = [!!provider && !savedProvider && !providers.isError && healthy, !!model && !savedModel && !providers.isError && healthy, !!applicationKey && !!model, false];
   const maxStep = !canAdvance[0] ? 0 : !canAdvance[1] ? 1 : !canAdvance[2] ? 2 : 3;
   const connectionUrl = `${window.location.origin}/v1`;
@@ -438,6 +462,27 @@ export function Setup() {
         <div role="alert" className="rounded-md border border-accent2-200 bg-accent2-100 px-3.5 py-2.5 text-sm text-accent2-800">
           {t("guided.environmentFail")}
         </div>
+      )}
+
+      {step === 0 && canConfigure && (
+        <Card className="space-y-3 p-5">
+          <div>
+            <h2 className="text-lg font-semibold">{t("usageSet.title")}</h2>
+            <p className="mt-0.5 text-sm text-ink-70">{t("usageSet.hint")}</p>
+          </div>
+          <UsageSets
+            hidden={session.data?.hidden_pages ?? []}
+            disabled={busy || !healthy || providerConfig.data?.writable !== true}
+            onChoose={(hidden) => chooseSet.mutate(hidden)}
+          />
+          {chooseSet.isError && (
+            <p role="alert" className="text-sm text-danger">
+              {chooseSet.error instanceof ApiError
+                ? writeErrorMessage(chooseSet.error, t, "settings.saveFailed")
+                : chooseSet.error.message}
+            </p>
+          )}
+        </Card>
       )}
 
       {/* Step 1: Provider */}

@@ -231,3 +231,20 @@ test("navigation pages are a checklist of what shows; locked pages cannot be hid
   await goto("config");
   await page.waitForURL(/\/admin\/app\/setup$/);
 });
+
+test("a usage set fills the page checklist and is saved with the form", async (t) => {
+  const { state, page, goto } = await fixture(t, { permissions: admin, hidden: ["orgs"] });
+  await goto("settings");
+  const sets = page.getByRole("group", { name: "Who uses this gateway?" });
+  await sets.locator("button:enabled").first().waitFor();
+  assert.equal(await sets.locator('[aria-pressed="true"]').count(), 0, "a hand-made list is no set");
+  await sets.getByRole("button", { name: /^Team/ }).click();
+  const group = page.getByRole("group", { name: "Pages in the navigation" });
+  assert.equal(await group.getByRole("checkbox", { name: "Hardware", exact: true }).isChecked(), false);
+  assert.equal(state.valueWrites.length, 0, "nothing is written before Save");
+  await page.getByRole("button", { name: "Save and apply", exact: true }).click();
+  for (let i = 0; i < 100 && state.reloads < 1; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(state.valueWrites[0].values, {
+    "access.admin_ui.hidden_pages": ["compliance", "hardware", "orgs"],
+  });
+});
