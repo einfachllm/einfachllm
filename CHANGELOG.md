@@ -10,6 +10,23 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+### Added
+- **Rate-limit and budget headroom on `/v1` responses:** successful model calls
+  and refusals now carry `x-ratelimit-limit/remaining/reset-{requests,tokens}`
+  for the tightest applicable member, team, org or model bucket, plus
+  `EinfachLLM-Budget-Remaining`, `-Scope`, `-Period` and (for calendar-month
+  windows) `-Resets-At` for the tightest budget. `insufficient_quota` names the
+  window and its reset instant, e.g. `budget exceeded (team, calendar_month);
+  resets at …`.
+- **`GET /v1/me`:** the presenting API key or OAuth token's identity,
+  effective limits and budgets (the same view as the admin effective-limits
+  endpoint), and its owner's usage in the credential's team. Optional
+  `?window=` and `?model=`.
+- **Developer CLI commands:** `einfachllm status`, `einfachllm models` and
+  `einfachllm usage` (with `--json`) show identity, effective limits, budget
+  headroom, usage and the credential's model catalog, using a static key
+  or the `einfachllm login` token store.
+
 ### Fixed
 - An alias accepts `budget_policy`, as documented and offered by its form; it was
   refused as an unknown field.

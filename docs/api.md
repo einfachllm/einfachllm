@@ -160,7 +160,9 @@ to know:
 
 - **`rate_limit_exceeded`**: wait for `Retry-After` (seconds), then repeat.
 - **`insufficient_quota`**: waiting a moment does not help. A budget has to be
-  raised, or its window has to pass.
+  raised, or its window has to pass. The message names the scope and window
+  (`budget exceeded (team, calendar_month)`) and, for a calendar-month window,
+  its reset instant.
 - **A provider's own 429** reaches the client only when every eligible target
   is throttled. Until then the gateway falls back to the next target
   ([configuration.md](configuration.md#upstream-rate-limits-429)). It can come
@@ -176,6 +178,11 @@ to know:
 | `EinfachLLM-Pricing-Status` | same | `exact`, or `unpriced` when the model has no price |
 | `EinfachLLM-Session-Cost` | same, with a session id | cost of the session so far |
 | `EinfachLLM-Session-Budget-Remaining` | same, when a [session budget](budgets-and-rate-limits.md#session-budgets) applies | what the session may still spend |
+| `x-ratelimit-limit-requests`, `x-ratelimit-remaining-requests`, `x-ratelimit-reset-requests` | model calls and rate-limit refusals, when an RPM limit applies | the tightest applicable member/team/org/model bucket: its ceiling, what remains after this request's admission (or `0` on a refusal), and the refill delay (`45s`, `1m5s`). Best effort: omitted when no rate policy applies or the bucket store cannot answer |
+| `x-ratelimit-limit-tokens`, `x-ratelimit-remaining-tokens`, `x-ratelimit-reset-tokens` | same, when a TPM limit applies | the same for tokens; after admission the remaining figure is the reserved estimate, settled when the upstream reports usage |
+| `EinfachLLM-Budget-Remaining` | model calls and quota refusals, when a budget applies | the tightest applicable budget window's remaining money after this request's in-flight reservation, before its actual cost (`0.000000` on a refusal) |
+| `EinfachLLM-Budget-Scope`, `EinfachLLM-Budget-Period` | same | which scope and window the remaining figure belongs to (`member`, `team`, `org`, `model`, `session`; `day`, `week`, `month`, `calendar_month`, `lifetime`, `session`) |
+| `EinfachLLM-Budget-Resets-At` | same, for a `calendar_month` window | the UTC instant the window resets; rolling and lifetime windows have no reset instant |
 | `X-EinfachLLM-Cache` | chat, with a cache policy | `hit`, `miss` or `bypass` ([Caching](#caching)) |
 | `X-EinfachLLM-Dropped-Tools` | translated messages and responses | built-in tools the target cannot run, by type |
 | `X-EinfachLLM-Response-State` | responses | who holds the conversation ([stateful-responses.md](stateful-responses.md)) |
@@ -275,6 +282,50 @@ configured-but-forbidden name is a `404 model_not_found`, exactly like an
 unknown one — the endpoint never reveals a catalog entry the key is not
 entitled to. Model ids containing slashes
 (`mistralai/Mistral-7B-Instruct`) work unescaped.
+
+### `GET /v1/me`
+Auth: API key or OAuth token on the `/v1` surface. The presenting credential's
+identity, its effective limits and budgets, and its owner's usage in the
+credential's team — for CLIs, dashboards and agent status displays.
+
+Query: `window` (`1h`, `24h`, `7d`, `30d`, `all`; default `24h`) selects the
+usage window; `model` adds that model's and its providers' scopes to `limits`.
+`model` must be one this credential may request (anything else is `404
+model_not_found`, like `/v1/models/{model}`).
+
+```json
+{
+  "credential": {
+    "kind": "api_key", "id": "…", "name": "laptop", "prefix": "ein_abc",
+    "client_id": null, "scope": null, "expires_at": null, "workload": null
+  },
+  "user": {"id": "u1", "email": "ada@example.com"},
+  "team": {"id": "t1", "name": "Platform"},
+  "org": {"id": "o1", "name": "Example"},
+  "currency": "EUR",
+  "window": "24h",
+  "usage": { "requests": 12, "tokens": 3456, "cost": 0.12, "…": "…" },
+  "limits": {
+    "member": {"policy": {…}, "budget": {…}},
+    "team": {"policy": {…}, "budget": {…}},
+    "org": {"id": "o1", "policy": {…}, "budget": {…}},
+    "binding": {"rpm": {"scope": "member", "value": 60}, "tpm": null,
+                "successful_rpm": null,
+                "budget": {"scope": "team", "period": "calendar_month",
+                           "amount": 10.0, "remaining": 4.2}}
+  }
+}
+```
+
+`credential.kind` is `api_key`, `workload_key` or `oauth`; an OAuth token
+carries its `client_id` and `scope`, a workload key its `workload` binding.
+`usage` is the credential owner's served usage in this team (the same rows the
+admin self-service views call `own`), so a refreshed OAuth token keeps its
+history. `limits` is the same view as
+`GET /admin/api/keys/{key_id}/effective-limits[?model=]` (see
+[More admin endpoints](#more-admin-endpoints)): every scope's resolved rate
+policy and budget windows with spend, share, remaining and reset, plus the
+binding scope per dimension.
 
 ### `POST /v1/chat/completions`
 Auth: API key. OpenAI Chat Completions request. Only `model` (non-empty string)

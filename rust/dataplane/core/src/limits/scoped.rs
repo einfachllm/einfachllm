@@ -54,6 +54,29 @@ pub struct ScopedLimitExceeded {
     /// `"rpm"` | `"tpm"` | `"successful_rpm"`.
     pub kind: String,
     pub retry_after: f64,
+    /// The ceiling of the bucket that refused, for the response headers.
+    pub limit: i64,
+}
+
+/// The tightest applicable bucket for one dimension, as a client sees it in
+/// the `x-ratelimit-*` headers: the smallest remaining allowance, its ceiling
+/// and the seconds until it refills to full.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Headroom {
+    pub limit: i64,
+    pub remaining: i64,
+    pub reset_secs: u64,
+    /// `"member"` | `"team"` | `"org"` | `"model"` — provenance, not sent as
+    /// a header.
+    pub scope: &'static str,
+}
+
+/// The request and token headroom for one caller across the scopes a `/v1`
+/// request meets before dispatch.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct RateHeadroom {
+    pub requests: Option<Headroom>,
+    pub tokens: Option<Headroom>,
 }
 
 /// What the caller attaches, lifted off the authenticated principal and the
@@ -483,9 +506,95 @@ impl ScopedLimiter {
                     scope,
                     kind,
                     retry_after: denial.retry_after,
+                    limit: denial.limit,
                 })
             }
         }
+    }
+
+    /// The refilled allowance right now for the member, team, org and model
+    /// scopes, without consuming. `None` when no rate policy applies or the
+    /// store cannot answer — response headers are best-effort.
+    pub async fn headroom(
+        &self,
+        catalog: &PolicyCatalog,
+        attached: &Attachments<'_>,
+        model: &str,
+    ) -> Option<RateHeadroom> {
+        let mut buckets: Vec<(String, i64)> = Vec::new();
+        let mut specs: Vec<(&'static str, &'static str, usize)> = Vec::new();
+        let mut push = |scope: &'static str, sid: String, policy: Option<&LimitPolicy>| {
+            let Some(policy) = policy else { return };
+            if let Some(rpm) = policy.rpm {
+                buckets.push((format!("{sid}:rpm"), rpm));
+                specs.push(("requests", scope, buckets.len() - 1));
+            }
+            if let Some(tpm) = policy.tpm {
+                buckets.push((format!("{sid}:tpm"), tpm));
+                specs.push(("tokens", scope, buckets.len() - 1));
+            }
+        };
+        push(
+            "member",
+            format!("member:{}:{}", attached.user_id, attached.team_id),
+            catalog.member_policy(attached.member_policy),
+        );
+        push(
+            "team",
+            format!("team:{}", attached.team_id),
+            catalog.team_policy(attached.team_policy),
+        );
+        push(
+            "org",
+            format!("org:{}", attached.org_id),
+            catalog.org_policy(attached.org_id, attached.org_policy),
+        );
+        push(
+            "model",
+            format!("model:{model}"),
+            catalog.model_policy(model),
+        );
+        if buckets.is_empty() {
+            return None;
+        }
+        let levels = self.store.peek(&buckets).await.ok()?;
+        let choose = |dimension: &str| -> Option<Headroom> {
+            let mut best: Option<(&'static str, i64, f64)> = None;
+            for (dim, scope, index) in &specs {
+                if *dim != dimension {
+                    continue;
+                }
+                let limit = buckets[*index].1;
+                let level = levels.get(*index).copied().unwrap_or(0.0);
+                if best.is_none_or(|(_, _, tightest)| level < tightest) {
+                    best = Some((scope, limit, level));
+                }
+            }
+            best.map(|(scope, limit, level)| {
+                let remaining = if limit <= 0 {
+                    0
+                } else {
+                    level.max(0.0).floor().min(limit as f64) as i64
+                };
+                // Continuous refill: from debt at the clamp (-limit) to full
+                // takes at most two minutes.
+                let reset = if limit <= 0 {
+                    60.0
+                } else {
+                    ((limit as f64 - level).max(0.0) * 60.0 / limit as f64).min(120.0)
+                };
+                Headroom {
+                    limit,
+                    remaining,
+                    reset_secs: reset.ceil() as u64,
+                    scope,
+                }
+            })
+        };
+        Some(RateHeadroom {
+            requests: choose("requests"),
+            tokens: choose("tokens"),
+        })
     }
 
     /// Settle every scope's TPM after the response with the correction to
@@ -604,6 +713,56 @@ mod tests {
 
     fn limiter() -> ScopedLimiter {
         ScopedLimiter::new(Box::new(MemoryBucketStore::new()))
+    }
+
+    #[tokio::test]
+    async fn headroom_reports_the_tightest_request_and_token_scopes() {
+        let catalog = PolicyCatalog {
+            policies: HashMap::from([
+                (
+                    "member-policy".to_owned(),
+                    LimitPolicy {
+                        rpm: Some(10),
+                        tpm: Some(100),
+                        ..LimitPolicy::default()
+                    },
+                ),
+                (
+                    "team-policy".to_owned(),
+                    LimitPolicy {
+                        rpm: Some(100),
+                        tpm: Some(20),
+                        ..LimitPolicy::default()
+                    },
+                ),
+            ]),
+            ..PolicyCatalog::default()
+        };
+        let limiter = limiter();
+        let attached = Attachments {
+            user_id: "u",
+            team_id: "t",
+            member_policy: Some("member-policy"),
+            team_policy: Some("team-policy"),
+            ..Attachments::default()
+        };
+        limiter
+            .check(&catalog, &attached, "m", 5)
+            .await
+            .expect("first request is admitted");
+        let headroom = limiter
+            .headroom(&catalog, &attached, "m")
+            .await
+            .expect("rate headroom");
+        let requests = headroom.requests.expect("requests headroom");
+        assert_eq!(requests.scope, "member");
+        assert_eq!(requests.limit, 10);
+        assert_eq!(requests.remaining, 9);
+        let tokens = headroom.tokens.expect("tokens headroom");
+        assert_eq!(tokens.scope, "team");
+        assert_eq!(tokens.limit, 20);
+        assert_eq!(tokens.remaining, 15);
+        assert!(tokens.reset_secs > 0);
     }
 
     #[tokio::test]

@@ -28,6 +28,8 @@ use crate::auth::RowLike;
 pub struct ScopedCostExceeded {
     /// `"key"` | `"member"` | `"team"` | `"org"` | `"model"` | `"provider"` | `"session"`.
     pub scope: &'static str,
+    /// The window that was spent; `calendar_month` has a reset instant.
+    pub period: Period,
 }
 
 /// The window a budget is measured over.
@@ -54,6 +56,18 @@ impl Period {
             "month" => Some(Self::Month),
             "calendar_month" => Some(Self::CalendarMonth),
             _ => None,
+        }
+    }
+
+    /// The wire name of the window, as a policy and the header carry it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Lifetime => "lifetime",
+            Self::Session => "session",
+            Self::Day => "day",
+            Self::Week => "week",
+            Self::Month => "month",
+            Self::CalendarMonth => "calendar_month",
         }
     }
 }
@@ -297,6 +311,7 @@ impl BudgetReading {
                 if persisted(scope, reading).unwrap_or(0.0) + local >= reading.window.limit {
                     return Some(ScopedCostExceeded {
                         scope: scope.scope.label(),
+                        period: reading.window.period,
                     });
                 }
             }
@@ -1552,7 +1567,10 @@ mod tests {
         let read = reading(&db, &cache, model("m"), &windows, now()).await;
         assert_eq!(
             read.over(|_| 0.0),
-            Some(ScopedCostExceeded { scope: "model" }),
+            Some(ScopedCostExceeded {
+                scope: "model",
+                period: Period::CalendarMonth
+            }),
             "100 in the month crosses the monthly window, not the lifetime one"
         );
     }
@@ -1697,7 +1715,10 @@ mod tests {
         };
         assert_eq!(
             reading.over(|_| 100.0),
-            Some(ScopedCostExceeded { scope: "model" }),
+            Some(ScopedCostExceeded {
+                scope: "model",
+                period: Period::CalendarMonth
+            }),
             "local spend at the limit trips the window even with no DB figure"
         );
         assert!(reading.over(|_| 150.0).is_some());
@@ -1728,7 +1749,10 @@ mod tests {
         assert_eq!(reading(Some(90.0)).over(|_| 9.0), None);
         assert_eq!(
             reading(Some(90.0)).over(|_| 10.0),
-            Some(ScopedCostExceeded { scope: "model" })
+            Some(ScopedCostExceeded {
+                scope: "model",
+                period: Period::CalendarMonth
+            })
         );
     }
 

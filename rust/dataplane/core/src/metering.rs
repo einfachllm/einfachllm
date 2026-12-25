@@ -816,6 +816,27 @@ impl Meter {
         persisted + Self::pending_for(&pending, &scope_reading.scope)
     }
 
+    /// Reconciled spend for one window including this pod's pending cost and
+    /// in-flight holds — the same figure the admission check compares, for
+    /// the remaining-budget response header.
+    pub fn live_spend(
+        &self,
+        scope_reading: &crate::limits::cost::ScopeReading,
+        window: &crate::limits::cost::WindowReading,
+    ) -> f64 {
+        // Same lock order as `over_locked`: holds first, then pending.
+        let mut holds = self.holds.lock().expect("holds lock");
+        holds.sweep(Instant::now());
+        let pending = self.pending.lock().expect("pending lock");
+        let persisted = match self.spend_cache.get() {
+            Some(cache) => cache.reconciled_spent(scope_reading, window).unwrap_or(0.0),
+            None => window.spent.unwrap_or(0.0),
+        };
+        persisted
+            + Self::pending_for(&pending, &scope_reading.scope)
+            + holds.held(&scope_reading.scope)
+    }
+
     /// What this process adds to a scope's persisted spend: charged but not
     /// yet flushed, plus every live hold (expired ones swept first).
     pub fn local_spend(&self, scope: &BudgetScope) -> f64 {

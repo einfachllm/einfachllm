@@ -44,6 +44,7 @@ const KEY_PREFIX: &str = "einfachllm:rl:";
 
 const ADMIT_LUA: &str = include_str!("lua/admit.lua");
 const SPEND_LUA: &str = include_str!("lua/spend.lua");
+const PEEK_LUA: &str = include_str!("lua/peek.lua");
 
 pub struct RedisBucketStore {
     client: redis::Client,
@@ -51,6 +52,7 @@ pub struct RedisBucketStore {
     conn: tokio::sync::Mutex<ConnState>,
     admit: Script,
     spend: Script,
+    peek: Script,
     now: fn() -> f64,
 }
 
@@ -90,6 +92,7 @@ impl RedisBucketStore {
             conn: tokio::sync::Mutex::new(ConnState::default()),
             admit: Script::new(ADMIT_LUA),
             spend: Script::new(SPEND_LUA),
+            peek: Script::new(PEEK_LUA),
             now: super::buckets::wall_clock,
         })
     }
@@ -233,6 +236,7 @@ impl AsyncBucketStore for RedisBucketStore {
                 return Some(Denial {
                     tag: STORE_ERROR_TAG.to_owned(),
                     retry_after: 0.0,
+                    limit: 0,
                 });
             };
             // The script answers `nil` on admission, or `{index, retry}` with
@@ -248,6 +252,7 @@ impl AsyncBucketStore for RedisBucketStore {
                     checks.get(index.saturating_sub(1)).map(|check| Denial {
                         tag: check.tag.clone(),
                         retry_after: retry.parse().unwrap_or(60.0),
+                        limit: check.limit,
                     })
                 }
                 // Not a denial: the caller's resilient wrapper turns this into
@@ -257,6 +262,7 @@ impl AsyncBucketStore for RedisBucketStore {
                     Some(Denial {
                         tag: STORE_ERROR_TAG.to_owned(),
                         retry_after: 0.0,
+                        limit: 0,
                     })
                 }
             }
@@ -288,6 +294,36 @@ impl AsyncBucketStore for RedisBucketStore {
             }
         })
     }
+
+    fn peek<'a>(
+        &'a self,
+        buckets: &'a [(String, i64)],
+    ) -> BoxFuture<'a, Result<Vec<f64>, StoreError>> {
+        Box::pin(async move {
+            if buckets.is_empty() {
+                return Ok(Vec::new());
+            }
+            let mut invocation = self.peek.prepare_invoke();
+            for (scope_id, _) in buckets {
+                invocation.key(format!("{KEY_PREFIX}{scope_id}"));
+            }
+            invocation.arg(fmt_num((self.now)()));
+            for (_, limit) in buckets {
+                invocation.arg(limit.to_string());
+            }
+            let (mut conn, generation) = self.connect().await.map_err(|_| StoreError)?;
+            match invocation.invoke_async::<Vec<String>>(&mut conn).await {
+                Ok(levels) => Ok(levels
+                    .into_iter()
+                    .map(|level| level.parse::<f64>().unwrap_or(0.0))
+                    .collect()),
+                Err(_) => {
+                    self.drop_connection(generation).await;
+                    Err(StoreError)
+                }
+            }
+        })
+    }
 }
 
 #[cfg(test)]
@@ -303,9 +339,11 @@ mod tests {
         let sha = |text: &str| hex::encode(Sha1::digest(text.as_bytes()));
         assert_eq!(sha(ADMIT_LUA), "48704905d80c796f11edd930e39586fa70b68917");
         assert_eq!(sha(SPEND_LUA), "4a406e75a116cbd51be2acfd284b49c7a93422e0");
+        assert_eq!(sha(PEEK_LUA), "aaa23d9805304dd4196642634f3e260226d9af83");
         // The leading newline is part of those digests.
         assert!(ADMIT_LUA.starts_with('\n'));
         assert!(SPEND_LUA.starts_with('\n'));
+        assert!(PEEK_LUA.starts_with('\n'));
     }
 
     #[test]

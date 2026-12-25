@@ -299,8 +299,16 @@ short-lived, auto-refreshing tokens stored in `~/.config/einfachllm/auth.json`
 ```bash
 einfachllm login --url https://gateway.example.com
 einfachllm token --url https://gateway.example.com   # prints a fresh Bearer token (Claude Code apiKeyHelper)
+einfachllm status --url https://gateway.example.com  # identity, limits, budgets and recent usage
+einfachllm models --url https://gateway.example.com  # models this credential may use
+einfachllm usage --url https://gateway.example.com --window 24h  # spend and budget headroom
 einfachllm logout --url https://gateway.example.com  # revokes the grant chain at the gateway
 ```
+
+`status`, `models` and `usage` also accept `--api-key` / `EINFACHLLM_API_KEY`
+to use a static key instead of the stored OAuth token, and `--json` to print
+the gateway's response unchanged. They read `GET /v1/me` and `GET /v1/models`
+([api.md](api.md#get-v1me)).
 
 Tokens act as the user in the selected team, within the granted scopes: `llm`
 (`/v1`, `/v1beta`), `mcp` (`/mcp`) and `a2a` (`/a2a`). The endpoints are listed

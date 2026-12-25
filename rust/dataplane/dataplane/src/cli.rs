@@ -62,6 +62,12 @@ pub enum Command {
     Token(TokenArgs),
     /// revoke and clear the stored OAuth token for a gateway
     Logout(LogoutArgs),
+    /// show the signed-in identity, effective limits and budgets
+    Status(StatusArgs),
+    /// list the models this credential may use
+    Models(ModelsArgs),
+    /// show recent usage and remaining budgets
+    Usage(UsageArgs),
     /// bridge a local stdio MCP client to a remote einfachllm gateway over Streamable HTTP
     McpBridge(McpBridgeArgs),
 }
@@ -87,6 +93,48 @@ pub struct TokenArgs {
     /// gateway base URL (e.g. https://gateway.example.com)
     #[arg(long, env = "EINFACHLLM_URL", default_value = "http://127.0.0.1:8000")]
     pub url: String,
+}
+
+#[derive(Args)]
+pub struct StatusArgs {
+    /// gateway base URL
+    #[arg(long, env = "EINFACHLLM_URL", default_value = "http://127.0.0.1:8000")]
+    pub url: String,
+    /// static API key (overrides stored OAuth token from `einfachllm login`)
+    #[arg(long, env = "EINFACHLLM_API_KEY")]
+    pub api_key: Option<String>,
+    /// print the API response as JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Args)]
+pub struct ModelsArgs {
+    /// gateway base URL
+    #[arg(long, env = "EINFACHLLM_URL", default_value = "http://127.0.0.1:8000")]
+    pub url: String,
+    /// static API key (overrides stored OAuth token from `einfachllm login`)
+    #[arg(long, env = "EINFACHLLM_API_KEY")]
+    pub api_key: Option<String>,
+    /// print the API response as JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Args)]
+pub struct UsageArgs {
+    /// gateway base URL
+    #[arg(long, env = "EINFACHLLM_URL", default_value = "http://127.0.0.1:8000")]
+    pub url: String,
+    /// static API key (overrides stored OAuth token from `einfachllm login`)
+    #[arg(long, env = "EINFACHLLM_API_KEY")]
+    pub api_key: Option<String>,
+    /// usage window: 1h, 24h, 7d, 30d or all
+    #[arg(long, default_value = "24h")]
+    pub window: String,
+    /// print the API response as JSON
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Args)]
