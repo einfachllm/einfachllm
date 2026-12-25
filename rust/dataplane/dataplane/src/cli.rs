@@ -213,7 +213,7 @@ pub struct SnapshotArgs {
 
 #[derive(Args)]
 pub struct InitArgs {
-    /// admin-UI pages: everything, personal, team, or a comma-separated list to show
+    /// admin-UI pages: single, team, enterprise, or a comma-separated list to show
     #[arg(long)]
     pub pages: Option<String>,
     /// first provider: ollama, lmstudio, openrouter or opencode

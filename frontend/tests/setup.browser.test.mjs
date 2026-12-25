@@ -15,7 +15,7 @@ async function fixture(t, overrides = {}) {
     fail: {}, writeFailures: {}, permissions: null, readonly: false, localSecrets: true, reloadFailures: 0, testStatus: 200, successful: false,
     probe: { status: "ok", models: ["small-chat"] }, revision: 1, writes: [], requests: [],
     providers: [], models: [], pendingProviders: [], pendingModels: [], optionTeams: null, optionUsers: null,
-    readFailures: {}, reads: [],
+    readFailures: {}, reads: [], hidden: [], pendingHidden: null,
     orgs: [{ id: "seed", name: "Seed" }], teams: [{ id: "seed", name: "Seed", org_id: "seed" }],
     users: [{ id: "app", org_id: "seed", teams: ["seed"], type: "service", disabled: false }, { id: "disabled", org_id: "seed", teams: ["seed"], type: "service", disabled: true }],
     ...overrides,
@@ -48,8 +48,15 @@ async function fixture(t, overrides = {}) {
         state.revision++;
         return json({ status: "ok", key: body.entry.name });
       }
+      if (path === "/admin/api/config/values") {
+        const key = "access.admin_ui.hidden_pages";
+        state.pendingHidden = body.reset.includes(key) ? [] : body.values[key];
+        state.revision++;
+        return json({ status: "saved", name: "einfachllm" });
+      }
       if (path === "/admin/reload") {
         if (state.reloadFailures > 0) { state.reloadFailures--; return json({ error: { message: "Activation failed" } }, 503); }
+        state.hidden = state.pendingHidden ?? state.hidden;
         state.providers.push(...state.pendingProviders.splice(0));
         state.models.push(...state.pendingModels.splice(0));
         return json({ status: "ok", providers: state.providers.length, models: state.models.length });
@@ -73,12 +80,13 @@ async function fixture(t, overrides = {}) {
       }
       return json({});
     }
-    if (path === "/admin/session") return json({ authenticated: true, kind: "master", permissions, permission_reach: { ...Object.fromEntries(Object.keys(permissions).map(p => [p, { everything: true, teams: [], own: false }])), ...state.permissionReach } });
+    if (path === "/admin/session") return json({ authenticated: true, kind: "master", hidden_pages: state.hidden, permissions, permission_reach: { ...Object.fromEntries(Object.keys(permissions).map(p => [p, { everything: true, teams: [], own: false }])), ...state.permissionReach } });
     if (path === "/admin/setup-status") return json({ first_run: !state.successful, master_key_configured: true });
     if (path === "/admin/api/setup") return json({ db_ok: true, db_dialect: "sqlite", schema_status: "ok", config_ok: true, master_key_configured: true, key_count: 0, version: "test", local_secrets_available: state.localSecrets, secret_storage: state.localSecrets ? "local" : null, successful_requests: state.successful });
     if (path === "/admin/api/meta") return json({ version: "test", currency: "EUR", open_regions: ["local", "eu"] });
     if (path === "/admin/api/providers") return json({ providers: state.providers, models: state.models });
     if (path.startsWith("/admin/api/providers/") && path.endsWith("/models")) return json(state.probe);
+    if (path === "/admin/api/config/values") return json({ writable: !state.readonly, reason: null, revision: String(state.revision), values: [] });
     if (path.startsWith("/admin/api/config/items/")) return json({ writable: !state.readonly, reason: state.readonly ? "kubernetes" : null, revision: String(state.revision), items: [] });
     if (path === "/admin/api/key-options") {
       const teamId = url.searchParams.get("team_id");
@@ -138,6 +146,50 @@ test("setup read failures remain visible and recover without writes", async t =>
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await page.getByRole("button", { name: "Save provider and continue", exact: true }).waitFor();
   assert.equal(state.writes.length, 0);
+});
+
+test("the usage set decides what the navigation shows, at once", async t => {
+  const { state, page, goto } = await fixture(t);
+  await page.addInitScript(() => localStorage.setItem("sidebar-open", "open"));
+  await goto();
+  const sets = page.getByRole("group", { name: "Who uses this gateway?" });
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  const pressed = name => sets.locator('button[aria-pressed="true"]').getByText(name, { exact: true }).waitFor();
+  await pressed("Enterprise");
+  await nav.getByRole("link", { name: "Hardware", exact: true }).waitFor();
+  await screenshot(page, "setup-usage-sets");
+
+  await sets.getByRole("button", { name: /^Single/ }).click();
+  await pressed("Single");
+  for (const name of ["Hardware", "Teams", "Organizations"]) await nav.getByRole("link", { name, exact: true }).waitFor({ state: "detached" });
+  await nav.getByRole("link", { name: "Models", exact: true }).waitFor();
+  await screenshot(page, "setup-usage-sets-single");
+
+  await sets.getByRole("button", { name: /^Team/ }).click();
+  await pressed("Team");
+  await nav.getByRole("link", { name: "Teams", exact: true }).waitFor();
+  assert.equal(await nav.getByRole("link", { name: "Hardware", exact: true }).count(), 0);
+
+  await sets.getByRole("button", { name: /^Enterprise/ }).click();
+  await pressed("Enterprise");
+  await nav.getByRole("link", { name: "Hardware", exact: true }).waitFor();
+  const writes = state.writes.filter(w => w.path === "/admin/api/config/values").map(w => w.body);
+  assert.deepEqual(writes[1].values, { "access.admin_ui.hidden_pages": ["compliance", "hardware", "orgs"] });
+  assert.deepEqual([writes[2].values, writes[2].reset], [{}, ["access.admin_ui.hidden_pages"]]);
+
+  // A set that is saved but not published says so, and is not shown as in force.
+  state.reloadFailures = 1;
+  await sets.getByRole("button", { name: /^Single/ }).click();
+  await page.getByRole("alert").getByText(/Activation failed/).waitFor();
+  await pressed("Enterprise");
+});
+
+test("the usage set cannot be chosen on a read-only configuration", async t => {
+  const { page, goto } = await fixture(t, { readonly: true });
+  await goto();
+  const single = page.getByRole("group", { name: "Who uses this gateway?" }).getByRole("button", { name: /^Single/ });
+  await single.waitFor();
+  assert.equal(await single.isDisabled(), true);
 });
 
 test("fresh provider to application connection uses only its key and never stores secrets", async t => {
