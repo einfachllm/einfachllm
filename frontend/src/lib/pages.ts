@@ -37,6 +37,37 @@ export type PageId = (typeof ADMIN_PAGES)[number];
 /** Always shown: the gateway's core, and Settings, where the switch lives. */
 export const LOCKED_PAGES: readonly PageId[] = ["models", "providers", "keys", "settings"];
 
+/** The sets offered in the setup guide and on Settings, by what each leaves
+ * out. Each contains the one before it; Enterprise shows everything. The
+ * terminal setup offers the same sets (`SINGLE_HIDDEN` and `TEAM_HIDDEN` in
+ * dataplane/src/init_cli.rs); tests/pages.test.mjs compares them. */
+export const USAGE_SETS = {
+  single: [
+    "hardware",
+    "governance",
+    "orgs",
+    "users",
+    "teams",
+    "policies",
+    "audit",
+    "compliance",
+  ],
+  team: ["hardware", "orgs", "compliance"],
+  enterprise: [],
+} as const satisfies Record<string, readonly PageId[]>;
+
+export type UsageSet = keyof typeof USAGE_SETS;
+
+/** The set a hidden list amounts to; null for a hand-made selection. */
+export function usageSetOf(hidden: readonly string[]): UsageSet | null {
+  const have = new Set(hidden);
+  return (
+    (Object.keys(USAGE_SETS) as UsageSet[]).find(
+      (set) => USAGE_SETS[set].length === have.size && USAGE_SETS[set].every((page) => have.has(page)),
+    ) ?? null
+  );
+}
+
 /** The pages the instance hides, from the session's `hidden_pages`. A locked
  * or unknown id is ignored, so a stale or hand-made list can never hide the
  * way back to the switch. */

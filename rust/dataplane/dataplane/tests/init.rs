@@ -58,7 +58,7 @@ async fn the_seed_starts_the_gateway_and_a_second_run_is_refused() {
     let args = [
         "init",
         "--pages",
-        "personal",
+        "single",
         "--provider",
         "lmstudio",
         "--provider-url",

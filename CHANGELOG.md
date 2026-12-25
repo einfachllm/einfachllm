@@ -10,6 +10,19 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+### Added
+- **Three sets for the admin navigation: Single, Team and Enterprise.** The
+  setup guide asks who uses the gateway and shows only the pages that set needs;
+  Settings offers the same three above the page list. Display only, like
+  `access.admin_ui.hidden_pages`, which they write. `einfachllm init --pages`
+  takes `single`, `team` and `enterprise`; `personal` and `everything` keep
+  working as the earlier names.
+
+### Changed
+- `einfachllm init --pages personal` (now `single`) also hides the hardware page.
+- The team pages show SSO groups only when SSO is configured or the team already
+  has mappings.
+
 ### Fixed
 - An alias accepts `budget_policy`, as documented and offered by its form; it was
   refused as an unknown field.

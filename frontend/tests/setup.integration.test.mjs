@@ -107,6 +107,8 @@ test("real first-run setup connects a provider and completes an application requ
   }, masterKey);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("heading", { name: "Provider", exact: true }).waitFor();
+  await page.getByRole("group", { name: "Who uses this gateway?" }).getByRole("button", { name: /^Team/ }).click();
+  await page.locator('button[aria-pressed="true"]').getByText("Team", { exact: true }).waitFor();
   await page.getByRole("combobox", { name: "Existing provider", exact: true }).selectOption("__new");
   await page.getByRole("combobox", { name: "Provider type", exact: true }).selectOption("custom");
   await page.getByLabel("Provider ID", { exact: true }).fill("integration-provider");
@@ -146,6 +148,7 @@ test("real first-run setup connects a provider and completes an application requ
   assert.ok(!config.includes("integration-provider"), "Bootstrap YAML must not be rewritten by live edits");
   const metadata = await fetch(`${origin}/admin/api/config/export`, { headers: { Authorization: `Bearer ${masterKey}` } }).then(r => r.json());
   const document = JSON.parse(metadata.content);
+  assert.deepEqual(document.access.admin_ui.hidden_pages, ["compliance", "hardware", "orgs"]);
   const provider = document.routing.providers.find(p => p.id === "integration-provider");
   assert.ok(provider.api_key.startsWith("${local:"), "Database provider record must hold the secret reference");
   assert.ok(!metadata.content.includes(providerKey), "Metadata must not expose the provider credential");

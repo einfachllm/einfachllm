@@ -30,7 +30,7 @@ async function fixture(t, permissions = adminPermissions) {
   const state = {
     failures: {}, writes: [], reads: [], dialogs: [], acceptDialogs: true,
     orgs: ["org-a", "empty-org"].map(id => ({ id, name: id, spend: 0, budget_limit: null, allowed_regions: null })),
-    users: [...users], teams: [...teams], keys: [key], keyOwners: null,
+    users: [...users], teams: [...teams], keys: [key], keyOwners: null, sso: undefined,
     permissionReach: Object.fromEntries(Object.entries(permissions).map(([permission, scope]) => [permission, {
       everything: scope === "all", teams: scope === "team" ? ["team-a", "team-b"] : [], own: scope === "own",
     }])),
@@ -88,7 +88,7 @@ async function fixture(t, permissions = adminPermissions) {
     }
     if (pathname === "/admin/session") return json({ authenticated: true, kind: "user", user_id: "alice", role: "member", teams: ["team-a", "team-b"], permissions, permission_reach: state.permissionReach });
     if (pathname === "/admin/api/meta") return json(state.meta ?? { version: "test", currency: "EUR" });
-    if (pathname === "/admin/setup-status") return json({ first_run: false });
+    if (pathname === "/admin/setup-status") return json({ first_run: false, sso_enabled: state.sso });
     if (pathname === "/admin/api/users") return json(state.users);
     if (pathname === "/admin/api/teams") return json(state.teams);
     if (pathname === "/admin/api/key-options") {
@@ -1044,4 +1044,28 @@ test("a new key and the key page show client settings without the key", async t 
   await f.open("/keys/live-key");
   await panel.getByRole("button", { name: "Codex", exact: true }).click();
   assert.match(await panel.locator("pre").first().innerText(), /^model = "only-model"/);
+});
+
+test("SSO groups show only with SSO configured, or where a team already has mappings", async t => {
+  const f = await fixture(t);
+  const heading = f.page.getByRole("heading", { name: "SSO groups", exact: true });
+  const stop = f.page.getByRole("button", { name: "Stop access", exact: true });
+  f.state.sso = true;
+  await f.open("/teams/team-a");
+  await heading.waitFor();
+
+  f.state.sso = false;
+  await f.open("/teams/team-a");
+  await stop.waitFor();
+  await heading.waitFor({ state: "detached" });
+  await f.open("/teams");
+  await f.page.getByRole("button", { name: "Add team", exact: true }).click();
+  await f.page.getByRole("button", { name: "Create team", exact: true }).waitFor();
+  assert.equal(await f.page.getByText("SSO groups", { exact: true }).count(), 0);
+
+  f.state.teams = f.state.teams.map(row => ({ ...row, sso_groups: [{ group: "IdP-A", role: null }] }));
+  await f.open("/teams/team-a");
+  await heading.waitFor();
+  await f.page.getByText("IdP-A", { exact: true }).waitFor();
+  assert.deepEqual(f.errors, []);
 });
