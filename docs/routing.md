@@ -118,8 +118,9 @@ All alias fields with types and defaults:
 With `routing: decision`, a small model reads each prompt and picks the target,
 for example a local model for simple questions and a cloud model for complex
 coding. It must answer `POST /v1/systemone`, the endpoint NVIDIA Nemotron 3.5
-Decision is served with by vLLM, SGLang and Transformers. Such a model writes no
-text; it scores the options it is given and names one.
+Decision is served with by vLLM, SGLang and Transformers, and which vLLM Semantic
+Router 0.5 documents for its own decision models. Such a model writes no text; it
+scores the options it is given and names one.
 
 1. Serve the decision model, for example with vLLM (see the
    [model card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16)
@@ -150,15 +151,43 @@ Publish with a reload, then send requests to the model `auto`.
   out (`timeout_seconds`, 1 s by default), fails, or is less confident than
   `min_confidence`. A request never fails because of the decision.
 - **What the model reads:** the latest user text and up to two before it, after
-  the guardrails have redacted them. System prompts, tool results and images are
-  not sent; long texts are shortened in the middle.
+  the guardrails have redacted them. System prompts, tool results, images and
+  the `<system-reminder>` notes Claude Code adds to user turns are not sent; long
+  texts are shortened in the middle.
 - **Agents:** a tool loop asks the same question at every step, so it normally
   stays on one target until the user writes again.
 - **Region:** the decision model's region must be open to the caller's
   organization. If it is not, no prompt is sent to it and the first target leads.
+- **Not a data boundary:** a prompt meant for a local target can still reach the
+  cloud, through `fallback` or because the first target is a cloud one and the
+  decision failed. To keep prompts local, use an alias with local targets only,
+  or close the cloud regions for the organization.
 - `local_first` and `session_affinity` are refused with it: both pick the leader
   themselves.
 - Embeddings, rerank, audio and image requests use config order.
+
+### Without a GPU: the vLLM Semantic Router decision model
+
+vLLM Semantic Router can serve its decision model alone (engine mode), without
+its router; the gateway stays the one that routes, holds the provider keys and
+enforces limits. Its default model, `vllm-sr/vela3-fast`, runs on a CPU and
+needs about 7 GB of memory:
+
+```bash
+vllm-sr serve vllm-sr/vela3-fast --engine --platform cpu
+```
+
+Add it like the model above: the provider's `base_url` is the engine's listener
+(port 8899 in its examples), the `upstream_model` is `vllm-sr/vela3-fast`. A CPU
+can need longer than the default second for a long prompt; if
+`einfachllm_routing_decisions_total` counts many `failed`, raise
+`decision.timeout_seconds`. Installation and GPU flags:
+[its quickstart](https://vllm-sr.ai/docs/model-runtime/get-started/quickstart).
+
+Neither project publishes how well its model judges coding difficulty. Compare
+them on your own prompts before relying on one.
+
+### See what was picked
 
 To see what was picked, read the `x-einfachllm-routed-model` response header;
 `einfachllm_routing_decisions_total` counts what was decided. All fields:

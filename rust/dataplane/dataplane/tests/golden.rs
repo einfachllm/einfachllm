@@ -10844,6 +10844,23 @@ async fn golden(postgres: bool) {
             Some(json!({"model": "decision-alias", "max_tokens": 16,
                         "messages": [{"role": "user", "content": "hello"}]})),
         ),
+        // A tool loop with a client note next to the tool result: still the
+        // hard request that started the turn.
+        case(
+            "messages-decision-reminder",
+            "POST",
+            "/v1/messages",
+            key.clone(),
+            Some(json!({"model": "decision-reminder-alias", "max_tokens": 16, "messages": [
+                {"role": "user", "content": "refactor the scheduler"},
+                {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": "toolu_1", "name": "read", "input": {}}]},
+                {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "toolu_1", "content": "ok"},
+                    {"type": "text",
+                     "text": "<system-reminder>use the task tools</system-reminder>"}]},
+            ]})),
+        ),
         case(
             "responses-decision-easy",
             "POST",
@@ -18284,6 +18301,7 @@ async fn golden(postgres: bool) {
         ("chat-decision-unsure", "alt-model"),
         ("chat-decision-failing", "alt-model"),
         ("messages-decision-easy", "bench-model"),
+        ("messages-decision-reminder", "alt-model"),
         ("responses-decision-easy", "bench-model"),
     ] {
         assert_eq!(

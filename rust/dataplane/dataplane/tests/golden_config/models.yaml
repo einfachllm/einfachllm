@@ -551,6 +551,14 @@ aliases:
     targets:
       - { model: alt-model, when: "Hard coding tasks" }
       - { model: local-model, when: "Easy questions" }
+  # As above with the easy target first, so a hard pick is not the default.
+  - name: decision-reminder-alias
+    routing: decision
+    decision:
+      model: decision-model
+    targets:
+      - { model: local-model, when: "Easy questions" }
+      - { model: alt-model, when: "Hard coding tasks" }
   - name: decision-failing-alias
     routing: decision
     decision:

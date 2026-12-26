@@ -38,18 +38,37 @@ fn clip(text: &str, max: usize) -> String {
     format!("{head}\n…\n{tail}")
 }
 
+/// `text` without its `<system-reminder>` blocks: Claude Code writes its own
+/// notes into user turns that way, next to tool results as well, and they are
+/// not what the user asked. An unclosed tag is kept as text.
+fn without_reminders(text: &str) -> String {
+    const OPEN: &str = "<system-reminder>";
+    const CLOSE: &str = "</system-reminder>";
+    let mut kept = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, block)) = rest.split_once(OPEN) {
+        let Some((_, after)) = block.split_once(CLOSE) else {
+            break;
+        };
+        kept.push_str(before);
+        rest = after;
+    }
+    kept.push_str(rest);
+    kept.trim().to_owned()
+}
+
 /// The text of one message: a string, or its text parts. Tool results,
 /// images and files carry no `text` of their own and are left out.
 fn text_of(content: Option<&Value>) -> String {
     match content {
-        Some(Value::String(text)) => text.trim().to_owned(),
+        Some(Value::String(text)) => without_reminders(text),
         Some(Value::Array(parts)) => parts
             .iter()
             .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .map(without_reminders)
+            .filter(|text| !text.is_empty())
             .collect::<Vec<_>>()
-            .join("\n")
-            .trim()
-            .to_owned(),
+            .join("\n"),
         _ => String::new(),
     }
 }
@@ -177,6 +196,38 @@ mod tests {
             {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t", "content": "…"}]},
         ]});
         assert_eq!(state(&first), state(&later));
+    }
+
+    #[test]
+    fn a_client_reminder_is_not_the_request() {
+        let turn = json!({"role": "user", "content": [
+            {"type": "text", "text": "<system-reminder>project rules</system-reminder>"},
+            {"type": "text", "text": "fix the race"},
+        ]});
+        let later = json!({"messages": [
+            turn,
+            {"role": "assistant", "content": [{"type": "tool_use", "id": "t", "name": "read", "input": {}}]},
+            {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "t", "content": "…"},
+                {"type": "text", "text": "<system-reminder>use the task tools</system-reminder>"},
+            ]},
+        ]});
+        let asked = json!({"latest_request": "fix the race"});
+        assert_eq!(state(&json!({"messages": [turn]})).unwrap(), asked);
+        assert_eq!(state(&later).unwrap(), asked);
+        for (text, kept) in [
+            ("a <system-reminder>x</system-reminder>b", "a b"),
+            (
+                "<system-reminder>x</system-reminder> <system-reminder>y</system-reminder>",
+                "",
+            ),
+            (
+                "what is <system-reminder> for?",
+                "what is <system-reminder> for?",
+            ),
+        ] {
+            assert_eq!(without_reminders(text), kept);
+        }
     }
 
     #[test]
