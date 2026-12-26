@@ -1029,7 +1029,7 @@ test("a new key and the key page show client settings without the key", async t 
   await f.page.getByRole("button", { name: "Create key", exact: true }).click();
 
   const panel = f.page.getByRole("region", { name: "Connect a client" });
-  await panel.getByLabel("Model").selectOption("team/model");
+  await panel.getByRole("combobox", { name: "Model" }).selectOption("team/model");
   for (const client of ["Claude Code", "Codex", "Gemini CLI", "Cursor", "Python", "MCP"]) {
     await panel.getByRole("button", { name: client, exact: true }).click();
     await panel.getByRole("button", { name: /^(Copy settings|Copied)/ }).first().click();
