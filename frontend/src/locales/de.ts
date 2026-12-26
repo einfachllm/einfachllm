@@ -377,6 +377,9 @@ export const de: Record<MessageKey, string> = {
   "connect.codexConfig": "In ~/.codex/config.toml",
   "connect.cursorSettings": "In den Cursor-Einstellungen unter Models: OpenAI-Base-URL, dann der Modellname",
   "connect.pythonFile": "In Python (pip install openai)",
+  "connect.claudePlan": "Claude Code (Claude-Abo)",
+  "connect.claudePlanHint":
+    "Nutzt Ihr eigenes Claude-Abo: Melden Sie sich zuerst in Claude Code mit /login an. Das Modell muss bei einem Provider liegen, der die Claude-Anmeldung durchreicht.",
   "connect.cursorHint":
     "Tragen Sie den Schlüssel dort als OpenAI-API-Key ein. Cursor ruft den Endpunkt von eigenen Servern auf: Das Gateway muss aus dem Internet erreichbar sein, und Ihre Prompts laufen über Cursor.",
   "connect.httpsHint":
@@ -790,6 +793,7 @@ export const de: Record<MessageKey, string> = {
   "providers.key.encrypted": "gespeichert (verschlüsselt)",
   "providers.key.local": "gespeichert (lokal)",
   "providers.key.entra": "Entra ID",
+  "providers.key.claudeLogin": "Claude-Anmeldung der Entwickler",
   "providers.key.reference": "Referenz",
   "providers.key.set": "gesetzt",
   "providers.openTitle": "Provider „{id}“ öffnen",
@@ -1078,6 +1082,9 @@ export const de: Record<MessageKey, string> = {
   "providerForm.region": "Region",
   "providerForm.baseUrl": "Basis-URL",
   "providerForm.protocol": "Protokoll",
+  "providerForm.claudeLogin": "Eigene Claude-Anmeldung der Entwickler nutzen",
+  "providerForm.claudeLoginHint":
+    "Für Claude Code mit Claude-Abo: Die Anmeldung wird mit jeder Anfrage an Anthropic durchgereicht und nie gespeichert. Kein API-Key; nur https://api.anthropic.com.",
   "providerForm.protocolDefault": "OpenAI-kompatibel (Standard)",
   "providerForm.apiKey": "API-Key-Referenz",
   "providerForm.apiKeyHint":

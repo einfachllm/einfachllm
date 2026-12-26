@@ -5,7 +5,7 @@
 // EINFACHLLM_API_KEY, so a copied block can go into a chat, a ticket or a
 // repository without leaking anything.
 
-export const CLIENTS = ["claude", "codex", "gemini", "cursor", "python", "mcp"] as const;
+export const CLIENTS = ["claude", "claudePlan", "codex", "gemini", "cursor", "python", "mcp"] as const;
 export type Client = (typeof CLIENTS)[number];
 
 export interface Snippet {
@@ -34,6 +34,23 @@ export function connectSnippets(client: Client, origin: string, model: string): 
             `export ANTHROPIC_MODEL=${sq(model)}`,
             // Background tasks use a second model; without this they ask
             // for one the key may not reach.
+            `export ANTHROPIC_DEFAULT_HAIKU_MODEL=${sq(model)}`,
+            "claude",
+          ].join("\n"),
+        },
+      ];
+    // Claude Code keeps its own Claude login in Authorization, so the
+    // gateway key travels in a header of its own; a leftover token or API
+    // key in the shell would replace the login.
+    case "claudePlan":
+      return [
+        {
+          target: "shell",
+          code: [
+            "unset ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY",
+            `export ANTHROPIC_BASE_URL=${sq(origin)}`,
+            `export ANTHROPIC_CUSTOM_HEADERS="x-einfachllm-api-key: $EINFACHLLM_API_KEY"`,
+            `export ANTHROPIC_MODEL=${sq(model)}`,
             `export ANTHROPIC_DEFAULT_HAIKU_MODEL=${sq(model)}`,
             "claude",
           ].join("\n"),

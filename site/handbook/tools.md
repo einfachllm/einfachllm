@@ -54,6 +54,11 @@ export ANTHROPIC_AUTH_TOKEN="$EINFACHLLM_API_KEY"
 export ANTHROPIC_MODEL="mistral-large-eu"
 export ANTHROPIC_DEFAULT_HAIKU_MODEL="mistral-large-eu"    # background tasks
 
+# Claude Code with your own Claude plan (run /login in Claude Code first)
+unset ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY
+export ANTHROPIC_BASE_URL="https://llm.your-org.example"
+export ANTHROPIC_CUSTOM_HEADERS="x-einfachllm-api-key: $EINFACHLLM_API_KEY"
+
 # Gemini CLI
 export GOOGLE_GEMINI_BASE_URL="https://llm.your-org.example"
 export GEMINI_API_KEY="$EINFACHLLM_API_KEY"
@@ -73,6 +78,8 @@ env_key = "EINFACHLLM_API_KEY"
 wire_api = "responses"
 ```
 
+- **Your own Claude plan** works only for models your admin has set up for it,
+  and only in Claude Code.
 - **Gemini CLI** accepts plain `http://` only for localhost. Choose **Use Gemini
   API key** when it asks how to sign in.
 - **Codex** works with local models too, including its file-editing tool. Tools

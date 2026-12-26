@@ -1182,7 +1182,11 @@ pub async fn model_action(
             return with_request_id(gemini_error(StatusCode::BAD_REQUEST, &message), &request_id)
         }
     };
-    let authenticated = proxy::Authenticated { principal, arrived };
+    let authenticated = proxy::Authenticated {
+        principal,
+        arrived,
+        claude_login: None,
+    };
     let inner = proxy::serve_chat(
         state.clone(),
         peer,
@@ -1281,7 +1285,8 @@ async fn count_tokens(
             return with_request_id(gemini_error(StatusCode::BAD_REQUEST, &message), request_id)
         }
     };
-    if let Err(response) = proxy::resolve_model(state, &config, principal, &chat, request_id) {
+    if let Err(response) = proxy::resolve_model(state, &config, principal, &chat, false, request_id)
+    {
         return gemini_envelope(state, response).await;
     }
     if let Err(response) =

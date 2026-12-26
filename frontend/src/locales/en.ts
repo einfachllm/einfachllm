@@ -374,6 +374,9 @@ export const en = {
   "connect.codexConfig": "In ~/.codex/config.toml",
   "connect.cursorSettings": "In Cursor's settings under Models: OpenAI base URL, then the model name",
   "connect.pythonFile": "In Python (pip install openai)",
+  "connect.claudePlan": "Claude Code (Claude plan)",
+  "connect.claudePlanHint":
+    "Uses your own Claude subscription: sign in to Claude Code with /login first. The model must run on a provider that passes the Claude login through.",
   "connect.cursorHint":
     "Enter the key as the OpenAI API key in the same place. Cursor calls the endpoint from its own servers, so this gateway must be reachable from the internet and your prompts pass through Cursor.",
   "connect.httpsHint":
@@ -783,6 +786,7 @@ export const en = {
   "providers.key.local": "stored (local)",
   "providers.key.reference": "reference",
   "providers.key.entra": "Entra ID",
+  "providers.key.claudeLogin": "Developer's Claude login",
   "providers.key.set": "set",
   "providers.openTitle": "Open provider “{id}”",
   "providers.filterPlaceholder": "filter by id / URL / region…",
@@ -1069,6 +1073,9 @@ export const en = {
   "providerForm.region": "Region",
   "providerForm.baseUrl": "Base URL",
   "providerForm.protocol": "Protocol",
+  "providerForm.claudeLogin": "Use each developer's own Claude login",
+  "providerForm.claudeLoginHint":
+    "For Claude Code signed in to a Claude plan: the login is passed to Anthropic with each request and never stored. No API key; only https://api.anthropic.com.",
   "providerForm.protocolDefault": "OpenAI-compatible (default)",
   "providerForm.apiKey": "API key reference",
   "providerForm.apiKeyHint":

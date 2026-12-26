@@ -1030,12 +1030,12 @@ test("a new key and the key page show client settings without the key", async t 
 
   const panel = f.page.getByRole("region", { name: "Connect a client" });
   await panel.getByRole("combobox", { name: "Model" }).selectOption("team/model");
-  for (const client of ["Claude Code", "Codex", "Gemini CLI", "Cursor", "Python", "MCP"]) {
+  for (const client of ["Claude Code", "Claude Code (Claude plan)", "Codex", "Gemini CLI", "Cursor", "Python", "MCP"]) {
     await panel.getByRole("button", { name: client, exact: true }).click();
     await panel.getByRole("button", { name: /^(Copy settings|Copied)/ }).first().click();
   }
   const copied = await f.page.evaluate(() => window.__copied);
-  assert.equal(copied.length, 6);
+  assert.equal(copied.length, 7);
   assert.ok(copied.every(text => !text.includes("test-secret")), "a snippet carries the key");
   assert.ok(copied[0].includes("ANTHROPIC_MODEL='team/model'"), copied[0]);
   await panel.getByRole("button", { name: "Claude Code", exact: true }).click();

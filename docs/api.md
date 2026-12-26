@@ -343,7 +343,12 @@ header, so Anthropic SDKs and Claude Code work by pointing
 `ANTHROPIC_BASE_URL` at the gateway. Accepts an [Anthropic Messages](https://docs.anthropic.com/en/api/messages)
 request (streaming + non-streaming) for **any** configured model. `messages` and a positive `max_tokens` are required (400
 otherwise, before any target is picked, so the same body is not served by an
-OpenAI target and refused by an Anthropic one). Guardrails scan the top-level
+OpenAI target and refused by an Anthropic one). A key in
+`x-einfachllm-api-key` takes precedence over both headers and leaves
+`Authorization` to a Claude login, which is forwarded to a
+`claude_login_passthrough` provider only
+([configuration.md](configuration.md#claude-subscriptions-claude-code)).
+Guardrails scan the top-level
 `system`, the text blocks, tool-result contents and every string of a
 `tool_use` input. How the target is reached depends on what it speaks:
 

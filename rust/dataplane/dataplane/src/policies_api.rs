@@ -162,7 +162,8 @@ const MODEL_LIST_PAGES: usize = 20;
 /// OpenAI-protocol upstreams take a bearer, Anthropic `x-api-key` plus the
 /// pinned version, Azure its `api-key` or an Entra ID bearer on
 /// `/openai/v1/models`; Bedrock has no list endpoint on the runtime host and
-/// every call there is signed, so it is `not_probeable`. Vertex documents no
+/// every call there is signed, so it is `not_probeable`, as is a provider
+/// reached with each caller's own Claude login. Vertex documents no
 /// model list on its OpenAI-compatible surface either: its probe mints the
 /// service-account token (a refused key is an `auth_error`) and is otherwise
 /// `not_probeable`, so a missing list endpoint never takes it out of
@@ -183,7 +184,8 @@ pub(crate) async fn probe_provider(
     if matches!(
         provider.protocol,
         Protocol::Bedrock | Protocol::BedrockConverse
-    ) {
+    ) || provider.claude_login_passthrough
+    {
         return not_probeable;
     }
     if provider.protocol == Protocol::Vertex {

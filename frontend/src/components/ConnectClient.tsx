@@ -39,6 +39,7 @@ export function ConnectClient({ secret, models = [] }: { secret?: string; models
   const origin = window.location.origin;
   const labels: Record<Client, string> = {
     claude: "Claude Code",
+    claudePlan: t("connect.claudePlan"),
     codex: "Codex",
     gemini: "Gemini CLI",
     cursor: "Cursor",
@@ -88,6 +89,9 @@ export function ConnectClient({ secret, models = [] }: { secret?: string; models
           <pre className="overflow-x-auto p-3 text-xs">{snippet.code}</pre>
         </div>
       ))}
+      {client === "claudePlan" && (
+        <p className="text-xs text-ink-60">{t("connect.claudePlanHint")}</p>
+      )}
       {client === "cursor" && <p className="text-xs text-ink-60">{t("connect.cursorHint")}</p>}
       {needsHttps(client, origin) && (
         <p className="text-xs text-amber-700">{t("connect.httpsHint")}</p>

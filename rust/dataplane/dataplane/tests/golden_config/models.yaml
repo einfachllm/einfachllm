@@ -28,6 +28,13 @@ models:
   - name: anthropic-model
     provider: fake-anthropic
     upstream_model: anthropic-model
+  # Served with the caller's own Claude login only.
+  - name: claude-login-model
+    provider: fake-claude-login
+    upstream_model: anthropic-model
+    subscription: true
+    input_price: 0
+    output_price: 0
   # A Bedrock model id carries a colon, which the invoke URL must encode
   # and the signature must double-encode.
   - name: bedrock-model

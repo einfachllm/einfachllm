@@ -258,7 +258,8 @@ pub struct Target {
     pub provider_type: String,
     pub protocol: Protocol,
     /// The provider's resolved credential; sent as a bearer token (openai) or
-    /// `x-api-key` (anthropic). The caller's own bearer is never forwarded.
+    /// `x-api-key` (anthropic). The caller's own bearer is never forwarded,
+    /// except a Claude login to a `claude_login_passthrough` target.
     pub api_key: Option<String>,
     /// A `bedrock` / `bedrock_converse` provider's static AWS credentials (the loader requires
     /// the first three); the request is SigV4-signed with them.
@@ -287,6 +288,10 @@ pub struct Target {
     /// bearer with the JWT-bearer grant.
     #[serde(default)]
     pub google_service_account_json: Option<String>,
+    /// The request goes out with the caller's own Claude login; the loader
+    /// allows it on Anthropic's own host only and refuses `api_key` with it.
+    #[serde(default)]
+    pub claude_login_passthrough: bool,
     /// Per-1M-token prices of the model entry this target resolves to (an
     /// alias inherits its target's prices); a missing side bills 0.
     pub input_price: Option<f64>,
@@ -398,6 +403,9 @@ pub struct ProviderCfg {
     /// the probe and the model list authenticate the way dispatch does.
     #[serde(default)]
     pub google_service_account_json: Option<String>,
+    /// As on its targets: there is no credential here to probe with.
+    #[serde(default)]
+    pub claude_login_passthrough: bool,
 }
 
 /// A trusted issuer of humans' tokens for delegation: the workload issuer's
@@ -989,6 +997,7 @@ impl DpConfig {
                 target.context_length,
                 target.capabilities,
                 target.aws_region,
+                target.claude_login_passthrough,
             ]));
         }
         hex::encode(hasher.finalize())

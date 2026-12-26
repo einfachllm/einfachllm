@@ -439,6 +439,21 @@ fn with_header(name: &'static str, value: &'static str, mut case: Case) -> Case 
     case
 }
 
+/// A Messages request the way Claude Code sends it beside a gateway key.
+fn with_claude_login(key: &str, name: &'static str, path: &str, login: bool) -> Case {
+    let auth = if login {
+        Auth::Bearer("sk-ant-oat01-golden".to_owned())
+    } else {
+        Auth::None
+    };
+    let body = json!({"model": "claude-login-model", "max_tokens": 16,
+                      "messages": [{"role": "user", "content": "hello"}]});
+    let mut case = case(name, "POST", path, auth, Some(body));
+    case.raw_headers
+        .push(("x-einfachllm-api-key", key.as_bytes().to_vec()));
+    with_header("anthropic-beta", "oauth-2025-04-20", case)
+}
+
 fn with_raw_header(name: &'static str, value: &'static [u8], mut case: Case) -> Case {
     case.raw_headers.push((name, value.to_vec()));
     case
@@ -11690,6 +11705,20 @@ async fn golden(postgres: bool) {
             key.clone(),
             Some(json!({"model": "mixed-responses-alias", "input": "hello",
                         "previous_response_id": "resp_earlier"})),
+        ),
+        // The caller's own Claude login: the gateway key in its own header,
+        // the login forwarded; without a login, or on a surface that has
+        // none, the model cannot be served.
+        with_claude_login(&plain_key, "messages-claude-login", "/v1/messages", true),
+        with_claude_login(&plain_key, "messages-claude-login-count", "/v1/messages/count_tokens", true),
+        with_claude_login(&plain_key, "messages-claude-login-missing", "/v1/messages", false),
+        case(
+            "chat-claude-login-model",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(json!({"model": "claude-login-model",
+                        "messages": [{"role": "user", "content": "hello"}]})),
         ),
         case(
             "messages-buffered",

@@ -55,6 +55,7 @@ use futures_util::{StreamExt, TryStreamExt};
 use crate::anthropic;
 use crate::azure;
 use crate::bedrock;
+use crate::claude_login::ClaudeLogin;
 use crate::routing::{self, Signals};
 use crate::sse::{names_by_index, SseTee};
 use einfachllm_core::adminauth::{constant_time_eq, extract_bearer};
@@ -1703,6 +1704,13 @@ enum Attempt<'a> {
         kind: &'static str,
         detail: String,
     },
+    /// Anthropic's refusal of a request made with the caller's own Claude
+    /// login: the caller's to read, whatever its status, with no retry and
+    /// no other target.
+    Relayed {
+        target: &'a Target,
+        response: Response,
+    },
     Transient {
         status: u16,
         detail: String,
@@ -1943,6 +1951,7 @@ async fn dispatch_target<'a>(
     deadline: Option<Duration>,
     started: Instant,
     beta: Option<&HeaderValue>,
+    login: Option<&ClaudeLogin>,
     timeline: &mut Timeline,
     propagate: bool,
     session: Option<&str>,
@@ -2241,6 +2250,7 @@ async fn dispatch_target<'a>(
                 Protocol::Vertex => request,
             };
         }
+        request = ClaudeLogin::apply(login, target, request);
         // OpenCode Go refuses a request without its session header; the
         // header goes only to that host, never to other providers. Any wire
         // protocol: OpenCode serves its Claude models on the Messages shape.
@@ -2330,6 +2340,31 @@ async fn dispatch_target<'a>(
             .expect("health lock")
             .record_latency(&target.provider_id, sent.elapsed().as_secs_f64());
         let code = resp.status().as_u16();
+        if target.claude_login_passthrough {
+            push_answer_headers(crate::claude_login::answer_headers(resp.headers()));
+            if !resp.status().is_success() {
+                // A plan's 429 or an expired login's 401 is about this
+                // caller: it must not park the provider for the others. Only
+                // Anthropic failing outright counts against it.
+                if transient_status(code) {
+                    let opened = state
+                        .health
+                        .lock()
+                        .expect("health lock")
+                        .record_failure(&target.provider_id, breaker);
+                    share_cooldown(state, &target.provider_id, opened);
+                }
+                let status = resp.status();
+                let content_type = resp.headers().get(header::CONTENT_TYPE).cloned();
+                let body = read_bounded(resp, state.max_response_bytes)
+                    .await
+                    .unwrap_or_default();
+                return Attempt::Relayed {
+                    target,
+                    response: crate::claude_login::relay(status, content_type, request_id, body),
+                };
+            }
+        }
         if code == 401 && target.protocol == Protocol::Azure {
             // A revoked or rotated principal: the next request mints anew
             // rather than presenting the cached token until it expires.
@@ -2502,6 +2537,11 @@ async fn dispatch_target<'a>(
 fn settle_slot(slot: SlotGuard, attempt: &Attempt<'_>) {
     match attempt {
         Attempt::Picked(Picked::Streaming(..)) => slot.handoff(),
+        // A 5xx has settled health already; anything else is the caller's.
+        Attempt::Relayed { response, .. } if transient_status(response.status().as_u16()) => {
+            slot.release()
+        }
+        Attempt::Relayed { .. } => slot.cancel(),
         Attempt::Terminal { .. }
         | Attempt::Transient {
             status: 429 | 504, ..
@@ -2649,7 +2689,7 @@ tokio::task_local! {
     /// Per-request rate/budget headers assembled while the request is being
     /// admitted; `with_limit_headers` copies them onto the response after the
     /// handler (or its error-envelope wrapper) returns.
-    static LIMIT_HEADERS: Arc<Mutex<Vec<(&'static str, String)>>>;
+    static LIMIT_HEADERS: Arc<Mutex<Vec<(HeaderName, HeaderValue)>>>;
 }
 
 /// Middleware: install the per-request header slot and attach whatever
@@ -2659,20 +2699,28 @@ pub(crate) async fn with_limit_headers(
     req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
-    let slot = Arc::new(Mutex::new(Vec::<(&'static str, String)>::new()));
+    let slot = Arc::new(Mutex::new(Vec::<(HeaderName, HeaderValue)>::new()));
     let mut response = LIMIT_HEADERS.scope(Arc::clone(&slot), next.run(req)).await;
     let pairs = slot.lock().expect("limit headers lock").clone();
     for (name, value) in pairs {
-        if let Ok(value) = HeaderValue::from_str(&value) {
-            response
-                .headers_mut()
-                .insert(HeaderName::from_static(name), value);
-        }
+        response.headers_mut().insert(name, value);
     }
     response
 }
 
 fn push_limit_headers(pairs: Vec<(&'static str, String)>) {
+    push_answer_headers(
+        pairs
+            .into_iter()
+            .filter_map(|(name, value)| {
+                let value = HeaderValue::from_str(&value).ok()?;
+                Some((HeaderName::from_static(name), value))
+            })
+            .collect(),
+    );
+}
+
+fn push_answer_headers(pairs: Vec<(HeaderName, HeaderValue)>) {
     if pairs.is_empty() {
         return;
     }
@@ -3457,6 +3505,10 @@ struct Precheck {
     /// are the ones the upstream serves. A feature flag, never a security
     /// input: the upstream refuses a beta it does not know.
     beta: Option<HeaderValue>,
+    /// Messages only: the caller's own Claude login, for a
+    /// `claude_login_passthrough` target. Kept out of `RequestCtx`, which
+    /// feeds the usage row, the audit record and the exporters.
+    claude_login: Option<ClaudeLogin>,
 }
 
 /// A principal a surface resolved before handing the request to `precheck`
@@ -3465,6 +3517,7 @@ struct Precheck {
 pub(crate) struct Authenticated {
     pub(crate) principal: Arc<Principal>,
     pub(crate) arrived: Instant,
+    pub(crate) claude_login: Option<ClaudeLogin>,
 }
 
 /// The pre-dispatch pipeline shared by chat / embeddings / rerank / responses
@@ -3492,6 +3545,9 @@ async fn precheck(
     endpoint: Endpoint,
     authenticated: Option<Authenticated>,
 ) -> Result<Precheck, Response> {
+    let claude_login = authenticated
+        .as_ref()
+        .and_then(|auth| auth.claude_login.clone());
     // The request's clock starts at arrival: a surface that authenticated
     // first hands its arrival in, so its auth is timed like everyone's.
     let started = authenticated
@@ -3641,7 +3697,7 @@ async fn precheck(
     // Sovereignty ceiling before the budget check: a target is reachable
     // only in a region open to the caller's organization.
     let open = config.open_region_set();
-    let eligible: Vec<&Target> = model_cfg
+    let mut eligible: Vec<&Target> = model_cfg
         .targets
         .iter()
         .filter(|t| region_eligible(&principal, open, &t.region))
@@ -3652,6 +3708,18 @@ async fn precheck(
         return Err(error_response(
             StatusCode::FORBIDDEN,
             "region_blocked",
+            &message,
+            &request_id,
+        ));
+    }
+
+    // Before the router picks a leader: one this caller cannot use must not
+    // stand in front of one they can.
+    if let Err(message) = crate::claude_login::narrow(&mut eligible, claude_login.is_some(), &model)
+    {
+        return Err(error_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
             &message,
             &request_id,
         ));
@@ -4121,6 +4189,7 @@ async fn precheck(
         hold,
         config,
         beta,
+        claude_login,
         responses_state,
     })
 }
@@ -4396,6 +4465,7 @@ async fn walk_candidates<'a>(
     model: &str,
     stream: bool,
     beta: Option<&HeaderValue>,
+    login: Option<&ClaudeLogin>,
     hold: Option<HoldGuard>,
 ) -> Result<(Picked<'a>, Option<HoldGuard>), Response> {
     let started = ctx.started;
@@ -4470,6 +4540,7 @@ async fn walk_candidates<'a>(
             deadline,
             started,
             beta,
+            login,
             &mut ctx.timeline,
             state.trace_propagate,
             ctx.session_id.as_deref(),
@@ -4490,22 +4561,13 @@ async fn walk_candidates<'a>(
                 // Nothing was billed: release the hold now instead of
                 // reserving cost for a dead request until its TTL.
                 drop(hold);
-                let mut event =
-                    ctx.event(Some(target), "error", Some(status.as_u16() as i64), stream);
-                event.latency_ms = ctx.started.elapsed().as_millis() as i64;
-                state.meter.record(event);
-                state.metrics.record_call(
-                    &call_labels(ctx, Some(target)),
-                    "error",
-                    0,
-                    0,
-                    0,
-                    0.0,
-                    started.elapsed().as_secs_f64(),
-                    None,
-                    ctx.call_timing(Some(target)),
-                );
+                record_refusal(state, ctx, target, status, stream);
                 return Err(error_response(status, kind, &detail, &ctx.request_id));
+            }
+            Attempt::Relayed { target, response } => {
+                drop(hold);
+                record_refusal(state, ctx, target, response.status(), stream);
+                return Err(response);
             }
             Attempt::Transient { status, detail } => {
                 ctx.note_tried(target, status);
@@ -4568,6 +4630,30 @@ async fn walk_candidates<'a>(
         &last.1,
         &ctx.request_id,
     ))
+}
+
+/// The usage row and metrics of a request its target refused.
+fn record_refusal(
+    state: &AppState,
+    ctx: &RequestCtx,
+    target: &Target,
+    status: StatusCode,
+    stream: bool,
+) {
+    let mut event = ctx.event(Some(target), "error", Some(status.as_u16() as i64), stream);
+    event.latency_ms = ctx.started.elapsed().as_millis() as i64;
+    state.meter.record(event);
+    state.metrics.record_call(
+        &call_labels(ctx, Some(target)),
+        "error",
+        0,
+        0,
+        0,
+        0.0,
+        ctx.started.elapsed().as_secs_f64(),
+        None,
+        ctx.call_timing(Some(target)),
+    );
 }
 
 /// What a buffered 2xx told this side about itself, read by the surface
@@ -4774,6 +4860,7 @@ pub(crate) async fn serve_chat(
         Endpoint::Chat,
         &model,
         stream,
+        None,
         None,
         hold,
     )
@@ -5641,6 +5728,7 @@ async fn feature_endpoint(
         &model,
         false,
         None,
+        None,
         hold,
     )
     .await
@@ -5840,6 +5928,7 @@ pub async fn responses(
         Endpoint::Responses,
         &model,
         stream,
+        None,
         None,
         hold,
     )
@@ -7168,6 +7257,7 @@ pub(crate) async fn serve_messages(
     let hold = pre.hold.take();
     let candidates = std::mem::take(&mut pre.candidates);
     let beta = pre.beta.take();
+    let login = pre.claude_login.take();
     let (picked, hold) = walk_candidates(
         &state,
         &config,
@@ -7178,6 +7268,7 @@ pub(crate) async fn serve_messages(
         &model,
         stream,
         beta.as_ref(),
+        login.as_ref(),
         hold,
     )
     .await?;
@@ -7331,6 +7422,7 @@ pub(crate) fn resolve_model(
     config: &DpConfig,
     principal: &Principal,
     payload: &serde_json::Value,
+    login: bool,
     request_id: &str,
 ) -> Result<Vec<Target>, Response> {
     let model = match payload.get("model").and_then(|m| m.as_str()) {
@@ -7373,7 +7465,7 @@ pub(crate) fn resolve_model(
             request_id,
         ));
     };
-    let eligible: Vec<&Target> = model_cfg
+    let mut eligible: Vec<&Target> = model_cfg
         .targets
         .iter()
         .filter(|t| region_eligible(principal, config.open_region_set(), &t.region))
@@ -7384,6 +7476,14 @@ pub(crate) fn resolve_model(
             StatusCode::FORBIDDEN,
             "region_blocked",
             "no target of this model runs in a region open to this organization",
+            request_id,
+        ));
+    }
+    if let Err(message) = crate::claude_login::narrow(&mut eligible, login, &model) {
+        return Err(error_response(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            &message,
             request_id,
         ));
     }
@@ -7560,6 +7660,7 @@ pub(crate) async fn native_token_count(
     target: &Target,
     body: &serde_json::Value,
     beta: Option<&HeaderValue>,
+    login: Option<&ClaudeLogin>,
     request_id: &str,
 ) -> Result<(StatusCode, Bytes), Response> {
     let catalog = policy_catalog(&state.config.read().expect("config lock").clone());
@@ -7624,6 +7725,7 @@ pub(crate) async fn native_token_count(
     if let Some(key) = &target.api_key {
         request = request.header("x-api-key", key);
     }
+    request = ClaudeLogin::apply(login, target, request);
     let resp = match request.send().await {
         Ok(resp) => resp,
         Err(_) => {
@@ -7637,6 +7739,9 @@ pub(crate) async fn native_token_count(
         }
     };
     let status = StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    if target.claude_login_passthrough {
+        push_answer_headers(crate::claude_login::answer_headers(resp.headers()));
+    }
     let bytes = match axum::body::to_bytes(
         Body::from_stream(resp.bytes_stream()),
         state.max_response_bytes,
