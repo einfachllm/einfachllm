@@ -186,23 +186,21 @@ pub(crate) async fn effective_limits(
     user_id: &str,
     team_id: &str,
     model: Option<&str>,
+    key_allowed_models: &[String],
+    full: bool,
 ) -> Result<Value, EffectiveError> {
-    use crate::budget_view::{binding, budget_json, resolve_budget, resolved_policy};
+    use crate::budget_view::{binding, budget_json_with_spend, resolve_budget, resolved_policy};
     use einfachllm_core::limits::cost::BudgetScope;
 
     let snapshot = state.current_config();
-    if let Some(model) = model {
-        if !snapshot.models.contains_key(model) {
-            return Err(EffectiveError::UnknownModel(model.to_owned()));
-        }
-    }
     // The team row (and, through it, the org). A team row that is gone
     // renders every team-scope field as null, like the gateway's guards.
     let rows = einfachllm_core::dbx::all_rows_with(
         &state.db,
         "SELECT t.org_id, t.limit_policy, t.budget_policy, t.member_limit_policy, \
-         t.member_budget_policy, o.limit_policy AS org_limit_policy, \
-         o.budget_policy AS org_budget_policy \
+         t.member_budget_policy, CAST(t.allowed_models AS TEXT) AS team_allowed_models, \
+         o.limit_policy AS org_limit_policy, \
+         o.budget_policy AS org_budget_policy, o.allowed_regions AS org_allowed_regions \
          FROM teams t LEFT JOIN organizations o ON o.id = t.org_id WHERE t.id = ?",
         &[einfachllm_core::dbx::Val::str(team_id)],
     )
@@ -211,6 +209,36 @@ pub(crate) async fn effective_limits(
     let team = rows.first().map(|r| r.as_ref());
     let column = |name: &str| team.and_then(|t| t.opt_string(name));
     let org_id = column("org_id").filter(|org| !org.is_empty());
+    // `?model=` must name a model this membership can actually request: the
+    // key's allowlist, the team's entitlement (including access groups) and
+    // its organization's region ceiling. Answer like an unknown model so a
+    // caller cannot probe unentitled names or reach outside its tenant.
+    if let Some(model) = model {
+        let Some(model_cfg) = snapshot.models.get(model) else {
+            return Err(EffectiveError::UnknownModel(model.to_owned()));
+        };
+        let team_allowed = einfachllm_core::dbx::parse_json_list(column("team_allowed_models"));
+        let team_allows = team_allowed.is_empty()
+            || team_allowed
+                .iter()
+                .any(|entry| match snapshot.access_group_members.get(entry) {
+                    Some(members) => members.iter().any(|m| m == model),
+                    None => entry == model,
+                });
+        let key_allows =
+            key_allowed_models.is_empty() || key_allowed_models.iter().any(|m| m == model);
+        let regions = einfachllm_core::region::RegionCeiling::from_column(
+            column("org_allowed_regions").as_deref(),
+        );
+        let open_regions = snapshot.open_region_set();
+        let region_allows = model_cfg
+            .targets
+            .iter()
+            .any(|target| regions.allows(open_regions, target.region.as_str()));
+        if !team_allows || !key_allows || !region_allows {
+            return Err(EffectiveError::UnknownModel(model.to_owned()));
+        }
+    }
     let rate = |attached: Option<&str>, default: Option<&str>| {
         resolved_policy(
             attached,
@@ -227,7 +255,7 @@ pub(crate) async fn effective_limits(
             column("member_limit_policy").as_deref(),
             snapshot.default_limit_policy_member.as_deref(),
         ),
-        "budget": budget_json(
+        "budget": budget_json_with_spend(
             &state.db,
             &BudgetScope::Member { user: user_id.to_owned(), team: team_id.to_owned() },
             &resolve_budget(
@@ -236,31 +264,36 @@ pub(crate) async fn effective_limits(
                 &snapshot,
             ),
             now,
+            true,
         )
         .await,
     });
     let team_budget = column("budget_policy");
     let team_scope = json!({
         "policy": rate(column("limit_policy").as_deref(), None),
-        "budget": budget_json(
+        "budget": budget_json_with_spend(
             &state.db,
             &BudgetScope::Team(team_id.to_owned()),
             &resolve_budget(team_budget.as_deref(), None, &snapshot),
             now,
+            true,
         )
         .await,
     });
     // An org-less team has no org scope: the gateway sums no `org_id = ''`.
+    // The org total spans sibling teams, so only a global-scope reader sees
+    // its spend; a tenant-scoped reader sees the attached policy and amounts.
     let org_budget = column("org_budget_policy");
     let org = match &org_id {
         Some(org) => json!({
             "id": org,
             "policy": rate(column("org_limit_policy").as_deref(), None),
-            "budget": budget_json(
+            "budget": budget_json_with_spend(
                 &state.db,
                 &BudgetScope::Org(org.clone()),
                 &resolve_budget(org_budget.as_deref(), None, &snapshot),
                 now,
+                full,
             )
             .await,
         }),
@@ -288,7 +321,7 @@ pub(crate) async fn effective_limits(
         let model_scope = json!({
             "name": model,
             "policy": rate(snapshot.model_limit_policies.get(model).map(String::as_str), None),
-            "budget": budget_json(
+            "budget": budget_json_with_spend(
                 &state.db,
                 &BudgetScope::Model(model.to_owned()),
                 &resolve_budget(
@@ -297,37 +330,43 @@ pub(crate) async fn effective_limits(
                     &snapshot,
                 ),
                 now,
+                full,
             )
             .await,
         });
         scopes.push(("model".to_owned(), model_scope.clone()));
         body["model"] = model_scope;
-        // Every provider the name routes to: an alias may reach several, and
-        // whichever serves the request adds its scope to the conjunction.
+        // Provider topology and spend are deployment-wide: only a global
+        // reader gets the provider ids/scopes. A tenant-scoped caller still
+        // sees the model's own policy, just not which internal providers
+        // serve it or what they spend across all tenants.
         let mut providers = Vec::new();
-        let mut seen = std::collections::BTreeSet::new();
-        for target in &snapshot.models[model].targets {
-            if !seen.insert(target.provider_id.clone()) {
-                continue;
+        if full {
+            let mut seen = std::collections::BTreeSet::new();
+            for target in &snapshot.models[model].targets {
+                if !seen.insert(target.provider_id.clone()) {
+                    continue;
+                }
+                let id = target.provider_id.as_str();
+                let provider = json!({
+                    "id": id,
+                    "policy": rate(snapshot.provider_limit_policies.get(id).map(String::as_str), None),
+                    "budget": budget_json_with_spend(
+                        &state.db,
+                        &BudgetScope::Provider(id.to_owned()),
+                        &resolve_budget(
+                            snapshot.provider_budget_policies.get(id).map(String::as_str),
+                            None,
+                            &snapshot,
+                        ),
+                        now,
+                        true,
+                    )
+                    .await,
+                });
+                scopes.push((format!("provider:{id}"), provider.clone()));
+                providers.push(provider);
             }
-            let id = target.provider_id.as_str();
-            let provider = json!({
-                "id": id,
-                "policy": rate(snapshot.provider_limit_policies.get(id).map(String::as_str), None),
-                "budget": budget_json(
-                    &state.db,
-                    &BudgetScope::Provider(id.to_owned()),
-                    &resolve_budget(
-                        snapshot.provider_budget_policies.get(id).map(String::as_str),
-                        None,
-                        &snapshot,
-                    ),
-                    now,
-                )
-                .await,
-            });
-            scopes.push((format!("provider:{id}"), provider.clone()));
-            providers.push(provider);
         }
         body["providers"] = Value::Array(providers);
     }
@@ -358,11 +397,16 @@ pub async fn get_key_effective_limits(
         Err(resp) => return resp,
     };
     let model = query.model.as_deref().filter(|m| !m.is_empty());
+    let key_allowed_models =
+        einfachllm_core::dbx::parse_json_list(key.opt_string("allowed_models"));
+    let full = ctx.principal.reach(Permission::KeysRead).everything;
     match effective_limits(
         &state,
         &key.string_("user_id"),
         &key.string_("team_id"),
         model,
+        &key_allowed_models,
+        full,
     )
     .await
     {
@@ -424,7 +468,8 @@ pub async fn get_membership_effective_limits(
         Err(_) => return db_unavailable(&ctx.request_id),
     }
     let model = query.model.as_deref().filter(|m| !m.is_empty());
-    match effective_limits(&state, &user_id, &team_id, model).await {
+    let full = ctx.principal.reach(Permission::TenancyRead).everything;
+    match effective_limits(&state, &user_id, &team_id, model, &[], full).await {
         Ok(body) => json_response(body, &ctx.request_id),
         Err(error) => error.respond(&ctx.request_id),
     }

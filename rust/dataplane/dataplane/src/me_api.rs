@@ -90,7 +90,15 @@ pub async fn me(
         }
     }
 
-    let limits = match effective_limits(&state, &principal.user_id, &principal.team_id, model).await
+    let limits = match effective_limits(
+        &state,
+        &principal.user_id,
+        &principal.team_id,
+        model,
+        &principal.allowed_models,
+        false,
+    )
+    .await
     {
         Ok(body) => body,
         Err(EffectiveError::Db) => return db_unavailable(&rid),

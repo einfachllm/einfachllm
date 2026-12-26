@@ -250,9 +250,10 @@ pub struct WindowReading {
     /// `Meter::admit` and `Meter::reserve` reconcile each window at its own
     /// exact generation.
     pub commit_seq: u64,
-    /// If this observation overlapped a specific active flush, its `flush_id`
-    /// so journal replay skips only that ambiguous flush and still replays
-    /// every later flush.
+    /// If this observation overlapped a specific active flush, its `flush_id`.
+    /// Journal replay never skips it: an overlapping observation may predate
+    /// the commit, so its batch is replayed (fail-closed) alongside later
+    /// flushes.
     pub ambiguous_flush_id: Option<u64>,
 }
 
@@ -374,8 +375,8 @@ struct CacheEntry {
     /// preserving `spent` as the D8 error fallback and receiving later commits.
     stale: bool,
     /// If this entry was captured while a specific flush was active, its
-    /// `flush_id`, so that flush does not add its delta on top of `spent`
-    /// while subsequent flushes still do.
+    /// `flush_id`; that batch is still replayed on top (fail-closed) and the
+    /// entry stays stale for a fresh DB read.
     ambiguous_flush_id: Option<u64>,
 }
 
@@ -699,11 +700,8 @@ impl SpendCache {
             return Some(window.window.limit);
         }
         let mut added = 0.0;
-        for (seq, flush_id, batch) in &state.recent_commits {
+        for (seq, _flush_id, batch) in &state.recent_commits {
             if *seq <= window.commit_seq {
-                continue;
-            }
-            if window.ambiguous_flush_id.is_some() && *flush_id == window.ambiguous_flush_id {
                 continue;
             }
             for delta in batch {
@@ -726,9 +724,10 @@ impl SpendCache {
     /// extending their `fetched_at` TTL or making a `stale` error fallback
     /// eligible for a fresh TTL hit.
     ///
-    /// Entries whose `ambiguous_flush_id` matches `flush_id` skip this batch
-    /// (preventing double-counting) and clear `ambiguous_flush_id`, while
-    /// still receiving all *subsequent* committed batches.
+    /// Entries observed during `flush_id` replay this batch too (an ambiguous
+    /// observation may predate the commit, so dropping it would fail open)
+    /// and clear `ambiguous_flush_id` / stay stale, while still receiving all
+    /// *subsequent* committed batches.
     pub fn apply_committed_deltas(
         &self,
         flush_id: u64,
@@ -765,11 +764,16 @@ impl SpendCache {
             ] {
                 let key = (delta.scope.clone(), period, anchor);
                 if let Some(entry) = state.seen.get(&key) {
-                    if entry.ambiguous_flush_id == Some(flush_id) {
-                        if !to_stale.contains(&key) {
-                            to_stale.push(key);
+                    // An entry observed while this flush was active may or
+                    // may not include its rows, so replay its deltas on top
+                    // (fail-closed) and keep the entry stale for a fresh DB
+                    // read instead of dropping the batch.
+                    if entry.commit_seq <= flush_start_seq
+                        || entry.ambiguous_flush_id == Some(flush_id)
+                    {
+                        if entry.ambiguous_flush_id == Some(flush_id) && !to_stale.contains(&key) {
+                            to_stale.push(key.clone());
                         }
-                    } else if entry.commit_seq <= flush_start_seq {
                         if Self::event_in_window(period, entry.query_since, delta.ts) {
                             *per_key.entry(key).or_default() += delta.cost;
                         }
@@ -875,6 +879,31 @@ impl SpendCache {
         );
     }
 
+    /// Add committed batches newer than `after_seq` that fall in this window
+    /// to a freshly fetched figure, so a cached D8 fallback carries spend
+    /// committed while its query was in flight.
+    fn replay_after_seq(
+        state: &CacheState,
+        scope: &BudgetScope,
+        period: Period,
+        since: DateTime<Utc>,
+        after_seq: u64,
+        spent: f64,
+    ) -> f64 {
+        let mut added = 0.0;
+        for (seq, _flush_id, batch) in &state.recent_commits {
+            if *seq <= after_seq {
+                continue;
+            }
+            for delta in batch {
+                if delta.scope == *scope && Self::event_in_window(period, since, delta.ts) {
+                    added += delta.cost;
+                }
+            }
+        }
+        spent + added
+    }
+
     async fn get_or_fetch<F, Fut>(
         &self,
         scope: &BudgetScope,
@@ -907,26 +936,35 @@ impl SpendCache {
                     let overlapped = started_during_flush
                         || ambiguous_flush_id.is_some()
                         || cur_seq != start_seq;
+                    let stored = if overlapped {
+                        Self::replay_after_seq(&state, scope, period, since, start_seq, spent)
+                    } else {
+                        spent
+                    };
                     Self::insert_entry(
                         &mut state.seen,
                         self.max_entries,
                         ttl,
                         key,
                         CacheEntry {
-                            spent,
+                            spent: stored,
                             query_since: since,
                             fetched_at: std::time::Instant::now(),
                             retry_after: None,
                             commit_seq: cur_seq,
-                            // An observation overlapping an active flush keeps
-                            // `spent` for D8 error fallback while skipping only
-                            // that exact `ambiguous_flush_id` and still
-                            // receiving subsequent committed batches.
+                            // Keep the last known figure for D8 error fallback
+                            // but force a fresh read; its observation is
+                            // anchored at `start_seq` so every concurrently
+                            // committed batch is replayed, never dropped.
                             stale: overlapped,
                             ambiguous_flush_id,
                         },
                     );
-                    (Some(spent), cur_seq, ambiguous_flush_id)
+                    // An overlapping observation may predate commits that
+                    // landed while its query ran: relax its cutoff to the
+                    // query's start so `reconciled_spent` replays them.
+                    let observed_seq = if overlapped { start_seq } else { cur_seq };
+                    (Some(spent), observed_seq, ambiguous_flush_id)
                 }
                 Err(err) => {
                     let cached = {
@@ -1083,7 +1121,10 @@ impl SpendCache {
                                         || state.commit_seq != start_seq;
                                     if overlapped && !retried {
                                         if state.active_flushes.is_empty() {
-                                            first_ok = Some((spent, state.commit_seq, None));
+                                            let adjusted = Self::replay_after_seq(
+                                                &state, scope, period, since, start_seq, spent,
+                                            );
+                                            first_ok = Some((adjusted, state.commit_seq, None));
                                             retried = true;
                                             start_seq = state.commit_seq;
                                             started_during_flush = false;
@@ -1116,12 +1157,15 @@ impl SpendCache {
                                             );
                                             LeadStep::Done(FlightOutcome::Ok(spent, cur_seq, None))
                                         } else {
+                                            let stored = Self::replay_after_seq(
+                                                &state, scope, period, since, start_seq, spent,
+                                            );
                                             Self::store_stale_fallback(
                                                 &mut state,
                                                 self.max_entries,
                                                 ttl,
                                                 key.clone(),
-                                                spent,
+                                                stored,
                                                 since,
                                                 now_inst,
                                                 None,
@@ -1130,7 +1174,7 @@ impl SpendCache {
                                             );
                                             LeadStep::Done(FlightOutcome::Ok(
                                                 spent,
-                                                cur_seq,
+                                                start_seq,
                                                 ambiguous_flush_id,
                                             ))
                                         }
@@ -1145,7 +1189,10 @@ impl SpendCache {
                                         let mut state =
                                             self.state.lock().expect("spend cache lock");
                                         if state.active_flushes.is_empty() {
-                                            first_ok = Some((spent, state.commit_seq, None));
+                                            let adjusted = Self::replay_after_seq(
+                                                &state, scope, period, since, start_seq, spent,
+                                            );
+                                            first_ok = Some((adjusted, state.commit_seq, None));
                                             retried = true;
                                             start_seq = state.commit_seq;
                                             started_during_flush = false;
@@ -1153,21 +1200,23 @@ impl SpendCache {
                                         }
                                         // Flush still stalled past the wait cap:
                                         // preserve this observation as a stale
-                                        // D8 fallback and skip replaying only
-                                        // the exact active flush that `spent`
-                                        // may already include.
+                                        // D8 fallback, replaying any batch that
+                                        // committed while the query ran.
                                         self.misses.fetch_add(1, Relaxed);
                                         let now_inst = std::time::Instant::now();
                                         let cur_seq = state.commit_seq;
                                         let ambiguous_flush_id =
                                             state.active_flushes.last().copied();
                                         state.in_flight.remove(&key);
+                                        let stored = Self::replay_after_seq(
+                                            &state, scope, period, since, start_seq, spent,
+                                        );
                                         Self::store_stale_fallback(
                                             &mut state,
                                             self.max_entries,
                                             ttl,
                                             key.clone(),
-                                            spent,
+                                            stored,
                                             since,
                                             now_inst,
                                             None,
@@ -1176,7 +1225,7 @@ impl SpendCache {
                                         );
                                         break FlightOutcome::Ok(
                                             spent,
-                                            cur_seq,
+                                            start_seq,
                                             ambiguous_flush_id,
                                         );
                                     }
@@ -2124,7 +2173,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refresh_during_active_flush_preserves_stale_fallback_and_skips_only_ambiguous_flush() {
+    async fn refresh_during_active_flush_preserves_stale_fallback_and_replays_flushing_batch() {
         let cache = SpendCache::new(std::time::Duration::from_secs(60));
         let scope = BudgetScope::Team("active-flush".into());
         let since = window_start(now(), Some(Period::Day));
@@ -2151,9 +2200,10 @@ mod tests {
             read_at: now(),
         };
 
-        // flush1 commits +4.0: must NOT inflate the stale fallback (14.0) or
-        // the retained reading (14.0), and must keep the entry stale so the
-        // next healthy lookup queries the DB.
+        // flush1 commits +4.0: the overlapping observation was taken before
+        // its rows were visible, so the batch is replayed on the retained
+        // reading and the stale fallback (14.0 + 4.0), and the entry stays
+        // stale so the next healthy lookup queries the DB.
         cache.apply_committed_deltas(
             flush1.flush_id(),
             flush1.start_seq(),
@@ -2165,14 +2215,14 @@ mod tests {
         );
         drop(flush1);
 
-        assert_eq!(cache.get(&scope, Period::Day, since), Some(14.0));
+        assert_eq!(cache.get(&scope, Period::Day, since), Some(18.0));
         assert_eq!(
             cache.reconciled_spent(&retained, &retained.windows[0]),
-            Some(14.0)
+            Some(18.0)
         );
 
         // A later flush2 commits +3.0: MUST update both the stale fallback and
-        // the retained reading to 17.0, without making the entry a fresh hit.
+        // the retained reading to 21.0, without making the entry a fresh hit.
         let flush2 = cache.begin_flush();
         cache.apply_committed_deltas(
             flush2.flush_id(),
@@ -2187,15 +2237,15 @@ mod tests {
 
         assert_eq!(
             cache.reconciled_spent(&retained, &retained.windows[0]),
-            Some(17.0)
+            Some(21.0)
         );
-        // Entry stays stale: a DB failure falls back to 17.0 (not None or 14.0).
+        // Entry stays stale: a DB failure falls back to 21.0 (not None or 14.0).
         let (fallback, _, _) = cache
             .get_or_fetch(&scope, Period::Day, since, || async {
                 Err("db down".to_owned())
             })
             .await;
-        assert_eq!(fallback, Some(17.0));
+        assert_eq!(fallback, Some(21.0));
         assert_eq!(cache.stats().unread_reads, 0);
     }
 
@@ -2291,7 +2341,51 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn zero_ttl_read_during_active_flush_is_not_inflated_by_after_commit() {
+    async fn read_whose_query_raced_a_commit_reconciles_the_committed_batch() {
+        let cache = SpendCache::new(std::time::Duration::ZERO);
+        let scope = BudgetScope::Team("raced-commit".into());
+        let since = window_start(now(), Some(Period::Day));
+
+        let flush = cache.begin_flush();
+        let (spent, commit_seq, ambiguous) = cache
+            .get_or_fetch(&scope, Period::Day, since, || async {
+                // The query ran before the commit, but the commit landed
+                // while the future was still executing.
+                cache.apply_committed_deltas(
+                    flush.flush_id(),
+                    flush.start_seq(),
+                    &[CommittedDelta {
+                        scope: scope.clone(),
+                        ts: now(),
+                        cost: 4.0,
+                    }],
+                );
+                Ok(14.0)
+            })
+            .await;
+        drop(flush);
+        let retained = ScopeReading {
+            scope: scope.clone(),
+            windows: vec![WindowReading {
+                window: Window {
+                    limit: 100.0,
+                    period: Period::Day,
+                },
+                spent,
+                commit_seq,
+                ambiguous_flush_id: ambiguous,
+            }],
+            read_at: now(),
+        };
+        assert_eq!(
+            cache.reconciled_spent(&retained, &retained.windows[0]),
+            Some(18.0)
+        );
+        assert_eq!(cache.get(&scope, Period::Day, since), Some(18.0));
+    }
+
+    #[tokio::test]
+    async fn zero_ttl_read_during_active_flush_replays_committed_batch() {
         let cache = SpendCache::new(std::time::Duration::ZERO);
         let scope = BudgetScope::Team("zero-ttl".into());
         let since = window_start(now(), Some(Period::Day));
@@ -2312,16 +2406,17 @@ mod tests {
         );
         drop(flush1);
 
-        // If the next live DB read fails, the fallback must remain 14.0,
-        // not be inflated to 18.0.
+        // The observation predates the batch commit, so the committed +4.0 is
+        // replayed rather than dropped; if the next live DB read fails the
+        // fallback is 18.0, not 14.0.
         let (fallback, _, _) = cache
             .get_or_fetch(&scope, Period::Day, since, || async {
                 Err("db down".to_owned())
             })
             .await;
-        assert_eq!(fallback, Some(14.0));
+        assert_eq!(fallback, Some(18.0));
 
-        // A subsequent flush2 (+3.0) DOES update the stale D8 fallback to 17.0.
+        // A subsequent flush2 (+3.0) DOES update the stale D8 fallback to 21.0.
         let flush2 = cache.begin_flush();
         cache.apply_committed_deltas(
             flush2.flush_id(),
@@ -2339,7 +2434,7 @@ mod tests {
                 Err("db down".to_owned())
             })
             .await;
-        assert_eq!(fallback2, Some(17.0));
+        assert_eq!(fallback2, Some(21.0));
     }
 
     #[test]

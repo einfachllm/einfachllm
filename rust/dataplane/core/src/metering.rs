@@ -18,7 +18,7 @@
 //! concurrent requests on a nearly exhausted key cannot all read the same
 //! pre-request spend and all pass.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -596,14 +596,13 @@ struct Hold {
     expires: Instant,
 }
 
-/// Live holds plus their per-scope totals. `order` is insertion order; the
-/// TTL can shrink on a reload, so the sweep looks at every live hold rather
-/// than stopping at the first one still running.
+/// Live holds plus their per-scope totals. The TTL can shrink on a reload, so
+/// the sweep looks at every live hold rather than stopping at the first one
+/// still running.
 #[derive(Default)]
 struct Holds {
     next_id: u64,
     live: HashMap<u64, Hold>,
-    order: VecDeque<u64>,
     held: HashMap<BudgetScope, f64>,
 }
 
@@ -643,8 +642,6 @@ impl Holds {
                 hold.key_id
             );
         }
-        let live = &self.live;
-        self.order.retain(|id| live.contains_key(id));
     }
 }
 
@@ -837,6 +834,30 @@ impl Meter {
             + holds.held(&scope_reading.scope)
     }
 
+    /// Reconciled spend for every window in one reading, using one holds/pending lock pair.
+    pub fn live_spend_many(&self, reading: &crate::limits::cost::BudgetReading) -> Vec<f64> {
+        if reading.is_empty() {
+            return Vec::new();
+        }
+        let mut holds = self.holds.lock().expect("holds lock");
+        holds.sweep(Instant::now());
+        let pending = self.pending.lock().expect("pending lock");
+        let spend_cache = self.spend_cache.get();
+        let mut spent = Vec::new();
+        for scope in &reading.scopes {
+            let pending = Self::pending_for(&pending, &scope.scope);
+            let held = holds.held(&scope.scope);
+            for window in &scope.windows {
+                let persisted = match spend_cache {
+                    Some(cache) => cache.reconciled_spent(scope, window).unwrap_or(0.0),
+                    None => window.spent.unwrap_or(0.0),
+                };
+                spent.push(persisted + pending + held);
+            }
+        }
+        spent
+    }
+
     /// What this process adds to a scope's persisted spend: charged but not
     /// yet flushed, plus every live hold (expired ones swept first).
     pub fn local_spend(&self, scope: &BudgetScope) -> f64 {
@@ -912,7 +933,6 @@ impl Meter {
                         .unwrap_or(Duration::from_secs(365 * 86_400)),
             },
         );
-        holds.order.push_back(id);
         Ok(Some(HoldGuard {
             meter: self.clone(),
             id,
@@ -3043,6 +3063,25 @@ mod tests {
         for scope in &scopes {
             assert_eq!(meter.local_spend(scope), 0.0, "{scope:?}");
         }
+    }
+
+    #[test]
+    fn live_spend_many_matches_individual_reads() {
+        let meter = Meter::detached();
+        let p = budgeted();
+        let reading = reading(&p);
+        assert!(meter.live_spend_many(&Default::default()).is_empty());
+        meter.record(UsageEvent::tool_call(&p, "prov", "tool", 0.1));
+        let _guard = meter
+            .reserve(&p.key_id, caller_scopes(&p, ""), &reading, 0.1, 60.0)
+            .unwrap();
+        let mut expected = Vec::new();
+        for scope in &reading.scopes {
+            for window in &scope.windows {
+                expected.push(meter.live_spend(scope, window));
+            }
+        }
+        assert_eq!(meter.live_spend_many(&reading), expected);
     }
 
     #[test]

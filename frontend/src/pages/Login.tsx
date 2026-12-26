@@ -133,6 +133,16 @@ export function Login({
   const sentWithCode = useRef(false);
   const [passkeyError, setPasskeyError] = useState<string | null>(null);
   const queryClient = useQueryClient();
+  // A different account may sign in next in this tab: drop cached queries and
+  // mutations, keeping only the root session/setup reads to refetch in place.
+  const finishLogin = () => {
+    queryClient.removeQueries({
+      predicate: (q) => q.queryKey[0] !== "session" && q.queryKey[0] !== "setup-status",
+    });
+    queryClient.getMutationCache().clear();
+    queryClient.invalidateQueries({ queryKey: ["session"] });
+    queryClient.invalidateQueries({ queryKey: ["setup-status"] });
+  };
   // Asked only when the option is on; a failed read falls back to the plain
   // page — the catalog decorates the login, it never stands in its way.
   const catalog = useQuery({
@@ -153,7 +163,7 @@ export function Login({
         ? api.login({ master_key: secret, ...(code ? { totp_code: code } : {}) })
         : api.login({ username, password, ...(code ? { totp_code: code } : {}) });
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["session"] }),
+    onSuccess: finishLogin,
     onError: (e) => {
       const codeWasSubmitted = sentWithCode.current;
       if (isTotpRequired(e) && !codeWasSubmitted) {
@@ -178,7 +188,7 @@ export function Login({
       return api.webauthnLogin(credential);
     },
     onMutate: () => setPasskeyError(null),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["session"] }),
+    onSuccess: finishLogin,
     onError: (e) =>
       setPasskeyError(e instanceof ApiError ? e.message : t("login.passkey.failed")),
   });

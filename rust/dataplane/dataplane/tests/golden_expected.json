@@ -44731,23 +44731,7 @@
             "windows": []
           }
         },
-        "providers": [
-          {
-            "id": "fake",
-            "policy": {
-              "source": "none",
-              "name": null,
-              "rpm": null,
-              "tpm": null,
-              "successful_rpm": null
-            },
-            "budget": {
-              "source": "none",
-              "name": null,
-              "windows": []
-            }
-          }
-        ],
+        "providers": [],
         "binding": {
           "rpm": null,
           "tpm": null,

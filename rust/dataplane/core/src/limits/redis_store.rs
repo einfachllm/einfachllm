@@ -16,6 +16,7 @@
 
 use redis::aio::ConnectionManager;
 use redis::Script;
+use std::net::SocketAddr;
 
 use super::store::{
     AsyncBucketStore, BoxFuture, Check, Debit, Denial, StoreError, STORE_ERROR_TAG,
@@ -49,7 +50,7 @@ const PEEK_LUA: &str = include_str!("lua/peek.lua");
 pub struct RedisBucketStore {
     client: redis::Client,
     config: redis::aio::ConnectionManagerConfig,
-    conn: tokio::sync::Mutex<ConnState>,
+    conn: tokio::sync::RwLock<ConnState>,
     admit: Script,
     spend: Script,
     peek: Script,
@@ -74,11 +75,18 @@ impl RedisBucketStore {
     /// wrapper's `mark_down`, and its probe drives the reconnect.
     pub fn open(url: &str, timeout: std::time::Duration) -> Result<Self, String> {
         let client = redis::Client::open(url).map_err(|e| format!("redis url: {e}"))?;
-        // `settings.rate_limit_redis_url` is editable config: an IP literal
-        // aimed at the metadata service is refused here, a name at dial time.
-        if let Some((host, _)) = tcp_target(&client) {
-            crate::egress::check_host(&host).map_err(|e| format!("redis url: {e}"))?;
-        }
+        // `settings.rate_limit_redis_url` is editable config: unix sockets
+        // cannot be guarded or pinned by the egress check, so only TCP URLs
+        // are accepted. An IP literal aimed at the metadata service is
+        // refused here, a name at dial time.
+        let Some((host, _)) = tcp_target(&client) else {
+            return Err(
+                "redis url must use a TCP scheme (redis://, rediss://, valkey:// or valkeys://); \
+                 unix sockets are not allowed"
+                    .to_owned(),
+            );
+        };
+        crate::egress::check_host(&host).map_err(|e| format!("redis url: {e}"))?;
         Ok(Self {
             client,
             // One attempt per call, not six with a growing backoff: a probe
@@ -89,7 +97,7 @@ impl RedisBucketStore {
                 .set_number_of_retries(0)
                 .set_response_timeout(Some(timeout))
                 .set_connection_timeout(Some(timeout)),
-            conn: tokio::sync::Mutex::new(ConnState::default()),
+            conn: tokio::sync::RwLock::new(ConnState::default()),
             admit: Script::new(ADMIT_LUA),
             spend: Script::new(SPEND_LUA),
             peek: Script::new(PEEK_LUA),
@@ -125,23 +133,66 @@ impl RedisBucketStore {
     /// The window is far shorter than the wrapper's probe interval, so it
     /// suppresses the repeats without ever delaying a recovery.
     async fn connect(&self) -> Result<(ConnectionManager, u64), redis::RedisError> {
-        let mut state = self.conn.lock().await;
-        if let Some(conn) = state.conn.as_ref() {
-            return Ok((conn.clone(), state.generation));
-        }
-        if state
-            .failed_at
-            .is_some_and(|at| at.elapsed() < DIAL_COOLDOWN)
+        let cached =
+            |state: &ConnState| -> Option<Result<(ConnectionManager, u64), redis::RedisError>> {
+                if let Some(conn) = state.conn.as_ref() {
+                    return Some(Ok((conn.clone(), state.generation)));
+                }
+                if state
+                    .failed_at
+                    .is_some_and(|at| at.elapsed() < DIAL_COOLDOWN)
+                {
+                    return Some(Err(redis::RedisError::from((
+                        redis::ErrorKind::Io,
+                        "shared rate-limit store unreachable",
+                        "an attempt to reach it had just failed".to_owned(),
+                    ))));
+                }
+                None
+            };
         {
-            return Err(redis::RedisError::from((
-                redis::ErrorKind::Io,
-                "shared rate-limit store unreachable",
-                "an attempt to reach it had just failed".to_owned(),
-            )));
+            let state = self.conn.read().await;
+            if let Some(result) = cached(&state) {
+                return result;
+            }
+        }
+        let mut state = self.conn.write().await;
+        if let Some(result) = cached(&state) {
+            return result;
         }
         state.dials += 1;
-        if let Some((host, port)) = tcp_target(&self.client) {
-            if let Err(err) = crate::egress::resolve_allowed(&host, port).await {
+        let addr = self.client.get_connection_info().addr();
+        let (host, port) = match addr {
+            redis::ConnectionAddr::Tcp(host, port) => (host.as_str(), *port),
+            // TLS hostname verification needs the configured hostname, which
+            // cannot be replaced with a pinned IP; the crate accepts no TLS
+            // feature today, so this is a defensive refusal rather than an
+            // unpinned dial.
+            redis::ConnectionAddr::TcpTls { .. } => {
+                state.failed_at = Some(std::time::Instant::now());
+                return Err(redis::RedisError::from((
+                    redis::ErrorKind::Client,
+                    "shared rate-limit store URL uses TLS, which cannot be pinned",
+                )));
+            }
+            redis::ConnectionAddr::Unix(_) => {
+                state.failed_at = Some(std::time::Instant::now());
+                return Err(redis::RedisError::from((
+                    redis::ErrorKind::Client,
+                    "shared rate-limit store URL is a unix socket, which is not allowed",
+                )));
+            }
+            _ => {
+                state.failed_at = Some(std::time::Instant::now());
+                return Err(redis::RedisError::from((
+                    redis::ErrorKind::Client,
+                    "shared rate-limit store URL uses an unsupported connection address",
+                )));
+            }
+        };
+        let addrs = match crate::egress::resolve_allowed(host, port).await {
+            Ok(addrs) => addrs,
+            Err(err) => {
                 state.failed_at = Some(std::time::Instant::now());
                 return Err(redis::RedisError::from((
                     redis::ErrorKind::Io,
@@ -149,19 +200,36 @@ impl RedisBucketStore {
                     err,
                 )));
             }
-        }
-        match ConnectionManager::new_with_config(self.client.clone(), self.config.clone()).await {
-            Ok(conn) => {
-                state.generation += 1;
-                state.conn = Some(conn.clone());
-                state.failed_at = None;
-                Ok((conn, state.generation))
+        };
+        // Dial a vetted address from this resolution, never re-resolving the
+        // name in the Redis client (a rebinding answer cannot slip in between
+        // the guard and the connect).
+        let mut last_err = None;
+        for addr in addrs {
+            let pinned = match pin_client(&self.client, addr) {
+                Ok(client) => client,
+                Err(err) => {
+                    last_err = Some(err);
+                    continue;
+                }
+            };
+            match ConnectionManager::new_with_config(pinned, self.config.clone()).await {
+                Ok(conn) => {
+                    state.generation += 1;
+                    state.conn = Some(conn.clone());
+                    state.failed_at = None;
+                    return Ok((conn, state.generation));
+                }
+                Err(err) => last_err = Some(err),
             }
-            Err(err) => {
-                state.failed_at = Some(std::time::Instant::now());
-                Err(err)
-            }
         }
+        state.failed_at = Some(std::time::Instant::now());
+        Err(last_err.unwrap_or_else(|| {
+            redis::RedisError::from((
+                redis::ErrorKind::Io,
+                "shared rate-limit store resolved to no usable address",
+            ))
+        }))
     }
 
     /// Drop the cached connection after a command failed on it, so the next
@@ -182,7 +250,7 @@ impl RedisBucketStore {
     /// can already have installed a healthy replacement; clearing
     /// unconditionally would throw that away and cost another dial.
     async fn drop_connection(&self, generation: u64) {
-        let mut state = self.conn.lock().await;
+        let mut state = self.conn.write().await;
         if state.generation == generation {
             state.conn = None;
         }
@@ -191,7 +259,7 @@ impl RedisBucketStore {
     /// How many real connection attempts this store has made.
     #[cfg(test)]
     async fn dials(&self) -> u64 {
-        self.conn.lock().await.dials
+        self.conn.read().await.dials
     }
 
     /// `ARGV` is `[now, limit1, consume1, limit2, consume2, ...]`, positional
@@ -204,6 +272,22 @@ impl RedisBucketStore {
         }
         args
     }
+}
+
+/// A client whose connection address is `addr` (a vetted IP from the egress
+/// resolution), preserving the credentials and database selection of `client`.
+fn pin_client(
+    client: &redis::Client,
+    addr: SocketAddr,
+) -> Result<redis::Client, redis::RedisError> {
+    let info = client
+        .get_connection_info()
+        .clone()
+        .set_addr(redis::ConnectionAddr::Tcp(
+            addr.ip().to_string(),
+            addr.port(),
+        ));
+    redis::Client::open(info)
 }
 
 /// A float as sent to Redis: an integral
@@ -360,6 +444,20 @@ mod tests {
     fn closed_port() -> u16 {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         listener.local_addr().expect("addr").port()
+    }
+
+    #[test]
+    fn unix_socket_redis_urls_are_refused() {
+        for url in [
+            "redis+unix:///tmp/redis.sock",
+            "unix:///tmp/redis.sock?db=0",
+            "valkey+unix:///tmp/redis.sock",
+        ] {
+            let err = RedisBucketStore::open(url, Duration::from_secs(1))
+                .err()
+                .expect("unix socket refused");
+            assert!(err.contains("unix"), "{url}: {err}");
+        }
     }
 
     #[test]

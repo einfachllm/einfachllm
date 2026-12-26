@@ -5561,7 +5561,38 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
             ..Bounds::default()
         },
     );
-    let rate_limit_redis_url = f_nullable_str(&mut errs, entries, "rate_limit_redis_url");
+    let rate_limit_redis_url = match f_nullable_str(&mut errs, entries, "rate_limit_redis_url") {
+        Some(url) => match url::Url::parse(&url) {
+            Ok(parsed) if matches!(parsed.scheme(), "redis" | "rediss" | "valkey" | "valkeys") => {
+                Some(url)
+            }
+            Ok(parsed) => {
+                errs.push(
+                    VErr::value_error(
+                        format!(
+                            "rate_limit_redis_url uses unsupported scheme {:?}: use redis://, \
+                             rediss://, valkey:// or valkeys:// (unix sockets are not allowed)",
+                            parsed.scheme()
+                        ),
+                        input.clone(),
+                    )
+                    .at(Seg::Field("rate_limit_redis_url".to_owned())),
+                );
+                None
+            }
+            Err(err) => {
+                errs.push(
+                    VErr::value_error(
+                        format!("rate_limit_redis_url is not a valid URL: {err}"),
+                        input.clone(),
+                    )
+                    .at(Seg::Field("rate_limit_redis_url".to_owned())),
+                );
+                None
+            }
+        },
+        None => None,
+    };
     let rate_limit_redis_timeout_seconds = f_opt_f64_bounded(
         &mut errs,
         entries,

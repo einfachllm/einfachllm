@@ -53,22 +53,30 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(raw)
 }
 
+/// Whether `candidate` canonically resolves to a file inside the canonical
+/// `base`, so a symlink within the docs tree cannot escape it.
+fn contained_file(base: &Path, candidate: &Path) -> bool {
+    std::fs::canonicalize(candidate)
+        .is_ok_and(|target| target.starts_with(base) && target.is_file())
+}
+
 /// The file a request maps to: itself, itself with `.html`, or its directory
 /// index. An empty relative path is `/docs` itself and resolves only to the
 /// root index (never to a sibling `<docs_dir>.html` in the parent directory).
 fn resolve(dir: &Path, relative: &Path) -> Option<PathBuf> {
+    let base = std::fs::canonicalize(dir).ok()?;
     if relative.as_os_str().is_empty() {
         let index = dir.join("index.html");
-        return index.is_file().then_some(index);
+        return contained_file(&base, &index).then_some(index);
     }
-    let base = dir.join(relative);
+    let root = dir.join(relative);
     [
-        base.clone(),
-        with_suffix(&base, ".html"),
-        base.join("index.html"),
+        root.clone(),
+        with_suffix(&root, ".html"),
+        root.join("index.html"),
     ]
     .into_iter()
-    .find(|candidate| candidate.starts_with(dir) && candidate.is_file())
+    .find(|candidate| candidate.starts_with(dir) && contained_file(&base, candidate))
 }
 
 /// The wildcard path as a relative path, or `None` when it could leave the
@@ -221,6 +229,27 @@ mod tests {
         );
         assert_eq!(resolve(&dir, Path::new("missing")), None);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_refuses_symlinks_that_leave_the_docs_dir() {
+        use std::os::unix::fs::symlink;
+        let parent =
+            std::env::temp_dir().join(format!("einfachllm-docs-link-{}", uuid::Uuid::new_v4()));
+        let dir = parent.join("docs");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(parent.join("secret.html"), "secret").unwrap();
+        symlink(parent.join("secret.html"), dir.join("leak.html")).unwrap();
+        symlink(&parent, dir.join("outside")).unwrap();
+        std::fs::write(dir.join("real.html"), "real").unwrap();
+        assert_eq!(
+            resolve(&dir, Path::new("real")),
+            Some(dir.join("real.html"))
+        );
+        assert_eq!(resolve(&dir, Path::new("leak")), None);
+        assert_eq!(resolve(&dir, Path::new("outside/secret")), None);
+        std::fs::remove_dir_all(parent).unwrap();
     }
 
     #[test]

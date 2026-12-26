@@ -159,10 +159,16 @@ export function Hardware() {
       <QueryStatus query={overview} quiet />
 
       {canEdit && serverForm !== null && (
-        <ServerForm existing={editingServer} onClose={() => setServerForm(null)} onSaved={refresh} />
+        <ServerForm
+          key={serverForm}
+          existing={editingServer}
+          onClose={() => setServerForm(null)}
+          onSaved={refresh}
+        />
       )}
       {canEdit && deploymentForm !== null && data && (
         <DeploymentForm
+          key={deploymentForm}
           servers={servers}
           providers={
             editingDeployment ? [editingDeployment.provider_id] : data.unplaced_providers

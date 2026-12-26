@@ -44,6 +44,10 @@ spec:
           envFrom:
             - secretRef:
                 name: {{ .Values.secrets.existingSecret }}
+          {{- with .Values.extraEnv }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           {{- else }}
           # The chart-managed Secret is applied only after pre-install/upgrade
           # hooks complete, so the DSN comes from the hook Secret instead.
@@ -53,6 +57,9 @@ spec:
                 secretKeyRef:
                   name: {{ include "einfachllm.fullname" . }}-migrate-db
                   key: DATABASE_URL
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           {{- end }}
           volumeMounts:
             - name: tmp

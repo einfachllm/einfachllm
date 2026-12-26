@@ -16,7 +16,10 @@
 use opentelemetry::metrics::{Counter, Histogram, Meter, MeterProvider};
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry::KeyValue;
-use opentelemetry_otlp::WithExportConfig;
+use opentelemetry_otlp::{WithExportConfig, WithHttpConfig};
+
+use std::future::Future;
+use std::pin::Pin;
 
 /// Histogram buckets sized for
 /// LLM latencies rather than the SDK's web-request defaults.
@@ -163,13 +166,149 @@ impl Otel {
     }
 }
 
+const OTEL_RESPONSE_LIMIT: usize = 4 * 1024 * 1024;
+
+/// A blocking reqwest client with the configured endpoint's resolved
+/// addresses pinned (`resolve_to_addrs`). The OTel exporter brings its own
+/// reqwest 0.13 client, so we supply one built from our guarded resolution:
+/// it cannot re-resolve DNS and dial a rebinding metadata address.
+#[derive(Clone, Debug)]
+struct PinnedOtelClient {
+    inner: reqwest::blocking::Client,
+}
+
+impl opentelemetry_http::HttpClient for PinnedOtelClient {
+    fn send_bytes<'life0, 'async_trait>(
+        &'life0 self,
+        request: opentelemetry_http::Request<opentelemetry_http::Bytes>,
+    ) -> Pin<
+        Box<
+            dyn Future<
+                    Output = Result<
+                        opentelemetry_http::Response<opentelemetry_http::Bytes>,
+                        opentelemetry_http::HttpError,
+                    >,
+                > + Send
+                + 'async_trait,
+        >,
+    >
+    where
+        'life0: 'async_trait,
+        Self: 'async_trait,
+    {
+        Box::pin(async move {
+            let method = request.method().clone();
+            let url = request.uri().to_string();
+            let headers = request.headers().clone();
+            let body = request.into_body().to_vec();
+            let mut response = self
+                .inner
+                .request(method, url)
+                .headers(headers)
+                .body(body)
+                .send()
+                .map_err(|err| Box::new(err) as opentelemetry_http::HttpError)?;
+            let status = response.status();
+            let headers = response.headers().clone();
+            let mut body_bytes = Vec::new();
+            {
+                use std::io::Read;
+                response
+                    .by_ref()
+                    .take((OTEL_RESPONSE_LIMIT + 1) as u64)
+                    .read_to_end(&mut body_bytes)
+                    .map_err(|err| Box::new(err) as opentelemetry_http::HttpError)?;
+            }
+            if body_bytes.len() > OTEL_RESPONSE_LIMIT {
+                return Err(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "OTLP response body exceeded 4 MiB",
+                )) as opentelemetry_http::HttpError);
+            }
+            let mut out = opentelemetry_http::Response::builder()
+                .status(status)
+                .body(opentelemetry_http::Bytes::from(body_bytes))
+                .map_err(|err| Box::new(err) as opentelemetry_http::HttpError)?;
+            *out.headers_mut() = headers;
+            Ok(out)
+        })
+    }
+}
+
+/// Resolve the configured endpoint once (at boot), refuse any forbidden
+/// address, and pin the vetted addresses in the blocking client the exporter
+/// uses. An unresolvable name fails startup rather than leaving an unpinned
+/// client to resolve later.
+fn pinned_otel_client(endpoint: &str) -> Result<PinnedOtelClient, String> {
+    let url = url::Url::parse(endpoint).map_err(|e| format!("invalid endpoint URL: {e}"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(format!("endpoint {endpoint} must be an http(s) URL"));
+    }
+    let port = url.port_or_known_default().unwrap_or(80);
+    let refused = |ip: std::net::IpAddr| {
+        format!("endpoint {endpoint} targets {ip}, a cloud metadata or link-local address")
+    };
+    let (domain, addrs) = match url.host() {
+        Some(url::Host::Ipv4(ip)) => {
+            let ip = std::net::IpAddr::V4(ip);
+            if einfachllm_core::egress::forbidden(ip) {
+                return Err(refused(ip));
+            }
+            (None, vec![std::net::SocketAddr::new(ip, port)])
+        }
+        Some(url::Host::Ipv6(ip)) => {
+            let ip = std::net::IpAddr::V6(ip);
+            if einfachllm_core::egress::forbidden(ip) {
+                return Err(refused(ip));
+            }
+            (None, vec![std::net::SocketAddr::new(ip, port)])
+        }
+        Some(url::Host::Domain(name)) => {
+            let resolved: Vec<std::net::SocketAddr> =
+                std::net::ToSocketAddrs::to_socket_addrs(&(name, port))
+                    .map_err(|e| format!("cannot resolve otel endpoint {name}:{port}: {e}"))?
+                    .collect();
+            if resolved.is_empty() {
+                return Err(format!("otel endpoint {endpoint} resolves to no address"));
+            }
+            if let Some(bad) = resolved
+                .iter()
+                .find(|addr| einfachllm_core::egress::forbidden(addr.ip()))
+            {
+                return Err(refused(bad.ip()));
+            }
+            (Some(name.to_owned()), resolved)
+        }
+        _ => return Err(format!("endpoint {endpoint} has no host")),
+    };
+    let client = std::thread::Builder::new()
+        .name("otel-http-client".to_owned())
+        .spawn(move || {
+            let mut builder =
+                reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(10));
+            if let Some(domain) = domain {
+                builder = builder.resolve_to_addrs(&domain, &addrs);
+            }
+            builder.build()
+        })
+        .map_err(|e| format!("otel exporter client thread: {e}"))?
+        .join()
+        .map_err(|_| "otel exporter client thread panicked".to_owned())?
+        .map_err(|e| format!("otel exporter client: {e}"))?;
+    Ok(PinnedOtelClient { inner: client })
+}
+
 pub fn start(cfg: &OtelConfig, version: &str) -> Result<Otel, String> {
     // The OTLP exporter dials with a client of its own (reqwest 0.13), which
-    // the egress connector guard cannot wrap: the configured endpoint is
-    // judged once here, at boot, instead.
-    if let Some(endpoint) = &cfg.endpoint {
-        einfachllm_core::egress::check_endpoint(endpoint)?;
-    }
+    // the egress connector guard cannot wrap: resolve and vet the endpoint
+    // once here and hand it a blocking client pinned to those addresses.
+    let pinned_http = match &cfg.endpoint {
+        Some(endpoint) => {
+            einfachllm_core::egress::check_endpoint(endpoint)?;
+            Some(pinned_otel_client(endpoint)?)
+        }
+        None => None,
+    };
     let mut provider = opentelemetry_sdk::metrics::SdkMeterProvider::builder();
     // Without `metrics` the instruments exist but no reader exports them:
     // the exporter may be built for its spans alone.
@@ -180,6 +319,9 @@ pub fn start(cfg: &OtelConfig, version: &str) -> Result<Otel, String> {
             // like the gateway's `f"{endpoint}/v1/metrics"`.
             builder =
                 builder.with_endpoint(format!("{}/v1/metrics", endpoint.trim_end_matches('/')));
+        }
+        if let Some(client) = pinned_http.clone() {
+            builder = builder.with_http_client(client);
         }
         let exporter = builder
             .build()
@@ -217,6 +359,9 @@ pub fn start(cfg: &OtelConfig, version: &str) -> Result<Otel, String> {
         if let Some(endpoint) = &cfg.endpoint {
             builder =
                 builder.with_endpoint(format!("{}/v1/traces", endpoint.trim_end_matches('/')));
+        }
+        if let Some(client) = pinned_http.clone() {
+            builder = builder.with_http_client(client);
         }
         let exporter = builder
             .build()
@@ -599,6 +744,19 @@ impl einfachllm_core::metrics::CallSink for Otel {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_pinned_client_refuses_metadata_literals() {
+        for denied in [
+            "http://169.254.169.254:4318",
+            "http://[fd00:ec2::254]:4318",
+            "http://[::ffff:169.254.169.254]:4318",
+        ] {
+            assert!(pinned_otel_client(denied).is_err(), "{denied}");
+        }
+        assert!(pinned_otel_client("http://127.0.0.1:4318").is_ok());
+        assert!(pinned_otel_client("not a url").is_err());
+    }
+
     fn labels(status: &str) -> Labels {
         Labels {
             model: "m".to_owned(),
@@ -667,6 +825,7 @@ mod tests {
             path: vec!["agent-a".to_owned(), "agent-b".to_owned()],
             delegator_id: Some("anna".to_owned()),
             delegation_team_id: Some("support".to_owned()),
+            root_team_id: Some("support".to_owned()),
             expires_at: chrono::Utc::now(),
             caller_keys: vec!["key-a".to_owned()],
             session_id: None,

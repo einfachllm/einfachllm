@@ -158,12 +158,26 @@ pub(crate) async fn scope_windows(
     body: &BudgetBody,
     now: DateTime<Utc>,
 ) -> Vec<Value> {
+    scope_windows_with_spend(db, scope, body, now, true).await
+}
+
+/// [`scope_windows`] with spend disclosure control: when `include_spend` is
+/// false the windows still render their amount/period, but `spend`,
+/// `spent_share` and `remaining` are `null` and no spend read runs — used to
+/// keep a tenant-scoped reader from seeing org/model/provider totals.
+pub(crate) async fn scope_windows_with_spend(
+    db: &Db,
+    scope: &BudgetScope,
+    body: &BudgetBody,
+    now: DateTime<Utc>,
+    include_spend: bool,
+) -> Vec<Value> {
     let mut out = Vec::with_capacity(body.windows.len());
     for window in &body.windows {
         let Some(period) = Period::parse(&window.period) else {
             continue;
         };
-        let spent = if period == Period::Session {
+        let spent = if !include_spend || period == Period::Session {
             None
         } else {
             match cost::window_spend(db, scope, period, now).await {
@@ -196,8 +210,20 @@ pub(crate) async fn budget_json(
     resolved: &ResolvedBudget<'_>,
     now: DateTime<Utc>,
 ) -> Value {
+    budget_json_with_spend(db, scope, resolved, now, true).await
+}
+
+/// [`budget_json`] with spend disclosure control; see
+/// [`scope_windows_with_spend`].
+pub(crate) async fn budget_json_with_spend(
+    db: &Db,
+    scope: &BudgetScope,
+    resolved: &ResolvedBudget<'_>,
+    now: DateTime<Utc>,
+    include_spend: bool,
+) -> Value {
     let windows = match resolved.body {
-        Some(body) => scope_windows(db, scope, body, now).await,
+        Some(body) => scope_windows_with_spend(db, scope, body, now, include_spend).await,
         None => Vec::new(),
     };
     json!({"source": resolved.source, "name": resolved.name, "windows": windows})

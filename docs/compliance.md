@@ -146,14 +146,16 @@ GET /admin/api/audit/export?since=2026-01-01T00:00:00Z&until=2026-07-01T00:00:00
   head -n -1 audit-export.jsonl | sha256sum   # must match the trailer
   ```
 
-- `format=csv` — `id,ts,actor,action,target,team_id,prev_hash,row_hash` with a
-  header row (no trailer).
+- `format=csv` — `id,ts,actor,action,target,team_id,prev_hash,row_hash,request_id`
+  with a header row (no trailer). `request_id` is appended last so positional
+  readers of older exports keep working.
 
 Every export is itself audited (`audit.export`, with the requested format and
 window as target). The trailer is integrity evidence for the *archive file*;
 tamper-evidence inside the live table is the hash chain below — exports carry
-each row's `prev_hash`/`row_hash`, so an archive can also be re-verified
-against the chain construction independently of the trailer. A `row_hash`
+each row's `prev_hash`/`row_hash` and the `request_id` the v2 encoding covers,
+so an archive can also be re-verified against the chain construction
+independently of the trailer. A `row_hash`
 string is self-describing: `v2:<hex>` names the versioned encoding below, a
 bare hex value is a legacy row (its predecessor is then legacy too, or the
 genesis constant).

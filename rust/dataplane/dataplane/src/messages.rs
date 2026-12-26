@@ -535,18 +535,25 @@ fn event(event_type: &str, data: &serde_json::Value) -> Vec<u8> {
 
 /// Incrementally translate an OpenAI SSE chunk stream into Anthropic Messages
 /// events (`MessagesStreamTranslator`): `message_start` … `message_stop`.
-/// Anthropic streams one content block at a time, so an OpenAI switch (text →
-/// tool call, tool → tool) closes the open block before the next one starts.
+/// A text block closes when a tool call starts; parallel tool calls keep their
+/// own content blocks open until the stream ends, so interleaved OpenAI
+/// argument fragments still reach their block's `input_json_delta`.
 pub struct MessagesStreamTranslator {
     model: String,
     id: String,
     buf: Vec<u8>,
     started: bool,
     done: bool,
-    /// Anthropic index of the open block.
-    open_block: Option<usize>,
+    /// Set only on a failure/cap-exceeded abort (not on a normal `[DONE]`):
+    /// `StreamRewriter::finished()` returns this so `translate_stream` drains
+    /// the inner relay to EOF and settles `successful_rpm` and half-open
+    /// health trials as complete.
+    aborted: bool,
+    /// Anthropic indices of blocks started and not yet stopped, in start order.
+    open_blocks: Vec<usize>,
+    /// The open text block, if the stream is currently receiving text.
+    text_block: Option<usize>,
     next_index: usize,
-    text_index: Option<usize>,
     /// OpenAI tool index → block index.
     tool_index: std::collections::HashMap<i64, usize>,
     finish: Option<String>,
@@ -563,7 +570,7 @@ impl crate::sse::StreamRewriter for MessagesStreamTranslator {
     }
 
     fn finished(&self) -> bool {
-        self.done
+        self.aborted
     }
 
     fn abort(&mut self, message: &str) -> Vec<u8> {
@@ -582,9 +589,10 @@ impl MessagesStreamTranslator {
             buf: Vec::new(),
             started: false,
             done: false,
-            open_block: None,
+            aborted: false,
+            open_blocks: Vec::new(),
+            text_block: None,
             next_index: 0,
-            text_index: None,
             tool_index: std::collections::HashMap::new(),
             finish: None,
             usage: None,
@@ -614,24 +622,38 @@ impl MessagesStreamTranslator {
         )
     }
 
-    fn close_open(&mut self) -> Vec<u8> {
-        match self.open_block.take() {
+    fn close_text(&mut self) -> Vec<u8> {
+        match self.text_block.take() {
             None => Vec::new(),
-            Some(index) => event(
+            Some(index) => {
+                self.open_blocks.retain(|&i| i != index);
+                event(
+                    "content_block_stop",
+                    &serde_json::json!({"type": "content_block_stop", "index": index}),
+                )
+            }
+        }
+    }
+
+    fn close_all_blocks(&mut self) -> Vec<u8> {
+        self.text_block = None;
+        let mut out = Vec::new();
+        for index in self.open_blocks.drain(..) {
+            out.extend(event(
                 "content_block_stop",
                 &serde_json::json!({"type": "content_block_stop", "index": index}),
-            ),
+            ));
         }
+        out
     }
 
     fn text_delta(&mut self, text: &str) -> Vec<u8> {
         let mut out = Vec::new();
-        if self.text_index.is_none() || self.open_block != self.text_index {
-            out.extend(self.close_open());
+        if self.text_block.is_none() {
             let index = self.next_index;
             self.next_index += 1;
-            self.text_index = Some(index);
-            self.open_block = Some(index);
+            self.text_block = Some(index);
+            self.open_blocks.push(index);
             out.extend(event(
                 "content_block_start",
                 &serde_json::json!({
@@ -645,7 +667,7 @@ impl MessagesStreamTranslator {
             "content_block_delta",
             &serde_json::json!({
                 "type": "content_block_delta",
-                "index": self.text_index.expect("set above"),
+                "index": self.text_block.expect("set above"),
                 "delta": {"type": "text_delta", "text": text},
             }),
         ));
@@ -657,11 +679,11 @@ impl MessagesStreamTranslator {
         let openai_index = tc.get("index").and_then(|i| i.as_i64()).unwrap_or(0);
         let function = tc.get("function").cloned().unwrap_or_default();
         if !self.tool_index.contains_key(&openai_index) {
-            out.extend(self.close_open());
+            out.extend(self.close_text());
             let block_index = self.next_index;
             self.next_index += 1;
             self.tool_index.insert(openai_index, block_index);
-            self.open_block = Some(block_index);
+            self.open_blocks.push(block_index);
             out.extend(event(
                 "content_block_start",
                 &serde_json::json!({
@@ -678,7 +700,7 @@ impl MessagesStreamTranslator {
         }
         if let Some(arguments) = function.get("arguments").and_then(|a| a.as_str()) {
             let block_index = self.tool_index[&openai_index];
-            if !arguments.is_empty() && self.open_block == Some(block_index) {
+            if !arguments.is_empty() {
                 out.extend(event(
                     "content_block_delta",
                     &serde_json::json!({
@@ -698,7 +720,8 @@ impl MessagesStreamTranslator {
     /// nothing follows — no `message_delta`, no `message_stop`.
     fn fail(&mut self, error_type: &str, message: &str) -> Vec<u8> {
         self.done = true;
-        let mut out = self.close_open();
+        self.aborted = true;
+        let mut out = self.close_all_blocks();
         out.extend(event(
             "error",
             &serde_json::json!({
@@ -782,7 +805,7 @@ impl MessagesStreamTranslator {
         }
         self.done = true;
         out.extend(self.start());
-        out.extend(self.close_open());
+        out.extend(self.close_all_blocks());
         // The full usage from the relay's final usage chunk. input_tokens
         // rides the closing message_delta (an optional field there) because a
         // translated stream only knows the prompt size at the end —
@@ -993,7 +1016,8 @@ pub async fn messages(
 /// `POST /v1/messages/count_tokens`: the same admission as a Messages
 /// request (auth, allowlists, entitlement, the sovereignty ceiling) and then
 /// no dispatch to bill. The first Anthropic-protocol target in the model's
-/// eligible order answers natively — Anthropic's own count, with the
+/// routable order (after `local_first` / `fallback: false` narrowing)
+/// answers natively — Anthropic's own count, with the
 /// client's `anthropic-beta` forwarded — and the upstream's status and body
 /// are relayed as they are. A model with no such target gets the gateway's
 /// own prompt estimate, the figure its limits and budgets are sized from,
@@ -1237,6 +1261,7 @@ pub(crate) fn translate_stream<T: crate::sse::StreamRewriter>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sse::StreamRewriter;
     use serde_json::json;
 
     // Reference vector: the expected translation of this fixture
@@ -1376,6 +1401,9 @@ mod tests {
             r#"{"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":9,"completion_tokens":3}}"#,
         )));
         out.extend(t.feed(&data_event("[DONE]")));
+        // A normal `[DONE]` must not stop `translate_stream` from draining
+        // the inner relay to EOF so its finalizer records success.
+        assert!(!t.finished());
         let text = String::from_utf8(out).unwrap();
         let types: Vec<&str> = text
             .lines()
@@ -1452,6 +1480,7 @@ mod tests {
             .is_empty());
         assert!(t.feed(&data_event("[DONE]")).is_empty());
         assert!(t.finalize().is_empty());
+        assert!(t.finished());
         // An unclassified error is an `api_error`, before any block opened.
         let mut t = MessagesStreamTranslator::new("m");
         let out = t.feed(&data_event(r#"{"error":"boom"}"#));
@@ -1501,6 +1530,38 @@ mod tests {
         out.extend(t.finalize());
         let text = String::from_utf8(out).unwrap();
         assert_eq!(text.matches("message_stop").count(), 2, "{text}"); // event name + type field
+    }
+
+    /// Parallel OpenAI tool calls arrive interleaved across indices: each
+    /// fragment must reach the block of the index it belongs to, never be
+    /// dropped because another call switched the current block.
+    #[test]
+    fn interleaved_tool_call_arguments_keep_their_fragments() {
+        let mut t = MessagesStreamTranslator::new("m");
+        let mut out = t.feed(&data_event(
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"tc0","function":{"name":"a","arguments":"{\"x\":"}}]}}]}"#,
+        ));
+        out.extend(t.feed(&data_event(
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":1,"id":"tc1","function":{"name":"b","arguments":"{\"y\":"}}]}}]}"#,
+        )));
+        out.extend(t.feed(&data_event(
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"1}"}}]}}]}"#,
+        )));
+        out.extend(t.feed(&data_event(
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":1,"function":{"arguments":"2}"}}]}}]}"#,
+        )));
+        out.extend(t.feed(&data_event("[DONE]")));
+        let text = String::from_utf8(out).unwrap();
+        for fragment in [
+            r#""partial_json":"{\"x\":"#,
+            r#""partial_json":"1}""#,
+            r#""partial_json":"{\"y\":"#,
+            r#""partial_json":"2}""#,
+        ] {
+            assert!(text.contains(fragment), "{fragment} missing from {text}");
+        }
+        // Both tool blocks close, at the end.
+        assert_eq!(text.matches("content_block_stop").count(), 4, "{text}"); // 2 event names + 2 type fields
     }
 
     #[test]

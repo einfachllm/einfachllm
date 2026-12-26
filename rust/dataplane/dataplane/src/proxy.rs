@@ -2732,10 +2732,11 @@ fn budget_headroom(
     state: &AppState,
     reading: &cost::BudgetReading,
 ) -> Option<(&'static str, cost::Period, f64)> {
+    let mut spent = state.meter.live_spend_many(reading).into_iter();
     let mut best: Option<(&'static str, cost::Period, f64)> = None;
     for scope in &reading.scopes {
         for window in &scope.windows {
-            let spent = state.meter.live_spend(scope, window);
+            let spent = spent.next().expect("live spend count matches reading");
             let remaining = (window.window.limit - spent).max(0.0);
             if best.is_none_or(|(_, _, tightest)| remaining < tightest) {
                 best = Some((scope.scope.label(), window.window.period, remaining));
@@ -2858,12 +2859,19 @@ pub(crate) async fn check_budgets(
     let mut wanted: Vec<(BudgetScope, Vec<cost::Window>)> = Vec::new();
     let mut session_cap: Option<f64> = None;
     let mut push = |scope: BudgetScope,
-                    body: Option<&einfachllm_core::policy::budget::BudgetBody>| {
+                    body: Option<&einfachllm_core::policy::budget::BudgetBody>,
+                    caller_scope: bool| {
         if let Some(body) = body {
             let mut windows = Vec::new();
             for win in cost::windows_of(body) {
                 if win.period == cost::Period::Session {
-                    session_cap = Some(session_cap.map_or(win.limit, |c| c.min(win.limit)));
+                    if caller_scope {
+                        session_cap = Some(session_cap.map_or(win.limit, |c| c.min(win.limit)));
+                    }
+                } else if win.period == cost::Period::Lifetime && !caller_scope {
+                    // A lifetime window is only measurable on a caller-side
+                    // scope with a running counter; never as an epoch-0 SUM
+                    // over a model's whole ledger.
                 } else {
                     windows.push(win);
                 }
@@ -2879,10 +2887,12 @@ pub(crate) async fn check_budgets(
             team: p.team_id.clone(),
         },
         catalog.member_budget(p.member_budget_policy.as_deref()),
+        true,
     );
     push(
         BudgetScope::Team(p.team_id.clone()),
         catalog.budget(p.team_budget_policy.as_deref()),
+        true,
     );
     // An org-less caller has no org window: summing `org_id = ''` would put
     // every org-less team's spend into one pot.
@@ -2890,12 +2900,14 @@ pub(crate) async fn check_budgets(
         push(
             BudgetScope::Org(org_id.to_owned()),
             catalog.budget(p.org_budget_policy.as_deref()),
+            true,
         );
     }
     if !model.is_empty() {
         push(
             BudgetScope::Model(model.to_owned()),
             catalog.budget_for_model(model),
+            false,
         );
     }
     if let (Some(limit), Some(sid)) = (session_cap, session_id.filter(|s| !s.is_empty())) {
@@ -2942,7 +2954,18 @@ pub(crate) async fn check_provider_budget(
     let Some(body) = catalog.budget_for_provider(provider_id) else {
         return Ok(());
     };
-    let windows = cost::windows_of(body);
+    // A provider has no caller session identity and no lifetime spend counter:
+    // a session/lifetime window here would become an epoch-0 global cap over
+    // all callers and tenants, so it is never enforced as one.
+    let windows: Vec<cost::Window> = cost::windows_of(body)
+        .into_iter()
+        .filter(|window| {
+            !matches!(
+                window.period,
+                cost::Period::Session | cost::Period::Lifetime
+            )
+        })
+        .collect();
     if windows.is_empty() {
         return Ok(());
     }
@@ -5078,10 +5101,10 @@ async fn serve_cached(
             "choices": choices,
         })
     };
-    let text = einfachllm_core::response_cache::answer_text(&guarded);
+    let delta = einfachllm_core::response_cache::stream_delta(&guarded);
     let mut events = vec![
         chunk(serde_json::json!([{"index": 0,
-            "delta": {"role": "assistant", "content": text}, "finish_reason": null}])),
+            "delta": delta, "finish_reason": null}])),
         chunk(serde_json::json!([{"index": 0, "delta": {}, "finish_reason": "stop"}])),
     ];
     if client_wants_usage {
@@ -5865,6 +5888,7 @@ pub async fn responses(
                     ),
                     _ => anthropic_stream_response(
                         state.clone(),
+                        config.clone(),
                         ctx,
                         target.clone(),
                         upstream,
@@ -6131,6 +6155,10 @@ struct ResponsesTap {
     disabled: bool,
     usage_src: Option<serde_json::Value>,
     model: Option<String>,
+    /// Whether the stream carried an in-band error or `response.failed`
+    /// event: a stream that answered 200 and then failed is settled as an
+    /// error, never a success for the provider's health or a completion row.
+    failed: bool,
     /// Assembled `response.output_text.delta` text for an opted-in key.
     /// `None` — the default — also keeps `parse_event`'s cheap prefilter in
     /// place; capture deliberately gives that up, exactly as the gateway
@@ -6180,11 +6208,17 @@ impl ResponsesTap {
     }
 
     fn parse_event(&mut self, event: &[u8]) {
-        // Only events worth parsing carry usage, or the model while it is
-        // still unknown (the mismatch check) — unless content is being
-        // captured, in which case every event may carry a text delta.
+        // Only events worth parsing carry usage, the model while it is still
+        // unknown (the mismatch check), or a failure (`error` /
+        // `response.failed`) — unless content is being captured, in which
+        // case every event may carry a text delta.
         let text = String::from_utf8_lossy(event);
-        if self.capture.is_none() && !text.contains("\"usage\"") && self.model.is_some() {
+        let failure_has_text = text.contains("\"response.failed\"") || text.contains("\"error\"");
+        if self.capture.is_none()
+            && !text.contains("\"usage\"")
+            && !failure_has_text
+            && self.model.is_some()
+        {
             return;
         }
         let data = text
@@ -6198,6 +6232,12 @@ impl ResponsesTap {
         };
         // Responses wraps its object in a stream envelope:
         // {"type": "response.completed", "response": {..., "usage": {...}}}.
+        if matches!(
+            parsed.get("type").and_then(|t| t.as_str()),
+            Some("error" | "response.failed")
+        ) {
+            self.failed = true;
+        }
         let src = match parsed.get("response") {
             Some(resp) if resp.is_object() => resp,
             _ => &parsed,
@@ -6244,6 +6284,7 @@ struct ResponsesFinalizer {
 impl ResponsesFinalizer {
     fn finalize(&mut self, status: &'static str, relayed: bool) -> Vec<u8> {
         self.done = true;
+        let mut status = status;
         let ttft_ms = self
             .first_byte
             .lock()
@@ -6251,6 +6292,11 @@ impl ResponsesFinalizer {
             .map(|at| (at - self.ctx.started).as_millis() as i64);
         let mut tap = self.tap.lock().expect("responses tap lock");
         tap.finish();
+        // A failure the upstream reported in-band after its 200 is a failure:
+        // settle it as an error, not a success with a fallback estimate.
+        if tap.failed {
+            status = "error";
+        }
         let captured = tap.captured();
         warn_model_mismatch(
             &self.state,
@@ -6676,6 +6722,7 @@ fn stream_response(
         Protocol::Anthropic | Protocol::Bedrock | Protocol::BedrockConverse => {
             return anthropic_stream_response(
                 state,
+                config.clone(),
                 ctx,
                 target,
                 upstream,
@@ -6737,6 +6784,7 @@ fn stream_response(
 #[allow(clippy::too_many_arguments)]
 fn anthropic_stream_response(
     state: Arc<AppState>,
+    config: Arc<DpConfig>,
     ctx: RequestCtx,
     target: Target,
     upstream: reqwest::Response,
@@ -6752,6 +6800,7 @@ fn anthropic_stream_response(
             let mut decoder = bedrock::FrameDecoder::default();
             translated_stream_response(
                 state,
+                config,
                 ctx,
                 target,
                 upstream,
@@ -6768,6 +6817,7 @@ fn anthropic_stream_response(
             let mut decoder = crate::converse::StreamDecoder::new(&target.upstream_model);
             translated_stream_response(
                 state,
+                config,
                 ctx,
                 target,
                 upstream,
@@ -6780,6 +6830,7 @@ fn anthropic_stream_response(
         }
         _ => translated_stream_response(
             state,
+            config,
             ctx,
             target,
             upstream,
@@ -6800,6 +6851,7 @@ fn anthropic_stream_response(
 /// In `native` mode the same translator forwards the upstream's own events.
 struct AnthropicFinalizer {
     state: Arc<AppState>,
+    config: Arc<DpConfig>,
     ctx: RequestCtx,
     target: Target,
     translator: Arc<Mutex<anthropic::StreamTranslator>>,
@@ -6837,7 +6889,7 @@ impl AnthropicFinalizer {
         // delivered, though the feeder never saw it go.
         let mut finished_content = false;
         let mut status = status;
-        let (ttft_ms, usage, output_unreported) = {
+        let (ttft_ms, reported_model, usage, output_unreported) = {
             let mut translator = self.translator.lock().expect("anthropic translator lock");
             if status == "success" {
                 match translator.finish() {
@@ -6881,11 +6933,19 @@ impl AnthropicFinalizer {
                 translator.tool_names.clone(),
                 translator.captured(),
             );
+            let reported_model = translator.reported_model.clone();
             let output_unreported = translator.content_seen && !translator.output_reported;
-            (ttft, usage, output_unreported)
+            (ttft, reported_model, usage, output_unreported)
         };
         let (tokens_in, tokens_out, cached, cache_write, finish_reason, tool_calls, captured) =
             usage;
+        warn_model_mismatch(
+            &self.state,
+            &self.config,
+            &self.ctx,
+            &self.target,
+            reported_model.as_deref(),
+        );
         let mut event = self.ctx.event(Some(&self.target), status, None, true);
         event.finish_reason = finish_reason;
         event.tool_calls = tool_calls;
@@ -6980,6 +7040,7 @@ impl Drop for AnthropicFinalizer {
 #[allow(clippy::too_many_arguments)]
 fn translated_stream_response(
     state: Arc<AppState>,
+    config: Arc<DpConfig>,
     ctx: RequestCtx,
     target: Target,
     upstream: reqwest::Response,
@@ -7015,6 +7076,7 @@ fn translated_stream_response(
     let errored = upstream_errored.clone();
     let mut finalizer = AnthropicFinalizer {
         state,
+        config,
         ctx,
         target,
         translator,
@@ -7135,6 +7197,7 @@ pub(crate) async fn serve_messages(
                 Protocol::Anthropic | Protocol::Bedrock | Protocol::BedrockConverse => {
                     anthropic_stream_response(
                         state.clone(),
+                        config.clone(),
                         ctx,
                         target.clone(),
                         upstream,
@@ -7259,7 +7322,8 @@ pub(crate) async fn serve_messages(
 /// the model lookup and the sovereignty ceiling — for a surface that
 /// dispatches nothing billable (`/v1/messages/count_tokens`; the surface
 /// authenticates and checks the IP allowlist before reading its body).
-/// Answers the model's region-eligible targets in config order, or the same
+/// Answers the model's region-eligible targets after routing's read-only
+/// narrowing (`local_first`, `fallback: false`, a fixed leader), or the same
 /// denial the pipeline would give, with the same audit row. No rate limit,
 /// budget or hold is touched: a count is free.
 pub(crate) fn resolve_model(
@@ -7309,11 +7373,10 @@ pub(crate) fn resolve_model(
             request_id,
         ));
     };
-    let eligible: Vec<Target> = model_cfg
+    let eligible: Vec<&Target> = model_cfg
         .targets
         .iter()
         .filter(|t| region_eligible(principal, config.open_region_set(), &t.region))
-        .cloned()
         .collect();
     if eligible.is_empty() {
         audit_denial(state, principal, "region.denied", &model, request_id);
@@ -7324,7 +7387,10 @@ pub(crate) fn resolve_model(
             request_id,
         ));
     }
-    Ok(eligible)
+    Ok(routing::targets_of(model_cfg, eligible)
+        .into_iter()
+        .cloned()
+        .collect())
 }
 
 /// The guardrail step of admission, shared by the served surfaces and the
@@ -9359,5 +9425,24 @@ pub(crate) mod tests {
         assert_eq!(infer_session(&both, &claude).as_deref(), Some("codex"));
         // A header wins over the body when both are present.
         assert_eq!(infer_session(&codex, &claude).as_deref(), Some("abc-123"));
+    }
+
+    #[test]
+    fn responses_tap_detects_in_band_failures() {
+        let mut tap = ResponsesTap::default();
+        // Learn the model first so the cheap prefilter is active.
+        tap.feed(b"data: {\"type\":\"response.created\",\"response\":{\"model\":\"m\"}}\n\n");
+        assert_eq!(tap.model.as_deref(), Some("m"));
+        tap.feed(b"data: {\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}\n\n");
+        assert!(!tap.failed);
+        tap.feed(b"data: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\"}}\n\n");
+        assert!(tap.failed);
+
+        let mut error = ResponsesTap::default();
+        error.feed(b"data: {\"type\":\"response.created\",\"response\":{\"model\":\"m\"}}\n\n");
+        error.feed(
+            b"data: {\"type\":\"error\",\"code\":\"upstream_error\",\"message\":\"boom\"}\n\n",
+        );
+        assert!(error.failed);
     }
 }

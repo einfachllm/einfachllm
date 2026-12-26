@@ -1239,7 +1239,7 @@ async fn authenticated(
 /// allows. The cap is enforced on the credential routes (and on the public
 /// login/invite routes, which have no auth to do first) so a caller cannot
 /// make the pod buffer an arbitrary upload, authenticated or not.
-const SESSION_BODY_CAP: usize = 64 * 1024;
+pub(crate) const SESSION_BODY_CAP: usize = 64 * 1024;
 
 /// How many of an account's passkeys the unauthenticated passkey-login prompt
 /// lists. The prompt is public, so the list is a size class, not an
@@ -1953,6 +1953,46 @@ pub async fn set_user_password(
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
     };
+    // Re-verify the target's credential kind and grant ceiling against the
+    // locked current row: a user demoted, switched to IdP-managed, or deleted
+    // while the KDF ran must not receive the password write.
+    let user_sql = format!(
+        "SELECT type, source FROM users WHERE id = ?{}",
+        if tx.is_postgres() { " FOR UPDATE" } else { "" }
+    );
+    let user_row = match tx.fetch_optional(&user_sql, &[Val::str(&user_id)]).await {
+        Ok(row) => row,
+        Err(_) => {
+            tx.rollback().await;
+            return db_unavailable(&request_id);
+        }
+    };
+    let mapped = user_row
+        .as_ref()
+        .map(|row| (row.string_("type"), row.opt_string("source")));
+    if let Some((status, detail)) = local_human_error(
+        mapped
+            .as_ref()
+            .map(|(user_type, source)| (user_type.as_str(), source.as_deref())),
+        &user_id,
+    ) {
+        tx.rollback().await;
+        return detail_response(status, &detail, &request_id);
+    }
+    if let Err(resp) = crate::tenancy_write::check_user_grant_ceiling_in_tx(
+        &mut tx,
+        &state.current_config(),
+        &principal,
+        &user_id,
+        "set a password for",
+        crate::tenancy_write::TargetCeiling::Credential,
+        &request_id,
+    )
+    .await
+    {
+        tx.rollback().await;
+        return resp;
+    }
     let credential = match tx
         .fetch_optional(
             "SELECT password_hash FROM admin_credentials WHERE user_id = ?",
@@ -2013,6 +2053,8 @@ struct TotpConfirmRequest {
     password: Option<String>,
     #[serde(default)]
     totp_code: Option<String>,
+    #[serde(default)]
+    master_key: Option<String>,
 }
 
 impl TotpConfirmRequest {
@@ -2022,6 +2064,7 @@ impl TotpConfirmRequest {
         PasskeyReauthRequest {
             password: self.password.clone(),
             totp_code: self.totp_code.clone(),
+            master_key: self.master_key.clone(),
         }
     }
 }
@@ -2042,10 +2085,11 @@ struct TotpDisableRequest {
 /// on setup, like the gateway.
 ///
 /// M-09: setup changes the second factor, so it re-authenticates the primary
-/// factor first (`reauthenticate`: the master key already presented on the
-/// request for master, current password (+ enrolled TOTP) for a human). The
-/// body is optional — the master key and a password-less first enrolment send
-/// none — and is bounded by [`SESSION_BODY_CAP`] after the auth gate.
+/// factor first: a master session authenticated by cookie must send
+/// `master_key` in the body (a request bearing the master key as its bearer
+/// already proved it), and a human session sends the current password (+
+/// enrolled TOTP). The body is optional and bounded by [`SESSION_BODY_CAP`]
+/// after the auth gate.
 pub async fn totp_setup(
     State(state): State<Arc<AppState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -2055,8 +2099,8 @@ pub async fn totp_setup(
         parts,
         body,
         principal,
+        from_cookie,
         request_id,
-        ..
     } = match authenticated_request(&state, req).await {
         Ok(authed) => authed,
         Err(resp) => return resp,
@@ -2070,6 +2114,22 @@ pub async fn totp_setup(
         Ok(reauth) => reauth,
         Err(resp) => return resp,
     };
+    // M-09: enrolling the second factor is a credential change. A master
+    // session authenticated by cookie must present the master key again;
+    // a request bearing the key as its bearer already proved it.
+    if principal.kind == PrincipalKind::Master
+        && from_cookie
+        && !master_key_matches(&state, reauth.master_key.as_deref())
+    {
+        audit(
+            &state,
+            "master",
+            "auth.reauth_invalid",
+            "master_key",
+            &request_id,
+        );
+        return detail_response(StatusCode::FORBIDDEN, "master key is required", &request_id);
+    }
     // The HMAC-free secret mint holds the write lock only for the integer
     // casts and the row write; verification (confirm) and the scrypt check
     // (disable) stay off the transaction like the login handlers do.
@@ -2161,6 +2221,7 @@ pub async fn totp_setup(
     if let Err(resp) = reauthenticate(
         &state,
         &principal,
+        from_cookie,
         &reauth,
         peer,
         &parts,
@@ -2274,8 +2335,8 @@ pub async fn totp_confirm(
         parts,
         body,
         principal,
+        from_cookie,
         request_id,
-        ..
     } = match authenticated_request(&state, req).await {
         Ok(authed) => authed,
         Err(resp) => return resp,
@@ -2304,6 +2365,7 @@ pub async fn totp_confirm(
     if let Err(resp) = reauthenticate(
         &state,
         &principal,
+        from_cookie,
         &payload.reauth(),
         peer,
         &parts,
@@ -2712,6 +2774,10 @@ struct PasskeyReauthRequest {
     password: Option<String>,
     #[serde(default)]
     totp_code: Option<String>,
+    /// Required when a master session authenticated by cookie re-authenticates
+    /// (a request bearing the master key as its bearer already proved it).
+    #[serde(default)]
+    master_key: Option<String>,
 }
 
 fn default_passkey_label() -> String {
@@ -2988,17 +3054,20 @@ async fn passkey_reauth(
 /// action runs first (M-09: TOTP enrolment/confirmation, passkey registration,
 /// passkey deletion).
 ///
-/// Master-vs-human rule: the master principal authenticated *with the master
-/// key on this very request*, so its re-authentication is that already-verified
-/// key — there is no per-user password or TOTP to ask for, and no second
-/// factor exists for a deployment secret. A human session must present its
-/// current password (plus a fresh TOTP code when one is enrolled) and goes
-/// through [`passkey_reauth`]: the login throttle on IP and account, the
-/// `auth.reauth_invalid` audit, and the conditional TOTP counter advance are
-/// all shared with passkey registration — one verifier, not two.
+/// Master-vs-human rule: a master principal must prove the deployment secret
+/// again on this request — either the request itself bore the master key as
+/// its bearer (not a cookie), or the body carries `master_key` — so a stolen
+/// master session cookie cannot change the second factor. A human session
+/// must present its current password (plus a fresh TOTP code when one is
+/// enrolled) and goes through [`passkey_reauth`]: the login throttle on IP
+/// and account, the `auth.reauth_invalid` audit, and the conditional TOTP
+/// counter advance are all shared with passkey registration — one verifier,
+/// not two.
+#[allow(clippy::too_many_arguments)]
 async fn reauthenticate(
     state: &Arc<AppState>,
     principal: &Principal,
+    from_cookie: bool,
     reauth: &PasskeyReauthRequest,
     peer: SocketAddr,
     parts: &Parts,
@@ -3006,11 +3075,31 @@ async fn reauthenticate(
     request_id: &str,
 ) -> Result<(), Response> {
     if principal.kind == PrincipalKind::Master {
-        return Ok(());
+        if !from_cookie || master_key_matches(state, reauth.master_key.as_deref()) {
+            return Ok(());
+        }
+        audit(
+            state,
+            "master",
+            "auth.reauth_invalid",
+            "master_key",
+            request_id,
+        );
+        return Err(detail_response(
+            StatusCode::FORBIDDEN,
+            "master key is required",
+            request_id,
+        ));
     }
     let user_id = self_user_id(principal, request_id)?;
     let ip = crate::proxy::client_host(state, peer, &parts.headers);
     passkey_reauth(state, &user_id, reauth, &ip, path, request_id).await
+}
+
+/// Constant-time check of a presented master key against the configured one.
+fn master_key_matches(state: &AppState, presented: Option<&str>) -> bool {
+    !state.master_key.is_empty()
+        && presented.is_some_and(|key| adminauth::constant_time_eq(key, &state.master_key))
 }
 
 /// `POST /admin/security/webauthn/register/options`: re-authenticate the user
@@ -3310,8 +3399,8 @@ pub async fn webauthn_delete(
         parts,
         body,
         principal,
+        from_cookie,
         request_id,
-        ..
     } = match authenticated_request(&state, req).await {
         Ok(authed) => authed,
         Err(resp) => return resp,
@@ -3334,6 +3423,7 @@ pub async fn webauthn_delete(
     if let Err(resp) = reauthenticate(
         &state,
         &principal,
+        from_cookie,
         &reauth,
         peer,
         &parts,
@@ -3577,6 +3667,9 @@ pub async fn webauthn_login(
         Ok(admission) => admission,
         Err(throttled) => return throttled,
     };
+    // Sessions are dated from the start of this login: a logout or disable
+    // committed while the assertion verified revokes the in-flight login too.
+    let issued_at_ms = chrono::Utc::now().timestamp_millis();
     let credential_id: Option<String> = payload
         .credential
         .get("id")
@@ -3588,6 +3681,13 @@ pub async fn webauthn_login(
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
     };
+    let login_sql = format!(
+        "SELECT c.user_id, c.public_key, CAST(c.sign_count AS BIGINT) AS sign_count, \
+         u.disabled AS disabled, {} AS session_revoked_at \
+         FROM webauthn_credentials c LEFT JOIN users u ON u.id = c.user_id \
+         WHERE c.credential_id = ?",
+        session_revoked_expr(&state.db)
+    );
     let row = match tx
         .fetch_optional(
             // `disabled` comes along so a login for a disabled user is refused
@@ -3596,10 +3696,7 @@ pub async fn webauthn_login(
             // would let it desynchronise a later re-enable from the
             // authenticator), and it must fail like a revoked account rather
             // than as an unknown credential.
-            "SELECT c.user_id, c.public_key, CAST(c.sign_count AS BIGINT) AS sign_count, \
-             u.disabled AS disabled \
-             FROM webauthn_credentials c LEFT JOIN users u ON u.id = c.user_id \
-             WHERE c.credential_id = ?",
+            &login_sql,
             &[Val::str(credential_id.as_deref().unwrap_or(""))],
         )
         .await
@@ -3649,6 +3746,7 @@ pub async fn webauthn_login(
         admission.fail();
         return invalid();
     }
+    let initial_revoked = parse_revoked(row.opt_string("session_revoked_at"));
     let public_key = row.string_("public_key");
     let stored_sign_count = row.opt_i64("sign_count").unwrap_or(0);
     let credential = serde_json::Value::Object(payload.credential);
@@ -3661,7 +3759,7 @@ pub async fn webauthn_login(
         stored_sign_count,
     ) {
         Ok(new_count) => new_count,
-        Err(CeremonyFailure::Deny(_)) => {
+        Err(CeremonyFailure::Deny(_)) | Err(CeremonyFailure::Corrupt) => {
             audit(
                 &state,
                 &format!("u:{username}"),
@@ -3672,14 +3770,65 @@ pub async fn webauthn_login(
             admission.fail();
             return invalid();
         }
-        // The stored key is server-side: undecodable is a 500, like any
-        // other corruption.
-        Err(CeremonyFailure::Corrupt) => return unhandled_500(),
     };
     let mut tx = match dbx::begin(&state.db).await {
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
     };
+    // Re-check the account under the write transaction's user-row lock: a
+    // disable or session revocation committed while the assertion verified
+    // must stop this in-flight login, not be missed by the pre-verify read.
+    let lock_sql = format!(
+        "SELECT disabled, {} AS session_revoked_at FROM users WHERE id = ?{}",
+        session_revoked_expr(&state.db),
+        if tx.is_postgres() { " FOR UPDATE" } else { "" }
+    );
+    let account_row = match tx.fetch_optional(&lock_sql, &[Val::str(&username)]).await {
+        Ok(row) => row,
+        Err(_) => {
+            tx.rollback().await;
+            return db_unavailable(&request_id);
+        }
+    };
+    let Some(account_row) = account_row else {
+        tx.rollback().await;
+        audit(
+            &state,
+            &format!("u:{username}"),
+            "auth.login_invalid",
+            "webauthn",
+            &request_id,
+        );
+        admission.fail();
+        return invalid();
+    };
+    if account_row.bool_("disabled") {
+        tx.rollback().await;
+        audit(
+            &state,
+            &format!("u:{username}"),
+            "auth.login_invalid",
+            "webauthn",
+            &request_id,
+        );
+        admission.fail();
+        return invalid();
+    }
+    let current_revoked = parse_revoked(account_row.opt_string("session_revoked_at"));
+    if current_revoked != initial_revoked
+        || current_revoked.is_some_and(|revoked| revoked >= issued_at_ms)
+    {
+        tx.rollback().await;
+        audit(
+            &state,
+            &format!("u:{username}"),
+            "auth.login_invalid",
+            "session",
+            &request_id,
+        );
+        admission.fail();
+        return detail_response(StatusCode::CONFLICT, "session_revoked", &request_id);
+    }
     // Consume the challenge once inside the same transaction as the counter
     // advance: even a non-incrementing passkey (`sign_count == 0`) cannot
     // replay the same challenge cookie + assertion within its 5-minute TTL.
@@ -3745,6 +3894,9 @@ pub async fn webauthn_login(
         return db_unavailable(&request_id);
     }
     let subject = format!("u:{username}");
+    // Resolve the fresh principal, bypassing any entry cached before the
+    // transaction's disable/revocation check.
+    state.admin_principals.invalidate(&username).await;
     let admin = AdminConfig::from_snapshot(state.master_key.clone(), &config);
     match adminauth::resolve_principal_any(&subject, &state.db, &admin, &state.admin_principals)
         .await
