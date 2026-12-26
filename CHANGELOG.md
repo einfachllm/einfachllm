@@ -10,6 +10,11 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-26
+
+Rate-limit and budget headroom headers, `/v1/me` and developer CLI commands,
+plus an alias `budget_policy` fix and faster own-account MCP connects.
+
 ### Added
 - **Rate-limit and budget headroom on `/v1` responses:** successful model calls
   and refusals now carry `x-ratelimit-limit/remaining/reset-{requests,tokens}`
