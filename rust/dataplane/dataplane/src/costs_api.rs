@@ -193,8 +193,11 @@ async fn budgets_for(
     ctx: &AdminCtx,
     sf: &ScopeFilter,
 ) -> Result<Vec<Value>, sqlx::Error> {
-    use crate::budget_view::{budget_json, resolve_budget};
-    use einfachllm_core::limits::cost::BudgetScope;
+    use crate::budget_view::{
+        budget_json_from_grouped, collect_periods, load_grouped_spend, resolve_budget,
+        GroupedScope, GroupedSpend,
+    };
+    use std::collections::BTreeSet;
 
     let snapshot = state.current_config();
     let now = Utc::now();
@@ -248,46 +251,94 @@ async fn budgets_for(
         stats::in_list("id", &team_ids)
     );
     let teams = all_rows(&state.db, &sql).await?;
-    let mut org_ids: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut org_set: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for team in &teams {
+        org_set.insert(team.string_("org_id"));
+    }
+    let org_list: Vec<String> = org_set.into_iter().filter(|id| !id.is_empty()).collect();
+    let orgs = if org_list.is_empty() {
+        Vec::new()
+    } else {
+        let sql = format!(
+            "SELECT id, name, budget_policy FROM organizations WHERE {} ORDER BY id",
+            stats::in_list("id", &org_list)
+        );
+        all_rows(&state.db, &sql).await?
+    };
+
+    // The caller's own share: a narrower grant is about the caller.
+    let member_user = if sf.scope != "all" {
+        ctx.principal.user_id.clone()
+    } else {
+        None
+    };
+
+    // Resolve every visible budget once to learn which periods the grouped
+    // reads must cover: one query per period instead of one per entity.
+    let mut team_periods = BTreeSet::new();
+    let mut org_periods = BTreeSet::new();
+    let mut member_periods = BTreeSet::new();
+    for team in &teams {
+        let reference = team.opt_string("budget_policy");
+        let resolved = resolve_budget(reference.as_deref(), None, &snapshot);
+        collect_periods(&resolved, &mut team_periods);
+        if member_user.is_some() {
+            let reference = team.opt_string("member_budget_policy");
+            let resolved = resolve_budget(
+                reference.as_deref(),
+                snapshot.default_budget_policy_member.as_deref(),
+                &snapshot,
+            );
+            collect_periods(&resolved, &mut member_periods);
+        }
+    }
+    for org in &orgs {
+        let reference = org.opt_string("budget_policy");
+        let resolved = resolve_budget(reference.as_deref(), None, &snapshot);
+        collect_periods(&resolved, &mut org_periods);
+    }
+
+    let team_spend =
+        load_grouped_spend(&state.db, GroupedScope::Team, &team_ids, &team_periods, now).await;
+    let org_spend =
+        load_grouped_spend(&state.db, GroupedScope::Org, &org_list, &org_periods, now).await;
+    let member_spend = match member_user.as_deref() {
+        Some(user) => {
+            load_grouped_spend(
+                &state.db,
+                GroupedScope::Member { user },
+                &team_ids,
+                &member_periods,
+                now,
+            )
+            .await
+        }
+        None => GroupedSpend::new(),
+    };
+
     for team in &teams {
         let id = team.string_("id");
         let name = team.string_("name");
-        org_ids.insert(team.string_("org_id"));
-        // The caller's own share: a narrower grant is about the caller.
-        if sf.scope != "all" {
-            if let Some(user) = ctx.principal.user_id.clone() {
-                let reference = team.opt_string("member_budget_policy");
-                let resolved = resolve_budget(
-                    reference.as_deref(),
-                    snapshot.default_budget_policy_member.as_deref(),
-                    &snapshot,
-                );
-                let scope = BudgetScope::Member {
-                    user,
-                    team: id.clone(),
-                };
-                let budget = budget_json(&state.db, &scope, &resolved, now).await;
-                push("member", id.clone(), format!("{name} · your share"), budget);
-            }
+        if member_user.is_some() {
+            let reference = team.opt_string("member_budget_policy");
+            let resolved = resolve_budget(
+                reference.as_deref(),
+                snapshot.default_budget_policy_member.as_deref(),
+                &snapshot,
+            );
+            let budget = budget_json_from_grouped(&resolved, &id, &member_spend, now);
+            push("member", id.clone(), format!("{name} · your share"), budget);
         }
         let reference = team.opt_string("budget_policy");
         let resolved = resolve_budget(reference.as_deref(), None, &snapshot);
-        let budget = budget_json(&state.db, &BudgetScope::Team(id.clone()), &resolved, now).await;
+        let budget = budget_json_from_grouped(&resolved, &id, &team_spend, now);
         push("team", id, name, budget);
     }
-    let org_list: Vec<String> = org_ids.into_iter().filter(|id| !id.is_empty()).collect();
-    if org_list.is_empty() {
-        return Ok(lines);
-    }
-    let sql = format!(
-        "SELECT id, name, budget_policy FROM organizations WHERE {} ORDER BY id",
-        stats::in_list("id", &org_list)
-    );
-    for org in all_rows(&state.db, &sql).await? {
+    for org in &orgs {
         let id = org.string_("id");
         let reference = org.opt_string("budget_policy");
         let resolved = resolve_budget(reference.as_deref(), None, &snapshot);
-        let budget = budget_json(&state.db, &BudgetScope::Org(id.clone()), &resolved, now).await;
+        let budget = budget_json_from_grouped(&resolved, &id, &org_spend, now);
         push("org", id, org.string_("name"), budget);
     }
     Ok(lines)
