@@ -2010,12 +2010,19 @@ async fn activation_fit(
         Some(number) => versions.iter().find(|v| v.version == number),
         None => policy.draft.as_ref(),
     };
-    // A missing version is `store::activate`'s refusal to give; only a rate
-    // body has dimensions to judge.
-    let Some(body) = target.and_then(|version| version.body.as_rate()) else {
+    // A missing version is `store::activate`'s refusal to give.
+    let Some(version) = target else {
         return Ok(Vec::new());
     };
     let config = state.current_config();
+    let body = match &version.body {
+        PolicyBody::Rate(body) => body,
+        PolicyBody::Budget(body) => {
+            return activation_fit_budget(state, &config, &policy.name, body).await
+        }
+        // Tool-access and cache bodies carry no per-scope window dimensions.
+        PolicyBody::ToolAccess(_) | PolicyBody::Cache(_) => return Ok(Vec::new()),
+    };
     let (rows, _) = impact_rows(state, &config, &policy.name)
         .await
         .map_err(|_| ActivationRefusal::Db)?;
@@ -2042,6 +2049,77 @@ async fn activation_fit(
         }
     }
     Ok(warnings)
+}
+
+/// A budget version's scope-window fit: every attachment that names the policy
+/// must be able to measure every window the body declares (`session` and
+/// `lifetime` are caller-side only, never on a model or provider). An
+/// attachment where a window is not measurable refuses the activation.
+async fn activation_fit_budget(
+    state: &Arc<AppState>,
+    config: &DpConfig,
+    name: &str,
+    body: &einfachllm_core::policy::budget::BudgetBody,
+) -> Result<Vec<String>, ActivationRefusal> {
+    let mut checks: Vec<(String, &'static str)> = Vec::new();
+    if config.default_budget_policy_member.as_deref() == Some(name) {
+        checks.push(("the member default".to_owned(), "member"));
+    }
+    {
+        let mut tx = dbx::begin(&state.db)
+            .await
+            .map_err(|_| ActivationRefusal::Db)?;
+        let teams = tx
+            .fetch_all(
+                "SELECT id, budget_policy, member_budget_policy FROM teams \
+                 WHERE budget_policy = ? OR member_budget_policy = ? ORDER BY id",
+                &[Val::str(name), Val::str(name)],
+            )
+            .await
+            .map_err(|_| ActivationRefusal::Db)?;
+        for row in &teams {
+            let id = row.string_("id");
+            if row.opt_string("budget_policy").as_deref() == Some(name) {
+                checks.push((format!("team {}", quote(&id)), "team"));
+            }
+            if row.opt_string("member_budget_policy").as_deref() == Some(name) {
+                checks.push((format!("team {} members", quote(&id)), "member"));
+            }
+        }
+        let orgs = tx
+            .fetch_all(
+                "SELECT id FROM organizations WHERE budget_policy = ? ORDER BY id",
+                &[Val::str(name)],
+            )
+            .await
+            .map_err(|_| ActivationRefusal::Db)?;
+        for row in &orgs {
+            checks.push((format!("org {}", quote(&row.string_("id"))), "org"));
+        }
+        tx.rollback().await;
+    }
+    let mut models: Vec<(&String, &String)> = config.model_budget_policies.iter().collect();
+    models.sort();
+    for (model, reference) in models {
+        if reference.as_str() == name {
+            checks.push((format!("model {}", quote(model)), "model"));
+        }
+    }
+    let mut providers: Vec<(&String, &String)> = config.provider_budget_policies.iter().collect();
+    providers.sort();
+    for (provider, reference) in providers {
+        if reference.as_str() == name {
+            checks.push((format!("provider {}", quote(provider)), "provider"));
+        }
+    }
+    for (entity, scope) in checks {
+        if let Err(message) = einfachllm_core::policy::budget::validate_for_scope(body, scope) {
+            return Err(ActivationRefusal::Inert(format!(
+                "{entity}: {message} (or detach it there before activating this version)"
+            )));
+        }
+    }
+    Ok(Vec::new())
 }
 
 /// `POST /admin/api/policies/{id}/deactivate` — take the active version out

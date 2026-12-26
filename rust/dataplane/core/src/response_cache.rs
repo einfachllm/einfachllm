@@ -202,6 +202,36 @@ pub fn answer_text(parsed: &Value) -> &str {
         .unwrap_or("")
 }
 
+/// The delta of a streamed cache replay: the stored message's `content` and
+/// any side channels it carried (`reasoning_content`, `refusal`,
+/// `annotations`) so a streamed hit matches the buffered answer instead of
+/// silently dropping them.
+pub fn stream_delta(parsed: &Value) -> Value {
+    let message = parsed
+        .pointer("/choices/0/message")
+        .and_then(Value::as_object);
+    let mut delta = serde_json::Map::new();
+    delta.insert("role".into(), Value::String("assistant".into()));
+    delta.insert(
+        "content".into(),
+        Value::String(
+            message
+                .and_then(|m| m.get("content"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
+        ),
+    );
+    if let Some(message) = message {
+        for key in ["reasoning_content", "refusal", "annotations"] {
+            if let Some(value) = message.get(key).filter(|value| !value.is_null()) {
+                delta.insert(key.into(), value.clone());
+            }
+        }
+    }
+    Value::Object(delta)
+}
+
 /// A stored answer with the figures a hit reports as saved.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stored {
@@ -1125,6 +1155,33 @@ mod tests {
             {"finish_reason": "stop", "message": {"content": "a"}},
             {"finish_reason": "stop", "message": {"content": "b"}}
         ]})));
+        // The streaming replay delta keeps the answer's side channels.
+        let stored = answer(
+            "stop",
+            json!({
+                "role": "assistant",
+                "content": "ok",
+                "reasoning_content": "thought",
+                "refusal": null,
+                "annotations": [{"type": "url_citation", "url": "https://example.com"}]
+            }),
+        );
+        assert_eq!(
+            stream_delta(&stored),
+            json!({
+                "role": "assistant",
+                "content": "ok",
+                "reasoning_content": "thought",
+                "annotations": [{"type": "url_citation", "url": "https://example.com"}]
+            })
+        );
+        assert_eq!(
+            stream_delta(&answer(
+                "stop",
+                json!({"role": "assistant", "content": "x"})
+            )),
+            json!({"role": "assistant", "content": "x"})
+        );
     }
 
     #[test]

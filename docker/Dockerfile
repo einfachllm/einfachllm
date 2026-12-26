@@ -56,13 +56,14 @@ WORKDIR /app
 COPY --from=gateway /gateway/target/release/einfachllm /usr/local/bin/einfachllm
 COPY --from=frontend /frontend/dist /app/static/app
 COPY --from=site /site/.vitepress/dist /app/static/docs
-# The VitePress stage inherits the build host's umask (0002 here, 0077 under a
-# locked-down umask), so the images under img/ arrive as 0600 root:root while
-# the gateway runs as `app` — every image 404s on /docs. npm-built files
-# (assets/, *.html) are world-readable; only the copied public/ assets need the
-# read bits set. chmod, not COPY --chown: the runtime user reads, never writes.
-RUN chmod -R a+rX /app/static/docs
 COPY config ./config
+# The VitePress stage and COPY inherit the build host's umask (0002 here, 0077
+# under a locked-down umask), so the images under img/ and the copied config
+# arrive as 0600 root:root while the gateway runs as `app` — every image 404s
+# on /docs and the seed config cannot be read. npm-built files (assets/,
+# *.html) are world-readable; only the copied public/ assets need the read bits
+# set. chmod, not COPY --chown: the runtime user reads, never writes.
+RUN chmod -R a+rX /app/static/docs /app/config
 ENV EINFACHLLM_CONFIG_DIR=/app/config \
     EINFACHLLM_SPA_DIR=/app/static/app \
     EINFACHLLM_DOCS_DIR=/app/static/docs

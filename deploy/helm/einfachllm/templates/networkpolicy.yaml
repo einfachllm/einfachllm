@@ -14,9 +14,11 @@ spec:
     - Egress
   {{- if .Values.networkPolicy.ingressFrom }}
   ingress:
+    # NetworkPolicy is enforced post-DNAT on the pod's containerPort (http,
+    # hardcoded to 8000 in deployment.yaml), not the Service's client port.
     - ports:
         - protocol: TCP
-          port: {{ .Values.service.port }}
+          port: 8000
       from:
         {{- toYaml .Values.networkPolicy.ingressFrom | nindent 8 }}
   {{- else }}

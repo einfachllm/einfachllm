@@ -69,6 +69,8 @@ export function Security() {
   // (`totpPw`); the master session sends nothing — its master key is the
   // re-authentication.
   const totpSetup = useMutation({
+    // The enrollment secret and otpauth URI are one-time output.
+    gcTime: 0,
     mutationFn: () =>
       api.totpSetup(status.data?.master ? undefined : { password: totpPw }),
     onSuccess: (data) => {
@@ -83,6 +85,7 @@ export function Security() {
     onSuccess: () => {
       setEnrolment(null);
       setTotpCode("");
+      setTotpPw("");
       setTotpNote(t("security.totp.enrolled"));
       qc.invalidateQueries({ queryKey: ["security"] });
     },

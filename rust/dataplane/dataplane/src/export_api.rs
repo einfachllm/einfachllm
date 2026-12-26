@@ -230,7 +230,8 @@ fn wants_csv(q: &ExportQuery) -> Option<bool> {
 fn audit_select(db: &Db) -> String {
     format!(
         "SELECT audit_logs.id, {}, audit_logs.actor, audit_logs.action, audit_logs.target, \
-         audit_logs.team_id, audit_logs.prev_hash, audit_logs.row_hash FROM audit_logs",
+         audit_logs.team_id, audit_logs.request_id, audit_logs.prev_hash, audit_logs.row_hash \
+         FROM audit_logs",
         ts_column(db, "audit_logs.ts", "ts"),
     )
 }
@@ -302,6 +303,10 @@ const AUDIT_FIELDS: &[&str] = &[
     "team_id",
     "prev_hash",
     "row_hash",
+    // Appended, not inserted, so positional readers of existing archives keep
+    // working. The v2 audit hash chain covers `request_id`, so an export must
+    // carry it for offline verification (`stored_row_hash`).
+    "request_id",
 ];
 
 fn audit_record(row: &dyn RowLike) -> Value {
@@ -316,6 +321,7 @@ fn audit_record(row: &dyn RowLike) -> Value {
         // the table's own construction, not only against its sha256 trailer.
         "prev_hash": row.opt_string("prev_hash"),
         "row_hash": row.opt_string("row_hash"),
+        "request_id": row.opt_string("request_id"),
     })
 }
 

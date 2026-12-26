@@ -70,6 +70,15 @@ pub(crate) fn content_type(name: &str) -> &'static str {
     }
 }
 
+/// Resolve `relative` under `dir` to a canonical file only when the
+/// canonical target stays inside the canonical directory, so a symlink in the
+/// build tree cannot point outside it.
+fn canonical_spa_file(dir: &Path, relative: &Path) -> Option<PathBuf> {
+    let base = std::fs::canonicalize(dir).ok()?;
+    let target = std::fs::canonicalize(base.join(relative)).ok()?;
+    target.starts_with(&base).then_some(target)
+}
+
 /// Read one file of the built SPA, off the runtime.
 ///
 /// Both halves are blocking: `spa_dir` stats the filesystem and the read is
@@ -77,10 +86,14 @@ pub(crate) fn content_type(name: &str) -> &'static str {
 /// live, so a `npm run build` that lands while the server is up is picked up
 /// without a restart.
 async fn read_from_spa(relative: PathBuf) -> Option<Vec<u8>> {
-    tokio::task::spawn_blocking(move || std::fs::read(spa_dir()?.join(relative)).ok())
-        .await
-        .ok()
-        .flatten()
+    tokio::task::spawn_blocking(move || {
+        let dir = spa_dir()?;
+        let file = canonical_spa_file(&dir, &relative)?;
+        std::fs::read(file).ok()
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 async fn serve(relative: PathBuf, name: &str, request_id: &str) -> Response {
@@ -148,6 +161,32 @@ pub async fn shell(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn spa_reads_refuse_symlinks_outside_the_spa_dir() {
+        use std::os::unix::fs::symlink;
+        let dir =
+            std::env::temp_dir().join(format!("einfachllm-spa-link-{}", uuid::Uuid::new_v4()));
+        let app = dir.join("app");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("index.html"), "index").unwrap();
+        let outside = dir.join("secret.html");
+        std::fs::write(&outside, "secret").unwrap();
+        symlink(&outside, app.join("leak.html")).unwrap();
+        symlink(&dir, app.join("outside")).unwrap();
+        let canonical_index = std::fs::canonicalize(&app).unwrap().join("index.html");
+        assert_eq!(
+            canonical_spa_file(&app, Path::new("index.html")),
+            Some(canonical_index)
+        );
+        assert_eq!(canonical_spa_file(&app, Path::new("leak.html")), None);
+        assert_eq!(
+            canonical_spa_file(&app, Path::new("outside/secret.html")),
+            None
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn release_assets_resolve_beside_the_executable_and_explicit_override_wins() {

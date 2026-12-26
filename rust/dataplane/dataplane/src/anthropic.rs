@@ -270,6 +270,7 @@ pub fn openai_body_to_anthropic(body: &Value) -> Value {
     let obj = body.as_object().unwrap_or(&empty);
     let mut system_blocks: Vec<Value> = Vec::new();
     let mut converted: Vec<Value> = Vec::new();
+    let mut previous_was_tool = false;
     for msg in obj
         .get("messages")
         .and_then(Value::as_array)
@@ -279,6 +280,8 @@ pub fn openai_body_to_anthropic(body: &Value) -> Value {
         let Some(msg) = msg.as_object() else {
             continue;
         };
+        let was_tool = previous_was_tool;
+        previous_was_tool = false;
         match msg.get("role").and_then(Value::as_str) {
             // `developer` is OpenAI's current name for the system role.
             Some("system" | "developer") => match msg.get("content") {
@@ -305,15 +308,28 @@ pub fn openai_body_to_anthropic(body: &Value) -> Value {
                 }
                 _ => {}
             },
-            // An OpenAI tool result → an Anthropic user-role tool_result block.
-            Some("tool") => converted.push(json!({
-                "role": "user",
-                "content": [{
+            // OpenAI tool results become Anthropic user-role tool_result
+            // blocks. Consecutive tool messages share one user turn: Anthropic
+            // (and Bedrock InvokeModel) expects the parallel results together
+            // in a single block list, not as adjacent user messages.
+            Some("tool") => {
+                let block = json!({
                     "type": "tool_result",
                     "tool_use_id": msg.get("tool_call_id").and_then(Value::as_str).unwrap_or(""),
                     "content": stringify(&msg.get("content").cloned().unwrap_or(json!(""))),
-                }],
-            })),
+                });
+                if was_tool {
+                    if let Some(Value::Array(blocks)) =
+                        converted.last_mut().and_then(|turn| turn.get_mut("content"))
+                    {
+                        blocks.push(block);
+                        previous_was_tool = true;
+                        continue;
+                    }
+                }
+                converted.push(json!({"role": "user", "content": [block]}));
+                previous_was_tool = true;
+            }
             Some("assistant") => {
                 let tool_blocks = assistant_tool_blocks(msg.get("tool_calls"));
                 if tool_blocks.is_empty() {
@@ -677,6 +693,10 @@ pub struct StreamTranslator {
     /// An `error` event the upstream sent mid-stream; `feed` surfaces it.
     error: Option<String>,
     model: String,
+    /// The model the upstream itself reported (the first non-empty one), for
+    /// the upstream-model mismatch check; distinct from `model`, the public
+    /// name this translator stamps on the chunks it builds.
+    pub reported_model: Option<String>,
     chunk_id: String,
     state: StreamState,
     buf: Vec<u8>,
@@ -717,6 +737,7 @@ impl StreamTranslator {
         Self {
             error: None,
             model: model.to_owned(),
+            reported_model: None,
             chunk_id: message_id(),
             state: StreamState::default(),
             buf: Vec::new(),
@@ -871,6 +892,19 @@ impl StreamTranslator {
     /// counts, `message_delta` the final output tokens — plus, on some relays
     /// (z.ai), the real input counts after a `message_start` with 0.
     fn track_usage(&mut self, event_type: Option<&str>, data: &Value) {
+        if self.reported_model.is_none() {
+            self.reported_model = data
+                .get("model")
+                .and_then(Value::as_str)
+                .or_else(|| {
+                    data.get("message")
+                        .and_then(|m| m.get("model"))
+                        .and_then(Value::as_str)
+                })
+                .map(str::trim)
+                .filter(|model| !model.is_empty())
+                .map(str::to_owned);
+        }
         let message_start_usage = || data.get("message").and_then(|m| m.get("usage"));
         let (input, output, cached, creation) = match event_type {
             Some("message_start") => {

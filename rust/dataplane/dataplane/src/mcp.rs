@@ -1154,13 +1154,18 @@ fn note_param_headers(state: &AppState, server: &McpServer, tool: &str, item: &V
 /// each run the refresh grant — an IdP that rotates refresh tokens on use
 /// would invalidate one of them.
 fn token_lock(state: &AppState, server_id: &str) -> Arc<tokio::sync::Mutex<()>> {
-    state
-        .mcp_locks
-        .lock()
-        .expect("mcp lock")
-        .entry(server_id.to_owned())
-        .or_default()
-        .clone()
+    let mut locks = state.mcp_locks.lock().expect("mcp lock");
+    if let Some(lock) = locks.get(server_id) {
+        return lock.clone();
+    }
+    // The map is a rendezvous, not a permanent registry: drop every lock no
+    // task currently holds or waits on (the map's own reference is the only
+    // one left). Without this, per-(server, user) token and stdio-spawn locks
+    // accumulate for every user/server pair the pod ever saw.
+    locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+    let lock = Arc::new(tokio::sync::Mutex::new(()));
+    locks.insert(server_id.to_owned(), lock.clone());
+    lock
 }
 
 /// The bearer to send upstream: the static `api_key`, a cached or freshly
@@ -1898,9 +1903,10 @@ async fn write_token_row(
     let mut tx = dbx::begin(&state.db)
         .await
         .map_err(|err| format!("mcp token store unavailable: {err}"))?;
+    let ts = tx.ts_placeholder();
     // A rotation that returned no new refresh token keeps the stored one.
     let mut sql = format!(
-        "UPDATE {} SET access_token = ?, expires_at = ?",
+        "UPDATE {} SET access_token = ?, expires_at = {ts}",
         scope.table()
     );
     let mut params = vec![
@@ -1911,7 +1917,7 @@ async fn write_token_row(
         sql.push_str(", refresh_token = ?");
         params.push(Val::str(refresh));
     }
-    sql.push_str(", updated_at = ? WHERE server_id = ?");
+    sql.push_str(&format!(", updated_at = {ts} WHERE server_id = ?"));
     params.push(Val::opt_str(stored_ts(&tx, Some(chrono::Utc::now()))));
     params.push(Val::str(server_id));
     let user_scope = match scope {
@@ -2459,19 +2465,25 @@ async fn serving_user(
     }
     let user = user?;
     let key = (server.id.clone(), user.to_owned());
-    let connected = {
+    // A fresh positive entry serves the user; a fresh negative entry says the
+    // user has no token (deployment identity serves); an expired entry or a
+    // miss must read the store, exactly as `user_token` does. Treating an
+    // expired negative entry as "not connected" while `user_token` loads a
+    // newly connected row would cache that user's private tool list under the
+    // deployment key.
+    let cached = {
         let tokens = state.mcp_user_tokens.lock().expect("mcp user token lock");
         tokens.get(&key).map(|(entry, at)| match entry {
-            Some(_) => true,
-            // A negative entry lives only briefly, like `bearer`'s.
-            None => at.elapsed().as_secs_f64() < USER_TOKEN_NEG_TTL,
+            Some(_) => Some(true),
+            None if at.elapsed().as_secs_f64() < USER_TOKEN_NEG_TTL => Some(false),
+            None => None,
         })
     };
-    if let Some(connected) = connected {
+    if let Some(connected) = cached.flatten() {
         return connected.then(|| user.to_owned());
     }
-    // Neither entry: read the store once. The follow-up call caches the
-    // token either way, so this read is the cold path, not the steady one.
+    // Neither cached state: read the store once. The follow-up call caches
+    // the token either way, so this read is the cold path, not the steady one.
     match read_token_row(state, &server.id, TokenScope::User(user)).await {
         Ok(Some(_)) => Some(user.to_owned()),
         _ => None,
@@ -4147,6 +4159,81 @@ fn refuse_upstream_request(
 /// request forever.
 const STDIO_CALL_TIMEOUT: Duration = Duration::from_secs(600);
 
+/// One newline-delimited stdio message may not exceed this many bytes. An
+/// oversized line is drained and dropped, never buffered whole: a child must
+/// not be able to grow the pod's memory with one unbounded "line".
+const STDIO_MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
+
+/// The outcome of reading one stdio line through a bounded buffer.
+enum StdioLine {
+    Line(Vec<u8>),
+    TooLong,
+    Eof,
+}
+
+/// Read one newline-terminated line without letting the accumulator exceed
+/// `max` bytes. Bytes of an over-long line are still consumed (so the next
+/// line stays framed) but discarded.
+async fn read_stdio_line<R: tokio::io::AsyncBufRead + Unpin>(
+    reader: &mut R,
+    max: usize,
+) -> std::io::Result<StdioLine> {
+    let mut buf: Vec<u8> = Vec::new();
+    let mut too_long = false;
+    loop {
+        let available = reader.fill_buf().await?;
+        if available.is_empty() {
+            if too_long {
+                return Ok(StdioLine::TooLong);
+            }
+            if buf.last() == Some(&b'\r') {
+                buf.pop();
+            }
+            return Ok(if buf.is_empty() {
+                StdioLine::Eof
+            } else {
+                StdioLine::Line(buf)
+            });
+        }
+        let newline = available.iter().position(|&byte| byte == b'\n');
+        let take = newline.map_or(available.len(), |at| at + 1);
+        if !too_long {
+            // The terminator (`\n`, and `\r` in a CRLF pair) is framing, not
+            // message bytes: a line of exactly `max` bytes still fits.
+            let content_len = match newline {
+                Some(at) => {
+                    let ends_with_cr = if at > 0 {
+                        available[at - 1] == b'\r'
+                    } else {
+                        buf.last() == Some(&b'\r')
+                    };
+                    (buf.len() + at).saturating_sub(usize::from(ends_with_cr))
+                }
+                None => buf.len().saturating_add(available.len()),
+            };
+            if content_len > max {
+                too_long = true;
+                buf = Vec::new();
+            } else {
+                buf.extend_from_slice(&available[..take]);
+            }
+        }
+        reader.consume(take);
+        if newline.is_some() {
+            if too_long {
+                return Ok(StdioLine::TooLong);
+            }
+            if buf.last() == Some(&b'\n') {
+                buf.pop();
+            }
+            if buf.last() == Some(&b'\r') {
+                buf.pop();
+            }
+            return Ok(StdioLine::Line(buf));
+        }
+    }
+}
+
 /// One spawned stdio upstream: the child process, its serialized stdin, and
 /// the pending-request map its reader task routes. JSON-RPC over
 /// newline-delimited JSON, one request per line, responses multiplexed by
@@ -4168,6 +4255,10 @@ pub struct StdioSession {
     child: tokio::process::Child,
     stdin: tokio::sync::Mutex<tokio::process::ChildStdin>,
     pending: Arc<tokio::sync::Mutex<HashMap<String, tokio::sync::oneshot::Sender<Value>>>>,
+    /// At most one detached refusal write runs per session, so a child that
+    /// floods server-to-client requests without reading its stdin cannot grow
+    /// the task set without bound.
+    refusal_writing: std::sync::atomic::AtomicBool,
 }
 
 /// The gateway variables a stdio child inherits: what locating and running
@@ -4261,9 +4352,17 @@ async fn stdio_session(
     // Drain the child's stderr into this pod's log, so an MCP server's own
     // diagnostics are readable without interleaving streams.
     tokio::spawn(async move {
-        let mut lines = tokio::io::BufReader::new(stderr).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            eprintln!("mcp-stdio: {line}");
+        let mut reader = tokio::io::BufReader::new(stderr);
+        loop {
+            match read_stdio_line(&mut reader, STDIO_MAX_LINE_BYTES).await {
+                Ok(StdioLine::Line(line)) => {
+                    eprintln!("mcp-stdio: {}", String::from_utf8_lossy(&line));
+                }
+                Ok(StdioLine::TooLong) => {
+                    eprintln!("mcp-stdio: dropped an over-long stderr line");
+                }
+                Ok(StdioLine::Eof) | Err(_) => break,
+            }
         }
     });
 
@@ -4273,6 +4372,7 @@ async fn stdio_session(
         child,
         stdin: tokio::sync::Mutex::new(stdin),
         pending: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+        refusal_writing: std::sync::atomic::AtomicBool::new(false),
     });
     // The reader holds the session weakly, so the map is the only strong
     // owner once this function's own clone is gone.
@@ -4379,16 +4479,20 @@ async fn stdio_reader(
     pending: Arc<tokio::sync::Mutex<HashMap<String, tokio::sync::oneshot::Sender<Value>>>>,
     stdout: tokio::process::ChildStdout,
 ) {
-    let mut lines = tokio::io::BufReader::new(stdout).lines();
+    let mut reader = tokio::io::BufReader::new(stdout);
     loop {
-        let line = match lines.next_line().await {
-            Ok(Some(line)) => line,
-            Ok(None) | Err(_) => break,
+        let line = match read_stdio_line(&mut reader, STDIO_MAX_LINE_BYTES).await {
+            Ok(StdioLine::Line(line)) => line,
+            Ok(StdioLine::TooLong) => {
+                eprintln!("mcp-stdio {}: dropped an over-long stdout line", server.id);
+                continue;
+            }
+            Ok(StdioLine::Eof) | Err(_) => break,
         };
-        if line.trim().is_empty() {
+        if line.iter().all(|byte| byte.is_ascii_whitespace()) {
             continue;
         }
-        let Ok(message) = serde_json::from_str::<Value>(&line) else {
+        let Ok(message) = serde_json::from_slice::<Value>(&line) else {
             eprintln!("mcp-stdio {}: sent a non-JSON line", server.id);
             continue;
         };
@@ -4396,11 +4500,17 @@ async fn stdio_reader(
             if message.get("id").is_some_and(|id| !id.is_null()) {
                 // A request the child makes of its client: refused at once,
                 // like the streamable-HTTP path refuses its upstream's. A
-                // session that is already gone cannot answer.
+                // session that is already gone cannot answer. The write goes
+                // out on its own task: awaiting the child's stdin from its
+                // stdout reader can deadlock when both pipes are full. One
+                // refusal writer per session, bounded by a timeout, keeps a
+                // stalled child from accumulating unbounded tasks.
                 if let Some(session) = session.upgrade() {
-                    stdio_notify(
-                        &session,
-                        json!({
+                    if !session
+                        .refusal_writing
+                        .swap(true, std::sync::atomic::Ordering::AcqRel)
+                    {
+                        let refusal = json!({
                             "jsonrpc": "2.0",
                             "id": message["id"].clone(),
                             "error": {
@@ -4408,9 +4518,18 @@ async fn stdio_reader(
                                 "message":
                                     "server-to-client requests are not relayed by this gateway",
                             },
-                        }),
-                    )
-                    .await;
+                        });
+                        tokio::spawn(async move {
+                            let _ = tokio::time::timeout(
+                                Duration::from_secs(5),
+                                stdio_notify(&session, refusal),
+                            )
+                            .await;
+                            session
+                                .refusal_writing
+                                .store(false, std::sync::atomic::Ordering::Release);
+                        });
+                    }
                 }
             } else {
                 if method == "notifications/tools/list_changed" {
@@ -5924,6 +6043,28 @@ mod tests {
         assert!(matches!(
             reach_denial(&cfg, &policed, None, &cfg.mcp_registry[1]),
             Some(ReachDenial::Policy(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn stdio_lines_over_the_cap_are_drained_and_dropped() {
+        let data: &[u8] = b"ok\n123456789\nnext\n";
+        let mut reader = tokio::io::BufReader::new(data);
+        assert!(matches!(
+            read_stdio_line(&mut reader, 4).await.unwrap(),
+            StdioLine::Line(line) if line.as_slice() == b"ok"
+        ));
+        assert!(matches!(
+            read_stdio_line(&mut reader, 4).await.unwrap(),
+            StdioLine::TooLong
+        ));
+        assert!(matches!(
+            read_stdio_line(&mut reader, 4).await.unwrap(),
+            StdioLine::Line(line) if line.as_slice() == b"next"
+        ));
+        assert!(matches!(
+            read_stdio_line(&mut reader, 4).await.unwrap(),
+            StdioLine::Eof
         ));
     }
 }

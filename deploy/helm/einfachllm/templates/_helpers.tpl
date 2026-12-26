@@ -62,7 +62,9 @@ service ({{ .Release.Name }}-postgresql:5432); otherwise require externalDatabas
 {{- if or (empty .Values.postgresql.auth.password) (eq .Values.postgresql.auth.password "einfachllm") -}}
 {{- fail "postgresql.auth.password must be set to a strong password (not empty or 'einfachllm') when postgresql.enabled=true" -}}
 {{- end -}}
-{{- printf "postgresql://%s:%s@%s-postgresql:5432/%s" .Values.postgresql.auth.username .Values.postgresql.auth.password .Release.Name .Values.postgresql.auth.database -}}
+{{- $user := .Values.postgresql.auth.username | toString | urlquery | replace "+" "%20" -}}
+{{- $password := .Values.postgresql.auth.password | toString | urlquery | replace "+" "%20" -}}
+{{- printf "postgresql://%s:%s@%s-postgresql:5432/%s" $user $password .Release.Name .Values.postgresql.auth.database -}}
 {{- else -}}
 {{- required "externalDatabase.url is required when postgresql.enabled=false" .Values.externalDatabase.url -}}
 {{- end -}}

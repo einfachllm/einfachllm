@@ -91,7 +91,9 @@ export function McpToolsPanel({
     });
 
   const blockOne = (name: string) => {
-    const note = window.prompt(t("mcp.tools.blockReason", { name })) ?? undefined;
+    const note = window.prompt(t("mcp.tools.blockReason", { name }));
+    // Cancel returns null; only an answered prompt blocks the tool.
+    if (note === null) return;
     patch.mutate({ name, status: "blocked", note: note || undefined });
   };
   const busy = patch.isPending || bulk.isPending || refresh.isPending || risk.isPending;

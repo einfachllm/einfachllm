@@ -298,6 +298,31 @@ pub async fn load(db: &Db, document: Document) -> Result<Config, String> {
     with_policies(config, policies)
 }
 
+/// [`load`] plus the policy revision captured alongside the policy snapshot.
+/// The revision is read *before* the snapshot: under Postgres READ COMMITTED
+/// an activation committed between the two then leaves the recorded revision
+/// behind the snapshot (a harmless extra poll), never ahead of it (which
+/// would skip the activation for good).
+pub async fn load_with_revision(db: &Db, document: Document) -> Result<(Config, i64), String> {
+    let config = parse(document).await?;
+    let mut tx = dbx::begin(db)
+        .await
+        .map_err(|err| format!("cannot load limit policies: {err}"))?;
+    let revision = tx
+        .fetch_optional("SELECT revision FROM policy_state WHERE id = 1", &[])
+        .await;
+    let snapshot = crate::policy::store::snapshot_in(&mut tx).await;
+    let _ = tx.rollback().await;
+    let policies = snapshot.map_err(|err| format!("cannot load limit policies: {err}"))?;
+    let revision = match revision {
+        Ok(Some(row)) => row.opt_i64("revision").unwrap_or(0),
+        Ok(None) => 0,
+        Err(err) => return Err(format!("cannot load limit policies: {err}")),
+    };
+    let config = with_policies(config, Ok(policies))?;
+    Ok((config, revision))
+}
+
 /// [`load`] inside the caller's transaction, against the policy records it
 /// has written so far.
 pub async fn load_in(tx: &mut Tx, document: Document) -> Result<Config, String> {

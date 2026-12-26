@@ -977,6 +977,12 @@ pub async fn create_user(State(state): State<Arc<AppState>>, req: Request) -> Re
         &ctx.request_id,
     )
     .await;
+    if !revoked.is_empty() {
+        // Group loss can leave cached OAuth tokens and `dg:` delegation
+        // entries naming a team the user has left; the per-key revoke above
+        // cannot reach them. Drop the whole key cache like `patch_group`.
+        state.cache.clear().await;
+    }
     if deactivating {
         // An agent this user owns stops with them (its key lookup reads the
         // owner's `disabled`), and its keys are not the user's own: drop the
@@ -1288,6 +1294,12 @@ async fn apply_updates(
         request_id,
     )
     .await;
+    if !group_lost.is_empty() {
+        // Group loss can leave cached OAuth tokens and `dg:` delegation
+        // entries naming a team the user has left; the per-key revoke above
+        // cannot reach them. Drop the whole key cache like `patch_group`.
+        state.cache.clear().await;
+    }
     if actions.contains(&"scim.user.deactivate") {
         // An agent this user owns stops with them (its key lookup reads the
         // owner's `disabled`), and its keys are not the user's own: drop the

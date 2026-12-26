@@ -254,6 +254,7 @@ export function Providers() {
     <div className="space-y-6">
       {canEdit && editing !== undefined && (
         <ProviderForm
+          key={editing ? String(editing.id) : "new"}
           existing={editing}
           revision={entries.data?.revision}
           canReload={canReload}

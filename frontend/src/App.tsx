@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api } from "./api";
@@ -442,10 +442,7 @@ function Sidebar({
     onSuccess: () => {
       clearPlaygroundKey();
       clearConversations();
-      queryClient.invalidateQueries({ queryKey: ["session"] });
-      // The login page reads its options (and whether to show the model
-      // catalog) from setup-status, which a settings change may have moved.
-      queryClient.invalidateQueries({ queryKey: ["setup-status"] });
+      clearCachedUserData(queryClient);
     },
   });
 
@@ -683,6 +680,17 @@ function Sidebar({
   );
 }
 
+/** Drop cached queries and mutations an account could have populated while
+ * keeping the root session/setup reads mounted and refetched. */
+function clearCachedUserData(queryClient: QueryClient) {
+  queryClient.removeQueries({
+    predicate: (q) => q.queryKey[0] !== "session" && q.queryKey[0] !== "setup-status",
+  });
+  queryClient.getMutationCache().clear();
+  queryClient.invalidateQueries({ queryKey: ["session"] });
+  queryClient.invalidateQueries({ queryKey: ["setup-status"] });
+}
+
 function NoAccess({
   userId,
   role,
@@ -699,10 +707,7 @@ function NoAccess({
     onSuccess: () => {
       clearPlaygroundKey();
       clearConversations();
-      queryClient.invalidateQueries({ queryKey: ["session"] });
-      // The login page reads its options (and whether to show the model
-      // catalog) from setup-status, which a settings change may have moved.
-      queryClient.invalidateQueries({ queryKey: ["setup-status"] });
+      clearCachedUserData(queryClient);
     },
   });
   const signOut = () => {

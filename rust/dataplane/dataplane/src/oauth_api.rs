@@ -36,7 +36,7 @@ use einfachllm_core::audit::AuditEvent;
 use einfachllm_core::config::snapshot::OAuthSnapshot;
 use einfachllm_core::errors::{detail_response, request_id, with_request_id};
 use einfachllm_core::oauth::{self, DevicePollOutcome, IssuedToken, TokenExchangeError};
-use einfachllm_core::rbac::Permission;
+use einfachllm_core::rbac::{Permission, PrincipalKind};
 
 use crate::admin_api::{db_unavailable, enforce_cookie_csrf, json_response, require};
 use crate::proxy::AppState;
@@ -747,6 +747,13 @@ pub async fn device_verify_page(
     else {
         return login_redirect_for(&state, &current, &req_id);
     };
+    if principal.kind != PrincipalKind::User {
+        return html_response(
+            StatusCode::FORBIDDEN,
+            "<!doctype html><title>Sign in as a user</title><p>Device login requires a user account (not the master key).</p>".to_owned(),
+            &req_id,
+        );
+    }
     let Some(user_id) = principal.user_id.as_deref() else {
         return html_response(
             StatusCode::FORBIDDEN,
@@ -754,14 +761,25 @@ pub async fn device_verify_page(
             &req_id,
         );
     };
+    if !principal.can(Permission::KeysWrite) {
+        return html_response(
+            StatusCode::FORBIDDEN,
+            "<!doctype html><title>Not permitted</title><p>Device authorization requires the keys:write permission.</p>".to_owned(),
+            &req_id,
+        );
+    }
     let teams = match oauth::user_teams(&state.db, user_id).await {
         Ok(t) => t,
         Err(_) => return db_unavailable(&req_id),
     };
+    let teams: Vec<_> = teams
+        .into_iter()
+        .filter(|(tid, _)| reach_covers_token(&principal, Permission::KeysWrite, tid, user_id))
+        .collect();
     if teams.is_empty() {
         return html_response(
             StatusCode::FORBIDDEN,
-            "<!doctype html><title>No team</title><p>Your account is not a member of any team.</p>"
+            "<!doctype html><title>No team</title><p>Your account is not a member of any team where you hold keys:write.</p>"
                 .to_owned(),
             &req_id,
         );
@@ -814,6 +832,13 @@ pub async fn device_verify_submit(
     else {
         return detail_response(StatusCode::UNAUTHORIZED, "authentication required", &req_id);
     };
+    if principal.kind != PrincipalKind::User {
+        return detail_response(
+            StatusCode::FORBIDDEN,
+            "device authorization requires a user account",
+            &req_id,
+        );
+    }
     let Some(user_id) = principal.user_id.as_deref() else {
         return detail_response(
             StatusCode::FORBIDDEN,
@@ -821,6 +846,13 @@ pub async fn device_verify_submit(
             &req_id,
         );
     };
+    if !principal.can(Permission::KeysWrite) {
+        return detail_response(
+            StatusCode::FORBIDDEN,
+            "device authorization requires the keys:write permission",
+            &req_id,
+        );
+    }
     let bytes = match read_body(body).await {
         Ok(b) => b,
         Err(msg) => return detail_response(StatusCode::BAD_REQUEST, msg, &req_id),
@@ -889,6 +921,13 @@ pub async fn device_verify_submit(
             &req_id,
         );
     };
+    if !reach_covers_token(&principal, Permission::KeysWrite, chosen_team, user_id) {
+        return detail_response(
+            StatusCode::FORBIDDEN,
+            "keys:write permission is required in the selected team",
+            &req_id,
+        );
+    }
     match oauth::approve_device_code(&state.db, user_code, user_id, chosen_team).await {
         Ok(true) => {
             audit(
@@ -1038,6 +1077,13 @@ pub async fn authorize_page(State(state): State<Arc<AppState>>, req: Request) ->
     else {
         return login_redirect_for(&state, &current, &req_id);
     };
+    if principal.kind != PrincipalKind::User {
+        return html_response(
+            StatusCode::FORBIDDEN,
+            "<!doctype html><title>Sign in as a user</title><p>OAuth authorization requires a user account.</p>".to_owned(),
+            &req_id,
+        );
+    }
     let Some(user_id) = principal.user_id.as_deref() else {
         return html_response(
             StatusCode::FORBIDDEN,
@@ -1045,14 +1091,25 @@ pub async fn authorize_page(State(state): State<Arc<AppState>>, req: Request) ->
             &req_id,
         );
     };
+    if !principal.can(Permission::KeysWrite) {
+        return html_response(
+            StatusCode::FORBIDDEN,
+            "<!doctype html><title>Not permitted</title><p>OAuth authorization requires the keys:write permission.</p>".to_owned(),
+            &req_id,
+        );
+    }
     let teams = match oauth::user_teams(&state.db, user_id).await {
         Ok(t) => t,
         Err(_) => return db_unavailable(&req_id),
     };
+    let teams: Vec<_> = teams
+        .into_iter()
+        .filter(|(tid, _)| reach_covers_token(&principal, Permission::KeysWrite, tid, user_id))
+        .collect();
     if teams.is_empty() {
         return html_response(
             StatusCode::FORBIDDEN,
-            "<!doctype html><title>No team</title><p>Your account is not a member of any team.</p>"
+            "<!doctype html><title>No team</title><p>Your account is not a member of any team where you hold keys:write.</p>"
                 .to_owned(),
             &req_id,
         );
@@ -1118,6 +1175,13 @@ pub async fn authorize_submit(
     else {
         return detail_response(StatusCode::UNAUTHORIZED, "authentication required", &req_id);
     };
+    if principal.kind != PrincipalKind::User {
+        return detail_response(
+            StatusCode::FORBIDDEN,
+            "OAuth authorization requires a user account",
+            &req_id,
+        );
+    }
     let Some(user_id) = principal.user_id.as_deref() else {
         return detail_response(
             StatusCode::FORBIDDEN,
@@ -1125,6 +1189,13 @@ pub async fn authorize_submit(
             &req_id,
         );
     };
+    if !principal.can(Permission::KeysWrite) {
+        return detail_response(
+            StatusCode::FORBIDDEN,
+            "OAuth authorization requires the keys:write permission",
+            &req_id,
+        );
+    }
     let bytes = match read_body(body).await {
         Ok(b) => b,
         Err(msg) => return detail_response(StatusCode::BAD_REQUEST, msg, &req_id),
@@ -1214,6 +1285,13 @@ pub async fn authorize_submit(
             &req_id,
         );
     };
+    if !reach_covers_token(&principal, Permission::KeysWrite, chosen_team, user_id) {
+        return detail_response(
+            StatusCode::FORBIDDEN,
+            "keys:write permission is required in the selected team",
+            &req_id,
+        );
+    }
     let scope = match oauth::normalize_scope(
         params
             .get("scope")

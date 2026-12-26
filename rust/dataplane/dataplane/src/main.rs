@@ -766,6 +766,9 @@ async fn serve_command(args: cli::ServeArgs) -> Result<Args, String> {
         println!("\n  API key     {api_key}");
         println!("  shown once — mint more in the admin UI or with `einfachllm admin mint`");
         if let Some(model) = &model {
+            // The model sits inside a single-quoted shell argument: close the
+            // quote, escape an apostrophe and reopen it before interpolating.
+            let model = model.replace('\'', "'\\''");
             println!("\n  Try it:");
             println!("    curl {base_url}/v1/chat/completions \\");
             println!("      -H \"Authorization: Bearer {api_key}\" \\");

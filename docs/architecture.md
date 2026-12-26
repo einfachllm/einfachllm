@@ -200,14 +200,16 @@ its models on private addresses; narrowing those is the NetworkPolicy's job.
 - **SMTP, syslog (UDP/TCP) and Redis** open their own sockets: the host is
   resolved once through the guard, refused if *any* address is forbidden, and
   the vetted address is dialed (SMTP still verifies TLS against the configured
-  name).
+  name). Redis unix-socket URLs are refused so this check cannot be bypassed.
 - **S3 archives** use the AWS SDK's own HTTP stack: a custom `endpoint_url`
-  must be `http(s)` and is resolved and checked before every cycle. The SDK
-  resolves again when it connects, so a rebinding name is not caught there.
-  Each archive gets a client built from its own endpoint, region and
-  credentials.
-- The **OpenTelemetry** endpoint must be `http(s)` and is checked once at
-  startup.
+  must be `http(s)` and is resolved and checked before every cycle, and the
+  SDK client is built with a guarded DNS resolver that checks every address at
+  connect time and dials exactly that vetted address, so a rebinding name
+  cannot slip through. Each archive gets a client built from its own endpoint,
+  region and credentials.
+- The **OpenTelemetry** endpoint must be `http(s)`; its hostname is resolved
+  and vetted once at startup and the exporter's blocking HTTP client is pinned
+  to those addresses (no re-resolution on connect).
 
 The secret-manager backends are outside this guard on purpose: they reach the
 metadata service for the gateway's own cloud credentials, and their endpoints
