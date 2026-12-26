@@ -65,34 +65,37 @@ expect(linked.length >= 10, `only ${linked.length} detail pages linked`);
 await each(linked, open);
 
 // The landing page: launch the console, then use it.
-const page = await context.newPage(); watch(page);
-await page.goto(origin + base);
-await page.getByRole("button", { name: "Launch the live console" }).click();
-const app = page.frameLocator("iframe[title*='live preview']");
-await app.getByRole("heading", { name: "Dashboard" }).waitFor();
-const go = (name) => app.getByRole("link", { name, exact: true }).click();
+async function visit() {
+  const page = await context.newPage(); watch(page);
+  await page.goto(origin + base);
+  await page.getByRole("button", { name: "Launch the live console" }).click();
+  const app = page.frameLocator("iframe[title*='live preview']");
+  await app.getByRole("heading", { name: "Dashboard" }).waitFor();
+  const go = (name) => app.getByRole("link", { name, exact: true }).click();
 
-await go("Playground");
-const message = app.getByPlaceholder("Message…", { exact: true });
-await message.fill("Explain rate limiting in two sentences.");
-await message.press("Enter");
-await app.getByText(/HTTP 429|per unit of time|time window/).first().waitFor();
-await app.getByText(/\d+ → \d+ tok/).first().waitFor(); // the end of the stream: leaving earlier cancels the request
-const id = (await app.getByText(/^req [0-9a-f-]{36}$/).first().textContent()).slice(4);
-await go("Requests");
-await app.locator("main h1").waitFor();
+  await go("Playground");
+  const message = app.getByPlaceholder("Message…", { exact: true });
+  await message.fill("Explain rate limiting in two sentences.");
+  await message.press("Enter");
+  await app.getByText(/HTTP 429|per unit of time|time window/).first().waitFor();
+  await app.getByText(/\d+ → \d+ tok/).first().waitFor(); // the end of the stream: leaving earlier cancels the request
+  const id = (await app.getByText(/^req [0-9a-f-]{36}$/).first().textContent()).slice(4);
+  await go("Requests");
+  await app.locator("main h1").waitFor();
 
-const inFrame = (path, init) => page.frames().find((f) => f.url().includes("/live")).evaluate(async ([p, i]) => { const r = await fetch(p, i); return { status: r.status, body: await r.json() }; }, [path, init]);
-expect((await inFrame(`/admin/api/usage/logs?window=24h&request_id=${id}`)).body.total === 1, `playground request ${id} is not in the request log`);
-const post = (body) => ({ method: "POST", body: JSON.stringify(body) });
-expect((await inFrame("/admin/api/teams", post({ id: "check", org: "muster", name: "Check team" }))).status === 200, "creating a team failed");
-expect((await inFrame("/admin/keys", post({ team_id: "check", user_id: "anna", name: "Check key" }))).body.key?.startsWith("ein_preview-"), "creating a key failed");
-const refusal = await inFrame("/admin/reload", post({}));
-expect(refusal.status === 403 && /live preview/.test(refusal.body.error.message), "an unsupported write is not refused with a message");
-await go("Teams");
-await app.getByText("Check team").first().waitFor();
-await go("Keys");
-await app.getByText("Check key").first().waitFor();
+  const inFrame = (path, init) => page.frames().find((f) => f.url().includes("/live")).evaluate(async ([p, i]) => { const r = await fetch(p, i); return { status: r.status, body: await r.json() }; }, [path, init]);
+  expect((await inFrame(`/admin/api/usage/logs?window=24h&request_id=${id}`)).body.total === 1, `playground request ${id} is not in the request log`);
+  const post = (body) => ({ method: "POST", body: JSON.stringify(body) });
+  expect((await inFrame("/admin/api/teams", post({ id: "check", org: "muster", name: "Check team" }))).status === 200, "creating a team failed");
+  expect((await inFrame("/admin/keys", post({ team_id: "check", user_id: "anna", name: "Check key" }))).body.key?.startsWith("ein_preview-"), "creating a key failed");
+  const refusal = await inFrame("/admin/reload", post({}));
+  expect(refusal.status === 403 && /live preview/.test(refusal.body.error.message), "an unsupported write is not refused with a message");
+  await go("Teams");
+  await app.getByText("Check team").first().waitFor();
+  await go("Keys");
+  await app.getByText("Check key").first().waitFor();
+}
+await visit().catch((e) => problems.push(`landing page: ${e.message}`));
 
 for (const m of missing) problems.push(`404: ${m}`);
 await browser.close();
