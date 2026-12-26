@@ -1,5 +1,5 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Component, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api } from "./api";
 import { BrandMark } from "./components/BrandMark";
@@ -15,40 +15,62 @@ import {
 } from "./lib/prefs";
 import { useLang, useT, type MessageKey } from "./lib/i18n";
 import { hiddenFor, hiddenPages, type PageId } from "./lib/pages";
-import { Audit } from "./pages/Audit";
-import { ConfigEditor } from "./pages/ConfigEditor";
-import { Settings } from "./pages/Settings";
-import { Dashboard } from "./pages/Dashboard";
-import { KeyDetail } from "./pages/KeyDetail";
-import { Keys } from "./pages/Keys";
 import { Invite } from "./pages/Invite";
 import { Login } from "./pages/Login";
-import { Hardware } from "./pages/Hardware";
-import { McpServerDetail } from "./pages/McpServerDetail";
-import { McpServers } from "./pages/McpServers";
 import { SkillsPanel } from "./components/SkillsPanel";
-import { ModelDetail } from "./pages/ModelDetail";
-import { Models } from "./pages/Models";
-import { OrgDetail } from "./pages/OrgDetail";
-import { Orgs } from "./pages/Orgs";
-import { Performance } from "./pages/Performance";
-import { Compliance } from "./pages/Compliance";
-import { Governance } from "./pages/Governance";
-import { Policies } from "./pages/Policies";
-import { PolicyDetail } from "./pages/PolicyDetail";
-import { ProviderDetail } from "./pages/ProviderDetail";
-import { Providers } from "./pages/Providers";
-import { Requests } from "./pages/Requests";
-import { Sessions } from "./pages/Sessions";
-import { Setup } from "./pages/Setup";
-import { TeamDetail } from "./pages/TeamDetail";
-import { Teams } from "./pages/Teams";
-import { Security } from "./pages/Security";
-import { Usage } from "./pages/Usage";
-import { Users } from "./pages/Users";
 import { confirmLeave } from "./components/form";
 
+const Audit = lazy(() => import("./pages/Audit").then(module => ({ default: module.Audit })));
+const ConfigEditor = lazy(() => import("./pages/ConfigEditor").then(module => ({ default: module.ConfigEditor })));
+const Settings = lazy(() => import("./pages/Settings").then(module => ({ default: module.Settings })));
+const Dashboard = lazy(() => import("./pages/Dashboard").then(module => ({ default: module.Dashboard })));
+const KeyDetail = lazy(() => import("./pages/KeyDetail").then(module => ({ default: module.KeyDetail })));
+const Keys = lazy(() => import("./pages/Keys").then(module => ({ default: module.Keys })));
+const Hardware = lazy(() => import("./pages/Hardware").then(module => ({ default: module.Hardware })));
+const McpServerDetail = lazy(() => import("./pages/McpServerDetail").then(module => ({ default: module.McpServerDetail })));
+const McpServers = lazy(() => import("./pages/McpServers").then(module => ({ default: module.McpServers })));
+const ModelDetail = lazy(() => import("./pages/ModelDetail").then(module => ({ default: module.ModelDetail })));
+const Models = lazy(() => import("./pages/Models").then(module => ({ default: module.Models })));
+const OrgDetail = lazy(() => import("./pages/OrgDetail").then(module => ({ default: module.OrgDetail })));
+const Orgs = lazy(() => import("./pages/Orgs").then(module => ({ default: module.Orgs })));
+const Performance = lazy(() => import("./pages/Performance").then(module => ({ default: module.Performance })));
+const Compliance = lazy(() => import("./pages/Compliance").then(module => ({ default: module.Compliance })));
+const Governance = lazy(() => import("./pages/Governance").then(module => ({ default: module.Governance })));
+const Policies = lazy(() => import("./pages/Policies").then(module => ({ default: module.Policies })));
+const PolicyDetail = lazy(() => import("./pages/PolicyDetail").then(module => ({ default: module.PolicyDetail })));
+const ProviderDetail = lazy(() => import("./pages/ProviderDetail").then(module => ({ default: module.ProviderDetail })));
+const Providers = lazy(() => import("./pages/Providers").then(module => ({ default: module.Providers })));
+const Requests = lazy(() => import("./pages/Requests").then(module => ({ default: module.Requests })));
+const Sessions = lazy(() => import("./pages/Sessions").then(module => ({ default: module.Sessions })));
+const Setup = lazy(() => import("./pages/Setup").then(module => ({ default: module.Setup })));
+const TeamDetail = lazy(() => import("./pages/TeamDetail").then(module => ({ default: module.TeamDetail })));
+const Teams = lazy(() => import("./pages/Teams").then(module => ({ default: module.Teams })));
+const Security = lazy(() => import("./pages/Security").then(module => ({ default: module.Security })));
+const Usage = lazy(() => import("./pages/Usage").then(module => ({ default: module.Usage })));
+const Users = lazy(() => import("./pages/Users").then(module => ({ default: module.Users })));
 const Playground = lazy(() => import("./pages/Playground").then(module => ({ default: module.Playground })));
+
+class RouteErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div role="alert">
+          <p>The page could not be loaded.</p>
+          <button type="button" onClick={() => window.location.reload()}>
+            Reload
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 // Each area names the permission that unlocks it. The server enforces the same
 // permission on its endpoints (403), so hiding here is UX, not security.
@@ -961,6 +983,8 @@ export function App() {
       teamRoles={session.data.team_roles ?? {}}
       sso={session.data.sso ?? false}
     >
+      <RouteErrorBoundary>
+      <Suspense fallback={<p role="status">{t("common.loading")}</p>}>
       <Routes>
         <Route
           path="/"
@@ -992,7 +1016,7 @@ export function App() {
         <Route path="/users" element={guarded("users", "tenancy:read", <Users />)} />
         <Route path="/governance" element={guarded("governance", GOVERNANCE_PERMS, <Governance />)} />
         <Route path="/compliance" element={guarded("compliance", "tenancy:read", <Compliance />)} />
-        <Route path="/playground" element={guarded("playground", "playground:use", <Suspense fallback={<p role="status">{t("common.loading")}</p>}><Playground /></Suspense>)} />
+        <Route path="/playground" element={guarded("playground", "playground:use", <Playground />)} />
         <Route path="/settings" element={guarded("settings", "config:write", <Settings />)} />
         <Route path="/config" element={guarded("config", "config:write", <ConfigEditor />)} />
         <Route path="/setup" element={guarded("setup", "reload:write", <Setup />)} />
@@ -1001,6 +1025,8 @@ export function App() {
         <Route path="/security" element={<Security />} />
         <Route path="*" element={<Navigate to={home} replace />} />
       </Routes>
+      </Suspense>
+      </RouteErrorBoundary>
     </Shell>
   );
 }

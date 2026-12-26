@@ -2732,10 +2732,11 @@ fn budget_headroom(
     state: &AppState,
     reading: &cost::BudgetReading,
 ) -> Option<(&'static str, cost::Period, f64)> {
+    let mut spent = state.meter.live_spend_many(reading).into_iter();
     let mut best: Option<(&'static str, cost::Period, f64)> = None;
     for scope in &reading.scopes {
         for window in &scope.windows {
-            let spent = state.meter.live_spend(scope, window);
+            let spent = spent.next().expect("live spend count matches reading");
             let remaining = (window.window.limit - spent).max(0.0);
             if best.is_none_or(|(_, _, tightest)| remaining < tightest) {
                 best = Some((scope.scope.label(), window.window.period, remaining));

@@ -204,13 +204,10 @@ pub struct StatusChange {
 
 /// `mcp_catalog_state.revision`, or 0 when the row is absent.
 pub async fn revision(db: &Db) -> Result<i64, sqlx::Error> {
-    let mut tx = dbx::begin(db).await?;
-    let row = tx
-        .fetch_optional("SELECT revision FROM mcp_catalog_state WHERE id = 1", &[])
-        .await?;
-    tx.rollback().await;
-    Ok(row
-        .map(|row| row.opt_i64("revision").unwrap_or(0))
+    let rows = dbx::all_rows(db, "SELECT revision FROM mcp_catalog_state WHERE id = 1").await?;
+    Ok(rows
+        .first()
+        .and_then(|row| row.opt_i64("revision"))
         .unwrap_or(0))
 }
 

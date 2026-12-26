@@ -126,6 +126,24 @@ fn not_found(request_id: &str) -> Response {
 }
 
 /// `GET /admin/app/assets/{file}` — the hashed build output.
+fn is_hashed_asset(file: &str) -> bool {
+    let Some((stem, _)) = file.rsplit_once('.') else {
+        return false;
+    };
+    if stem.len() < 9 {
+        return false;
+    }
+    let hash_start = stem.len() - 8;
+    stem.as_bytes().get(hash_start - 1) == Some(&b'-')
+        && stem.get(hash_start..).is_some_and(|hash| {
+            hash.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                && hash
+                    .chars()
+                    .any(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        })
+}
+
 pub async fn assets(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -143,19 +161,31 @@ pub async fn assets(
     {
         return not_found(&request_id);
     }
-    serve(Path::new("assets").join(&file), &file, &request_id).await
+    let mut response = serve(Path::new("assets").join(&file), &file, &request_id).await;
+    if response.status() == StatusCode::OK && is_hashed_asset(&file) {
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("public, max-age=31536000, immutable"),
+        );
+    }
+    response
 }
 
 /// `GET /admin/app` and `/admin/app/{*path}` — the shell. Client-side routing
 /// handles the rest, so every path below the mount returns `index.html`.
 pub async fn shell(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     let _ = state;
-    serve(
+    let mut response = serve(
         PathBuf::from("index.html"),
         "index.html",
         &einfachllm_core::errors::request_id(&headers),
     )
-    .await
+    .await;
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-cache"),
+    );
+    response
 }
 
 #[cfg(test)]
@@ -163,7 +193,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_hashed_assets_get_immutable_caching() {
+        assert!(is_hashed_asset("index-I0Ow-nye.js"));
+        assert!(is_hashed_asset(
+            "source-serif-4-vietnamese-wght-normal-BsaNuasd.woff2"
+        ));
+        assert!(!is_hashed_asset("main.js"));
+        assert!(!is_hashed_asset("foo-longhash.js"));
+    }
+
     #[cfg(unix)]
+    #[test]
     fn spa_reads_refuse_symlinks_outside_the_spa_dir() {
         use std::os::unix::fs::symlink;
         let dir =

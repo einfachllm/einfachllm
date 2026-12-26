@@ -50,7 +50,7 @@ const PEEK_LUA: &str = include_str!("lua/peek.lua");
 pub struct RedisBucketStore {
     client: redis::Client,
     config: redis::aio::ConnectionManagerConfig,
-    conn: tokio::sync::Mutex<ConnState>,
+    conn: tokio::sync::RwLock<ConnState>,
     admit: Script,
     spend: Script,
     peek: Script,
@@ -97,7 +97,7 @@ impl RedisBucketStore {
                 .set_number_of_retries(0)
                 .set_response_timeout(Some(timeout))
                 .set_connection_timeout(Some(timeout)),
-            conn: tokio::sync::Mutex::new(ConnState::default()),
+            conn: tokio::sync::RwLock::new(ConnState::default()),
             admit: Script::new(ADMIT_LUA),
             spend: Script::new(SPEND_LUA),
             peek: Script::new(PEEK_LUA),
@@ -133,19 +133,32 @@ impl RedisBucketStore {
     /// The window is far shorter than the wrapper's probe interval, so it
     /// suppresses the repeats without ever delaying a recovery.
     async fn connect(&self) -> Result<(ConnectionManager, u64), redis::RedisError> {
-        let mut state = self.conn.lock().await;
-        if let Some(conn) = state.conn.as_ref() {
-            return Ok((conn.clone(), state.generation));
-        }
-        if state
-            .failed_at
-            .is_some_and(|at| at.elapsed() < DIAL_COOLDOWN)
+        let cached =
+            |state: &ConnState| -> Option<Result<(ConnectionManager, u64), redis::RedisError>> {
+                if let Some(conn) = state.conn.as_ref() {
+                    return Some(Ok((conn.clone(), state.generation)));
+                }
+                if state
+                    .failed_at
+                    .is_some_and(|at| at.elapsed() < DIAL_COOLDOWN)
+                {
+                    return Some(Err(redis::RedisError::from((
+                        redis::ErrorKind::Io,
+                        "shared rate-limit store unreachable",
+                        "an attempt to reach it had just failed".to_owned(),
+                    ))));
+                }
+                None
+            };
         {
-            return Err(redis::RedisError::from((
-                redis::ErrorKind::Io,
-                "shared rate-limit store unreachable",
-                "an attempt to reach it had just failed".to_owned(),
-            )));
+            let state = self.conn.read().await;
+            if let Some(result) = cached(&state) {
+                return result;
+            }
+        }
+        let mut state = self.conn.write().await;
+        if let Some(result) = cached(&state) {
+            return result;
         }
         state.dials += 1;
         let addr = self.client.get_connection_info().addr();
@@ -237,7 +250,7 @@ impl RedisBucketStore {
     /// can already have installed a healthy replacement; clearing
     /// unconditionally would throw that away and cost another dial.
     async fn drop_connection(&self, generation: u64) {
-        let mut state = self.conn.lock().await;
+        let mut state = self.conn.write().await;
         if state.generation == generation {
             state.conn = None;
         }
@@ -246,7 +259,7 @@ impl RedisBucketStore {
     /// How many real connection attempts this store has made.
     #[cfg(test)]
     async fn dials(&self) -> u64 {
-        self.conn.lock().await.dials
+        self.conn.read().await.dials
     }
 
     /// `ARGV` is `[now, limit1, consume1, limit2, consume2, ...]`, positional
