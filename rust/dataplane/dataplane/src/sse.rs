@@ -217,9 +217,14 @@ impl SseTee {
             return out;
         }
         let mut out = Vec::new();
-        while let Some(end) = event_end(&self.buf) {
-            let event: Vec<u8> = self.buf.drain(..end).collect();
+        let mut consumed = 0;
+        while let Some(end) = event_end(&self.buf[consumed..]) {
+            let event = self.buf[consumed..consumed + end].to_vec();
             self.handle_event(&event, &mut out);
+            consumed += end;
+        }
+        if consumed > 0 {
+            self.buf.drain(..consumed);
         }
         self.emitted |= !out.is_empty();
         out
@@ -477,6 +482,14 @@ mod tests {
     }
 
     #[test]
+    fn events_feed_handles_multiple_events_in_one_chunk() {
+        let mut events = Events::new(1024);
+        let out = events.feed(b"data: one\n\ndata: two\n\n").unwrap();
+        assert_eq!(out, vec![b"data: one".to_vec(), b"data: two".to_vec()]);
+        assert!(events.feed(b"").unwrap().is_empty());
+    }
+
+    #[test]
     fn overflow_degrades_to_passthrough() {
         let mut tee = SseTee::new(true);
         let huge = vec![b'x'; MAX_EVENT_BYTES + 1]; // no delimiter at all
@@ -525,9 +538,14 @@ impl Events {
         self.buf.extend_from_slice(chunk);
         normalise_crlf(&mut self.buf);
         let mut out = Vec::new();
-        while let Some(pos) = self.buf.windows(2).position(|w| w == b"\n\n") {
-            let event: Vec<u8> = self.buf.drain(..pos + 2).collect();
-            out.push(event[..event.len() - 2].to_vec());
+        let mut consumed = 0;
+        while let Some(pos) = self.buf[consumed..].windows(2).position(|w| w == b"\n\n") {
+            let end = consumed + pos + 2;
+            out.push(self.buf[consumed..end - 2].to_vec());
+            consumed = end;
+        }
+        if consumed > 0 {
+            self.buf.drain(..consumed);
         }
         // Checked after draining, like the gateway: the cap bounds one
         // *undelimited* event, not a chunk carrying many complete ones.

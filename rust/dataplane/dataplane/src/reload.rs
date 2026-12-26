@@ -181,8 +181,8 @@ pub async fn reload_from_database(state: &AppState, broadcast: bool, force: bool
     {
         return;
     }
-    match einfachllm_core::config::store::load(&state.db, stored.active).await {
-        Ok(config) => match apply(state, config).await {
+    match einfachllm_core::config::store::load_with_revision(&state.db, stored.active).await {
+        Ok((config, loaded_policy_revision)) => match apply(state, config).await {
             Ok(applied) => {
                 if applied.changed {
                     let hash = state.current_config().config_hash.clone();
@@ -193,7 +193,7 @@ pub async fn reload_from_database(state: &AppState, broadcast: bool, force: bool
                     .store(stored.active_version, std::sync::atomic::Ordering::Release);
                 state
                     .policy_revision
-                    .store(policy_revision, std::sync::atomic::Ordering::Release);
+                    .store(loaded_policy_revision, std::sync::atomic::Ordering::Release);
                 // The catalog rides the same reload: swap its snapshot even
                 // when the config document itself did not change.
                 refresh_catalog(state).await;

@@ -120,7 +120,11 @@ function TeamMembershipEditor({
 function InvitePanel({ user, onClose }: { user: User; onClose: () => void }) {
   const t = useT();
   const [sendEmail, setSendEmail] = useState(!!user.email);
-  const invite = useMutation({ mutationFn: () => api.createInvite(user.id, sendEmail && !!user.email) });
+  const invite = useMutation({
+    // Do not retain the one-time invite secret link in React Query's mutation cache.
+    gcTime: 0,
+    mutationFn: () => api.createInvite(user.id, sendEmail && !!user.email),
+  });
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-4">

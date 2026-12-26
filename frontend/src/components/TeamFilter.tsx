@@ -18,7 +18,7 @@ export function useTeamFilter(reset: string[] = []): [string, (team: string) => 
   return useUrlParam<string>("team", "", { reset });
 }
 
-export interface TeamOption {
+interface TeamOption {
   id: string;
   name: string | null;
 }
@@ -72,7 +72,7 @@ export function useTeamOptions(
   return [...byId.values(), ...extra];
 }
 
-export function teamLabel(option: TeamOption): string {
+function teamLabel(option: TeamOption): string {
   return option.name ? `${option.name} (${option.id})` : option.id;
 }
 

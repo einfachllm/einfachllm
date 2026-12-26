@@ -61,6 +61,10 @@ access:
               kid: scope-1
               x: ZZIeR0Ve1lQ6A_CrstfN27pVvpKXS30XPF0reF5ZbAY
               y: gvsfnpiO-Uck6RxxuD6npLuIxaBudHsZfeHf3h6Kr2U
+observability:
+  audit:
+    # Captured content may be shown, so only the viewer's grant hides it.
+    expose_content_in_admin: true
 runtime:
   headers:
     end_user: X-EinfachLLM-End-User
@@ -365,7 +369,8 @@ async fn seed(client: &reqwest::Client, base: &str) -> Fixture {
             client,
             base,
             "/admin/keys",
-            json!({"name": format!("key-{tag}"), "team_id": team, "user_id": user}),
+            json!({"name": format!("key-{tag}"), "team_id": team, "user_id": user,
+                   "audit_content": true}),
         )
         .await;
         key_ids.insert(name, minted["id"].as_str().expect("key id").to_owned());
@@ -378,7 +383,13 @@ async fn seed(client: &reqwest::Client, base: &str) -> Fixture {
             .header("X-EinfachLLM-End-User", format!("eu-{tag}"))
             .header("X-EinfachLLM-Session", format!("sess-{tag}"))
             .header("X-EinfachLLM-Agent", format!("agent-{tag}"))
-            .json(&json!({"model": "scope-model", "messages": [{"role": "user", "content": "hi"}]}))
+            // A captured shell command: content the session view stores.
+            .json(&json!({"model": "scope-model", "messages": [
+                {"role": "user", "content": "hi"},
+                {"role": "assistant", "tool_calls": [{"id": "c1", "type": "function",
+                    "function": {"name": "bash",
+                        "arguments": format!("{{\"command\": \"cat cmd-{tag}\"}}")}}]},
+                {"role": "tool", "tool_call_id": "c1", "content": "ok"}]}))
             .send()
             .await
             .expect("chat");
@@ -1150,6 +1161,8 @@ async fn no_principal_reaches_another_tenant() {
         "ctx-gamma-x7",
         "req-a2a-beta-x7",
         "req-a2a-gamma-x7",
+        "cmd-beta-x7",
+        "cmd-gamma-x7",
     ]
     .iter()
     .map(|s| (*s).to_owned())
@@ -1161,6 +1174,7 @@ async fn no_principal_reaches_another_tenant() {
         "sess-admin-alpha-mk",
         "req-admin-alpha-mk",
         "agent-admin-alpha-mk",
+        "cmd-admin-alpha-mk",
     ]
     .iter()
     .map(|s| (*s).to_owned())
@@ -1275,6 +1289,20 @@ async fn no_principal_reaches_another_tenant() {
             body.chars().take(300).collect::<String>()
         );
     }
+
+    // A captured command is content: even in its own team a scoped reader
+    // learns that it exists, never what it was.
+    let own = "/admin/api/sessions/detail?session_id=sess-member-alpha-own";
+    let (status, body) = send(&client, &base, admin.cookie, "get", own, None).await;
+    assert!(
+        status == 200
+            && body.contains("\"content_state\":\"hidden\"")
+            && body.contains("reads_files")
+            && !body.contains("cmd-member-alpha-own"),
+        "own session's command must be hidden, got {status} {body}"
+    );
+    let shown = master_get(&client, &base, own).await;
+    assert_eq!(shown["content_state"], json!("visible"), "{shown}");
 
     // Narrowing an own session to a foreign team must answer 404 (not the
     // unfiltered session).

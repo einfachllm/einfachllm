@@ -50,6 +50,9 @@ running gateway.
 | `einfachllm health [--url http://127.0.0.1:8000/health]` | Exit `0` when `/health` answers (used by Docker `HEALTHCHECK`). |
 | `einfachllm rollup [--lag-seconds S]` | Run one usage-rollup cycle against `DATABASE_URL` (for external cron). |
 | `einfachllm login [--url URL] [--no-browser]` / `token` / `logout` | Sign a coding agent in through the browser; print or drop its token. Needs `access.oauth` ([sso.md](sso.md)). |
+| `einfachllm status [--url URL] [--api-key KEY] [--json]` | Signed-in identity, effective rate limits and budgets, and recent usage. Reads `GET /v1/me` with the OAuth store or `EINFACHLLM_API_KEY`. |
+| `einfachllm models [--url URL] [--api-key KEY] [--json]` | The models this credential may use, with context window, prices and capabilities (`GET /v1/models`). |
+| `einfachllm usage [--url URL] [--window 1h\|24h\|7d\|30d\|all] [--json]` | Recent usage totals and every applicable budget window with spend, limit, remaining and reset (`GET /v1/me`). |
 | `einfachllm mcp-bridge [--url URL]` | Offer the gateway's `/mcp` to an agent that only starts local (stdio) MCP servers. Reads `EINFACHLLM_API_KEY`. |
 | `einfachllm docs check [PATH …]` | Validate relative Markdown links and `#anchors` (default `docs/`). |
 | `einfachllm --listen ADDR [--trusted-proxies a,b]` | Bare server against a pre-migrated database (never runs migrations). Default address `127.0.0.1:18100` (`DP_LISTEN`). |

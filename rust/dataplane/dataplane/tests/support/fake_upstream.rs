@@ -326,6 +326,11 @@ const COMPLETION_TOKENS: u64 = 128;
 const CHUNKS: usize = 3;
 const TTFB: Duration = Duration::from_millis(5);
 const INTER: Duration = Duration::from_millis(1);
+/// How long a breaking stream stays open after its last event. An error right
+/// behind an event discards it before it is written, and a drop close behind
+/// can overtake it on a busy machine; the case is about a client that did get
+/// the event.
+const BEFORE_BREAK: Duration = Duration::from_millis(500);
 const SLOW: Duration = Duration::from_millis(300);
 
 fn usage() -> Value {
@@ -459,6 +464,9 @@ fn sse_breaking(events: Vec<String>, break_after: Option<usize>) -> Response {
         tokio::time::sleep(TTFB).await;
         for (i, event) in events.into_iter().enumerate() {
             if Some(i) == break_after {
+                if i > 0 {
+                    tokio::time::sleep(BEFORE_BREAK).await;
+                }
                 yield Err(std::io::Error::other("upstream stream broken"));
                 return;
             }

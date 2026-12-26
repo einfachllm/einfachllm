@@ -731,6 +731,7 @@ mod tests {
             path: vec!["root".into(), "agent".into()],
             delegator_id: Some("root-user".into()),
             delegation_team_id: Some("team-a".into()),
+            root_team_id: Some("team-a".into()),
             expires_at: chrono::Utc::now(),
             caller_keys: vec!["key-root".into()],
             session_id: None,

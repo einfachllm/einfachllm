@@ -38,7 +38,7 @@ export function HealthBadge({ status, latency }: { status?: HealthStatus; latenc
   );
 }
 
-export type KeySource = "encrypted" | "local" | "reference" | "entra" | "set" | "none";
+type KeySource = "encrypted" | "local" | "reference" | "entra" | "set" | "none";
 
 /** Where a provider's credential comes from. The raw entry (config:write) tells
  * a stored key from a reference; without it only "set or not" is known. */
@@ -254,6 +254,7 @@ export function Providers() {
     <div className="space-y-6">
       {canEdit && editing !== undefined && (
         <ProviderForm
+          key={editing ? String(editing.id) : "new"}
           existing={editing}
           revision={entries.data?.revision}
           canReload={canReload}

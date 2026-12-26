@@ -526,18 +526,6 @@ pub fn has_llm_tool_controls(
     })
 }
 
-/// Whether any active layer declares a `skills` restriction.
-pub fn has_skill_controls(
-    org: Option<&ToolAccessBody>,
-    team: Option<&ToolAccessBody>,
-    personal: Option<&ToolAccessBody>,
-) -> bool {
-    [org, team, personal]
-        .into_iter()
-        .flatten()
-        .any(|body| body.skills.is_some())
-}
-
 /// Evaluate policy-level argument rules across org, team, and personal layers.
 /// Block takes precedence over log across all layers; if `arguments` is missing
 /// or not a JSON object and a `block` rule targets `tool`, fails closed (`Block`).

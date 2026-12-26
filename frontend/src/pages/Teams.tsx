@@ -50,6 +50,14 @@ interface SsoGroupFields {
   role: string;
 }
 
+/** SSO group mappings do nothing without an `sso` block, so their fields show
+ * only with one. Unknown (still loading, or the read failed) counts as set up:
+ * a field that shows needlessly is better than one that is missing. */
+export function useSsoConfigured(): boolean {
+  const setup = useQuery({ queryKey: ["setup-status"], queryFn: api.setupStatus });
+  return setup.data?.sso_enabled !== false;
+}
+
 /** The API shape: blank rows dropped, "" role becomes null. */
 function ssoGroupsBody(groups: SsoGroupFields[]) {
   return groups
@@ -487,6 +495,7 @@ function CreateTeam({
   const [limits, setLimits] = useState<LimitFields>(EMPTY_LIMITS);
   const [useCase, setUseCase] = useState<UseCaseFields>(EMPTY_USE_CASE);
   const [ssoGroups, setSsoGroups] = useState<SsoGroupFields[]>([]);
+  const ssoConfigured = useSsoConfigured();
   const [revealed, setRevealed] = useState(false);
   const [limitsOpen, setLimitsOpen] = useState(false);
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
@@ -624,15 +633,17 @@ function CreateTeam({
           revealError={revealed}
         />
       </FormSection>
-      <FormSection
-        title={t("teams.section.sso")}
-        optional
-        collapsible
-        defaultOpen={false}
-        summary={ssoCount > 0 ? tn("teams.summarySso", ssoCount) : t("teams.ssoEmpty")}
-      >
-        <SsoGroupsInputs value={ssoGroups} onChange={setSsoGroups} />
-      </FormSection>
+      {ssoConfigured && (
+        <FormSection
+          title={t("teams.section.sso")}
+          optional
+          collapsible
+          defaultOpen={false}
+          summary={ssoCount > 0 ? tn("teams.summarySso", ssoCount) : t("teams.ssoEmpty")}
+        >
+          <SsoGroupsInputs value={ssoGroups} onChange={setSsoGroups} />
+        </FormSection>
+      )}
       <FormActions
         submitLabel={t("teams.createBtn")}
         pendingLabel={t("teams.creating")}

@@ -306,6 +306,7 @@ async fn expired_a2a_tasks_lose_their_key_and_keep_their_owner_on_postgres() {
             column: "api_key_id",
             ts_column: "created_at",
             key: "agent_id, task_id",
+            own_lock: false,
         }),
     };
     let audit = einfachllm_core::audit::start(db.clone());

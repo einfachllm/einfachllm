@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { ADMIN_PAGES, LOCKED_PAGES, hiddenFor, hiddenPages } from "../src/lib/pages.ts";
+import { ADMIN_PAGES, LOCKED_PAGES, USAGE_SETS, hiddenFor, hiddenPages, usageSetOf } from "../src/lib/pages.ts";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 // The server validates `access.admin_ui.hidden_pages` against its own lists:
 // a page the SPA knows but the server refuses (or the reverse) is drift.
 function rustList(source, name) {
-  const match = source.match(new RegExp(`pub const ${name}: &\\[&str\\] = &\\[([^\\]]*)\\];`));
-  assert.ok(match, `${name} not found in schema.rs`);
+  const match = source.match(new RegExp(`const ${name}: &\\[&str\\] = &\\[([^\\]]*)\\];`));
+  assert.ok(match, `${name} not found`);
   return [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 }
 
@@ -44,4 +44,20 @@ test("hiding applies unless it would leave the principal no page", () => {
   assert.deepEqual([...hiddenFor(hidden, ["usage", "requests", "sessions"])], []);
   // No permitted page at all stays the no-access case, not a fallback.
   assert.deepEqual([...hiddenFor(hidden, [])], []);
+});
+
+test("the usage sets match the terminal setup and build on each other", () => {
+  const init = read("../../rust/dataplane/dataplane/src/init_cli.rs");
+  assert.deepEqual([...USAGE_SETS.single], rustList(init, "SINGLE_HIDDEN"));
+  assert.deepEqual([...USAGE_SETS.team], rustList(init, "TEAM_HIDDEN"));
+  assert.deepEqual([...USAGE_SETS.enterprise], []);
+  assert.ok(USAGE_SETS.team.every((page) => USAGE_SETS.single.includes(page)));
+  for (const set of Object.values(USAGE_SETS)) assert.equal(hiddenPages(set).size, set.length);
+});
+
+test("usageSetOf names the set in force, whatever the order, and no hand-made one", () => {
+  assert.equal(usageSetOf([]), "enterprise");
+  assert.equal(usageSetOf(["orgs", "hardware", "compliance"]), "team");
+  assert.equal(usageSetOf([...USAGE_SETS.single].reverse()), "single");
+  assert.equal(usageSetOf(["orgs"]), null);
 });

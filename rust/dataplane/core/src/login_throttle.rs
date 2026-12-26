@@ -135,10 +135,6 @@ impl LoginThrottle {
         until.checked_duration_since(now)
     }
 
-    pub fn check_now(&self, key: &str) -> Option<Duration> {
-        self.check(key, Instant::now())
-    }
-
     /// Count one credential failure on `key`. Returns the block remaining
     /// afterwards, if the key is (now) blocked.
     pub fn record_failure(&self, key: &str, now: Instant) -> Option<Duration> {
@@ -149,10 +145,6 @@ impl LoginThrottle {
             .or_insert_with(|| Entry::fresh(now));
         Self::refresh(entry, now);
         Self::fail_entry(entry, now)
-    }
-
-    pub fn record_failure_now(&self, key: &str) -> Option<Duration> {
-        self.record_failure(key, Instant::now())
     }
 
     /// Admit one attempt on `key`, reserving it: returns the block remaining

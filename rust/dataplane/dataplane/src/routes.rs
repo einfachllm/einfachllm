@@ -27,8 +27,9 @@ use crate::proxy::AppState;
 use crate::{
     a2a, admin_api, admin_write, agents_api, audit_api, cache_policy_api, config_api, costs_api,
     docs_site, export_api, gemini, hardware_api, invite_api, keys_api, mcp, mcp_arg_api, mcp_oauth,
-    mcp_tools_api, messages, oauth_api, policies_api, proxy, scim_api, session_api, sessions_api,
-    setup_api, skills_api, spa, sso_api, stats_api, tenancy_write, tool_gate, tool_policy_api,
+    mcp_tools_api, me_api, messages, oauth_api, policies_api, proxy, scim_api, session_api,
+    sessions_api, setup_api, skills_api, spa, sso_api, stats_api, tenancy_write, tool_gate,
+    tool_policy_api,
 };
 
 /// What a route requires, as `tests/route_access.rs` checks it.
@@ -97,6 +98,7 @@ pub fn table() -> Vec<Route> {
         route!("/health", Access::Public("liveness probe: version only"), get => proxy::health),
         route!("/metrics", Access::Metrics, get => proxy::metrics),
         route!("/v1/models", Access::ApiKey, get => proxy::list_models),
+        route!("/v1/me", Access::ApiKey, get => me_api::me),
         route!("/v1/policy/authorize-tool", Access::ApiKey, post => tool_gate::authorize_tool),
         route!("/mcp", Access::ApiKey, post => mcp::endpoint, get => mcp::stream),
         route!("/admin/mcp/{server_id}/oauth/authorize", Access::Permission, get => mcp_oauth::authorize),

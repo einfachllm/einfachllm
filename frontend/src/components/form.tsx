@@ -14,7 +14,7 @@ import { useConfirm } from "./confirm";
 import { useT } from "../lib/i18n";
 import { toCurl, type RequestSpec } from "../lib/curl";
 
-export { metadataSpecs, secretVar, toCurl, type RequestSpec } from "../lib/curl";
+export { metadataSpecs, secretVar, type RequestSpec } from "../lib/curl";
 
 // Every mounted guard that currently holds unsaved input, so code that
 // navigates without a link (the page search, keyboard shortcuts) and the
@@ -188,7 +188,7 @@ export function RevealOnSubmit({ onReveal }: { onReveal: () => void }) {
 /** "Copy as curl": the exact request(s) this form will send, for the
  * operator who clicks once to learn and then scripts it. Secrets the form
  * would stage are never copied — the caller puts a `$VARIABLE` in their place. */
-export function CopyAsCurl({ specs }: { specs: () => RequestSpec[] }) {
+function CopyAsCurl({ specs }: { specs: () => RequestSpec[] }) {
   const t = useT();
   const valid = useContext(FormValidContext);
   const [copied, setCopied] = useState(false);

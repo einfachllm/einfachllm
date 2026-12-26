@@ -24,15 +24,6 @@ pub enum Seg {
     Index(usize),
 }
 
-impl Seg {
-    pub fn render(&self) -> String {
-        match self {
-            Seg::Field(f) => f.clone(),
-            Seg::Index(i) => i.to_string(),
-        }
-    }
-}
-
 /// What went wrong with one value.
 #[derive(Clone, Debug)]
 pub enum Kind {
@@ -175,10 +166,6 @@ impl VErrs {
 
     pub fn push(&mut self, err: VErr) {
         self.errors.push(err);
-    }
-
-    pub fn extend(&mut self, errs: VErrs) {
-        self.errors.extend(errs.errors);
     }
 
     /// `providers[1].region: must be … (got "x")`; the path is omitted for a

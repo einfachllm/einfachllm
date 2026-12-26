@@ -9,6 +9,8 @@
 //! `spend: null` instead of a zero: an overview that claims a budget is
 //! untouched while the database is unreachable would lie.
 
+use std::collections::{BTreeSet, HashMap};
+
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
@@ -151,19 +153,23 @@ pub(crate) fn window_json(
 }
 
 /// Every window of one scope's budget with its spend, read one window at a
-/// time with the enforcement read.
-pub(crate) async fn scope_windows(
+/// time with the enforcement read; `include_spend` false renders the
+/// amounts and periods with `spend`, `spent_share` and `remaining` `null`
+/// and runs no spend read — used to keep a tenant-scoped reader from seeing
+/// org/model/provider totals.
+pub(crate) async fn scope_windows_with_spend(
     db: &Db,
     scope: &BudgetScope,
     body: &BudgetBody,
     now: DateTime<Utc>,
+    include_spend: bool,
 ) -> Vec<Value> {
     let mut out = Vec::with_capacity(body.windows.len());
     for window in &body.windows {
         let Some(period) = Period::parse(&window.period) else {
             continue;
         };
-        let spent = if period == Period::Session {
+        let spent = if !include_spend || period == Period::Session {
             None
         } else {
             match cost::window_spend(db, scope, period, now).await {
@@ -189,15 +195,197 @@ pub(crate) async fn scope_windows(
     out
 }
 
-/// `{source, name, windows}` for one scope, each window with its spend.
-pub(crate) async fn budget_json(
+/// Grouped spend for many scopes read by the budget overviews: per period,
+/// a successful read's spend by scope id. A failed read is `None` and renders
+/// `spend: null` for every window of that period, never 0; an id absent from
+/// a successful map spent 0.0. A `session` window is never read.
+pub(crate) type GroupedSpend = HashMap<Period, Option<HashMap<String, f64>>>;
+
+/// A scope kind read in bulk for the budget overviews; the label names it in
+/// a failed-read warning.
+#[derive(Clone, Copy)]
+pub(crate) enum GroupedScope<'a> {
+    Team,
+    Org,
+    Member { user: &'a str },
+    Model,
+    Provider,
+}
+
+impl GroupedScope<'_> {
+    fn label(self) -> &'static str {
+        match self {
+            GroupedScope::Team => "team",
+            GroupedScope::Org => "org",
+            GroupedScope::Member { .. } => "member",
+            GroupedScope::Model => "model",
+            GroupedScope::Provider => "provider",
+        }
+    }
+}
+
+/// Load one grouped read per period for `ids`, instead of one per scope.
+pub(crate) async fn load_grouped_spend(
+    db: &Db,
+    kind: GroupedScope<'_>,
+    ids: &[String],
+    periods: &BTreeSet<Period>,
+    now: DateTime<Utc>,
+) -> GroupedSpend {
+    let mut out = GroupedSpend::new();
+    for &period in periods {
+        let read = match kind {
+            GroupedScope::Team => cost::team_spend_by_team(db, ids, period, now).await,
+            GroupedScope::Org => cost::org_spend_by_org(db, ids, period, now).await,
+            GroupedScope::Member { user } => {
+                cost::member_spend_by_team(db, user, ids, period, now).await
+            }
+            GroupedScope::Model => cost::model_spend_by_model(db, ids, period, now).await,
+            GroupedScope::Provider => cost::provider_spend_by_provider(db, ids, period, now).await,
+        };
+        match read {
+            Ok(by_id) => {
+                out.insert(period, Some(by_id));
+            }
+            Err(err) => {
+                eprintln!(
+                    "warning: budget view: {} spend read failed ({period:?}): {err}",
+                    kind.label()
+                );
+                out.insert(period, None);
+            }
+        }
+    }
+    out
+}
+
+/// Every member's grouped spend by period, team id then user id, for the
+/// budgets overview. `None` for a failed period renders `spend: null` for
+/// every member window of that period.
+pub(crate) type MemberSpendByTeam = HashMap<Period, Option<HashMap<String, HashMap<String, f64>>>>;
+
+pub(crate) async fn load_members_spend(
+    db: &Db,
+    team_ids: &[String],
+    periods: &BTreeSet<Period>,
+    now: DateTime<Utc>,
+) -> MemberSpendByTeam {
+    let mut out = MemberSpendByTeam::new();
+    for &period in periods {
+        match cost::members_spend_by_team(db, team_ids, period, now).await {
+            Ok(by_team) => {
+                out.insert(period, Some(by_team));
+            }
+            Err(err) => {
+                eprintln!("warning: budget view: member spend read failed ({period:?}): {err}");
+                out.insert(period, None);
+            }
+        }
+    }
+    out
+}
+
+/// One scope's spend for a window from a [`GroupedSpend`]: `None` for a
+/// `session` window, a failed read, or a period that was not loaded.
+fn grouped_spend(spend: &GroupedSpend, period: Period, id: &str) -> Option<f64> {
+    if period == Period::Session {
+        return None;
+    }
+    spend
+        .get(&period)?
+        .as_ref()
+        .map(|by_id| by_id.get(id).copied().unwrap_or(0.0))
+}
+
+/// One member's spend for a window from a [`MemberSpendByTeam`]: `None` for
+/// a `session` window or a failed read; a member absent from a successful
+/// group spent 0.0.
+pub(crate) fn grouped_member_spend(
+    spend: &MemberSpendByTeam,
+    period: Period,
+    team: &str,
+    user: &str,
+) -> Option<f64> {
+    if period == Period::Session {
+        return None;
+    }
+    spend.get(&period)?.as_ref().map(|by_team| {
+        by_team
+            .get(team)
+            .and_then(|users| users.get(user))
+            .copied()
+            .unwrap_or(0.0)
+    })
+}
+
+/// The non-`session` periods a resolved budget enforces: what its grouped
+/// spend read loads.
+pub(crate) fn collect_periods(resolved: &ResolvedBudget<'_>, periods: &mut BTreeSet<Period>) {
+    for window in resolved
+        .body
+        .map(|body| body.windows.as_slice())
+        .unwrap_or_default()
+    {
+        if let Some(period) = Period::parse(&window.period) {
+            if period != Period::Session {
+                periods.insert(period);
+            }
+        }
+    }
+}
+
+/// The windows of `body` with spend read from a grouped map by `id`: the
+/// synchronous counterpart of [`scope_windows_with_spend`] for an overview
+/// that read every scope in one query per period.
+pub(crate) fn scope_windows_from_grouped(
+    body: &BudgetBody,
+    id: &str,
+    spend: &GroupedSpend,
+    now: DateTime<Utc>,
+) -> Vec<Value> {
+    let mut out = Vec::with_capacity(body.windows.len());
+    for window in &body.windows {
+        let Some(period) = Period::parse(&window.period) else {
+            continue;
+        };
+        let spent = grouped_spend(spend, period, id);
+        out.push(window_json(
+            window.amount,
+            period,
+            &window.period,
+            spent,
+            now,
+        ));
+    }
+    out
+}
+
+/// `{source, name, windows}` for one scope built from grouped spend read by
+/// `id`, the shape of [`budget_json_with_spend`].
+pub(crate) fn budget_json_from_grouped(
+    resolved: &ResolvedBudget<'_>,
+    id: &str,
+    spend: &GroupedSpend,
+    now: DateTime<Utc>,
+) -> Value {
+    let windows = match resolved.body {
+        Some(body) => scope_windows_from_grouped(body, id, spend, now),
+        None => Vec::new(),
+    };
+    json!({"source": resolved.source, "name": resolved.name, "windows": windows})
+}
+
+/// `{source, name, windows}` for one scope with spend disclosure control;
+/// see [`scope_windows_with_spend`].
+pub(crate) async fn budget_json_with_spend(
     db: &Db,
     scope: &BudgetScope,
     resolved: &ResolvedBudget<'_>,
     now: DateTime<Utc>,
+    include_spend: bool,
 ) -> Value {
     let windows = match resolved.body {
-        Some(body) => scope_windows(db, scope, body, now).await,
+        Some(body) => scope_windows_with_spend(db, scope, body, now, include_spend).await,
         None => Vec::new(),
     };
     json!({"source": resolved.source, "name": resolved.name, "windows": windows})

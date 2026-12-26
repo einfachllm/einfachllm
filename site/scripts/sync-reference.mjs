@@ -12,7 +12,7 @@
 // The root `CHANGELOG.md` is mirrored in too, as `reference/changelog.md`
 // (the site's release-notes page). Its links are repo-root relative, so they
 // get their own rewrite: `docs/x.md` becomes the sibling `x.md` this script
-// just generated, and anything else relative (`CLA.md`, `loadtest/README.md`)
+// just generated, and anything else relative (`CLA.md`, `SECURITY.md`)
 // becomes an absolute GitHub link.
 import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";

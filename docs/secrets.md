@@ -132,10 +132,13 @@ points to a gateway bootstrap credential`. The same secret without a `#field`
 is denied too, since `awssm`, `gcpsm` and `infisical` return the whole secret
 (the bootstrap field included) when no field is named. A *different* `#field`
 of the same secret stays usable — the Vault quickstart below keeps the master
-key and a provider key side by side in `secret/data/einfachllm/gateway`. The
-deny list compares references literally, so the same secret named another way
-(an ARN instead of a name) is not recognized: keep bootstrap secrets in a
-secret of their own.
+key and a provider key side by side in `secret/data/einfachllm/gateway`.
+
+The deny list resolves locator aliases first — an AWS ARN or partial ARN is
+compared as the secret name it names, and GCP Secret Manager versions of the
+same secret compare equal — so naming a bootstrap secret another way does not
+bypass the guard. Keeping bootstrap secrets in a secret of their own is still
+the simplest arrangement.
 
 Because these bootstrap secrets are read once at startup rather than on
 reload, rotating them requires a restart — unlike references in the

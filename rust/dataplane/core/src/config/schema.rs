@@ -94,65 +94,10 @@ pub fn f_nullable_str(errs: &mut VErrs, entries: &Entries, name: &str) -> Option
     }
 }
 
-pub fn f_bool(errs: &mut VErrs, entries: &Entries, name: &str) -> Option<bool> {
-    let v = f_req(errs, entries, name)?;
-    match coerce_bool(v) {
-        Ok(b) => Some(b),
-        Err(res) => {
-            push_field_err(errs, name, v, res);
-            None
-        }
-    }
-}
-
 pub fn f_opt_bool(errs: &mut VErrs, entries: &Entries, name: &str) -> Option<bool> {
     let v = key_of(entries, name)?;
     match coerce_bool(v) {
         Ok(b) => Some(b),
-        Err(res) => {
-            push_field_err(errs, name, v, res);
-            None
-        }
-    }
-}
-
-pub fn f_i64(errs: &mut VErrs, entries: &Entries, name: &str) -> Option<i64> {
-    let v = f_req(errs, entries, name)?;
-    match coerce_int(v) {
-        Ok(i) => Some(i),
-        Err(res) => {
-            push_field_err(errs, name, v, res);
-            None
-        }
-    }
-}
-
-pub fn f_opt_i64(errs: &mut VErrs, entries: &Entries, name: &str) -> Option<i64> {
-    let v = key_of(entries, name)?;
-    match coerce_int(v) {
-        Ok(i) => Some(i),
-        Err(res) => {
-            push_field_err(errs, name, v, res);
-            None
-        }
-    }
-}
-
-pub fn f_f64(errs: &mut VErrs, entries: &Entries, name: &str) -> Option<f64> {
-    let v = f_req(errs, entries, name)?;
-    match coerce_float(v) {
-        Ok(f) => Some(f),
-        Err(res) => {
-            push_field_err(errs, name, v, res);
-            None
-        }
-    }
-}
-
-pub fn f_opt_f64(errs: &mut VErrs, entries: &Entries, name: &str) -> Option<f64> {
-    let v = key_of(entries, name)?;
-    match coerce_float(v) {
-        Ok(f) => Some(f),
         Err(res) => {
             push_field_err(errs, name, v, res);
             None
@@ -467,12 +412,6 @@ pub fn f_opt_literal(
     }
 }
 
-/// `list[str]` (required).
-pub fn f_str_list(errs: &mut VErrs, entries: &Entries, name: &str) -> Option<Vec<String>> {
-    let v = f_req(errs, entries, name)?;
-    str_list_value(errs, name, v)
-}
-
 /// `list[str]` with a default; absent → `None`.
 pub fn f_opt_str_list(errs: &mut VErrs, entries: &Entries, name: &str) -> Option<Vec<String>> {
     let v = key_of(entries, name)?;
@@ -513,11 +452,6 @@ fn str_list_value(errs: &mut VErrs, name: &str, v: &Value) -> Option<Vec<String>
 /// `EmailStr` (required / optional).
 pub fn f_email(errs: &mut VErrs, entries: &Entries, name: &str) -> Option<String> {
     let v = f_req(errs, entries, name)?;
-    email_value(errs, name, v)
-}
-
-pub fn f_opt_email(errs: &mut VErrs, entries: &Entries, name: &str) -> Option<String> {
-    let v = key_of(entries, name)?;
     email_value(errs, name, v)
 }
 
@@ -578,18 +512,6 @@ pub fn f_nullable_model<T>(
     if matches!(v, Value::Null) {
         return None;
     }
-    model_value(errs, name, model, v, validate)
-}
-
-/// A required nested model field.
-pub fn f_model_req<T>(
-    errs: &mut VErrs,
-    entries: &Entries,
-    name: &str,
-    model: &'static str,
-    validate: fn(&Value) -> Result<T, VErrs>,
-) -> Option<T> {
-    let v = f_req(errs, entries, name)?;
     model_value(errs, name, model, v, validate)
 }
 
@@ -716,15 +638,6 @@ pub fn f_opt_dict<'a>(
     name: &str,
 ) -> Option<Vec<(String, &'a Value)>> {
     let v = key_of(entries, name)?;
-    dict_value(errs, name, v)
-}
-
-pub fn f_dict<'a>(
-    errs: &mut VErrs,
-    entries: &'a Entries,
-    name: &str,
-) -> Option<Vec<(String, &'a Value)>> {
-    let v = f_req(errs, entries, name)?;
     dict_value(errs, name, v)
 }
 
@@ -2860,11 +2773,6 @@ pub const REMOVED_TEAM_BUDGETS: &[&str] =
 
 /// The org's inline money column, now a `budget_policy` reference.
 pub const REMOVED_ORG_BUDGETS: &[&str] = &["budget_limit", "clear_budget_limit"];
-
-/// A key's inline numbers. A key carries neither a per-minute ceiling nor a
-/// money budget any more (D4/D5): limits belong to the team member, and the
-/// import reports every key that had its own.
-pub const REMOVED_KEY_BUDGETS: &[&str] = &["budget_limit"];
 
 pub fn validate_team(input: &Value) -> Result<Team, VErrs> {
     let mut errs = VErrs::new("Team");
@@ -5796,7 +5704,38 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
             ..Bounds::default()
         },
     );
-    let rate_limit_redis_url = f_nullable_str(&mut errs, entries, "rate_limit_redis_url");
+    let rate_limit_redis_url = match f_nullable_str(&mut errs, entries, "rate_limit_redis_url") {
+        Some(url) => match url::Url::parse(&url) {
+            Ok(parsed) if matches!(parsed.scheme(), "redis" | "rediss" | "valkey" | "valkeys") => {
+                Some(url)
+            }
+            Ok(parsed) => {
+                errs.push(
+                    VErr::value_error(
+                        format!(
+                            "rate_limit_redis_url uses unsupported scheme {:?}: use redis://, \
+                             rediss://, valkey:// or valkeys:// (unix sockets are not allowed)",
+                            parsed.scheme()
+                        ),
+                        input.clone(),
+                    )
+                    .at(Seg::Field("rate_limit_redis_url".to_owned())),
+                );
+                None
+            }
+            Err(err) => {
+                errs.push(
+                    VErr::value_error(
+                        format!("rate_limit_redis_url is not a valid URL: {err}"),
+                        input.clone(),
+                    )
+                    .at(Seg::Field("rate_limit_redis_url".to_owned())),
+                );
+                None
+            }
+        },
+        None => None,
+    };
     let rate_limit_redis_timeout_seconds = f_opt_f64_bounded(
         &mut errs,
         entries,

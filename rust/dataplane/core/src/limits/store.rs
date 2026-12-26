@@ -79,11 +79,13 @@ impl Check {
     }
 }
 
-/// The refused check's tag plus how long until a retry can succeed.
+/// The refused check's tag plus how long until a retry can succeed, and the
+/// ceiling of the bucket that refused it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Denial {
     pub tag: String,
     pub retry_after: f64,
+    pub limit: i64,
 }
 
 /// A post-response soft debit.
@@ -110,6 +112,15 @@ pub trait AsyncBucketStore: Send + Sync {
     /// not land, so the caller (in practice `ResilientBucketStore`) can put
     /// them somewhere that holds.
     fn spend<'a>(&'a self, debits: &'a [Debit]) -> BoxFuture<'a, Result<(), StoreError>>;
+    /// Refilled levels of the given `(scope_id, limit)` buckets, without
+    /// consuming or writing. Used only for response headers; a store that
+    /// cannot answer returns `Err` and the caller omits the headers.
+    fn peek<'a>(
+        &'a self,
+        _buckets: &'a [(String, i64)],
+    ) -> BoxFuture<'a, Result<Vec<f64>, StoreError>> {
+        Box::pin(async { Err(StoreError) })
+    }
 }
 
 /// Per-pod buckets: the default, and the fail-open fallback under Redis.
@@ -158,6 +169,18 @@ impl AsyncBucketStore for MemoryBucketStore {
             }
             // Per-pod buckets are in this process; there is nothing to fail.
             Ok(())
+        })
+    }
+
+    fn peek<'a>(
+        &'a self,
+        buckets: &'a [(String, i64)],
+    ) -> BoxFuture<'a, Result<Vec<f64>, StoreError>> {
+        Box::pin(async move {
+            Ok(buckets
+                .iter()
+                .map(|(scope_id, limit)| self.store.level(scope_id, *limit))
+                .collect())
         })
     }
 }
@@ -294,6 +317,27 @@ impl AsyncBucketStore for ResilientBucketStore {
             }
         })
     }
+
+    fn peek<'a>(
+        &'a self,
+        buckets: &'a [(String, i64)],
+    ) -> BoxFuture<'a, Result<Vec<f64>, StoreError>> {
+        Box::pin(async move {
+            if self.latched() {
+                return self.fallback.peek(buckets).await;
+            }
+            match self.primary.peek(buckets).await {
+                Ok(levels) => {
+                    self.mark_up();
+                    Ok(levels)
+                }
+                Err(_) => {
+                    self.mark_down("peek");
+                    self.fallback.peek(buckets).await
+                }
+            }
+        })
+    }
 }
 
 /// How a shared store signals "I could not answer" through the infallible
@@ -333,6 +377,7 @@ mod tests {
                     Some(Denial {
                         tag: STORE_ERROR_TAG.to_owned(),
                         retry_after: 0.0,
+                        limit: 0,
                     })
                 } else {
                     None
@@ -418,6 +463,18 @@ mod tests {
         // refused ones must not have taken the key's tokens on the way.
         assert_eq!(admitted, 1);
         assert_eq!(store.level("key:race:rpm", 32), 31.0);
+    }
+
+    #[tokio::test]
+    async fn peek_reads_levels_without_consuming() {
+        let store = MemoryBucketStore::with_clock(Box::new(|| 1_000_000.0));
+        let check = [Check::hard("k:peek:rpm", 5, "key:rpm")];
+        assert_eq!(store.admit(&check).await, None);
+        let buckets = vec![("k:peek:rpm".to_owned(), 5)];
+        let levels = store.peek(&buckets).await.expect("peek");
+        assert_eq!(levels, vec![4.0]);
+        // Peeking did not spend another token.
+        assert_eq!(store.admit(&check).await, None);
     }
 
     #[tokio::test]

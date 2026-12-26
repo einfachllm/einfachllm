@@ -430,30 +430,36 @@ async fn evaluate(alerts: &Alerts, scopes: BTreeSet<Scope>) {
 /// (by [`ROLLING_REARM_MARGIN`]): a rolling lookback has no reset instant,
 /// so the next crossing is a new fact only once the old one has passed.
 async fn release(db: &Db, thresholds: &[f64], scope: &Scope, window: &WindowState) {
-    for threshold in thresholds {
-        if window.spend >= (threshold - ROLLING_REARM_MARGIN) * window.limit {
-            continue;
-        }
-        let pct = round_half_even(threshold * 100.0);
-        let result = async {
-            let mut tx = crate::dbx::begin(db).await?;
-            tx.execute(
+    let thresholds: Vec<i64> = thresholds
+        .iter()
+        .filter(|threshold| window.spend < ((*threshold - ROLLING_REARM_MARGIN) * window.limit))
+        .map(|threshold| round_half_even(threshold * 100.0))
+        .collect();
+    if thresholds.is_empty() {
+        return;
+    }
+    let placeholders = vec!["?"; thresholds.len()].join(", ");
+    let result = async {
+        let mut tx = crate::dbx::begin(db).await?;
+        let mut binds = vec![
+            Val::str(scope.kind),
+            Val::str(&scope.id),
+            Val::str(window.period),
+        ];
+        binds.extend(thresholds.iter().map(|pct| Val::OptI64(Some(*pct))));
+        tx.execute(
+            &format!(
                 "DELETE FROM alert_states WHERE scope = ? AND scope_id = ? \
-                 AND threshold_pct = ? AND period = ? AND window_start = ''",
-                &[
-                    Val::str(scope.kind),
-                    Val::str(&scope.id),
-                    Val::OptI64(Some(pct)),
-                    Val::str(window.period),
-                ],
-            )
-            .await?;
-            tx.commit().await
-        }
-        .await;
-        if let Err(err) = result {
-            eprintln!("alert re-arm of {}:{} failed: {err}", scope.kind, scope.id);
-        }
+                 AND period = ? AND window_start = '' AND threshold_pct IN ({placeholders})"
+            ),
+            &binds,
+        )
+        .await?;
+        tx.commit().await
+    }
+    .await;
+    if let Err(err) = result {
+        eprintln!("alert re-arm of {}:{} failed: {err}", scope.kind, scope.id);
     }
 }
 
@@ -1284,6 +1290,38 @@ mod tests {
         // Well below it (7.0 < 7.5): re-armed, the next crossing fires.
         release(&db, &[0.8], &scope, &state(7.0)).await;
         assert!(claim(&db, &day).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn release_batches_multiple_thresholds() {
+        let db = ledger(&[
+            "INSERT INTO teams (id, name, budget_policy) VALUES ('t', 'Team', 'b')",
+            "INSERT INTO policies VALUES ('p', 'budget', 'b')",
+            r#"INSERT INTO policy_versions VALUES ('p', 1, 'active', '{"windows":[{"amount":10.0,"period":"day"}]}')"#,
+        ])
+        .await;
+        let scope = Scope {
+            kind: "team",
+            id: "t".to_owned(),
+        };
+        let state = WindowState {
+            name: "t".to_owned(),
+            limit: 10.0,
+            spend: 4.0,
+            period: "day",
+            window_start: String::new(),
+            rolling: true,
+        };
+        let day = team_payload(10.0, "day", "");
+        let mut half = day.clone();
+        half.threshold = 0.5;
+        assert!(claim(&db, &day).await.unwrap());
+        assert!(claim(&db, &half).await.unwrap());
+        assert!(!claim(&db, &day).await.unwrap());
+        assert!(!claim(&db, &half).await.unwrap());
+        release(&db, &[0.8, 0.5], &scope, &state).await;
+        assert!(claim(&db, &day).await.unwrap());
+        assert!(claim(&db, &half).await.unwrap());
     }
 
     #[test]

@@ -18,7 +18,7 @@
 //! concurrent requests on a nearly exhausted key cannot all read the same
 //! pre-request spend and all pass.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -123,7 +123,8 @@ pub struct UsageEvent {
     pub tool_calls: Vec<String>,
     /// What became of earlier tool calls: the results this request carried
     /// back (an agent turn), or the MCP call this event meters. One
-    /// `tool_results` row each; names and verdicts only.
+    /// `tool_results` row each: names, verdicts and action labels, plus the
+    /// command itself for a caller that opted into content capture.
     pub tool_results: Vec<crate::tool_outcomes::ToolOutcome>,
     /// Whether the event lands a `usage_logs` row. `false` only for an event
     /// that exists to carry tool outcomes (a failed MCP call), which is not a
@@ -238,6 +239,9 @@ impl UsageEvent {
             strip_nul(&mut outcome.name);
             if let Some(call_id) = &mut outcome.call_id {
                 strip_nul(call_id);
+            }
+            if let Some(command) = &mut outcome.command {
+                strip_nul(command);
             }
         }
     }
@@ -592,14 +596,13 @@ struct Hold {
     expires: Instant,
 }
 
-/// Live holds plus their per-scope totals. `order` is insertion order; the
-/// TTL can shrink on a reload, so the sweep looks at every live hold rather
-/// than stopping at the first one still running.
+/// Live holds plus their per-scope totals. The TTL can shrink on a reload, so
+/// the sweep looks at every live hold rather than stopping at the first one
+/// still running.
 #[derive(Default)]
 struct Holds {
     next_id: u64,
     live: HashMap<u64, Hold>,
-    order: VecDeque<u64>,
     held: HashMap<BudgetScope, f64>,
 }
 
@@ -639,8 +642,6 @@ impl Holds {
                 hold.key_id
             );
         }
-        let live = &self.live;
-        self.order.retain(|id| live.contains_key(id));
     }
 }
 
@@ -812,6 +813,51 @@ impl Meter {
         persisted + Self::pending_for(&pending, &scope_reading.scope)
     }
 
+    /// Reconciled spend for one window including this pod's pending cost and
+    /// in-flight holds — the same figure the admission check compares, for
+    /// the remaining-budget response header.
+    pub fn live_spend(
+        &self,
+        scope_reading: &crate::limits::cost::ScopeReading,
+        window: &crate::limits::cost::WindowReading,
+    ) -> f64 {
+        // Same lock order as `over_locked`: holds first, then pending.
+        let mut holds = self.holds.lock().expect("holds lock");
+        holds.sweep(Instant::now());
+        let pending = self.pending.lock().expect("pending lock");
+        let persisted = match self.spend_cache.get() {
+            Some(cache) => cache.reconciled_spent(scope_reading, window).unwrap_or(0.0),
+            None => window.spent.unwrap_or(0.0),
+        };
+        persisted
+            + Self::pending_for(&pending, &scope_reading.scope)
+            + holds.held(&scope_reading.scope)
+    }
+
+    /// Reconciled spend for every window in one reading, using one holds/pending lock pair.
+    pub fn live_spend_many(&self, reading: &crate::limits::cost::BudgetReading) -> Vec<f64> {
+        if reading.is_empty() {
+            return Vec::new();
+        }
+        let mut holds = self.holds.lock().expect("holds lock");
+        holds.sweep(Instant::now());
+        let pending = self.pending.lock().expect("pending lock");
+        let spend_cache = self.spend_cache.get();
+        let mut spent = Vec::new();
+        for scope in &reading.scopes {
+            let pending = Self::pending_for(&pending, &scope.scope);
+            let held = holds.held(&scope.scope);
+            for window in &scope.windows {
+                let persisted = match spend_cache {
+                    Some(cache) => cache.reconciled_spent(scope, window).unwrap_or(0.0),
+                    None => window.spent.unwrap_or(0.0),
+                };
+                spent.push(persisted + pending + held);
+            }
+        }
+        spent
+    }
+
     /// What this process adds to a scope's persisted spend: charged but not
     /// yet flushed, plus every live hold (expired ones swept first).
     pub fn local_spend(&self, scope: &BudgetScope) -> f64 {
@@ -887,7 +933,6 @@ impl Meter {
                         .unwrap_or(Duration::from_secs(365 * 86_400)),
             },
         );
-        holds.order.push_back(id);
         Ok(Some(HoldGuard {
             meter: self.clone(),
             id,
@@ -1780,7 +1825,8 @@ const INSERT_COLUMNS: &str = "api_key_id, request_id, team_id, org_id, user_id, 
      response_cache_hit, response_cache_saved_tokens, response_cache_saved_cost";
 
 const OUTCOME_COLUMNS: &str = "ts, request_id, api_key_id, team_id, org_id, user_id, model, \
-     agent, session_id, source, tool_name, call_id, is_error, duration_ms, batch_size";
+     agent, session_id, source, tool_name, call_id, is_error, duration_ms, batch_size, \
+     actions, confidence, command";
 
 /// The receipt's fallback chain as it is stored: JSON, or NULL when nothing
 /// was walked past — including every row written before the column existed,
@@ -1881,7 +1927,7 @@ async fn prune_flush_markers(db: &Db, keep: &[String]) -> Result<(), sqlx::Error
 /// Larger batches split cleanly across a handful of chunked statements.
 const MAX_BINDS_PER_INSERT: usize = 16_384;
 const USAGE_COLUMN_COUNT: usize = 48;
-const OUTCOME_COLUMN_COUNT: usize = 15;
+const OUTCOME_COLUMN_COUNT: usize = 18;
 const TOOL_CALL_COLUMN_COUNT: usize = 11;
 
 /// Each event's timestamp in the dialect's text form, indexed like `events`.
@@ -1934,7 +1980,10 @@ macro_rules! insert_tool_rows {
                     .push_bind(&o.call_id)
                     .push_bind(o.is_error)
                     .push_bind(o.duration_ms)
-                    .push_bind(o.batch_size);
+                    .push_bind(o.batch_size)
+                    .push_bind(&o.actions)
+                    .push_bind(o.confidence)
+                    .push_bind(&o.command);
             });
             q.build().persistent(false).execute(&mut *$tx).await?;
         }
@@ -3017,6 +3066,25 @@ mod tests {
     }
 
     #[test]
+    fn live_spend_many_matches_individual_reads() {
+        let meter = Meter::detached();
+        let p = budgeted();
+        let reading = reading(&p);
+        assert!(meter.live_spend_many(&Default::default()).is_empty());
+        meter.record(UsageEvent::tool_call(&p, "prov", "tool", 0.1));
+        let _guard = meter
+            .reserve(&p.key_id, caller_scopes(&p, ""), &reading, 0.1, 60.0)
+            .unwrap();
+        let mut expected = Vec::new();
+        for scope in &reading.scopes {
+            for window in &scope.windows {
+                expected.push(meter.live_spend(scope, window));
+            }
+        }
+        assert_eq!(meter.live_spend_many(&reading), expected);
+    }
+
+    #[test]
     fn session_scope_tracks_pending_holds_and_isolates_by_key() {
         let meter = Meter::detached();
         let p = budgeted();
@@ -3668,6 +3736,9 @@ mod tests {
             duration_ms: None,
             source: "llm",
             batch_size,
+            actions: Some("reads_files".to_owned()),
+            confidence: Some("high"),
+            command: None,
         }
     }
 

@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
@@ -8,6 +8,7 @@ import {
   type SessionRow,
   type SessionSort,
   type SessionTurn,
+  type ToolOutcomeRow,
   type ToolStatRow,
 } from "../api";
 import { Card, Empty, Input, Kpi, Seg, Select, Tag, Th, THead, rowCls } from "../components/ui";
@@ -18,6 +19,7 @@ import { RefreshAll } from "../components/RefreshAll";
 import { MultiLine } from "../components/Chart";
 import { ms, num, useMoney } from "../lib/format";
 import { useT, type MessageKey } from "../lib/i18n";
+import { rawToolCall } from "../lib/toolCalls";
 import { useUrlOffset, useUrlParam, useUrlRange, useUrlState, useUrlText } from "../lib/urlState";
 
 // Agent-session analytics: what the per-request browser cannot show — a whole
@@ -110,11 +112,117 @@ function ToolsTable({ items, empty }: { items: ToolStatRow[]; empty: string }) {
   );
 }
 
+const ACTION_LABELS: Record<string, MessageKey> = {
+  runs_hidden_code: "sessions.action.runs_hidden_code",
+  sends_data: "sessions.action.sends_data",
+  reads_secrets: "sessions.action.reads_secrets",
+  deletes_files: "sessions.action.deletes_files",
+  pushes_code: "sessions.action.pushes_code",
+  changes_system: "sessions.action.changes_system",
+  contacts_network: "sessions.action.contacts_network",
+  installs_packages: "sessions.action.installs_packages",
+  runs_script: "sessions.action.runs_script",
+  unknown: "sessions.action.unknown",
+  uses_database: "sessions.action.uses_database",
+  changes_files: "sessions.action.changes_files",
+  changes_git: "sessions.action.changes_git",
+  runs_tests: "sessions.action.runs_tests",
+  builds: "sessions.action.builds",
+  contacts_local_service: "sessions.action.contacts_local_service",
+  reads_git: "sessions.action.reads_git",
+  reads_files: "sessions.action.reads_files",
+  searches: "sessions.action.searches",
+  lists_files: "sessions.action.lists_files",
+  harmless: "sessions.action.harmless",
+};
+
+const NOTEWORTHY = new Set(["runs_hidden_code", "sends_data", "reads_secrets", "deletes_files", "pushes_code", "changes_system"]);
+
+function useActionLabel(): (id: string) => string {
+  const t = useT();
+  return (id) => (ACTION_LABELS[id] ? t(ACTION_LABELS[id]) : id);
+}
+
+/** One executed call: the command first when it was captured, else the tool's
+ * name, with what it did beside it. Opens the call's details. */
+function CallButton({ call, open, onToggle }: { call: ToolOutcomeRow; open: boolean; onToggle: () => void }) {
+  const t = useT();
+  const label = useActionLabel();
+  const primary = call.actions[0];
+  return (
+    <button type="button" aria-expanded={open} onClick={onToggle}
+      className={`mb-1 flex max-w-md items-center gap-1.5 rounded-sm px-1 py-0.5 text-left hover:bg-hover ${open ? "bg-hover" : ""}`}>
+      {call.is_error && <span className="text-accent2-700" title={t("sessions.call.failed")}>✗</span>}
+      {call.command
+        ? <code className="min-w-0 truncate text-xs" title={call.command}>{call.command}</code>
+        : <Tag color="neutral" hue={toolHue(call.tool_name)}>{call.tool_name}</Tag>}
+      {primary && (
+        <span className={`shrink-0 text-xs ${NOTEWORTHY.has(primary) ? "font-medium text-accent2-700" : "text-slate-500"}`}>
+          {label(primary)}
+          {call.confidence === "low" && primary !== "unknown" ? " ?" : ""}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** What is known about one call, and the raw call itself on request: it comes
+ * from the request's captured content, whose view the server gates and audits. */
+function CallPanel({ call, requestId }: { call: ToolOutcomeRow; requestId: string }) {
+  const t = useT();
+  const label = useActionLabel();
+  const [wanted, setWanted] = useState(false);
+  const request = useQuery({
+    queryKey: ["request-detail", requestId],
+    queryFn: () => api.requestLog(requestId),
+    enabled: wanted,
+  });
+  const raw = request.data?.content ? rawToolCall(request.data.content.prompt, call.call_id) : null;
+  const pre = "max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-line bg-hover p-2 text-xs";
+  return (
+    <div className="space-y-2 border-l-2 border-accent bg-hover-soft px-3 py-2 text-xs">
+      {call.command && <pre className={pre}>{call.command}</pre>}
+      <p className="text-slate-500">
+        {t("sessions.call.tool")}: <code>{call.tool_name}</code>
+        {call.actions.length > 0 && <> · {t("sessions.call.does")}: {call.actions.map(label).join(", ")}</>}
+        {call.confidence && <> · {t("sessions.call.howSure")}: {t(`sessions.confidence.${call.confidence}`)}</>}
+        {call.duration_ms != null && <> · {span(call.duration_ms)}</>}
+      </p>
+      {call.source !== "mcp" && !wanted && (
+        <button type="button" className="text-accent hover:underline" onClick={() => setWanted(true)}>
+          {t("sessions.call.showRaw")}
+        </button>
+      )}
+      {wanted && <QueryStatus query={request} quiet />}
+      {request.data?.content_state === "none" && <p className="text-slate-500">{t("sessions.call.rawNone")}</p>}
+      {request.data?.content_state === "hidden" && <p className="text-slate-500">{t("sessions.call.rawHidden")}</p>}
+      {request.data?.content && !raw && <p className="text-slate-500">{t("sessions.call.rawMissing")}</p>}
+      {raw && (
+        <>
+          <div>
+            <p className="text-slate-500">{t("sessions.call.rawCall")}</p>
+            <pre className={pre}>{raw.call}</pre>
+          </div>
+          <div>
+            <p className="text-slate-500">{t("sessions.call.rawResult")}</p>
+            <pre className={pre}>{raw.result ?? "—"}</pre>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+const TURN_COLUMNS = 11;
+
 function TurnRow({ turn, index }: { turn: SessionTurn; index: number }) {
   const t = useT();
   const money = useMoney();
+  const [openCall, setOpenCall] = useState<number | null>(null);
+  const opened = openCall === null ? undefined : turn.tool_results[openCall];
   const failed = turn.status !== "success";
   return (
+    <>
     <tr className={rowCls + " align-top"}>
       <td className="py-1.5 tabular-nums text-slate-500">{index + 1}</td>
       <td className="whitespace-nowrap py-1.5 tabular-nums text-slate-500">
@@ -127,7 +235,8 @@ function TurnRow({ turn, index }: { turn: SessionTurn; index: number }) {
         {turn.tool_results.length === 0
           ? <span className="text-slate-400">—</span>
           : turn.tool_results.map((r, i) => (
-              <ToolChip key={`${r.call_id ?? r.tool_name}-${i}`} name={r.tool_name} error={r.is_error} />
+              <CallButton key={`${r.call_id ?? r.tool_name}-${i}`} call={r} open={openCall === i}
+                onToggle={() => setOpenCall(openCall === i ? null : i)} />
             ))}
       </td>
       <td className="py-1.5">
@@ -165,6 +274,14 @@ function TurnRow({ turn, index }: { turn: SessionTurn; index: number }) {
             ))}
       </td>
     </tr>
+    {opened && (
+      <tr>
+        <td colSpan={TURN_COLUMNS} className="pb-2">
+          <CallPanel key={openCall} call={opened} requestId={turn.request_id} />
+        </td>
+      </tr>
+    )}
+    </>
   );
 }
 
@@ -269,7 +386,11 @@ function SessionDetail({ sessionId, team, onClose }: { sessionId: string; team: 
           </div>
           <Card>
             <h4 className="text-sm font-semibold">{t("sessions.timelineTitle")}</h4>
-            <p className="mb-2 text-xs text-slate-500">{t("sessions.timelineIntro")}</p>
+            <p className="mb-2 text-xs text-slate-500">
+              {t("sessions.timelineIntro")}
+              {d.content_state === "hidden" && ` ${t("sessions.commandsHidden")}`}
+              {d.content_state === "none" && d.summary.tool_results > 0 && ` ${t("sessions.commandsNone")}`}
+            </p>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <THead>

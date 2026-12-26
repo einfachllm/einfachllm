@@ -204,11 +204,6 @@ impl Audit {
         let _ = self.siem.set(siem);
     }
 
-    /// The SIEM forwarder's health, when one is configured.
-    pub fn siem_stats(&self) -> Option<(i64, u64)> {
-        self.siem.get().map(|siem| siem.sink_stats())
-    }
-
     /// (queued events, events dropped) for the sink-health series.
     pub fn sink_stats(&self) -> (i64, u64) {
         let depth = self.tx.max_capacity() - self.tx.capacity();

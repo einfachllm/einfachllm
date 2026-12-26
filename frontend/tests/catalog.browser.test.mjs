@@ -258,8 +258,9 @@ test("models and providers summarise the catalog and filter by quick chip", asyn
     ["All (3)", "Needs attention (2)", "On-prem (1)", "Europe (2)", "Other continents (0)", "Unassigned (0)"]);
   await providerChips.getByRole("button", { name: "Needs attention (2)" }).click();
   await page.waitForURL(/view=problems/);
+  // The URL changes before the list re-renders: wait for the healthy one to go.
+  await page.getByRole("link", { name: "mistral", exact: true }).waitFor({ state: "detached" });
   await page.getByRole("link", { name: "scaleway", exact: true }).waitFor();
-  assert.equal(await page.getByRole("link", { name: "mistral", exact: true }).count(), 0);
   // A provider without a key says so instead of a dash.
   await page.getByText("no key", { exact: true }).waitFor();
   await screenshot(page, "providers-quick-filter");

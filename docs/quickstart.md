@@ -102,9 +102,9 @@ einfachllm init
 einfachllm serve
 ```
 
-It asks for the pages (everything, personal, team, or page by page), one
-provider (Ollama, LM Studio, OpenRouter or OpenCode Zen) and its models. Local
-providers are detected; a cloud key is typed hidden, checked with the provider
+It asks who uses the gateway (single, team, enterprise, or page by page; see
+[the sets](#who-uses-this-gateway)), one provider (Ollama, LM Studio, OpenRouter
+or OpenCode Zen) and its models. Local providers are detected; a cloud key is typed hidden, checked with the provider
 and stored in an owner-only file, never in the config. On Windows, put the key
 in an environment variable, pass its name with `--provider-key-env`, and keep
 the variable set for `serve`. OpenRouter and OpenCode run in North America, and
@@ -115,7 +115,7 @@ admin UI. The browser setup in section 3 then starts with your provider and
 models already there. For scripts, every answer has a flag:
 
 ```bash
-einfachllm init --pages personal --provider openrouter \
+einfachllm init --pages single --provider openrouter \
   --provider-key-env OPENROUTER_API_KEY --model mistralai/mistral-5-flash
 ```
 
@@ -220,6 +220,21 @@ Now sign in to the admin console:
 ## 3. Set up your first provider, model, and API key
 
 The **Setup guide** walks through four steps — no YAML editing required.
+
+### Who uses this gateway?
+
+The first page asks this above the provider. Pick a set and the navigation
+changes at once:
+
+| Set | Pages it shows |
+| --- | --- |
+| **Single** | Everything except the Team and Enterprise pages below |
+| **Team** | Single, plus users, teams, policies, governance and audit |
+| **Enterprise** | All pages: Team, plus organizations, compliance and hardware |
+
+A new install starts with Enterprise. The sets only hide pages; they switch
+nothing off and change no permission. You can switch sets or tick single pages
+later under **Settings → Pages in the navigation**.
 
 ### Step 1 — Provider
 

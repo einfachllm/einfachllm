@@ -8,7 +8,8 @@
 //! on every turn is counted once — gives one outcome per executed tool call:
 //! its name, its call id and whether it failed.
 //!
-//! Names, ids and an ok/error verdict only. The result text is inspected for
+//! Names, ids, an ok/error verdict and what kind of action the call was
+//! ([`crate::command_label`]). The result text is inspected for
 //! the verdict where the wire format has no flag for it and is never kept.
 //!
 //! The verdict per wire format:
@@ -20,7 +21,9 @@
 //!   A heuristic, deliberately narrow: a result that merely mentions an error
 //!   further in is a success.
 
-use serde_json::Value;
+use serde_json::{json, Value};
+
+use crate::command_label::{label_tool, Action, Confidence};
 
 /// The most outcomes read from one request: a parallel-call turn is a
 /// handful, and a body is not a reason to write an unbounded number of rows.
@@ -46,6 +49,78 @@ pub struct ToolOutcome {
     /// How many outcomes the same turn carried; a per-tool time is only
     /// attributable when this is 1.
     pub batch_size: i64,
+    /// The call's actions, comma-separated ids, the most noteworthy first;
+    /// `None` for a tool the labeller does not know.
+    pub actions: Option<String>,
+    /// How sure `actions` is: `high`, `medium` or `low`.
+    pub confidence: Option<&'static str>,
+    /// The shortened command. Content: only a caller whose key or team opted
+    /// into content capture may keep it (`keep_commands`).
+    pub command: Option<String>,
+}
+
+/// The most argument text labelled per request, so the work stays bounded on
+/// a body of any size. A call past it is `unknown`, never silently harmless.
+const LABEL_BUDGET: usize = 262_144;
+
+/// A call's arguments: an object, or JSON (or a bare command) in a string.
+fn parsed(arguments: Option<&Value>) -> Value {
+    match arguments {
+        Some(Value::String(text)) => {
+            serde_json::from_str(text).unwrap_or_else(|_| json!({"command": text}))
+        }
+        Some(value) => value.clone(),
+        None => Value::Null,
+    }
+}
+
+/// Label each outcome from its call's arguments.
+fn label(outcomes: &mut [ToolOutcome], arguments: &[Option<&Value>]) {
+    let mut left = LABEL_BUDGET;
+    for (outcome, arguments) in outcomes.iter_mut().zip(arguments) {
+        let size = arguments.map_or(0, size_of);
+        let Some(rest) = left.checked_sub(size) else {
+            outcome.actions = Some(Action::Unknown.as_str().to_owned());
+            outcome.confidence = Some(Confidence::Low.as_str());
+            continue;
+        };
+        left = rest;
+        if let Some(label) = label_tool(&outcome.name, &parsed(*arguments)) {
+            let ids: Vec<&str> = label.actions.iter().map(|a| a.as_str()).collect();
+            outcome.actions = Some(ids.join(","));
+            outcome.confidence = Some(label.confidence.as_str());
+            outcome.command = Some(label.shown);
+        }
+    }
+}
+
+/// The text a value holds, without serializing it.
+fn size_of(value: &Value) -> usize {
+    match value {
+        Value::String(text) => text.len(),
+        Value::Array(items) => items.iter().map(size_of).sum(),
+        Value::Object(fields) => fields.iter().map(|(k, v)| k.len() + size_of(v)).sum(),
+        _ => 1,
+    }
+}
+
+/// Decide what happens to the commands. They were read from the request as it
+/// arrived; what may be kept is what is left *after* the guardrails redacted
+/// it, so `None` drops them and `Some` replaces them with those of the
+/// redacted body, each passed through `redact`.
+pub fn keep_commands(
+    outcomes: &mut [ToolOutcome],
+    redacted: Option<Vec<ToolOutcome>>,
+    redact: impl Fn(String) -> Option<String>,
+) {
+    let mut kept = redacted.unwrap_or_default().into_iter();
+    for outcome in outcomes {
+        outcome.command = kept
+            .next()
+            .filter(|k| k.call_id == outcome.call_id && k.name == outcome.name)
+            .and_then(|k| k.command)
+            .and_then(&redact);
+    }
 }
 
 /// The request's wire format.
@@ -87,14 +162,19 @@ fn result_text(content: Option<&Value>) -> Option<&str> {
     }
 }
 
+/// An outcome and the arguments of the call it answers.
+type Read<'a> = (ToolOutcome, Option<&'a Value>);
+
 /// The outcomes trailing the last model turn of a request body.
 pub fn trailing_results(payload: &Value, wire: Wire) -> Vec<ToolOutcome> {
-    let mut out = match wire {
+    let mut read = match wire {
         Wire::Chat => chat(payload),
         Wire::Messages => messages(payload),
         Wire::Responses => responses(payload),
     };
-    out.truncate(MAX_RESULTS);
+    read.truncate(MAX_RESULTS);
+    let (mut out, arguments): (Vec<_>, Vec<_>) = read.into_iter().unzip();
+    label(&mut out, &arguments);
     let batch = out.len() as i64;
     for outcome in &mut out {
         outcome.batch_size = batch;
@@ -110,12 +190,15 @@ fn outcome(call_id: Option<&str>, name: Option<&str>, is_error: bool) -> ToolOut
         duration_ms: None,
         source: "llm",
         batch_size: 0,
+        actions: None,
+        confidence: None,
+        command: None,
     }
 }
 
 /// Chat Completions: the `tool` messages after the last `assistant` message,
 /// named from that message's `tool_calls`.
-fn chat(payload: &Value) -> Vec<ToolOutcome> {
+fn chat(payload: &Value) -> Vec<Read<'_>> {
     let Some(messages) = payload.get("messages").and_then(Value::as_array) else {
         return Vec::new();
     };
@@ -130,28 +213,34 @@ fn chat(payload: &Value) -> Vec<ToolOutcome> {
         .and_then(Value::as_array)
         .map(Vec::as_slice)
         .unwrap_or_default();
-    let name_of = |id: Option<&str>| -> Option<&str> {
+    let call_of = |id: Option<&str>| -> Option<&Value> {
         let id = id?;
         calls
             .iter()
             .find(|c| c.get("id").and_then(Value::as_str) == Some(id))
-            .and_then(|c| c.get("function")?.get("name")?.as_str())
+            .and_then(|c| c.get("function"))
     };
     messages[last + 1..]
         .iter()
         .filter(|m| m.get("role").and_then(Value::as_str) == Some("tool"))
         .map(|m| {
             let id = m.get("tool_call_id").and_then(Value::as_str);
-            let name = name_of(id).or_else(|| m.get("name").and_then(Value::as_str));
+            let call = call_of(id);
+            let name = call
+                .and_then(|c| c.get("name")?.as_str())
+                .or_else(|| m.get("name").and_then(Value::as_str));
             let is_error = result_text(m.get("content")).is_some_and(looks_like_error);
-            outcome(id, name, is_error)
+            (
+                outcome(id, name, is_error),
+                call.and_then(|c| c.get("arguments")),
+            )
         })
         .collect()
 }
 
 /// Anthropic Messages: the `tool_result` blocks after the last `assistant`
 /// message, named from that message's `tool_use` blocks.
-fn messages(payload: &Value) -> Vec<ToolOutcome> {
+fn messages(payload: &Value) -> Vec<Read<'_>> {
     let Some(messages) = payload.get("messages").and_then(Value::as_array) else {
         return Vec::new();
     };
@@ -166,14 +255,12 @@ fn messages(payload: &Value) -> Vec<ToolOutcome> {
         .and_then(Value::as_array)
         .map(Vec::as_slice)
         .unwrap_or_default();
-    let name_of = |id: Option<&str>| -> Option<&str> {
+    let use_of = |id: Option<&str>| -> Option<&Value> {
         let id = id?;
-        uses.iter()
-            .find(|b| {
-                b.get("type").and_then(Value::as_str) == Some("tool_use")
-                    && b.get("id").and_then(Value::as_str) == Some(id)
-            })
-            .and_then(|b| b.get("name")?.as_str())
+        uses.iter().find(|b| {
+            b.get("type").and_then(Value::as_str) == Some("tool_use")
+                && b.get("id").and_then(Value::as_str) == Some(id)
+        })
     };
     messages[last + 1..]
         .iter()
@@ -183,7 +270,12 @@ fn messages(payload: &Value) -> Vec<ToolOutcome> {
         .map(|b| {
             let id = b.get("tool_use_id").and_then(Value::as_str);
             let is_error = b.get("is_error").and_then(Value::as_bool).unwrap_or(false);
-            outcome(id, name_of(id), is_error)
+            let call = use_of(id);
+            let name = call.and_then(|b| b.get("name")?.as_str());
+            (
+                outcome(id, name, is_error),
+                call.and_then(|b| b.get("input")),
+            )
         })
         .collect()
 }
@@ -195,7 +287,7 @@ fn messages(payload: &Value) -> Vec<ToolOutcome> {
 /// turn. Names come from every `function_call` in the input — a stateful
 /// turn (`previous_response_id`) sends the outputs alone, and those are
 /// `unknown`.
-fn responses(payload: &Value) -> Vec<ToolOutcome> {
+fn responses(payload: &Value) -> Vec<Read<'_>> {
     let Some(items) = payload.get("input").and_then(Value::as_array) else {
         return Vec::new();
     };
@@ -212,24 +304,26 @@ fn responses(payload: &Value) -> Vec<ToolOutcome> {
         }
     }
     outputs.reverse();
-    let name_of = |id: Option<&str>| -> Option<&str> {
+    let call_of = |id: Option<&str>| -> Option<&Value> {
         let id = id?;
-        items
-            .iter()
-            .find(|i| {
-                matches!(
-                    kind(i).as_deref(),
-                    Some("function_call" | "custom_tool_call")
-                ) && i.get("call_id").and_then(Value::as_str) == Some(id)
-            })
-            .and_then(|i| i.get("name")?.as_str())
+        items.iter().find(|i| {
+            matches!(
+                kind(i).as_deref(),
+                Some("function_call" | "custom_tool_call")
+            ) && i.get("call_id").and_then(Value::as_str) == Some(id)
+        })
     };
     outputs
         .into_iter()
         .map(|item| {
             let id = item.get("call_id").and_then(Value::as_str);
             let is_error = result_text(item.get("output")).is_some_and(looks_like_error);
-            outcome(id, name_of(id), is_error)
+            let call = call_of(id);
+            let name = call.and_then(|c| c.get("name")?.as_str());
+            (
+                outcome(id, name, is_error),
+                call.and_then(|c| c.get("arguments").or_else(|| c.get("input"))),
+            )
         })
         .collect()
 }
@@ -237,7 +331,6 @@ fn responses(payload: &Value) -> Vec<ToolOutcome> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn names(out: &[ToolOutcome]) -> Vec<(&str, bool)> {
         out.iter().map(|o| (o.name.as_str(), o.is_error)).collect()
@@ -326,6 +419,73 @@ mod tests {
         assert!(looks_like_error("<tool_use_error>denied</tool_use_error>"));
         assert!(!looks_like_error("Found 3 errors in the log"));
         assert!(!looks_like_error(""));
+    }
+
+    fn bash_turn(command: &str) -> Value {
+        json!({"messages": [
+            {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": command}}]},
+            {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}
+        ]})
+    }
+
+    #[test]
+    fn each_wire_format_labels_the_call_it_answers() {
+        let chat = json!({"messages": [
+            {"role": "assistant", "tool_calls": [{"id": "a", "type": "function", "function":
+                {"name": "bash", "arguments": "{\"command\": \"cat .env\"}"}}]},
+            {"role": "tool", "tool_call_id": "a", "content": "x"}
+        ]});
+        let responses = json!({"input": [
+            {"type": "function_call", "call_id": "a", "name": "shell",
+             "arguments": "{\"command\": [\"bash\", \"-lc\", \"cat .env\"]}"},
+            {"type": "function_call_output", "call_id": "a", "output": "x"}
+        ]});
+        for (body, wire) in [
+            (chat, Wire::Chat),
+            (bash_turn("cat .env"), Wire::Messages),
+            (responses, Wire::Responses),
+        ] {
+            let out = trailing_results(&body, wire);
+            assert_eq!(out[0].actions.as_deref(), Some("reads_secrets"), "{wire:?}");
+            assert_eq!(out[0].confidence, Some("high"), "{wire:?}");
+        }
+        // A result whose call is not in the body has nothing to label.
+        let stateful = json!({"input": [
+            {"type": "function_call_output", "call_id": "y", "output": "ok"}]});
+        assert_eq!(
+            trailing_results(&stateful, Wire::Responses)[0].actions,
+            None
+        );
+    }
+
+    #[test]
+    fn a_command_is_kept_only_from_the_redacted_body() {
+        let read = |command: &str| trailing_results(&bash_turn(command), Wire::Messages);
+        let mut out = read("mail max@example.de");
+        assert!(out[0].command.is_some());
+        keep_commands(&mut out, None, Some);
+        assert_eq!(out[0].command, None, "no opt-in, no command");
+        assert_eq!(out[0].actions.as_deref(), Some("unknown"));
+
+        let mut out = read("mail max@example.de");
+        keep_commands(&mut out, Some(read("mail [EMAIL]")), |c| {
+            Some(c.replace("mail", "post"))
+        });
+        assert_eq!(out[0].command.as_deref(), Some("post [EMAIL]"));
+        // A rewritten turn that no longer lines up keeps nothing.
+        let mut other = read("ls");
+        other[0].call_id = Some("t2".to_owned());
+        keep_commands(&mut out, Some(other), Some);
+        assert_eq!(out[0].command, None);
+    }
+
+    #[test]
+    fn arguments_past_the_budget_are_unknown_not_harmless() {
+        let out = trailing_results(&bash_turn(&"ls ".repeat(LABEL_BUDGET / 2)), Wire::Messages);
+        assert_eq!(out[0].actions.as_deref(), Some("unknown"));
+        assert_eq!((out[0].confidence, &out[0].command), (Some("low"), &None));
     }
 
     #[test]

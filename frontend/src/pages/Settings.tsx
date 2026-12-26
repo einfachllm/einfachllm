@@ -4,6 +4,7 @@ import { api, type ConfigValue } from "../api";
 import { ConfigWriteNotice } from "../components/ConfigWriteNotice";
 import { IntegrationMap } from "../components/IntegrationMap";
 import { Button, Card, Empty, Field, Input, Select } from "../components/ui";
+import { UsageSets } from "../components/UsageSets";
 import { RegionChecklist } from "../components/RegionPicker";
 import { useT } from "../lib/i18n";
 import { ADMIN_PAGES, LOCKED_PAGES, type PageId } from "../lib/pages";
@@ -346,12 +347,20 @@ export function Settings() {
             return (
               <div key={spec.path} className={spec.kind === "pages" ? "md:col-span-2" : undefined}>
                 {spec.kind === "pages" ? (
-                  <PageChecklist
-                    label={t(spec.label)}
-                    hidden={value.split(",").filter(Boolean)}
-                    disabled={readOnly}
-                    onChange={(pages) => setDraft((d) => ({ ...d, [spec.path]: pages.join(",") }))}
-                  />
+                  <div className="space-y-3">
+                    <p className="text-xs text-ink-70">{t("usageSet.title")}</p>
+                    <UsageSets
+                      hidden={draft[spec.path] === undefined ? null : value.split(",").filter(Boolean)}
+                      disabled={readOnly}
+                      onChoose={(pages) => setDraft((d) => ({ ...d, [spec.path]: pages.join(",") }))}
+                    />
+                    <PageChecklist
+                      label={t(spec.label)}
+                      hidden={value.split(",").filter(Boolean)}
+                      disabled={readOnly}
+                      onChange={(pages) => setDraft((d) => ({ ...d, [spec.path]: pages.join(",") }))}
+                    />
+                  </div>
                 ) : spec.kind === "regions" ? (
                   <RegionChecklist
                     label={t(spec.label)}

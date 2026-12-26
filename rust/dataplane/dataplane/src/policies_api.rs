@@ -1012,25 +1012,27 @@ async fn budget_overview(
     orgs: &[Box<dyn RowLike>],
     all_scope_reader: bool,
 ) -> Result<Vec<Value>, sqlx::Error> {
-    use crate::budget_view::{resolve_budget, scope_windows, window_json, ResolvedBudget};
-    use cost::BudgetScope;
+    use crate::budget_view::{
+        collect_periods, grouped_member_spend, load_grouped_spend, load_members_spend,
+        resolve_budget, scope_windows_from_grouped, window_json, GroupedScope, GroupedSpend,
+        ResolvedBudget,
+    };
 
     let now = Utc::now();
     let mut rows: Vec<Value> = Vec::new();
-    async fn row(
-        db: &einfachllm_core::auth::Db,
+    fn row(
         level: &str,
         id: &str,
         name: &str,
-        scope: BudgetScope,
         resolved: &ResolvedBudget<'_>,
+        spend: &GroupedSpend,
         now: chrono::DateTime<Utc>,
     ) -> Option<Value> {
         if matches!(resolved.source, "none" | "unlimited") {
             return None;
         }
         let windows = match resolved.body {
-            Some(body) => scope_windows(db, &scope, body, now).await,
+            Some(body) => scope_windows_from_grouped(body, id, spend, now),
             None => Vec::new(),
         };
         Some(json!({
@@ -1043,29 +1045,84 @@ async fn budget_overview(
         }))
     }
 
+    let team_ids: Vec<String> = teams.iter().map(|t| t.string_("id")).collect();
+    let org_ids: Vec<String> = orgs.iter().map(|o| o.string_("id")).collect();
+    let mut model_policies: Vec<(&String, &String)> = config.model_budget_policies.iter().collect();
+    model_policies.sort();
+    let model_ids: Vec<String> = model_policies
+        .iter()
+        .map(|(name, _)| (**name).clone())
+        .collect();
+    let mut provider_policies: Vec<(&String, &String)> =
+        config.provider_budget_policies.iter().collect();
+    provider_policies.sort();
+    let provider_ids: Vec<String> = provider_policies
+        .iter()
+        .map(|(id, _)| (**id).clone())
+        .collect();
+
+    // Resolve every visible budget once to learn which periods the grouped
+    // reads must cover: one query per period instead of one per entity.
+    let mut team_periods = std::collections::BTreeSet::new();
+    let mut member_periods = std::collections::BTreeSet::new();
+    let mut org_periods = std::collections::BTreeSet::new();
+    let mut model_periods = std::collections::BTreeSet::new();
+    let mut provider_periods = std::collections::BTreeSet::new();
+    for team in teams {
+        let reference = team.opt_string("budget_policy");
+        let resolved = resolve_budget(reference.as_deref(), None, config);
+        collect_periods(&resolved, &mut team_periods);
+        let reference = team.opt_string("member_budget_policy");
+        let resolved = resolve_budget(
+            reference.as_deref(),
+            config.default_budget_policy_member.as_deref(),
+            config,
+        );
+        collect_periods(&resolved, &mut member_periods);
+    }
     if all_scope_reader {
         for org in orgs {
-            let id = org.string_("id");
             let reference = org.opt_string("budget_policy");
             let resolved = resolve_budget(reference.as_deref(), None, config);
-            if let Some(out) = row(
-                db,
-                "org",
-                &id,
-                &org.string_("name"),
-                BudgetScope::Org(id.clone()),
-                &resolved,
-                now,
-            )
-            .await
-            {
-                rows.push(out);
-            }
+            collect_periods(&resolved, &mut org_periods);
+        }
+        for (_, reference) in &model_policies {
+            let resolved = resolve_budget(Some(reference.as_str()), None, config);
+            collect_periods(&resolved, &mut model_periods);
+        }
+        for (_, reference) in &provider_policies {
+            let resolved = resolve_budget(Some(reference.as_str()), None, config);
+            collect_periods(&resolved, &mut provider_periods);
         }
     }
 
+    let team_spend =
+        load_grouped_spend(db, GroupedScope::Team, &team_ids, &team_periods, now).await;
+    let member_spend = load_members_spend(db, &team_ids, &member_periods, now).await;
+    let org_spend = if all_scope_reader {
+        load_grouped_spend(db, GroupedScope::Org, &org_ids, &org_periods, now).await
+    } else {
+        GroupedSpend::new()
+    };
+    let model_spend = if all_scope_reader {
+        load_grouped_spend(db, GroupedScope::Model, &model_ids, &model_periods, now).await
+    } else {
+        GroupedSpend::new()
+    };
+    let provider_spend = if all_scope_reader {
+        load_grouped_spend(
+            db,
+            GroupedScope::Provider,
+            &provider_ids,
+            &provider_periods,
+            now,
+        )
+        .await
+    } else {
+        GroupedSpend::new()
+    };
+
     // Every membership of the listed teams, once.
-    let team_ids: Vec<String> = teams.iter().map(|t| t.string_("id")).collect();
     // team id -> (user id, email, user type)
     type Member = (String, Option<String>, Option<String>);
     let mut members: HashMap<String, Vec<Member>> = HashMap::new();
@@ -1091,22 +1148,23 @@ async fn budget_overview(
         }
     }
 
+    if all_scope_reader {
+        for org in orgs {
+            let id = org.string_("id");
+            let reference = org.opt_string("budget_policy");
+            let resolved = resolve_budget(reference.as_deref(), None, config);
+            if let Some(out) = row("org", &id, &org.string_("name"), &resolved, &org_spend, now) {
+                rows.push(out);
+            }
+        }
+    }
+
     for team in teams {
         let id = team.string_("id");
         let team_name = team.string_("name");
         let own = team.opt_string("budget_policy");
         let resolved = resolve_budget(own.as_deref(), None, config);
-        if let Some(out) = row(
-            db,
-            "team",
-            &id,
-            &team_name,
-            BudgetScope::Team(id.clone()),
-            &resolved,
-            now,
-        )
-        .await
-        {
+        if let Some(out) = row("team", &id, &team_name, &resolved, &team_spend, now) {
             rows.push(out);
         }
 
@@ -1129,26 +1187,13 @@ async fn budget_overview(
             let Some(period) = cost::Period::parse(&window.period) else {
                 continue;
             };
-            let spend = if period == cost::Period::Session {
-                None
-            } else {
-                match cost::member_spend_by_user(db, &id, period, now).await {
-                    Ok(spend) => Some(spend),
-                    Err(err) => {
-                        eprintln!("warning: budgets overview: member spend read failed: {err}");
-                        None
-                    }
-                }
-            };
-            by_window.push((window, period, spend));
+            by_window.push((window, period));
         }
         for (user, email, kind) in members.get(&id).into_iter().flatten() {
             let windows: Vec<Value> = by_window
                 .iter()
-                .map(|(window, period, spend)| {
-                    let spent = spend
-                        .as_ref()
-                        .map(|by_user| by_user.get(user).copied().unwrap_or(0.0));
+                .map(|(window, period)| {
+                    let spent = grouped_member_spend(&member_spend, *period, &id, user);
                     window_json(window.amount, *period, &window.period, spent, now)
                 })
                 .collect();
@@ -1168,39 +1213,17 @@ async fn budget_overview(
     }
 
     if all_scope_reader {
-        let mut models: Vec<_> = config.model_budget_policies.iter().collect();
-        models.sort();
-        for (name, reference) in models {
-            let resolved = resolve_budget(Some(reference), None, config);
-            if let Some(out) = row(
-                db,
-                "model",
-                name,
-                name,
-                BudgetScope::Model(name.clone()),
-                &resolved,
-                now,
-            )
-            .await
-            {
+        for (name, reference) in &model_policies {
+            let resolved = resolve_budget(Some(reference.as_str()), None, config);
+            let name = name.as_str();
+            if let Some(out) = row("model", name, name, &resolved, &model_spend, now) {
                 rows.push(out);
             }
         }
-        let mut providers: Vec<_> = config.provider_budget_policies.iter().collect();
-        providers.sort();
-        for (id, reference) in providers {
-            let resolved = resolve_budget(Some(reference), None, config);
-            if let Some(out) = row(
-                db,
-                "provider",
-                id,
-                id,
-                BudgetScope::Provider(id.clone()),
-                &resolved,
-                now,
-            )
-            .await
-            {
+        for (id, reference) in &provider_policies {
+            let resolved = resolve_budget(Some(reference.as_str()), None, config);
+            let id = id.as_str();
+            if let Some(out) = row("provider", id, id, &resolved, &provider_spend, now) {
                 rows.push(out);
             }
         }
@@ -2010,12 +2033,19 @@ async fn activation_fit(
         Some(number) => versions.iter().find(|v| v.version == number),
         None => policy.draft.as_ref(),
     };
-    // A missing version is `store::activate`'s refusal to give; only a rate
-    // body has dimensions to judge.
-    let Some(body) = target.and_then(|version| version.body.as_rate()) else {
+    // A missing version is `store::activate`'s refusal to give.
+    let Some(version) = target else {
         return Ok(Vec::new());
     };
     let config = state.current_config();
+    let body = match &version.body {
+        PolicyBody::Rate(body) => body,
+        PolicyBody::Budget(body) => {
+            return activation_fit_budget(state, &config, &policy.name, body).await
+        }
+        // Tool-access and cache bodies carry no per-scope window dimensions.
+        PolicyBody::ToolAccess(_) | PolicyBody::Cache(_) => return Ok(Vec::new()),
+    };
     let (rows, _) = impact_rows(state, &config, &policy.name)
         .await
         .map_err(|_| ActivationRefusal::Db)?;
@@ -2042,6 +2072,77 @@ async fn activation_fit(
         }
     }
     Ok(warnings)
+}
+
+/// A budget version's scope-window fit: every attachment that names the policy
+/// must be able to measure every window the body declares (`session` and
+/// `lifetime` are caller-side only, never on a model or provider). An
+/// attachment where a window is not measurable refuses the activation.
+async fn activation_fit_budget(
+    state: &Arc<AppState>,
+    config: &DpConfig,
+    name: &str,
+    body: &einfachllm_core::policy::budget::BudgetBody,
+) -> Result<Vec<String>, ActivationRefusal> {
+    let mut checks: Vec<(String, &'static str)> = Vec::new();
+    if config.default_budget_policy_member.as_deref() == Some(name) {
+        checks.push(("the member default".to_owned(), "member"));
+    }
+    {
+        let mut tx = dbx::begin(&state.db)
+            .await
+            .map_err(|_| ActivationRefusal::Db)?;
+        let teams = tx
+            .fetch_all(
+                "SELECT id, budget_policy, member_budget_policy FROM teams \
+                 WHERE budget_policy = ? OR member_budget_policy = ? ORDER BY id",
+                &[Val::str(name), Val::str(name)],
+            )
+            .await
+            .map_err(|_| ActivationRefusal::Db)?;
+        for row in &teams {
+            let id = row.string_("id");
+            if row.opt_string("budget_policy").as_deref() == Some(name) {
+                checks.push((format!("team {}", quote(&id)), "team"));
+            }
+            if row.opt_string("member_budget_policy").as_deref() == Some(name) {
+                checks.push((format!("team {} members", quote(&id)), "member"));
+            }
+        }
+        let orgs = tx
+            .fetch_all(
+                "SELECT id FROM organizations WHERE budget_policy = ? ORDER BY id",
+                &[Val::str(name)],
+            )
+            .await
+            .map_err(|_| ActivationRefusal::Db)?;
+        for row in &orgs {
+            checks.push((format!("org {}", quote(&row.string_("id"))), "org"));
+        }
+        tx.rollback().await;
+    }
+    let mut models: Vec<(&String, &String)> = config.model_budget_policies.iter().collect();
+    models.sort();
+    for (model, reference) in models {
+        if reference.as_str() == name {
+            checks.push((format!("model {}", quote(model)), "model"));
+        }
+    }
+    let mut providers: Vec<(&String, &String)> = config.provider_budget_policies.iter().collect();
+    providers.sort();
+    for (provider, reference) in providers {
+        if reference.as_str() == name {
+            checks.push((format!("provider {}", quote(provider)), "provider"));
+        }
+    }
+    for (entity, scope) in checks {
+        if let Err(message) = einfachllm_core::policy::budget::validate_for_scope(body, scope) {
+            return Err(ActivationRefusal::Inert(format!(
+                "{entity}: {message} (or detach it there before activating this version)"
+            )));
+        }
+    }
+    Ok(Vec::new())
 }
 
 /// `POST /admin/api/policies/{id}/deactivate` — take the active version out

@@ -450,7 +450,23 @@ pub fn ensure_config(config_dir: &Path, models: &[String]) -> std::io::Result<Ve
         }
         return Ok(Vec::new());
     }
-    std::fs::write(&path, seed_config(models))?;
+    // The seed carries provider credentials in the clear; create it
+    // owner-only from the first byte, never 0644-then-chmod.
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    use std::io::Write;
+    file.write_all(seed_config(models).as_bytes())?;
     Ok(vec![GATEWAY_FILE])
 }
 
@@ -1096,6 +1112,18 @@ mod tests {
     fn the_seeded_config_is_valid_and_routes_to_ollama() {
         let dir = scratch("seed");
         assert_eq!(ensure_config(&dir, &[]).unwrap(), vec![GATEWAY_FILE]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(dir.join(GATEWAY_FILE))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+        }
         let config = einfachllm_core::config::loader::load_config(&dir.to_string_lossy())
             .expect("the seed loads through the same validator as any config");
         let providers: Vec<&str> = config

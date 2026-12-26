@@ -25,8 +25,11 @@ use einfachllm_core::config::schema::{ADMIN_PAGES, LOCKED_ADMIN_PAGES};
 use crate::bootstrap;
 use crate::cli::InitArgs;
 
-/// What the "personal" preset leaves out: everything about other people.
-const PERSONAL_HIDDEN: &[&str] = &[
+/// What the "single" set leaves out: everything about other people, and the
+/// hardware inventory. The admin UI offers the same sets (`USAGE_SETS` in
+/// `frontend/src/lib/pages.ts`; its test reads these lists).
+const SINGLE_HIDDEN: &[&str] = &[
+    "hardware",
     "governance",
     "orgs",
     "users",
@@ -35,7 +38,7 @@ const PERSONAL_HIDDEN: &[&str] = &[
     "audit",
     "compliance",
 ];
-/// What the "team" preset leaves out: what one team on one machine rarely needs.
+/// What the "team" set leaves out: what one team on one machine rarely needs.
 const TEAM_HIDDEN: &[&str] = &["hardware", "orgs", "compliance"];
 
 /// Matches of a search shown at once; the providers list hundreds of models.
@@ -352,12 +355,12 @@ fn hideable() -> impl Iterator<Item = &'static str> {
         .filter(|page| !LOCKED_ADMIN_PAGES.contains(page))
 }
 
-/// `--pages`: a preset, or the pages to show as a comma-separated list.
+/// `--pages`: a set (`personal` and `everything` are the earlier names), or the pages to show as a comma-separated list.
 fn hidden_pages(choice: &str) -> Result<Vec<&'static str>, String> {
     match choice {
-        "everything" => return Ok(Vec::new()),
-        "personal" => return Ok(PERSONAL_HIDDEN.to_vec()),
+        "single" | "personal" => return Ok(SINGLE_HIDDEN.to_vec()),
         "team" => return Ok(TEAM_HIDDEN.to_vec()),
+        "enterprise" | "everything" => return Ok(Vec::new()),
         _ => {}
     }
     let shown: Vec<&str> = choice
@@ -367,7 +370,7 @@ fn hidden_pages(choice: &str) -> Result<Vec<&'static str>, String> {
         .collect();
     if let Some(unknown) = shown.iter().find(|page| !ADMIN_PAGES.contains(page)) {
         return Err(format!(
-            "unknown page '{unknown}': use everything, personal, team, or a list of {}",
+            "unknown page '{unknown}': use single, team, enterprise, or a list of {}",
             ADMIN_PAGES.join(", ")
         ));
     }
@@ -381,16 +384,19 @@ fn choose_pages(term: &Terminal, flag: Option<&str>) -> Result<Vec<&'static str>
     if !term.interactive {
         return Ok(Vec::new());
     }
-    eprintln!("Which pages should the admin UI show? You can change this later in Settings.");
-    eprintln!("  1) Everything (default)");
-    eprintln!("  2) Personal   just you: no organizations, users, teams or compliance");
-    eprintln!("  3) Team       one team: no organizations, hardware or compliance");
-    eprintln!("  4) Pick       page by page");
+    eprintln!("Who uses this gateway? This sets the pages the admin UI shows.");
+    eprintln!("You can change it later in Settings.");
+    eprintln!("  1) Single       just you: models, keys, usage and playground");
+    eprintln!("  2) Team         one team: adds users, teams, policies, governance and audit");
+    eprintln!(
+        "  3) Enterprise   everything: adds organizations, compliance and hardware (default)"
+    );
+    eprintln!("  4) Pick         page by page");
     loop {
-        match term.ask("Pages [1]:", "--pages")?.as_str() {
-            "" | "1" => return hidden_pages("everything"),
-            "2" => return hidden_pages("personal"),
-            "3" => return hidden_pages("team"),
+        match term.ask("Pages [3]:", "--pages")?.as_str() {
+            "1" => return hidden_pages("single"),
+            "2" => return hidden_pages("team"),
+            "" | "3" => return hidden_pages("enterprise"),
             "4" => break,
             _ => eprintln!("Enter 1, 2, 3 or 4."),
         }
@@ -844,13 +850,13 @@ mod tests {
             preset.base_url,
             Some("${HOME}"),
             &[model],
-            PERSONAL_HIDDEN,
+            SINGLE_HIDDEN,
         );
         let path = write_seed(&dir, &document).expect("loads");
         assert!(write_seed(&dir, &document).is_err(), "never overwrites");
         let config = loader::load_config(&dir.to_string_lossy()).expect("config");
         assert_eq!(config.settings.currency, "USD");
-        let mut hidden = PERSONAL_HIDDEN.to_vec();
+        let mut hidden = SINGLE_HIDDEN.to_vec();
         hidden.sort_unstable();
         assert_eq!(config.settings.admin_hidden_pages, hidden);
         assert_eq!(config.models.models[0].input_price, Some(1.74));
@@ -860,7 +866,7 @@ mod tests {
 
     #[test]
     fn page_choices_never_hide_a_locked_page() {
-        for preset in ["everything", "personal", "team", "dashboard", "models"] {
+        for preset in ["single", "team", "enterprise", "dashboard", "models"] {
             let hidden = hidden_pages(preset).expect(preset);
             assert!(hidden.iter().all(|p| ADMIN_PAGES.contains(p)), "{preset}");
             assert!(
@@ -868,6 +874,12 @@ mod tests {
                 "{preset}"
             );
         }
+        // Each set contains the one before it, and the earlier names still work.
+        let single = hidden_pages("single").unwrap();
+        assert!(TEAM_HIDDEN.iter().all(|page| single.contains(page)));
+        assert!(hidden_pages("enterprise").unwrap().is_empty());
+        assert_eq!(hidden_pages("personal").unwrap(), single);
+        assert_eq!(hidden_pages("everything").unwrap(), Vec::<&str>::new());
         assert!(!hidden_pages("dashboard, mcp").unwrap().contains(&"mcp"));
         assert!(hidden_pages("dashboard,nope").unwrap_err().contains("nope"));
     }

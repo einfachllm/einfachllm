@@ -42,6 +42,7 @@ use crate::admin_write::{invalid_body, open, parse_stored_ts, ts_text, utc_times
 use crate::proxy::AppState;
 use crate::session_api::{
     check_new_password, local_human_error, password_login_disabled, store_password, unhandled_500,
+    SESSION_BODY_CAP,
 };
 
 /// Bytes of CSPRNG behind one invite token (43 base64url characters).
@@ -329,15 +330,16 @@ async fn redeemable(tx: &mut Tx, token: &str) -> Result<Option<Invite>, sqlx::Er
     }))
 }
 
-/// Buffer an unauthenticated body under the snapshot's cap.
+/// Buffer an unauthenticated body under [`SESSION_BODY_CAP`] (64 KiB), the
+/// same bound the public login and passkey routes use — never the 10 MiB
+/// `/v1` request-body limit.
 async fn read_body(
-    state: &AppState,
+    _state: &AppState,
     req: Request,
 ) -> Result<(axum::body::Bytes, String), Response> {
     let (parts, body) = req.into_parts();
     let request_id = request_id(&parts.headers);
-    let cap = state.current_config().max_request_body_bytes;
-    match axum::body::to_bytes(body, cap).await {
+    match axum::body::to_bytes(body, SESSION_BODY_CAP).await {
         Ok(body) => Ok((body, request_id)),
         Err(_) => Err(detail_response(
             StatusCode::BAD_REQUEST,

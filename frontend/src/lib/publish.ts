@@ -7,7 +7,7 @@ import type { MessageKey } from "./i18n";
 // accepted. The edit is then stored but not live: the edit forms read the
 // draft, the tables the published version. Callers must refetch either way —
 // the draft revision moved — and say plainly that nothing was applied.
-export class NotAppliedError extends ApiError {}
+class NotAppliedError extends ApiError {}
 
 export async function publish(canReload: boolean): Promise<ReloadSummary | null> {
   if (!canReload) return null;

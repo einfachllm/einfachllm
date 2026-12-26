@@ -339,10 +339,10 @@ pub(crate) fn oauth_event_payload(server_id: &str, user_id: Option<&str>) -> Str
 async fn user_scope_still_valid(
     state: &AppState,
     user_id: &str,
-    issued_at: i64,
+    issued_at_ms: i64,
 ) -> Result<bool, sqlx::Error> {
     let mut tx = einfachllm_core::dbx::begin(&state.db).await?;
-    let valid = user_scope_current_in_tx(&mut tx, user_id, issued_at).await?;
+    let valid = user_scope_current_in_tx(&mut tx, user_id, issued_at_ms).await?;
     tx.rollback().await;
     Ok(valid)
 }
@@ -350,7 +350,7 @@ async fn user_scope_still_valid(
 async fn user_scope_current_in_tx(
     tx: &mut einfachllm_core::dbx::Tx,
     user_id: &str,
-    issued_at: i64,
+    issued_at_ms: i64,
 ) -> Result<bool, sqlx::Error> {
     let sql = if tx.is_postgres() {
         "SELECT disabled, to_char(session_revoked_at AT TIME ZONE 'UTC', \
@@ -372,7 +372,89 @@ async fn user_scope_current_in_tx(
         .opt_string("session_revoked_at")
         .as_deref()
         .and_then(einfachllm_core::adminauth::parse_revoked_epoch);
-    Ok(!revoked.is_some_and(|ms| issued_at.saturating_mul(1000) <= ms))
+    Ok(!revoked.is_some_and(|ms| issued_at_ms <= ms))
+}
+
+/// Whether the administrator or operator who started the deployment-wide
+/// flow may still finish it. The signed state lasts ten minutes; in that
+/// window the initiator may be disabled, logged out, lose the permission
+/// that admitted them, or have their operator token revoked/expired. Re-read
+/// the database afresh (never the 30 s admin principal cache — this is a
+/// credential write), and require `config:write` at completion as at start.
+async fn deployment_actor_still_valid(
+    state: &AppState,
+    actor: &str,
+    issued_at_ms: i64,
+) -> Result<bool, ()> {
+    use einfachllm_core::dbx::Val;
+    if actor == "master" {
+        // Master carries config:write always, but a logout/security event
+        // stamps `master_credential.session_revoked_at`; a flow started
+        // before that stamp must not still land tokens afterwards.
+        let sql = if matches!(&*state.db, einfachllm_core::auth::Db::Postgres(_)) {
+            "SELECT to_char(session_revoked_at AT TIME ZONE 'UTC', \
+             'YYYY-MM-DD\"T\"HH24:MI:SS.US+00:00') AS session_revoked_at \
+             FROM master_credential WHERE id = 1"
+        } else {
+            "SELECT session_revoked_at FROM master_credential WHERE id = 1"
+        };
+        let rows = einfachllm_core::dbx::all_rows_with(&state.db, sql, &[])
+            .await
+            .map_err(|_| ())?;
+        let revoked_at_ms = rows.first().and_then(|row| {
+            row.opt_string("session_revoked_at")
+                .as_deref()
+                .and_then(einfachllm_core::adminauth::parse_revoked_epoch)
+        });
+        return Ok(!revoked_at_ms.is_some_and(|revoked| issued_at_ms <= revoked));
+    }
+    if let Some(operator_id) = actor.strip_prefix("operator:") {
+        if operator_id.is_empty() {
+            return Ok(false);
+        }
+        let sql = if matches!(&*state.db, einfachllm_core::auth::Db::Postgres(_)) {
+            "SELECT permissions::text AS permissions FROM operator_tokens \
+             WHERE id = ? AND revoked = false \
+             AND (expires_at IS NULL OR expires_at >= now())"
+        } else {
+            "SELECT CAST(permissions AS TEXT) AS permissions FROM operator_tokens \
+             WHERE id = ? AND revoked = 0 \
+             AND (expires_at IS NULL OR julianday(expires_at) >= julianday('now'))"
+        };
+        let rows = einfachllm_core::dbx::all_rows_with(&state.db, sql, &[Val::str(operator_id)])
+            .await
+            .map_err(|_| ())?;
+        let Some(row) = rows.first() else {
+            return Ok(false);
+        };
+        let permissions =
+            serde_json::from_str::<Vec<String>>(&row.string_("permissions")).unwrap_or_default();
+        return Ok(permissions
+            .iter()
+            .any(|permission| permission == Permission::ConfigWrite.value()));
+    }
+    if let Some(user_id) = actor.strip_prefix("user:") {
+        if user_id.is_empty() {
+            return Ok(false);
+        }
+        let admin = einfachllm_core::adminauth::AdminConfig::from_snapshot(
+            state.master_key.clone(),
+            &state.current_config(),
+        );
+        let cache = einfachllm_core::adminauth::PrincipalCache::with_ttl(std::time::Duration::ZERO);
+        let subject = format!("u:{user_id}");
+        let (principal, revoked_at_ms) =
+            einfachllm_core::adminauth::resolve_principal_with_revoked(
+                &subject, &state.db, &admin, &cache,
+            )
+            .await
+            .map_err(|_| ())?;
+        if revoked_at_ms.is_some_and(|revoked| issued_at_ms <= revoked) {
+            return Ok(false);
+        }
+        return Ok(principal.is_some_and(|principal| principal.can(Permission::ConfigWrite)));
+    }
+    Ok(false)
 }
 
 /// The state cookie's scope marker for the per-user flow. The deployment
@@ -493,7 +575,7 @@ async fn start_flow(
         &state.master_key,
         &server.id,
         &actor,
-        chrono::Utc::now().timestamp(),
+        chrono::Utc::now().timestamp_millis(),
     );
     let mut query = vec![
         ("response_type", "code".to_owned()),
@@ -568,13 +650,13 @@ pub async fn callback(
             &state.master_key,
             &server_id,
             state_param,
-            chrono::Utc::now().timestamp(),
+            chrono::Utc::now().timestamp_millis(),
         ),
         _ => None,
     };
     let config = state.current_config();
     let routed = delegated(&config, &server_id, &request_id).ok();
-    let (Some((actor, verifier, issued_at)), Some((server, auth))) = (verified, routed) else {
+    let (Some((actor, verifier, issued_at_ms)), Some((server, auth))) = (verified, routed) else {
         // The target names the server only once it is known to be one:
         // the path segment is unbounded caller text otherwise.
         let target = match config.mcp_registry.iter().find(|s| s.id == server_id) {
@@ -594,7 +676,7 @@ pub async fn callback(
     // the deployment-wide credential.
     let user_scope = actor.strip_prefix(USER_SCOPE_PREFIX).map(str::to_owned);
     if let Some(user) = user_scope.as_deref() {
-        match user_scope_still_valid(&state, user, issued_at).await {
+        match user_scope_still_valid(&state, user, issued_at_ms).await {
             Ok(true) => {}
             Ok(false) => {
                 audit(
@@ -624,7 +706,6 @@ pub async fn callback(
     } else {
         ("mcp.oauth.connect", "mcp.oauth.error")
     };
-
     // The IdP reports failures (the admin cancelled, a misconfiguration) as
     // an `?error=` redirect instead of a code. The audit carries the IdP's
     // registered error slug only, never free text from the URL.
@@ -714,11 +795,38 @@ pub async fn callback(
         .and_then(serde_json::Value::as_f64)
         .filter(|seconds| seconds.is_finite())
         .map(crate::mcp::token_expiry_after);
+    if user_scope.is_none() {
+        match deployment_actor_still_valid(&state, &actor, issued_at_ms).await {
+            Ok(true) => {}
+            Ok(false) => {
+                audit(
+                    &state,
+                    &actor,
+                    error_action,
+                    &format!("{}:identity_revoked", server.id),
+                    &request_id,
+                );
+                return fail_page(
+                    "The administrator who started this connection is no longer active or \
+                     no longer permitted to configure the gateway. Restart the flow from \
+                     the MCP page.",
+                    &request_id,
+                );
+            }
+            Err(()) => {
+                return detail_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "database unavailable",
+                    &request_id,
+                )
+            }
+        }
+    }
     if let Err(err) = store_token(
         &state,
         &server.id,
         user_scope.as_deref(),
-        issued_at,
+        issued_at_ms,
         &access,
         refresh,
         expires_at,
@@ -779,7 +887,7 @@ async fn store_token(
     state: &Arc<AppState>,
     server_id: &str,
     user_id: Option<&str>,
-    issued_at: i64,
+    issued_at_ms: i64,
     access: &str,
     refresh: Option<String>,
     expires_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -799,7 +907,7 @@ async fn store_token(
         .await
         .map_err(|err| format!("token store unavailable: {err}"))?;
     if let Some(user_id) = user_id {
-        match user_scope_current_in_tx(&mut tx, user_id, issued_at).await {
+        match user_scope_current_in_tx(&mut tx, user_id, issued_at_ms).await {
             Ok(true) => {}
             Ok(false) => {
                 tx.rollback().await;
@@ -1118,13 +1226,19 @@ mod tests {
         assert!(!user_scope_current_in_tx(&mut tx, "alice", 1000)
             .await
             .unwrap());
-        assert!(user_scope_current_in_tx(&mut tx, "alice", 1_900_000_000)
+        // Later in the very second of the stamp is after it; its own
+        // millisecond is not.
+        let revoked_ms = 1_893_456_000_000;
+        assert!(!user_scope_current_in_tx(&mut tx, "alice", revoked_ms)
+            .await
+            .unwrap());
+        assert!(user_scope_current_in_tx(&mut tx, "alice", revoked_ms + 1)
             .await
             .unwrap());
         tx.execute("UPDATE users SET disabled = 1 WHERE id = 'alice'", &[])
             .await
             .unwrap();
-        assert!(!user_scope_current_in_tx(&mut tx, "alice", 1_900_000_000)
+        assert!(!user_scope_current_in_tx(&mut tx, "alice", revoked_ms + 1)
             .await
             .unwrap());
         tx.rollback().await;

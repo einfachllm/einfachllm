@@ -4,7 +4,7 @@ import type { SetupChecks } from "../api";
 // checks report it: the private local store (SQLite with a secret directory)
 // or encrypted into the record under the master key (shared PostgreSQL).
 // null = neither, so the forms offer references only.
-export type SecretStorage = "local" | "encrypted";
+type SecretStorage = "local" | "encrypted";
 
 export function secretStorage(checks: SetupChecks | undefined): SecretStorage | null {
   const storage = checks?.secret_storage;

@@ -48,7 +48,7 @@ use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
+use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use futures_util::{StreamExt, TryStreamExt};
 
@@ -74,7 +74,7 @@ use einfachllm_core::limits::cooldowns::CooldownSync;
 use einfachllm_core::limits::cost;
 use einfachllm_core::limits::cost::ScopedCostExceeded;
 use einfachllm_core::limits::scoped::{
-    Attachments, PolicyCatalog, ScopedLimitExceeded, ScopedLimiter,
+    Attachments, PolicyCatalog, RateHeadroom, ScopedLimitExceeded, ScopedLimiter,
 };
 use einfachllm_core::metering::{
     compute_cost, compute_reference_cost, parse_usage, to_int, HoldGuard, Meter, ParsedUsage,
@@ -1534,7 +1534,7 @@ pub(crate) fn unreadable_allowlist(request_id: &str) -> Response {
 /// naming a group is *replaced* by the group's members, so a group that
 /// shadows a model name does not grant the model itself. Unknown entries
 /// expand to nothing — a non-empty list of danglers denies everything.
-fn team_entitlement(p: &Principal, cfg: &DpConfig, model: &str) -> bool {
+pub(crate) fn team_entitlement(p: &Principal, cfg: &DpConfig, model: &str) -> bool {
     // Stage B: a delegated call is also bound by the delegating team's
     // entitlement (`docs/delegation.md`, B6).
     // Stage C: within a chain-only agent's chain, the team of every key
@@ -2767,6 +2767,141 @@ fn target_pricing_status(target: &Target) -> &'static str {
     }
 }
 
+tokio::task_local! {
+    /// Per-request rate/budget headers assembled while the request is being
+    /// admitted; `with_limit_headers` copies them onto the response after the
+    /// handler (or its error-envelope wrapper) returns.
+    static LIMIT_HEADERS: Arc<Mutex<Vec<(&'static str, String)>>>;
+}
+
+/// Middleware: install the per-request header slot and attach whatever
+/// `push_limit_headers` recorded. Runs outside the handlers so streaming
+/// responses and the Anthropic/Gemini error envelopes all carry the headers.
+pub(crate) async fn with_limit_headers(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let slot = Arc::new(Mutex::new(Vec::<(&'static str, String)>::new()));
+    let mut response = LIMIT_HEADERS.scope(Arc::clone(&slot), next.run(req)).await;
+    let pairs = slot.lock().expect("limit headers lock").clone();
+    for (name, value) in pairs {
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            response
+                .headers_mut()
+                .insert(HeaderName::from_static(name), value);
+        }
+    }
+    response
+}
+
+fn push_limit_headers(pairs: Vec<(&'static str, String)>) {
+    if pairs.is_empty() {
+        return;
+    }
+    let _ = LIMIT_HEADERS.try_with(|slot| {
+        slot.lock().expect("limit headers lock").extend(pairs);
+    });
+}
+
+/// OpenAI's duration form for `x-ratelimit-reset-*`: `45s`, `1m5s`.
+fn format_reset(secs: u64) -> String {
+    if secs < 60 {
+        format!("{secs}s")
+    } else {
+        format!("{}m{}s", secs / 60, secs % 60)
+    }
+}
+
+fn headroom_headers(headroom: &RateHeadroom) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    if let Some(h) = headroom.requests {
+        out.push(("x-ratelimit-limit-requests", h.limit.to_string()));
+        out.push(("x-ratelimit-remaining-requests", h.remaining.to_string()));
+        out.push(("x-ratelimit-reset-requests", format_reset(h.reset_secs)));
+    }
+    if let Some(h) = headroom.tokens {
+        out.push(("x-ratelimit-limit-tokens", h.limit.to_string()));
+        out.push(("x-ratelimit-remaining-tokens", h.remaining.to_string()));
+        out.push(("x-ratelimit-reset-tokens", format_reset(h.reset_secs)));
+    }
+    out
+}
+
+fn rate_denial_headers(err: &ScopedLimitExceeded) -> Vec<(&'static str, String)> {
+    let (limit, remaining, reset) = match err.kind.as_str() {
+        "rpm" => (
+            "x-ratelimit-limit-requests",
+            "x-ratelimit-remaining-requests",
+            "x-ratelimit-reset-requests",
+        ),
+        "tpm" => (
+            "x-ratelimit-limit-tokens",
+            "x-ratelimit-remaining-tokens",
+            "x-ratelimit-reset-tokens",
+        ),
+        _ => return Vec::new(),
+    };
+    vec![
+        (limit, err.limit.to_string()),
+        (remaining, "0".to_owned()),
+        (reset, format_reset(err.retry_after.max(0.0).ceil() as u64)),
+    ]
+}
+
+/// The tightest applicable budget window for this caller, from the same
+/// reading the admission check used plus this pod's pending cost and holds.
+fn budget_headroom(
+    state: &AppState,
+    reading: &cost::BudgetReading,
+) -> Option<(&'static str, cost::Period, f64)> {
+    let mut spent = state.meter.live_spend_many(reading).into_iter();
+    let mut best: Option<(&'static str, cost::Period, f64)> = None;
+    for scope in &reading.scopes {
+        for window in &scope.windows {
+            let spent = spent.next().expect("live spend count matches reading");
+            let remaining = (window.window.limit - spent).max(0.0);
+            if best.is_none_or(|(_, _, tightest)| remaining < tightest) {
+                best = Some((scope.scope.label(), window.window.period, remaining));
+            }
+        }
+    }
+    best
+}
+
+fn budget_headers(
+    scope: &'static str,
+    period: cost::Period,
+    remaining: f64,
+    currency: &str,
+) -> Vec<(&'static str, String)> {
+    let mut out = vec![
+        ("einfachllm-budget-remaining", format!("{remaining:.6}")),
+        ("einfachllm-budget-scope", scope.to_owned()),
+        ("einfachllm-budget-period", period.label().to_owned()),
+    ];
+    if let Some(at) = cost::resets_at(chrono::Utc::now(), period) {
+        out.push((
+            "einfachllm-budget-resets-at",
+            einfachllm_core::textfmt::utc_timestamp(at),
+        ));
+    }
+    if !currency.is_empty() {
+        out.push(("einfachllm-currency", currency.to_owned()));
+    }
+    out
+}
+
+fn budget_exceeded_message(err: &ScopedCostExceeded, now: chrono::DateTime<chrono::Utc>) -> String {
+    let mut message = format!("budget exceeded ({}, {})", err.scope, err.period.label());
+    if let Some(at) = cost::resets_at(now, err.period) {
+        message.push_str(&format!(
+            "; resets at {}",
+            einfachllm_core::textfmt::utc_timestamp(at)
+        ));
+    }
+    message
+}
+
 /// Attach live exact cost & session pricing headers to a non-streamed `/v1` or
 /// `/mcp` response:
 /// - `einfachllm-request-cost` (when settled before headers are sent)
@@ -2846,12 +2981,19 @@ pub(crate) async fn check_budgets(
     let mut wanted: Vec<(BudgetScope, Vec<cost::Window>)> = Vec::new();
     let mut session_cap: Option<f64> = None;
     let mut push = |scope: BudgetScope,
-                    body: Option<&einfachllm_core::policy::budget::BudgetBody>| {
+                    body: Option<&einfachllm_core::policy::budget::BudgetBody>,
+                    caller_scope: bool| {
         if let Some(body) = body {
             let mut windows = Vec::new();
             for win in cost::windows_of(body) {
                 if win.period == cost::Period::Session {
-                    session_cap = Some(session_cap.map_or(win.limit, |c| c.min(win.limit)));
+                    if caller_scope {
+                        session_cap = Some(session_cap.map_or(win.limit, |c| c.min(win.limit)));
+                    }
+                } else if win.period == cost::Period::Lifetime && !caller_scope {
+                    // A lifetime window is only measurable on a caller-side
+                    // scope with a running counter; never as an epoch-0 SUM
+                    // over a model's whole ledger.
                 } else {
                     windows.push(win);
                 }
@@ -2867,10 +3009,12 @@ pub(crate) async fn check_budgets(
             team: p.team_id.clone(),
         },
         catalog.member_budget(p.member_budget_policy.as_deref()),
+        true,
     );
     push(
         BudgetScope::Team(p.team_id.clone()),
         catalog.budget(p.team_budget_policy.as_deref()),
+        true,
     );
     // An org-less caller has no org window: summing `org_id = ''` would put
     // every org-less team's spend into one pot.
@@ -2878,12 +3022,14 @@ pub(crate) async fn check_budgets(
         push(
             BudgetScope::Org(org_id.to_owned()),
             catalog.budget(p.org_budget_policy.as_deref()),
+            true,
         );
     }
     if !model.is_empty() {
         push(
             BudgetScope::Model(model.to_owned()),
             catalog.budget_for_model(model),
+            false,
         );
     }
     if let (Some(limit), Some(sid)) = (session_cap, session_id.filter(|s| !s.is_empty())) {
@@ -2930,7 +3076,18 @@ pub(crate) async fn check_provider_budget(
     let Some(body) = catalog.budget_for_provider(provider_id) else {
         return Ok(());
     };
-    let windows = cost::windows_of(body);
+    // A provider has no caller session identity and no lifetime spend counter:
+    // a session/lifetime window here would become an epoch-0 global cap over
+    // all callers and tenants, so it is never enforced as one.
+    let windows: Vec<cost::Window> = cost::windows_of(body)
+        .into_iter()
+        .filter(|window| {
+            !matches!(
+                window.period,
+                cost::Period::Session | cost::Period::Lifetime
+            )
+        })
+        .collect();
     if windows.is_empty() {
         return Ok(());
     }
@@ -3033,10 +3190,11 @@ fn provider_policy_denial_response(
                 &ctx.model,
                 &ctx.request_id,
             );
+            push_limit_headers(budget_headers(err.scope, err.period, 0.0, &ctx.currency));
             error_response(
                 StatusCode::TOO_MANY_REQUESTS,
                 "insufficient_quota",
-                &format!("budget exceeded ({})", err.scope),
+                &budget_exceeded_message(&err, chrono::Utc::now()),
                 &ctx.request_id,
             )
         }
@@ -3819,12 +3977,25 @@ async fn precheck(
             &model,
             &request_id,
         );
+        push_limit_headers(rate_denial_headers(&err));
         return Err(rate_limit_response(
             "rate_limit_exceeded",
             &format!("{} limit exceeded ({})", err.kind, err.scope),
             &request_id,
             Some(err.retry_after),
         ));
+    }
+    // Report the tightest remaining allowance without consuming again. Read
+    // the live snapshot first: a bucket's capacity is its identity, and a
+    // reload between the check above and this read must not size it with the
+    // old limit.
+    let live = policy_catalog(&state.config.read().expect("config lock").clone());
+    if let Some(headroom) = state
+        .scoped_limiter
+        .headroom(&live, &attachments, &model)
+        .await
+    {
+        push_limit_headers(headroom_headers(&headroom));
     }
 
     // The money check: every `budget` window of the member, team, org and
@@ -3850,10 +4021,11 @@ async fn precheck(
                 &model,
                 &request_id,
             );
+            push_limit_headers(budget_headers(err.scope, err.period, 0.0, &config.currency));
             return Err(error_response(
                 StatusCode::TOO_MANY_REQUESTS,
                 "insufficient_quota",
-                &format!("budget exceeded ({})", err.scope),
+                &budget_exceeded_message(&err, chrono::Utc::now()),
                 &request_id,
             ));
         }
@@ -3866,7 +4038,7 @@ async fn precheck(
     // rewrites `payload` here, before dispatch and before the token
     // estimates below, so every fallback candidate sees only the redacted
     // text.
-    let tool_results = Arc::new(request_tool_results(&payload, endpoint));
+    let mut tool_results = request_tool_results(&payload, endpoint);
     let phase = Instant::now();
     payload = apply_guardrails(
         state,
@@ -3906,6 +4078,14 @@ async fn precheck(
         .then(|| audit_prompt(&payload, endpoint))
         .flatten()
         .map(Arc::from);
+    // A tool call's command is content like the prompt: kept only for a
+    // caller that opted in, and only as the guardrails left it.
+    let redacted = (principal.audit_content && !tool_results.is_empty())
+        .then(|| request_tool_results(&payload, endpoint));
+    einfachllm_core::tool_outcomes::keep_commands(&mut tool_results, redacted, |command| {
+        state.inference_audit.redact(Some(command))
+    });
+    let tool_results = Arc::new(tool_results);
     let beta = (endpoint == Endpoint::Messages)
         .then(|| headers.get("anthropic-beta").cloned())
         .flatten();
@@ -4029,14 +4209,18 @@ async fn precheck(
                 &model,
                 &ctx.request_id,
             );
+            push_limit_headers(budget_headers(err.scope, err.period, 0.0, &config.currency));
             return Err(error_response(
                 StatusCode::TOO_MANY_REQUESTS,
                 "insufficient_quota",
-                &format!("budget exceeded ({})", err.scope),
+                &budget_exceeded_message(&err, chrono::Utc::now()),
                 &ctx.request_id,
             ));
         }
     };
+    if let Some((scope, period, remaining)) = budget_headroom(state, &budget) {
+        push_limit_headers(budget_headers(scope, period, remaining, &config.currency));
+    }
 
     let stream = endpoint.streams()
         && payload
@@ -4196,8 +4380,8 @@ fn opencode_session_header(
 /// precedence order: the first session header the agent sent (Codex's
 /// `session_id`, OpenCode's `x-session-id`/`x-session-affinity`, Kilo Code's
 /// `x-kilo-session`, OpenCode Go's `x-opencode-session`, DeepSeek Harness's
-/// `x-deepseek-harness-session-id`), then the
-/// `session_<id>` Claude Code embeds in the Anthropic `metadata.user_id`,
+/// `x-deepseek-harness-session-id`), then the session id Claude Code embeds
+/// in the Anthropic `metadata.user_id` (see [`claude_code_session`]),
 /// then the last-resort top-level `prompt_cache_key` some clients put on
 /// chat and responses bodies. Feeds the usage row and — on an alias with
 /// `session_affinity` — the routing pin, so an agent's conversation keeps
@@ -4212,14 +4396,28 @@ fn infer_session(headers: &HeaderMap, payload: &serde_json::Value) -> Option<Str
         .get("metadata")
         .and_then(|m| m.get("user_id"))
         .and_then(|u| u.as_str())
-        .and_then(|user_id| user_id.rsplit_once("session_").map(|(_, s)| s))
-        .and_then(session_tag);
+        .and_then(claude_code_session);
     user_id.or_else(|| {
         payload
             .get("prompt_cache_key")
             .and_then(|k| k.as_str())
             .and_then(session_tag)
     })
+}
+
+/// The session id in Claude Code's `metadata.user_id`: the `session_id` of the
+/// JSON object newer versions send as a string, else what follows `session_`
+/// in the older `user_…_account_…_session_<id>` form.
+fn claude_code_session(user_id: &str) -> Option<String> {
+    if let Ok(serde_json::Value::Object(fields)) = serde_json::from_str(user_id) {
+        return fields
+            .get("session_id")
+            .and_then(|s| s.as_str())
+            .and_then(session_tag);
+    }
+    user_id
+        .rsplit_once("session_")
+        .and_then(|(_, s)| session_tag(s))
 }
 
 /// A session label taken from a body field: trimmed, without `\0` (a header
@@ -5051,10 +5249,10 @@ async fn serve_cached(
             "choices": choices,
         })
     };
-    let text = einfachllm_core::response_cache::answer_text(&guarded);
+    let delta = einfachllm_core::response_cache::stream_delta(&guarded);
     let mut events = vec![
         chunk(serde_json::json!([{"index": 0,
-            "delta": {"role": "assistant", "content": text}, "finish_reason": null}])),
+            "delta": delta, "finish_reason": null}])),
         chunk(serde_json::json!([{"index": 0, "delta": {}, "finish_reason": "stop"}])),
     ];
     if client_wants_usage {
@@ -5838,6 +6036,7 @@ pub async fn responses(
                     ),
                     _ => anthropic_stream_response(
                         state.clone(),
+                        config.clone(),
                         ctx,
                         target.clone(),
                         upstream,
@@ -6104,6 +6303,10 @@ struct ResponsesTap {
     disabled: bool,
     usage_src: Option<serde_json::Value>,
     model: Option<String>,
+    /// Whether the stream carried an in-band error or `response.failed`
+    /// event: a stream that answered 200 and then failed is settled as an
+    /// error, never a success for the provider's health or a completion row.
+    failed: bool,
     /// Assembled `response.output_text.delta` text for an opted-in key.
     /// `None` — the default — also keeps `parse_event`'s cheap prefilter in
     /// place; capture deliberately gives that up, exactly as the gateway
@@ -6153,11 +6356,17 @@ impl ResponsesTap {
     }
 
     fn parse_event(&mut self, event: &[u8]) {
-        // Only events worth parsing carry usage, or the model while it is
-        // still unknown (the mismatch check) — unless content is being
-        // captured, in which case every event may carry a text delta.
+        // Only events worth parsing carry usage, the model while it is still
+        // unknown (the mismatch check), or a failure (`error` /
+        // `response.failed`) — unless content is being captured, in which
+        // case every event may carry a text delta.
         let text = String::from_utf8_lossy(event);
-        if self.capture.is_none() && !text.contains("\"usage\"") && self.model.is_some() {
+        let failure_has_text = text.contains("\"response.failed\"") || text.contains("\"error\"");
+        if self.capture.is_none()
+            && !text.contains("\"usage\"")
+            && !failure_has_text
+            && self.model.is_some()
+        {
             return;
         }
         let data = text
@@ -6171,6 +6380,12 @@ impl ResponsesTap {
         };
         // Responses wraps its object in a stream envelope:
         // {"type": "response.completed", "response": {..., "usage": {...}}}.
+        if matches!(
+            parsed.get("type").and_then(|t| t.as_str()),
+            Some("error" | "response.failed")
+        ) {
+            self.failed = true;
+        }
         let src = match parsed.get("response") {
             Some(resp) if resp.is_object() => resp,
             _ => &parsed,
@@ -6217,6 +6432,7 @@ struct ResponsesFinalizer {
 impl ResponsesFinalizer {
     fn finalize(&mut self, status: &'static str, relayed: bool) -> Vec<u8> {
         self.done = true;
+        let mut status = status;
         let ttft_ms = self
             .first_byte
             .lock()
@@ -6224,6 +6440,11 @@ impl ResponsesFinalizer {
             .map(|at| (at - self.ctx.started).as_millis() as i64);
         let mut tap = self.tap.lock().expect("responses tap lock");
         tap.finish();
+        // A failure the upstream reported in-band after its 200 is a failure:
+        // settle it as an error, not a success with a fallback estimate.
+        if tap.failed {
+            status = "error";
+        }
         let captured = tap.captured();
         warn_model_mismatch(
             &self.state,
@@ -6452,7 +6673,7 @@ pub async fn retrieve_model(
 /// The retrieve path's remaining checks — the key's allowlist and the
 /// sovereignty ceiling; the team entitlement is fail-closed before this runs
 /// (`retrieve_model`), so only literal grants get here.
-fn model_requestable(principal: &Principal, config: &DpConfig, name: &str) -> bool {
+pub(crate) fn model_requestable(principal: &Principal, config: &DpConfig, name: &str) -> bool {
     if !principal.allowed_models.is_empty() && !principal.allowed_models.iter().any(|m| m == name) {
         return false;
     }
@@ -6649,6 +6870,7 @@ fn stream_response(
         Protocol::Anthropic | Protocol::Bedrock | Protocol::BedrockConverse => {
             return anthropic_stream_response(
                 state,
+                config.clone(),
                 ctx,
                 target,
                 upstream,
@@ -6710,6 +6932,7 @@ fn stream_response(
 #[allow(clippy::too_many_arguments)]
 fn anthropic_stream_response(
     state: Arc<AppState>,
+    config: Arc<DpConfig>,
     ctx: RequestCtx,
     target: Target,
     upstream: reqwest::Response,
@@ -6725,6 +6948,7 @@ fn anthropic_stream_response(
             let mut decoder = bedrock::FrameDecoder::default();
             translated_stream_response(
                 state,
+                config,
                 ctx,
                 target,
                 upstream,
@@ -6741,6 +6965,7 @@ fn anthropic_stream_response(
             let mut decoder = crate::converse::StreamDecoder::new(&target.upstream_model);
             translated_stream_response(
                 state,
+                config,
                 ctx,
                 target,
                 upstream,
@@ -6753,6 +6978,7 @@ fn anthropic_stream_response(
         }
         _ => translated_stream_response(
             state,
+            config,
             ctx,
             target,
             upstream,
@@ -6773,6 +6999,7 @@ fn anthropic_stream_response(
 /// In `native` mode the same translator forwards the upstream's own events.
 struct AnthropicFinalizer {
     state: Arc<AppState>,
+    config: Arc<DpConfig>,
     ctx: RequestCtx,
     target: Target,
     translator: Arc<Mutex<anthropic::StreamTranslator>>,
@@ -6810,7 +7037,7 @@ impl AnthropicFinalizer {
         // delivered, though the feeder never saw it go.
         let mut finished_content = false;
         let mut status = status;
-        let (ttft_ms, usage, output_unreported) = {
+        let (ttft_ms, reported_model, usage, output_unreported) = {
             let mut translator = self.translator.lock().expect("anthropic translator lock");
             if status == "success" {
                 match translator.finish() {
@@ -6854,11 +7081,19 @@ impl AnthropicFinalizer {
                 translator.tool_names.clone(),
                 translator.captured(),
             );
+            let reported_model = translator.reported_model.clone();
             let output_unreported = translator.content_seen && !translator.output_reported;
-            (ttft, usage, output_unreported)
+            (ttft, reported_model, usage, output_unreported)
         };
         let (tokens_in, tokens_out, cached, cache_write, finish_reason, tool_calls, captured) =
             usage;
+        warn_model_mismatch(
+            &self.state,
+            &self.config,
+            &self.ctx,
+            &self.target,
+            reported_model.as_deref(),
+        );
         let mut event = self.ctx.event(Some(&self.target), status, None, true);
         event.finish_reason = finish_reason;
         event.tool_calls = tool_calls;
@@ -6953,6 +7188,7 @@ impl Drop for AnthropicFinalizer {
 #[allow(clippy::too_many_arguments)]
 fn translated_stream_response(
     state: Arc<AppState>,
+    config: Arc<DpConfig>,
     ctx: RequestCtx,
     target: Target,
     upstream: reqwest::Response,
@@ -6988,6 +7224,7 @@ fn translated_stream_response(
     let errored = upstream_errored.clone();
     let mut finalizer = AnthropicFinalizer {
         state,
+        config,
         ctx,
         target,
         translator,
@@ -7108,6 +7345,7 @@ pub(crate) async fn serve_messages(
                 Protocol::Anthropic | Protocol::Bedrock | Protocol::BedrockConverse => {
                     anthropic_stream_response(
                         state.clone(),
+                        config.clone(),
                         ctx,
                         target.clone(),
                         upstream,
@@ -7232,7 +7470,8 @@ pub(crate) async fn serve_messages(
 /// the model lookup and the sovereignty ceiling — for a surface that
 /// dispatches nothing billable (`/v1/messages/count_tokens`; the surface
 /// authenticates and checks the IP allowlist before reading its body).
-/// Answers the model's region-eligible targets in config order, or the same
+/// Answers the model's region-eligible targets after routing's read-only
+/// narrowing (`local_first`, `fallback: false`, a fixed leader), or the same
 /// denial the pipeline would give, with the same audit row. No rate limit,
 /// budget or hold is touched: a count is free.
 pub(crate) fn resolve_model(
@@ -7282,11 +7521,10 @@ pub(crate) fn resolve_model(
             request_id,
         ));
     };
-    let eligible: Vec<Target> = model_cfg
+    let eligible: Vec<&Target> = model_cfg
         .targets
         .iter()
         .filter(|t| region_eligible(principal, config.open_region_set(), &t.region))
-        .cloned()
         .collect();
     if eligible.is_empty() {
         audit_denial(state, principal, "region.denied", &model, request_id);
@@ -7297,7 +7535,10 @@ pub(crate) fn resolve_model(
             request_id,
         ));
     }
-    Ok(eligible)
+    Ok(routing::targets_of(model_cfg, eligible)
+        .into_iter()
+        .cloned()
+        .collect())
 }
 
 /// The guardrail step of admission, shared by the served surfaces and the
@@ -9194,6 +9435,38 @@ pub(crate) mod tests {
             infer_session(&HeaderMap::new(), &claude).as_deref(),
             Some("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
         );
+        // Newer Claude Code sends `user_id` as a JSON object in a string.
+        let claude_json = |user_id: serde_json::Value| {
+            serde_json::json!({
+                "metadata": {"user_id": user_id.to_string()},
+                "prompt_cache_key": "ses_from_body"
+            })
+        };
+        assert_eq!(
+            infer_session(
+                &HeaderMap::new(),
+                &claude_json(serde_json::json!({
+                    "device_id": "9f",
+                    "account_uuid": "",
+                    "session_id": "312d8073-e21b-4867-9b75-9287787400ba",
+                    "cc_entrypoint": "cli"
+                }))
+            )
+            .as_deref(),
+            Some("312d8073-e21b-4867-9b75-9287787400ba")
+        );
+        // An object without a usable session id is no session, whatever its
+        // other fields contain: the body fallback applies.
+        for user_id in [
+            serde_json::json!({"device_id": "session_9f"}),
+            serde_json::json!({"session_id": " "}),
+            serde_json::json!({"session_id": 42}),
+        ] {
+            assert_eq!(
+                infer_session(&HeaderMap::new(), &claude_json(user_id)).as_deref(),
+                Some("ses_from_body")
+            );
+        }
         // Last resort: the `prompt_cache_key` some clients put on chat and
         // responses bodies, read only when no header and no Claude metadata
         // offered a session.
@@ -9300,5 +9573,24 @@ pub(crate) mod tests {
         assert_eq!(infer_session(&both, &claude).as_deref(), Some("codex"));
         // A header wins over the body when both are present.
         assert_eq!(infer_session(&codex, &claude).as_deref(), Some("abc-123"));
+    }
+
+    #[test]
+    fn responses_tap_detects_in_band_failures() {
+        let mut tap = ResponsesTap::default();
+        // Learn the model first so the cheap prefilter is active.
+        tap.feed(b"data: {\"type\":\"response.created\",\"response\":{\"model\":\"m\"}}\n\n");
+        assert_eq!(tap.model.as_deref(), Some("m"));
+        tap.feed(b"data: {\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}\n\n");
+        assert!(!tap.failed);
+        tap.feed(b"data: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\"}}\n\n");
+        assert!(tap.failed);
+
+        let mut error = ResponsesTap::default();
+        error.feed(b"data: {\"type\":\"response.created\",\"response\":{\"model\":\"m\"}}\n\n");
+        error.feed(
+            b"data: {\"type\":\"error\",\"code\":\"upstream_error\",\"message\":\"boom\"}\n\n",
+        );
+        assert!(error.failed);
     }
 }

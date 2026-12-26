@@ -15,9 +15,9 @@
 //! messages (the failed check, never key material or client data).
 //!
 //! [`CorruptError`] covers the inputs answered as a plain 500 (server-side
-//! corruption, or client bytes the decoder rejects outside a ceremony's
-//! own checks): a non-object clientData, an undecodable stored key, an
-//! off-curve point.
+//! corruption, or stored bytes the decoder rejects): an undecodable stored
+//! key, an off-curve point. Client-controlled malformed data (including a
+//! valid non-object clientDataJSON) is always a denial, never a 500.
 
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
@@ -505,10 +505,13 @@ fn client_data_or_raise(
     challenge: &str,
     origin: &str,
 ) -> Result<(), CeremonyFailure> {
-    // A well-formed but non-object JSON body is corruption (a 500).
     let client_data: serde_json::Value =
         serde_json::from_slice(raw).map_err(|_| deny("clientDataJSON is not valid JSON"))?;
-    let obj = client_data.as_object().ok_or(CorruptError)?;
+    // The browser sends an object; any other valid JSON is a malformed
+    // client response (a denial), not server-side corruption.
+    let Some(obj) = client_data.as_object() else {
+        return Err(deny("clientDataJSON is not a JSON object"));
+    };
     if obj.get("type").and_then(serde_json::Value::as_str) != Some(expected_type) {
         return Err(deny(format!(
             "unexpected clientData type (want {expected_type})"
@@ -1605,5 +1608,17 @@ mod tests {
         assert_eq!(a1, a2);
         assert_ne!(a1, b);
         assert_eq!(b64url_decode(&a1).unwrap().len(), 32);
+    }
+
+    #[test]
+    fn non_object_client_data_is_a_denial_not_corruption() {
+        for raw in [b"[]".as_slice(), b"null", b"123", br#""text""#] {
+            match client_data_or_raise(raw, "webauthn.get", CHALLENGE, ORIGIN) {
+                Err(CeremonyFailure::Deny(err)) => {
+                    assert_eq!(err.0, "clientDataJSON is not a JSON object")
+                }
+                other => panic!("{raw:?}: expected denial, got {other:?}"),
+            }
+        }
     }
 }

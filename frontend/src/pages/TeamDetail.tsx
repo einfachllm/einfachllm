@@ -20,6 +20,7 @@ import {
   SpendBar,
   teamMembers,
   useLimitOptions,
+  useSsoConfigured,
 } from "./Teams";
 import { useConfirm } from "../components/confirm";
 
@@ -82,6 +83,7 @@ export function TeamDetail() {
   const session = useQuery({ queryKey: ["session"], queryFn: api.session });
   const perms = session.data?.permissions ?? {};
   const canWrite = "tenancy:write" in perms;
+  const ssoConfigured = useSsoConfigured();
   // The tool-access ceiling is deployment-wide governance: global
   // policies:write, not the team's own tenancy grant.
   const canAttachCeiling = "policies:write" in perms;
@@ -415,32 +417,34 @@ export function TeamDetail() {
               </div>
             )}
           </Card>
-          <Card>
-            <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-sm font-semibold">{t("teamDetail.sso")}</h3>
-              {canWrite && editing !== "sso" && (
-                <button
-                  className="text-xs text-accent hover:underline"
-                  title={t("teams.editSsoTitle")}
-                  onClick={() => setEditing("sso")}
-                >
-                  {t("teamDetail.editSso")}
-                </button>
-              )}
-            </div>
-            <p className="mb-2 text-xs text-slate-500">{t("teamDetail.ssoHint")}</p>
-            {(tm.sso_groups ?? []).length === 0 ? (
-              <p className="text-sm text-slate-500">{t("teamDetail.noSso")}</p>
-            ) : (
-              <div className="text-sm">
-                {(tm.sso_groups ?? []).map((entry) => (
-                  <Meta key={entry.group} label={entry.group}>
-                    {entry.role ?? t("teamDetail.ssoDefaultRole")}
-                  </Meta>
-                ))}
+          {(ssoConfigured || (tm.sso_groups ?? []).length > 0) && (
+            <Card>
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="text-sm font-semibold">{t("teamDetail.sso")}</h3>
+                {canWrite && editing !== "sso" && (
+                  <button
+                    className="text-xs text-accent hover:underline"
+                    title={t("teams.editSsoTitle")}
+                    onClick={() => setEditing("sso")}
+                  >
+                    {t("teamDetail.editSso")}
+                  </button>
+                )}
               </div>
-            )}
-          </Card>
+              <p className="mb-2 text-xs text-slate-500">{t("teamDetail.ssoHint")}</p>
+              {(tm.sso_groups ?? []).length === 0 ? (
+                <p className="text-sm text-slate-500">{t("teamDetail.noSso")}</p>
+              ) : (
+                <div className="text-sm">
+                  {(tm.sso_groups ?? []).map((entry) => (
+                    <Meta key={entry.group} label={entry.group}>
+                      {entry.role ?? t("teamDetail.ssoDefaultRole")}
+                    </Meta>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
         </>
       )}
 

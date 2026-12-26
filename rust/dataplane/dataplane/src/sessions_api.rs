@@ -19,8 +19,11 @@
 //!
 //! The session and agent tags are client-chosen labels, never a scope: the
 //! rows in reach are fixed by the principal's grant, so two tenants tagging
-//! the same session id each see only their own share. Names, counts and
-//! timings only — never prompt, arguments or results.
+//! the same session id each see only their own share. Names, counts, timings
+//! and action labels only — never prompt, arguments or results. The one
+//! exception is the detail view's shortened command, captured content that
+//! exists only for a key or team with `audit_content` and is shown only to an
+//! org-wide auditor (`content_state`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -573,7 +576,8 @@ pub async fn session_detail(
     let sql = format!(
         "SELECT tool_results.request_id, tool_results.source, tool_results.tool_name, \
          tool_results.call_id, {} AS is_error, tool_results.duration_ms, \
-         tool_results.batch_size FROM tool_results{} ORDER BY tool_results.id ASC",
+         tool_results.batch_size, tool_results.actions, tool_results.confidence, \
+         tool_results.command FROM tool_results{} ORDER BY tool_results.id ASC",
         flag("tool_results.is_error"),
         where_clause(&filters)
     );
@@ -620,6 +624,29 @@ pub async fn session_detail(
                 .push(json!({"tool_name": name, "calls": calls}));
         }
     }
+    // A stored command is captured content, under the same bar as the request
+    // browser's: the deployment shows content and the viewer is an org-wide
+    // auditor. Its existence is reported either way.
+    let content_state = if outcomes
+        .iter()
+        .all(|row| row.opt_string("command").is_none())
+    {
+        "none"
+    } else if state.current_config().expose_content_in_admin
+        && ctx.principal.reach(Permission::AuditRead).everything
+    {
+        "visible"
+    } else {
+        "hidden"
+    };
+    if content_state == "visible" {
+        state.audit.record(einfachllm_core::audit::AuditEvent::new(
+            ctx.principal.actor(),
+            "inference_audit.view".to_owned(),
+            format!("session_id={session_id}"),
+            request_id.clone(),
+        ));
+    }
     let mut results_by_turn: HashMap<String, Vec<Value>> = HashMap::new();
     for row in &outcomes {
         let name = row.string_("tool_name");
@@ -638,6 +665,11 @@ pub async fn session_detail(
                 "is_error": is_error,
                 "duration_ms": duration,
                 "source": row.opt_string("source"),
+                "actions": row.opt_string("actions").map_or_else(Vec::new, |ids| {
+                    ids.split(',').map(str::to_owned).collect()
+                }),
+                "confidence": row.opt_string("confidence"),
+                "command": row.opt_string("command").filter(|_| content_state == "visible"),
             }));
     }
 
@@ -839,6 +871,7 @@ pub async fn session_detail(
             "tools": tool_list,
             "turns": turns,
             "truncated": truncated,
+            "content_state": content_state,
         }),
         &request_id,
     )

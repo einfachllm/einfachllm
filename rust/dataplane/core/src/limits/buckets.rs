@@ -127,6 +127,7 @@ impl BucketStore {
                 return Some(super::store::Denial {
                     tag: check.tag.clone(),
                     retry_after: Self::wait_for(check.limit, level, 1.0),
+                    limit: check.limit,
                 });
             }
         }

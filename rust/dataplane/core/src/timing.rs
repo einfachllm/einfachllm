@@ -126,10 +126,6 @@ impl Timeline {
         }
     }
 
-    pub fn started(&self) -> Instant {
-        self.started
-    }
-
     pub fn ids(&self) -> Option<&TraceIds> {
         self.ids.as_ref()
     }

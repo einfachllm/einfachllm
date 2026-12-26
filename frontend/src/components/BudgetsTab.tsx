@@ -20,7 +20,7 @@ function ScopeBadge({ scope }: { scope: string }) {
   );
 }
 
-export function BudgetBar({ window }: { window: BudgetWindowStatus }) {
+function BudgetBar({ window }: { window: BudgetWindowStatus }) {
   if (window.spent_share == null) {
     return <div className="h-1.5 w-32 rounded bg-slate-100" />;
   }
@@ -37,7 +37,7 @@ export function BudgetBar({ window }: { window: BudgetWindowStatus }) {
 }
 
 /** One budgeted entity's windows: share, spend, bar, reset. */
-export function WindowTable({ windows }: { windows: BudgetWindowStatus[] }) {
+function WindowTable({ windows }: { windows: BudgetWindowStatus[] }) {
   const t = useT();
   const money = useMoney();
   return (

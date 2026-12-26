@@ -20,6 +20,8 @@
 //!   conversation another tenant could join. Its personal part, the
 //!   creating key, is cleared instead ([`Pseudonymize`]) on the usage
 //!   window.
+//! - `tool_results.command` is content, so it is cleared the same way on the
+//!   inference window, while its row lives on the usage window.
 //!
 //! On Postgres each cycle takes a transaction-scoped advisory lock so only one
 //! pod purges a given table, old and new versions alike during a rolling
@@ -44,7 +46,8 @@ pub struct Policy {
     pub table: &'static str,
     /// The audit action a non-empty purge records (`audit.purge`,
     /// `inference_audit.purge`, `usage.purge`, `tool_calls.purge`,
-    /// `tool_results.purge`, `a2a_chains.purge`, `a2a_tasks.pseudonymize`).
+    /// `tool_results.purge`, `tool_results.clear_commands`,
+    /// `a2a_chains.purge`, `a2a_tasks.pseudonymize`).
     pub purge_action: &'static str,
     pub retention_days: i64,
     /// Delete by id prefix rather than by timestamp (the hash-chained table).
@@ -63,12 +66,19 @@ pub struct Pseudonymize {
     pub ts_column: &'static str,
     /// The primary key, as a column list (`agent_id, task_id`).
     pub key: &'static str,
+    /// Take a lock of its own: set when another policy deletes from the same
+    /// table, so the two do not make each other skip a day.
+    pub own_lock: bool,
 }
 
 impl Policy {
     /// `zlib.crc32(f"retention:{table}") & 0x7FFF_FFFF` — the gateway's key.
     pub fn lock_key(&self) -> i64 {
-        (crc32(format!("retention:{}", self.table).as_bytes()) & 0x7FFF_FFFF) as i64
+        let name = match &self.pseudonymize {
+            Some(p) if p.own_lock => format!("retention:{}.{}", self.table, p.column),
+            _ => format!("retention:{}", self.table),
+        };
+        (crc32(name.as_bytes()) & 0x7FFF_FFFF) as i64
     }
 }
 
@@ -360,6 +370,7 @@ mod tests {
                 column: "api_key_id",
                 ts_column: "created_at",
                 key: "agent_id, task_id",
+                own_lock: false,
             }),
         }
     }
@@ -376,6 +387,61 @@ mod tests {
             "UPDATE a2a_tasks SET api_key_id = NULL WHERE (agent_id, task_id) IN \
              (SELECT agent_id, task_id FROM a2a_tasks WHERE api_key_id IS NOT NULL \
              AND created_at < ?1 LIMIT 10000)"
+        );
+    }
+
+    /// A command is content: it goes on its own window while the outcome row
+    /// stays, and under its own lock, so the row purge never skips it.
+    #[tokio::test]
+    async fn expired_commands_are_cleared_and_their_outcomes_stay() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let db = std::sync::Arc::new(Db::Sqlite(pool.clone()));
+        crate::schema::migrate(&db).await.unwrap();
+        for (request, days) in [("old", 400), ("new", 0)] {
+            sqlx::query(
+                "INSERT INTO tool_results (ts, request_id, api_key_id, model, source, tool_name, \
+                 is_error, batch_size, actions, confidence, command) \
+                 VALUES (?1, ?2, 'k', 'm', 'llm', 'Bash', 0, 1, 'runs_script', 'high', 'python fix.py')",
+            )
+            .bind(
+                (chrono::Utc::now() - chrono::Duration::days(days))
+                    .format("%Y-%m-%d %H:%M:%S%.6f")
+                    .to_string(),
+            )
+            .bind(request)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let mut commands = policy("tool_results", false);
+        commands.pseudonymize = Some(Pseudonymize {
+            column: "command",
+            ts_column: "ts",
+            key: "id",
+            own_lock: true,
+        });
+        assert_ne!(
+            commands.lock_key(),
+            policy("tool_results", false).lock_key()
+        );
+        let audit = crate::audit::start(db.clone());
+        assert_eq!(purge_once(&db, &audit, &commands).await.unwrap(), 1);
+        let rows: Vec<(String, Option<String>, Option<String>)> =
+            sqlx::query_as("SELECT request_id, actions, command FROM tool_results ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        let label = || Some("runs_script".to_owned());
+        assert_eq!(
+            rows,
+            vec![
+                ("old".to_owned(), label(), None),
+                ("new".to_owned(), label(), Some("python fix.py".to_owned())),
+            ]
         );
     }
 

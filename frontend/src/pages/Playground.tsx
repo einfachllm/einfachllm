@@ -191,6 +191,20 @@ function MarkdownCode({ children }: { children?: ReactNode }) {
   );
 }
 const MARKDOWN_PLUGINS = [remarkGfm];
+const MARKDOWN_COMPONENTS = {
+  img: ({ alt }: { alt?: string }) => <span>{alt}</span>,
+  a: ({ children, href }: { children?: ReactNode; href?: string }) => (
+    <a href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  ),
+  pre: MarkdownCode,
+  table: ({ children }: { children?: ReactNode }) => (
+    <div className="overflow-x-auto">
+      <table>{children}</table>
+    </div>
+  ),
+};
 const MessageContent = memo(function MessageContent({ content }: { content: string }) {
   const deferredContent = useDeferredValue(content);
   return (
@@ -198,20 +212,7 @@ const MessageContent = memo(function MessageContent({ content }: { content: stri
       <ReactMarkdown
         remarkPlugins={MARKDOWN_PLUGINS}
         skipHtml
-        components={{
-          img: ({ alt }) => <span>{alt}</span>,
-          a: ({ children, href }) => (
-            <a href={href} target="_blank" rel="noopener noreferrer">
-              {children}
-            </a>
-          ),
-          pre: MarkdownCode,
-          table: ({ children }) => (
-            <div className="overflow-x-auto">
-              <table>{children}</table>
-            </div>
-          ),
-        }}
+        components={MARKDOWN_COMPONENTS}
       >
         {deferredContent}
       </ReactMarkdown>

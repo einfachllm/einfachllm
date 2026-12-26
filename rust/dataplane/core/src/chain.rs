@@ -40,6 +40,12 @@ pub struct ChainRef {
     /// The root's human and delegating team (Stage B), if one delegated.
     pub delegator_id: Option<String>,
     pub delegation_team_id: Option<String>,
+    /// The team of the root caller's key, when the chain was not rooted by a
+    /// deployed delegation: a shared broker's sends belong to the chain root's
+    /// team, never to the broker's own (`a2a::owning_team`, H-08). Resolved
+    /// live at handle resolution; `None` only for legacy nodes that recorded
+    /// no caller keys, or a root whose key row no longer exists.
+    pub root_team_id: Option<String>,
     pub expires_at: DateTime<Utc>,
     /// The keys of every hop before this one, root first: the caller of the
     /// root send, then each agent that sent on.
@@ -206,12 +212,13 @@ pub async fn resolve(
         .opt_i64("expires_epoch")
         .and_then(|epoch| Utc.timestamp_opt(epoch, 0).single())
         .ok_or(ChainError::Invalid)?;
-    let chain = ChainRef {
+    let mut chain = ChainRef {
         id: row.string_("id"),
         depth: row.opt_i64("depth").unwrap_or(1),
         path: dbx::parse_json_list(row.opt_string("path")),
         delegator_id: row.opt_string("delegator_id"),
         delegation_team_id: row.opt_string("delegation_team_id"),
+        root_team_id: None,
         expires_at,
         caller_keys: dbx::parse_json_list(row.opt_string("caller_keys")),
         session_id: row.opt_string("session_id"),
@@ -219,6 +226,17 @@ pub async fn resolve(
     if principal.chain_only {
         return narrow(db, cache, &principal, chain).await.map(Arc::new);
     }
+    // A non-chain-only chained call is attribution only (its policy rights are
+    // its own), but its task/context owner is still the chain root's team: a
+    // shared broker serving several teams must not collapse every caller's
+    // conversations onto its own team. Resolution reads the root key's team
+    // live, without narrowing the broker by the ancestors.
+    chain.root_team_id = match chain.caller_keys.first() {
+        Some(key_id) => root_key_team(db, key_id)
+            .await
+            .map_err(|_| ChainError::Backend)?,
+        None => None,
+    };
     Ok(Arc::new(Principal {
         chain: Some(chain),
         ..(*principal).clone()
@@ -246,6 +264,20 @@ fn intersect(own: &[String], other: &[String]) -> Vec<String> {
     }
 }
 
+/// The team of the root caller's key: API keys and OAuth tokens live in two
+/// tables, so both are checked for the recorded key id.
+async fn root_key_team(db: &Db, key_id: &str) -> Result<Option<String>, sqlx::Error> {
+    let rows = dbx::all_rows_with(
+        db,
+        "SELECT team_id FROM api_keys WHERE id = ? \
+         UNION ALL \
+         SELECT team_id FROM oauth_tokens WHERE id = ?",
+        &[Val::str(key_id), Val::str(key_id)],
+    )
+    .await?;
+    Ok(rows.first().map(|row| row.string_("team_id")))
+}
+
 /// A chain-only agent's principal within its chain (C4): its own rights,
 /// narrowed by the key of every hop before it and by the root person. What
 /// folds into its own fields is folded (the sovereignty ceiling, the literal
@@ -266,10 +298,19 @@ async fn narrow(
         return Err(ChainError::Invalid);
     }
     let marks = vec!["?"; chain.caller_keys.len()].join(", ");
+    // A hop before this one may have authenticated with either an API key or
+    // an OAuth access token (`oat_…`): both store the id and access hash
+    // `principal_by_hash` resolves, under their own table.
+    let mut params: Vec<Val> = chain.caller_keys.iter().map(Val::str).collect();
+    params.extend(chain.caller_keys.iter().map(Val::str));
     let rows = dbx::all_rows_with(
         db,
-        &format!("SELECT id, hashed_key FROM api_keys WHERE id IN ({marks})"),
-        &chain.caller_keys.iter().map(Val::str).collect::<Vec<_>>(),
+        &format!(
+            "SELECT id, hashed_key FROM api_keys WHERE id IN ({marks}) \
+             UNION ALL \
+             SELECT id, access_token_hash AS hashed_key FROM oauth_tokens WHERE id IN ({marks})"
+        ),
+        &params,
     )
     .await
     .map_err(|_| ChainError::Backend)?;
@@ -314,7 +355,13 @@ async fn narrow(
         })?;
         narrowed.delegation = Some(delegation);
     }
-    narrowed.chain = Some(chain);
+    let root_team_id = narrowed
+        .chain_ancestors
+        .first()
+        .map(|ancestor| ancestor.team_id.clone());
+    let mut narrowed_chain = chain;
+    narrowed_chain.root_team_id = root_team_id;
+    narrowed.chain = Some(narrowed_chain);
     Ok(narrowed)
 }
 
@@ -451,12 +498,24 @@ fn next_node(
     {
         expires_at = expires_at.min(exp);
     }
+    let root_team_id = match &caller.chain {
+        Some(parent) => parent
+            .root_team_id
+            .clone()
+            .or_else(|| parent.delegation_team_id.clone()),
+        None => caller
+            .delegation
+            .as_ref()
+            .map(|d| d.team_id.clone())
+            .or_else(|| Some(caller.team_id.clone())),
+    };
     Ok(ChainRef {
         id: uuid::Uuid::new_v4().simple().to_string(),
         depth,
         path,
         delegator_id,
         delegation_team_id,
+        root_team_id,
         expires_at,
         caller_keys,
         session_id,
@@ -541,6 +600,7 @@ mod tests {
             path: vec!["agent-a".into(), "agent-b".into()],
             delegator_id: Some("anna".into()),
             delegation_team_id: Some("support".into()),
+            root_team_id: Some("support".into()),
             expires_at: now + chrono::Duration::seconds(60),
             caller_keys: vec!["key-a".into()],
             session_id: Some("ses-root".into()),
@@ -841,6 +901,80 @@ mod tests {
                 .map(|_| ())
                 .unwrap_err(),
             ChainError::Invalid
+        );
+    }
+
+    #[tokio::test]
+    async fn a_chain_only_agent_is_narrowed_by_an_oauth_token_before_it() {
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        let db = Db::Sqlite(pool.clone());
+        crate::schema::migrate(&db).await.unwrap();
+        for stmt in [
+            "INSERT INTO organizations (id, name, allow_non_eu, spend) VALUES ('o', 'O', 1, 0.0)",
+            "INSERT INTO teams (id, org_id, name, spend, allowed_models) VALUES ('support', 'o', 'S', 0.0, '[]')",
+            "INSERT INTO users (id, org_id, type, role, disabled) VALUES ('anna', 'o', 'human', 'member', 0)",
+            "INSERT INTO users (id, org_id, type, role, disabled) VALUES ('agent-b', 'o', 'service', 'member', 0)",
+            "INSERT INTO team_membership (team_id, user_id) VALUES ('support', 'anna')",
+            "INSERT INTO agents (user_id, owner_id, a2a_agent_id, chain_only) VALUES ('agent-b', 'anna', 'b', 1)",
+            "INSERT INTO oauth_tokens (id, grant_id, access_token_hash, client_id, user_id, \
+             team_id, scope, expires_at, refresh_expires_at, created_at) VALUES \
+             ('oat-root', 'oat-root', 'hash-oauth', 'client', 'anna', 'support', \
+              'llm mcp a2a', '2099-01-01 00:00:00', '2099-01-01 00:00:00', \
+              '2026-01-01 00:00:00')",
+        ] {
+            sqlx::query(stmt).execute(&pool).await.unwrap();
+        }
+        let cache = KeyCache::new(std::time::Duration::from_secs(60));
+        let mut a = caller();
+        a.org_id = Some("o".into());
+        a.user_id = "anna".into();
+        a.team_id = "support".into();
+        a.key_id = "oat-root".into();
+        let limits = MintLimits {
+            max_depth: 4,
+            max_lifetime_seconds: 3600,
+        };
+        let (_, handle) = mint(&db, &a, "b", &limits, None).await.unwrap().unwrap();
+        let names = ChainHeaders {
+            header: "einfachllm-chain",
+            delegation_header: "einfachllm-on-behalf-of",
+        };
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("einfachllm-chain", handle.parse().unwrap());
+        let mut b = crate::auth::testutil::principal();
+        b.user_id = "agent-b".into();
+        b.org_id = Some("o".into());
+        b.chain_only = true;
+        let narrowed = resolve(&db, &cache, Arc::new(b), &headers, &names)
+            .await
+            .unwrap();
+        assert_eq!(narrowed.chain_ancestors.len(), 1);
+        assert_eq!(narrowed.chain_ancestors[0].key_id, "oat-root");
+        assert_eq!(narrowed.chain_ancestors[0].team_id, "support");
+        assert_eq!(
+            narrowed
+                .chain
+                .as_ref()
+                .and_then(|c| c.root_team_id.as_deref()),
+            Some("support")
+        );
+        // A non-chain-only broker resolves without narrowing, but still names
+        // the root key's team so its A2A tasks stay with the caller's team.
+        let mut broker = crate::auth::testutil::principal();
+        broker.user_id = "agent-b".into();
+        broker.org_id = Some("o".into());
+        broker.team_id = "broker".into();
+        broker.chain_only = false;
+        let chained = resolve(&db, &cache, Arc::new(broker), &headers, &names)
+            .await
+            .unwrap();
+        assert!(chained.chain_ancestors.is_empty());
+        assert_eq!(
+            chained
+                .chain
+                .as_ref()
+                .and_then(|c| c.root_team_id.as_deref()),
+            Some("support")
         );
     }
 

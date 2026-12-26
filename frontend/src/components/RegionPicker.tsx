@@ -6,7 +6,7 @@ import { Select, Tag } from "./ui";
 
 /** The deployment's default open regions (`governance.open_regions`), or
  * undefined while unknown. */
-export function useDefaultRegions(): string[] | undefined {
+function useDefaultRegions(): string[] | undefined {
   const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
   return meta.data?.open_regions;
 }
@@ -95,7 +95,7 @@ export function RegionChecklist({
 /** The badge colours (press register, no off-palette hues): on-prem quiet
  * ink, Europe cyan, every other continent magenta, unassigned process
  * yellow — nobody reaches it. */
-export function regionBadgeClass(region: string | null | undefined): string {
+function regionBadgeClass(region: string | null | undefined): string {
   const r = normalizeRegion(region);
   if (r === "local") return "bg-hover text-slate-700";
   if (r === "eu") return "bg-accent-100 text-accent-800";

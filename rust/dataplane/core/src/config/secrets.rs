@@ -1144,16 +1144,102 @@ fn bootstrap_denied() -> &'static std::sync::RwLock<std::collections::HashSet<Bo
     BOOTSTRAP_DENIED_REFS.get_or_init(|| std::sync::RwLock::new(std::collections::HashSet::new()))
 }
 
+/// Canonical identity of a secret locator for guard comparisons: spellings
+/// that resolve the same external secret compare equal.
+///
+/// - `awssm`: full ARNs and partial ARNs (`<account>:secret:<name>`) reduce to
+///   the secret name, and the 6-character random suffix AWS appends to an
+///   ARN's name is dropped.
+/// - `gcpsm`: every version number/alias of the same secret reduces to
+///   `projects/<project>/secrets/<secret>` (the version is not the secret's
+///   identity, and `latest` and `1` may name the same version).
+/// - anything else (including malformed locators) is compared literally.
+pub fn canonical_secret_locator(scheme: &str, locator: &str) -> String {
+    match scheme.to_ascii_lowercase().as_str() {
+        "awssm" => canonical_awssm_locator(locator),
+        "gcpsm" => canonical_gcpsm_locator(locator),
+        _ => locator.to_owned(),
+    }
+}
+
+fn aws_secret_name(name: &str, from_arn: bool) -> String {
+    if !from_arn {
+        return name.to_owned();
+    }
+    // AWS appends a 6-character alphanumeric suffix to the name in an ARN.
+    if let Some((base, suffix)) = name.rsplit_once('-') {
+        if !base.is_empty()
+            && suffix.len() == 6
+            && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+        {
+            return base.to_owned();
+        }
+    }
+    name.to_owned()
+}
+
+fn canonical_awssm_locator(locator: &str) -> String {
+    if let Some(rest) = locator.strip_prefix("arn:") {
+        let parts: Vec<&str> = rest.split(':').collect();
+        if parts.len() >= 6 && parts[1] == "secretsmanager" && parts[4] == "secret" {
+            return aws_secret_name(parts[5], true);
+        }
+        return locator.to_owned();
+    }
+    let parts: Vec<&str> = locator.split(':').collect();
+    if parts.len() >= 3
+        && parts[1] == "secret"
+        && !parts[0].is_empty()
+        && parts[0].bytes().all(|b| b.is_ascii_digit())
+    {
+        return aws_secret_name(parts[2], true);
+    }
+    locator.to_owned()
+}
+
+fn canonical_gcpsm_locator(locator: &str) -> String {
+    let parts: Vec<&str> = locator.split('/').collect();
+    if parts.len() == 6
+        && parts[0] == "projects"
+        && parts[2] == "secrets"
+        && parts[4] == "versions"
+        && !parts[1].is_empty()
+        && !parts[3].is_empty()
+    {
+        format!("projects/{}/secrets/{}", parts[1], parts[3])
+    } else {
+        locator.to_owned()
+    }
+}
+
+/// Whether two references read the same secret data: same canonical secret
+/// (ignoring locator aliases) and the same `#field` — or at least one of them
+/// names no field, which returns the whole secret JSON and therefore exposes
+/// every field.
+pub fn refs_overlap(
+    a: &(String, String, Option<String>),
+    b: &(String, String, Option<String>),
+) -> bool {
+    let sa = a.0.to_ascii_lowercase();
+    let sb = b.0.to_ascii_lowercase();
+    sa == sb
+        && canonical_secret_locator(&sa, &a.1) == canonical_secret_locator(&sb, &b.1)
+        && (a.2.is_none() || b.2.is_none() || a.2 == b.2)
+}
+
 /// Record a secret reference resolved during process bootstrap
 /// (`EINFACHLLM_MASTER_KEY`, `DATABASE_URL`) so no editable config field may
-/// later resolve the same external secret-manager locator.
+/// later resolve the same external secret-manager locator. The locator is
+/// canonicalized so a different spelling of the same secret (an ARN instead
+/// of a name, a GCP version alias) is recognized too.
 pub fn deny_bootstrap_ref(scheme: &str, locator: &str, field: Option<&str>) {
+    let scheme = scheme.to_ascii_lowercase();
     bootstrap_denied()
         .write()
         .expect("bootstrap deny lock")
         .insert((
-            scheme.to_ascii_lowercase(),
-            locator.to_owned(),
+            scheme.clone(),
+            canonical_secret_locator(&scheme, locator),
             field.map(str::to_owned),
         ));
 }
@@ -1164,11 +1250,14 @@ pub fn deny_bootstrap_ref(scheme: &str, locator: &str, field: Option<&str>) {
 /// A different `#field` of the same secret stays referencable.
 pub fn is_denied_bootstrap_ref(scheme: &str, locator: &str, field: Option<&str>) -> bool {
     let scheme = scheme.to_ascii_lowercase();
+    let locator = canonical_secret_locator(&scheme, locator);
     bootstrap_denied()
         .read()
         .expect("bootstrap deny lock")
         .iter()
-        .any(|(s, l, f)| *s == scheme && l == locator && (field.is_none() || f.as_deref() == field))
+        .any(|(s, l, f)| {
+            *s == scheme && *l == locator && (field.is_none() || f.as_deref() == field)
+        })
 }
 
 /// Resolve one reference; `scheme` `None` means `env`. The message is always
@@ -1909,5 +1998,70 @@ BQIDAQAB
                 .unwrap_err(),
             "invalid infisical secret locator"
         );
+    }
+
+    #[test]
+    fn canonical_locators_recognize_aliases() {
+        let aws = |loc: &str| canonical_secret_locator("awssm", loc);
+        assert_eq!(aws("prod/auth"), "prod/auth");
+        assert_eq!(
+            aws("arn:aws:secretsmanager:eu-west-1:123456789012:secret:prod/auth"),
+            "prod/auth"
+        );
+        assert_eq!(
+            aws("arn:aws-secretsmanager-cn:secretsmanager:cn-north-1:123456789012:secret:prod/auth-AbCdEf"),
+            "prod/auth"
+        );
+        assert_eq!(aws("123456789012:secret:prod/auth"), "prod/auth");
+        assert_eq!(aws("123456789012:secret:prod/auth-AbCdEf"), "prod/auth");
+        // A name ending in a lowercase `-word` is not treated as a suffix.
+        assert_eq!(aws("my-secret"), "my-secret");
+        let gcp = |loc: &str| canonical_secret_locator("gcpsm", loc);
+        assert_eq!(
+            gcp("projects/p/secrets/s/versions/latest"),
+            "projects/p/secrets/s"
+        );
+        assert_eq!(
+            gcp("projects/p/secrets/s/versions/12"),
+            "projects/p/secrets/s"
+        );
+        assert_eq!(gcp("not/a/valid/locator"), "not/a/valid/locator");
+        // Unrelated schemes compare literally.
+        assert_eq!(canonical_secret_locator("vault", "a/b"), "a/b");
+    }
+
+    #[test]
+    fn bootstrap_deny_recognizes_locator_aliases() {
+        deny_bootstrap_ref("awssm", "alias-test/db", Some("url"));
+        for locator in [
+            "alias-test/db",
+            "arn:aws:secretsmanager:eu-west-1:123456789012:secret:alias-test/db",
+            "123456789012:secret:alias-test/db",
+        ] {
+            assert!(is_denied_bootstrap_ref("awssm", locator, None), "{locator}");
+            assert!(
+                is_denied_bootstrap_ref("awssm", locator, Some("url")),
+                "{locator}"
+            );
+            assert!(
+                !is_denied_bootstrap_ref("awssm", locator, Some("other")),
+                "{locator}"
+            );
+        }
+        deny_bootstrap_ref(
+            "gcpsm",
+            "projects/alias-proj/secrets/alias-secret/versions/latest",
+            Some("token"),
+        );
+        assert!(is_denied_bootstrap_ref(
+            "gcpsm",
+            "projects/alias-proj/secrets/alias-secret/versions/1",
+            None
+        ));
+        assert!(!is_denied_bootstrap_ref(
+            "gcpsm",
+            "projects/alias-proj/secrets/alias-secret/versions/1",
+            Some("other")
+        ));
     }
 }

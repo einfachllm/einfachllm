@@ -1135,6 +1135,18 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
         postgres: "ALTER TABLE teams ADD COLUMN suspended boolean DEFAULT false NOT NULL; \
                    ALTER TABLE organizations ADD COLUMN suspended boolean DEFAULT false NOT NULL",
     },
+    Migration {
+        // What kind of action a tool call was, and how sure that label is.
+        // `command` is content: written only for a key or team with
+        // `audit_content`, and cleared on the inference retention window.
+        id: "a7d3f0b85c19",
+        sqlite: "ALTER TABLE tool_results ADD COLUMN actions VARCHAR; \
+                 ALTER TABLE tool_results ADD COLUMN confidence VARCHAR; \
+                 ALTER TABLE tool_results ADD COLUMN command VARCHAR",
+        postgres: "ALTER TABLE tool_results ADD COLUMN actions character varying; \
+                   ALTER TABLE tool_results ADD COLUMN confidence character varying; \
+                   ALTER TABLE tool_results ADD COLUMN command character varying",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]

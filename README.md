@@ -209,6 +209,16 @@ development: info@levchenko-it.com. The project follows the
 [Code of Conduct](CODE_OF_CONDUCT.md); [docs/development.md](docs/development.md)
 covers building from source and the test gates.
 
+## Acknowledgements
+
+Thank you to [LiteLLM](https://github.com/BerriAI/litellm),
+[agentgateway](https://github.com/agentgateway/agentgateway) and
+[New API](https://github.com/QuantumNous/new-api). Their great ideas inspired
+einfachllm and motivated us to build it. They are strong projects, so take a
+look at them too when you choose a gateway.
+
+einfachllm is an independent project, not affiliated with or endorsed by them.
+
 ## License
 
 einfachllm is [AGPL-3.0-only](LICENSE) — see [NOTICE](NOTICE) and

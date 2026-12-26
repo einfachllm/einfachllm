@@ -59,16 +59,75 @@ impl Task {
 /// the usage export and the audit archive may name different endpoints,
 /// regions and credentials, and one shared client would ship the audit trail
 /// to the usage export's bucket host with the usage export's keys.
+/// A DNS resolver that applies the gateway's egress rule at connect time:
+/// every address returned is vetted, and the SDK dials exactly that address
+/// (never resolving the name a second time), so a rebinding answer cannot
+/// slip a metadata or link-local target between check and connect.
+#[derive(Clone, Debug, Default)]
+struct GuardedDnsResolver;
+
+impl aws_smithy_runtime_api::client::dns::ResolveDns for GuardedDnsResolver {
+    fn resolve_dns<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> aws_smithy_runtime_api::client::dns::DnsFuture<'a> {
+        let name = name.to_owned();
+        aws_smithy_runtime_api::client::dns::DnsFuture::new(async move {
+            let bare = name.trim_start_matches('[').trim_end_matches(']');
+            let addrs: Vec<std::net::IpAddr> = tokio::net::lookup_host((bare, 0))
+                .await
+                .map_err(aws_smithy_runtime_api::client::dns::ResolveDnsError::new)?
+                .map(|addr| addr.ip())
+                .collect();
+            if addrs.is_empty() {
+                return Err(aws_smithy_runtime_api::client::dns::ResolveDnsError::new(
+                    format!("{name} resolves to no address"),
+                ));
+            }
+            if let Some(bad) = addrs
+                .iter()
+                .find(|ip| einfachllm_core::egress::forbidden(**ip))
+            {
+                return Err(aws_smithy_runtime_api::client::dns::ResolveDnsError::new(
+                    format!(
+                        "egress to {name} refused: it resolves to {bad}, a cloud metadata or \
+                         link-local address"
+                    ),
+                ));
+            }
+            Ok(addrs)
+        })
+    }
+}
+
+/// An AWS HTTP client using [`GuardedDnsResolver`]. The SDK's default client
+/// is replaced on each archive task's config; credentials, region and endpoint
+/// already configured on it stay intact.
+fn guarded_http_client() -> aws_sdk_s3::config::SharedHttpClient {
+    let builder = aws_smithy_http_client::Builder::new().tls_provider(
+        aws_smithy_http_client::tls::Provider::Rustls(
+            aws_smithy_http_client::tls::rustls_provider::CryptoMode::AwsLc,
+        ),
+    );
+    builder.build_with_resolver(GuardedDnsResolver)
+}
+
 pub fn spawn(db: Arc<Db>, audit: Arc<Audit>, tasks: Vec<(Task, aws_sdk_s3::Client)>) {
     for (task, client) in tasks {
         let db = db.clone();
         let audit = audit.clone();
+        let config = client
+            .config()
+            .to_builder()
+            .http_client(guarded_http_client())
+            .build();
+        let client = aws_sdk_s3::Client::from_conf(config);
         tokio::spawn(async move {
             let interval = Duration::from_secs_f64(task.cfg.interval_seconds);
             loop {
-                // The SDK dials with its own HTTP stack, which the egress
-                // connector cannot wrap: the configured endpoint is
-                // re-resolved and judged before every cycle instead.
+                // The client was built with the guarded DNS resolver, so the
+                // address it actually dials is the one vetted at resolve time;
+                // the pre-cycle endpoint check stays as an early clear error.
                 let result = match endpoint_allowed(&task.cfg).await {
                     Ok(()) => run_once(&db, &audit, &client, &task).await,
                     Err(err) => Err(err),
@@ -86,7 +145,10 @@ pub fn spawn(db: Arc<Db>, audit: Arc<Audit>, tasks: Vec<(Task, aws_sdk_s3::Clien
 }
 
 /// The egress verdict on an archive's custom `endpoint_url` (MinIO, Ceph):
-/// never the cloud metadata service. No endpoint means AWS's own.
+/// never the cloud metadata service. No endpoint means AWS's own. The actual
+/// connection is additionally guarded by [`GuardedDnsResolver`] at resolve
+/// time, so a name that changes between this check and the PUT is still
+/// checked before its address is dialed.
 pub async fn endpoint_allowed(cfg: &S3Archive) -> Result<(), String> {
     let Some(endpoint) = cfg.endpoint_url.as_deref() else {
         return Ok(());
@@ -454,6 +516,22 @@ mod tests {
         chrono::DateTime::parse_from_rfc3339(text)
             .expect("ts")
             .with_timezone(&chrono::Utc)
+    }
+
+    #[tokio::test]
+    async fn the_dns_resolver_refuses_metadata_and_allows_loopback() {
+        use aws_smithy_runtime_api::client::dns::ResolveDns;
+        let resolver = GuardedDnsResolver;
+        assert!(resolver.resolve_dns("169.254.169.254").await.is_err());
+        assert!(resolver.resolve_dns("[fd00:ec2::254]").await.is_err());
+        let ok = resolver
+            .resolve_dns("127.0.0.1")
+            .await
+            .expect("loopback is allowed");
+        assert_eq!(
+            ok,
+            vec![std::net::IpAddr::V4(std::net::Ipv4Addr::new(127, 0, 0, 1))]
+        );
     }
 
     #[tokio::test]

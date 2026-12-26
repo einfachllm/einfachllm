@@ -44,7 +44,7 @@ export function useAxisLabels() {
   };
 }
 
-export interface Series {
+interface Series {
   key: string;
   values: number[];
 }
@@ -77,7 +77,7 @@ const OTHER_INK = "var(--color-slate-400)";
 /** Series key the API uses for the folded remainder (see /admin/api/stats/series). */
 const OTHER_KEY = "other";
 
-export function seriesInk(key: string, index: number): string {
+function seriesInk(key: string, index: number): string {
   return key === OTHER_KEY ? OTHER_INK : SERIES_INKS[index % SERIES_INKS.length];
 }
 

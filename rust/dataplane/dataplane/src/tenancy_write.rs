@@ -1385,6 +1385,23 @@ pub async fn create_team(State(state): State<Arc<AppState>>, req: Request) -> Re
     if !valid_entity_id(&body.id) || body.name.is_empty() {
         return invalid_body(&ctx);
     }
+    // Policy attachments on a team are platform-policy decisions: naming one
+    // (including the `unlimited` opt-out) requires global `policies:write`,
+    // like tool/cache policies and the org's rate/budget attachments.
+    for (field, named) in [
+        ("limit_policy", body.limit_policy.is_some()),
+        ("member_limit_policy", body.member_limit_policy.is_some()),
+        ("guardrail_policy", body.guardrail_policy.is_some()),
+        ("budget_policy", body.budget_policy.is_some()),
+        ("member_budget_policy", body.member_budget_policy.is_some()),
+    ] {
+        if named && !ctx.principal.reach(Permission::PoliciesWrite).everything {
+            return ctx.detail(
+                StatusCode::FORBIDDEN,
+                &format!("{field} on a team requires global policies:write"),
+            );
+        }
+    }
     let config = state.current_config();
     if let Err(detail) = validate_team_fields(
         &config,
@@ -1597,6 +1614,39 @@ pub async fn patch_team(
             StatusCode::UNPROCESSABLE_ENTITY,
             &format!("not clearable: {}", unknown.join(", ")),
         );
+    }
+    // Setting *or clearing* a team policy field changes what the team
+    // enforces, so both directions need global `policies:write`.
+    for (field, touched) in [
+        (
+            "limit_policy",
+            body.limit_policy.is_some() || body.clear.iter().any(|f| f == "limit_policy"),
+        ),
+        (
+            "member_limit_policy",
+            body.member_limit_policy.is_some()
+                || body.clear.iter().any(|f| f == "member_limit_policy"),
+        ),
+        (
+            "guardrail_policy",
+            body.guardrail_policy.is_some() || body.clear.iter().any(|f| f == "guardrail_policy"),
+        ),
+        (
+            "budget_policy",
+            body.budget_policy.is_some() || body.clear.iter().any(|f| f == "budget_policy"),
+        ),
+        (
+            "member_budget_policy",
+            body.member_budget_policy.is_some()
+                || body.clear.iter().any(|f| f == "member_budget_policy"),
+        ),
+    ] {
+        if touched && !ctx.principal.reach(Permission::PoliciesWrite).everything {
+            return ctx.detail(
+                StatusCode::FORBIDDEN,
+                &format!("{field} on a team requires global policies:write"),
+            );
+        }
     }
 
     let mut tx = match dbx::begin(&state.db).await {

@@ -75,25 +75,6 @@ pub fn validate_allowed_models(config: &Config, entries: &[String]) -> Result<()
     Ok(())
 }
 
-/// A role must be a builtin or defined in settings.custom_roles.
-pub fn validate_role(config: &Config, role: &str) -> Result<(), String> {
-    let builtin = super::schema::ROLE_VALUES;
-    if builtin.contains(&role)
-        || config
-            .settings
-            .custom_roles
-            .iter()
-            .any(|(name, _)| name == role)
-    {
-        Ok(())
-    } else {
-        Err(format!(
-            "unknown role {}: not a builtin role and not in settings.custom_roles",
-            crate::textfmt::quote(role)
-        ))
-    }
-}
-
 /// One team's reference-checkable fields, as the reload summary reads them
 /// from the DB.
 pub struct TeamRefs<'a> {
@@ -152,16 +133,6 @@ mod tests {
         assert_eq!(
             validate_limit_policy(&config, Some("ghost")).unwrap_err(),
             "unknown limit_policy 'ghost': no limit policy of that name exists"
-        );
-    }
-
-    #[test]
-    fn role_refs() {
-        let config = config_with("{}");
-        assert!(validate_role(&config, "admin").is_ok());
-        assert_eq!(
-            validate_role(&config, "wizard").unwrap_err(),
-            "unknown role 'wizard': not a builtin role and not in settings.custom_roles"
         );
     }
 

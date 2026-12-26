@@ -3,7 +3,7 @@
 // enrolment (~100 bytes, version 6 at M) with headroom. Returns the module
 // matrix (dark = true), row-major, without quiet zone; the caller adds margin.
 
-export type QrEcl = "L" | "M" | "Q" | "H";
+type QrEcl = "L" | "M" | "Q" | "H";
 
 // Reed-Solomon codewords per block and number of blocks, versions 1-10 (ISO/IEC 18004).
 const ECC_PER_BLOCK: Record<QrEcl, number[]> = {

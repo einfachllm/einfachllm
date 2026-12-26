@@ -44,6 +44,13 @@
 //! - `DP_MAX_RESPONSE_BYTES`                      buffered non-streaming
 //!   response cap (default 67108864)
 
+/// Every request body is parsed into a tree of small allocations, and a
+/// request with many tool schemas makes thousands of them. glibc's malloc
+/// serializes the worker threads on its arena locks there: they wait on each
+/// other with CPU to spare, and latency climbs long before the cores are busy.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 mod a2a;
 
 /// The delegation issuers' key-set fields, which the workload store reads.
@@ -70,6 +77,7 @@ mod budget_view;
 mod cache_policy_api;
 mod catalog;
 mod cli;
+mod client_cli;
 mod config_api;
 mod config_seed;
 mod config_store;
@@ -92,6 +100,7 @@ mod mcp_bridge;
 mod mcp_modern;
 mod mcp_oauth;
 mod mcp_tools_api;
+mod me_api;
 mod messages;
 mod oauth_api;
 mod otel;
@@ -199,6 +208,16 @@ impl AsyncBucketStore for SharedRef {
         Result<(), einfachllm_core::limits::store::StoreError>,
     > {
         self.0.spend(debits)
+    }
+
+    fn peek<'a>(
+        &'a self,
+        buckets: &'a [(String, i64)],
+    ) -> einfachllm_core::limits::store::BoxFuture<
+        'a,
+        Result<Vec<f64>, einfachllm_core::limits::store::StoreError>,
+    > {
+        self.0.peek(buckets)
     }
 }
 
@@ -338,6 +357,20 @@ fn retention_policies(cfg: &DpConfig) -> Vec<einfachllm_core::retention::Policy>
             archive_watermark: None,
             pseudonymize: None,
         });
+        // The commands of an opted-in caller's tool calls are content too.
+        policies.push(Policy {
+            table: "tool_results",
+            purge_action: "tool_results.clear_commands",
+            retention_days: days,
+            prefix_by_id: false,
+            archive_watermark: None,
+            pseudonymize: Some(einfachllm_core::retention::Pseudonymize {
+                column: "command",
+                ts_column: "ts",
+                key: "id",
+                own_lock: true,
+            }),
+        });
     }
     if let Some(days) = cfg.usage_retention_days {
         // One window for every usage fact table.
@@ -370,6 +403,7 @@ fn retention_policies(cfg: &DpConfig) -> Vec<einfachllm_core::retention::Policy>
                 column: "api_key_id",
                 ts_column: "created_at",
                 key: "agent_id, task_id",
+                own_lock: false,
             }),
         });
     }
@@ -733,6 +767,9 @@ async fn serve_command(args: cli::ServeArgs) -> Result<Args, String> {
         println!("\n  API key     {api_key}");
         println!("  shown once — mint more in the admin UI or with `einfachllm admin mint`");
         if let Some(model) = &model {
+            // The model sits inside a single-quoted shell argument: close the
+            // quote, escape an apostrophe and reopen it before interpolating.
+            let model = model.replace('\'', "'\\''");
             println!("\n  Try it:");
             println!("    curl {base_url}/v1/chat/completions \\");
             println!("      -H \"Authorization: Bearer {api_key}\" \\");
@@ -861,6 +898,27 @@ fn main() -> Result<(), String> {
         }
         return Ok(());
     }
+    if let Some(cli::Command::Status(args)) = &cli.command {
+        if let Err(message) = client_cli::run_status(args) {
+            eprintln!("{message}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(cli::Command::Models(args)) = &cli.command {
+        if let Err(message) = client_cli::run_models(args) {
+            eprintln!("{message}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(cli::Command::Usage(args)) = &cli.command {
+        if let Err(message) = client_cli::run_usage(args) {
+            eprintln!("{message}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     // `docs check` scans Markdown on disk: no config, no database, no runtime.
     if let Some(cli::Command::Docs(docs)) = &cli.command {
         match &docs.command {
@@ -971,6 +1029,9 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
             | cli::Command::Login(_)
             | cli::Command::Token(_)
             | cli::Command::Logout(_)
+            | cli::Command::Status(_)
+            | cli::Command::Models(_)
+            | cli::Command::Usage(_)
             | cli::Command::McpBridge(_),
         ) => {
             unreachable!("handled before the runtime starts")
@@ -1382,6 +1443,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
             state.clone(),
             security_headers::baseline,
         ))
+        .layer(axum::middleware::from_fn(proxy::with_limit_headers))
         .with_state(state.clone());
 
     let mut listener = None;

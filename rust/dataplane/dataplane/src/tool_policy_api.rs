@@ -45,11 +45,24 @@ use crate::admin_write::{invalid_body, open, WriteCtx};
 use crate::proxy::AppState;
 
 /// The attach body: a policy name, or null to detach. The field is required
-/// — an empty body is a 422, not a silent detach.
+/// — an empty body is a 422, not a silent detach. A `serde_json::Value` field,
+/// unlike an `Option`, is an error when missing.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AttachRequest {
-    policy: Option<String>,
+    policy: Value,
+}
+
+impl AttachRequest {
+    /// `Some(None)` detaches, `Some(Some(name))` attaches; `None` is neither
+    /// a string nor null.
+    fn policy(&self) -> Option<Option<String>> {
+        match &self.policy {
+            Value::Null => Some(None),
+            Value::String(name) => Some(Some(name.clone())),
+            _ => None,
+        }
+    }
 }
 
 /// A tool_policy reference must name a tool-access policy record (active or
@@ -92,7 +105,7 @@ pub async fn attach_org_tool_policy(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    let Ok(body) = ctx.parse::<AttachRequest>() else {
+    let Some(policy) = ctx.parse::<AttachRequest>().ok().and_then(|b| b.policy()) else {
         return invalid_body(&ctx);
     };
     let mut tx = match dbx::begin(&state.db).await {
@@ -114,20 +127,20 @@ pub async fn attach_org_tool_policy(
     if !exists || !ctx.principal.reach(Permission::PoliciesWrite).everything {
         return abort(tx, unknown("org", &org_id, &ctx.request_id)).await;
     }
-    if let Err(detail) = validate_tool_policy(&state.current_config(), body.policy.as_deref()) {
+    if let Err(detail) = validate_tool_policy(&state.current_config(), policy.as_deref()) {
         return abort(tx, ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, &detail)).await;
     }
     if tx
         .execute(
             "UPDATE organizations SET tool_policy = ? WHERE id = ?",
-            &[Val::opt_str(body.policy.clone()), Val::str(&org_id)],
+            &[Val::opt_str(policy.clone()), Val::str(&org_id)],
         )
         .await
         .is_err()
     {
         return abort(tx, ctx.db_error()).await;
     }
-    finish_tenancy(&state, &ctx, tx, "org.tool_policy", &org_id, body.policy).await
+    finish_tenancy(&state, &ctx, tx, "org.tool_policy", &org_id, policy).await
 }
 
 /// `PUT /admin/api/teams/{team_id}/tool-policy` — the team ceiling. Global
@@ -142,7 +155,7 @@ pub async fn attach_team_tool_policy(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    let Ok(body) = ctx.parse::<AttachRequest>() else {
+    let Some(policy) = ctx.parse::<AttachRequest>().ok().and_then(|b| b.policy()) else {
         return invalid_body(&ctx);
     };
     let mut tx = match dbx::begin(&state.db).await {
@@ -160,20 +173,20 @@ pub async fn attach_team_tool_policy(
     if !exists || !(reach.everything || reach.teams.contains(&team_id)) {
         return abort(tx, unknown("team", &team_id, &ctx.request_id)).await;
     }
-    if let Err(detail) = validate_tool_policy(&state.current_config(), body.policy.as_deref()) {
+    if let Err(detail) = validate_tool_policy(&state.current_config(), policy.as_deref()) {
         return abort(tx, ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, &detail)).await;
     }
     if tx
         .execute(
             "UPDATE teams SET tool_policy = ? WHERE id = ?",
-            &[Val::opt_str(body.policy.clone()), Val::str(&team_id)],
+            &[Val::opt_str(policy.clone()), Val::str(&team_id)],
         )
         .await
         .is_err()
     {
         return abort(tx, ctx.db_error()).await;
     }
-    finish_tenancy(&state, &ctx, tx, "team.tool_policy", &team_id, body.policy).await
+    finish_tenancy(&state, &ctx, tx, "team.tool_policy", &team_id, policy).await
 }
 
 /// The tenancy write ordering: notify inside the transaction, commit, drop
@@ -217,7 +230,7 @@ pub async fn attach_user_tool_policy(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    let Ok(body) = ctx.parse::<AttachRequest>() else {
+    let Some(policy) = ctx.parse::<AttachRequest>().ok().and_then(|b| b.policy()) else {
         return invalid_body(&ctx);
     };
     let mut tx = match dbx::begin(&state.db).await {
@@ -261,13 +274,13 @@ pub async fn attach_user_tool_policy(
     if !exists || !covered {
         return abort(tx, unknown("user", &user_id, &ctx.request_id)).await;
     }
-    if let Err(detail) = validate_tool_policy(&state.current_config(), body.policy.as_deref()) {
+    if let Err(detail) = validate_tool_policy(&state.current_config(), policy.as_deref()) {
         return abort(tx, ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, &detail)).await;
     }
     if tx
         .execute(
             "UPDATE users SET tool_policy = ? WHERE id = ?",
-            &[Val::opt_str(body.policy.clone()), Val::str(&user_id)],
+            &[Val::opt_str(policy.clone()), Val::str(&user_id)],
         )
         .await
         .is_err()
@@ -312,7 +325,7 @@ pub async fn attach_user_tool_policy(
     }
     state.admin_principals.invalidate(&user_id).await;
     ctx.audit(&state, "user.tool_policy", &user_id, None);
-    ctx.json(json!({"id": user_id, "tool_policy": body.policy}))
+    ctx.json(json!({"id": user_id, "tool_policy": policy}))
 }
 
 /// `PUT /admin/api/keys/{key_id}/tool-policy` — the key's personal
@@ -327,7 +340,7 @@ pub async fn attach_key_tool_policy(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    let Ok(body) = ctx.parse::<AttachRequest>() else {
+    let Some(policy) = ctx.parse::<AttachRequest>().ok().and_then(|b| b.policy()) else {
         return invalid_body(&ctx);
     };
     let mut tx = match dbx::begin(&state.db).await {
@@ -359,13 +372,13 @@ pub async fn attach_key_tool_policy(
     if !(reach.everything || reach.teams.contains(&team_id)) {
         return abort(tx, self_service_refusal(&ctx, "keys:write")).await;
     }
-    if let Err(detail) = validate_tool_policy(&state.current_config(), body.policy.as_deref()) {
+    if let Err(detail) = validate_tool_policy(&state.current_config(), policy.as_deref()) {
         return abort(tx, ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, &detail)).await;
     }
     if tx
         .execute(
             "UPDATE api_keys SET tool_policy = ? WHERE id = ?",
-            &[Val::opt_str(body.policy.clone()), Val::str(&key_id)],
+            &[Val::opt_str(policy.clone()), Val::str(&key_id)],
         )
         .await
         .is_err()
@@ -383,7 +396,7 @@ pub async fn attach_key_tool_policy(
     }
     state.cache.invalidate(&hashed).await;
     ctx.audit(&state, "key.tool_policy", &key_id, Some(&team_id));
-    ctx.json(json!({"id": key_id, "tool_policy": body.policy}))
+    ctx.json(json!({"id": key_id, "tool_policy": policy}))
 }
 
 /// Roll the transaction back and answer.

@@ -730,24 +730,26 @@ fn wrap_chat_stream(
                             // text immediately as its own chunk and clear it
                             // from the retained choice so the rebuilt chunk
                             // never delivers that content a second time.
-                            let has_text = if let Some(delta) =
+                            // Clone the text copy before clearing the
+                            // buffered fields from the retained choice: a
+                            // mixed text + tool-call chunk must forward its
+                            // text, not an empty delta.
+                            let has_text = choice
+                                .get("delta")
+                                .and_then(|d| d.get("content"))
+                                .and_then(Value::as_str)
+                                .is_some_and(|s| !s.is_empty());
+                            let text_choice = has_text.then(|| choice.clone());
+                            if let Some(delta) =
                                 choice.get_mut("delta").and_then(Value::as_object_mut)
                             {
                                 delta.remove("tool_calls");
                                 delta.remove("function_call");
-                                let has_text = delta
-                                    .get("content")
-                                    .and_then(Value::as_str)
-                                    .is_some_and(|s| !s.is_empty());
                                 if has_text {
                                     delta.remove("content");
                                 }
-                                has_text
-                            } else {
-                                false
-                            };
-                            if has_text {
-                                let mut text_choice = choice.clone();
+                            }
+                            if let Some(mut text_choice) = text_choice {
                                 if let Some(obj) = text_choice.as_object_mut() {
                                     obj.insert("finish_reason".into(), Value::Null);
                                 }
@@ -1519,6 +1521,31 @@ fn wrap_responses_stream(
                         ) =>
                     {
                         let idx = output_index.unwrap_or(open_tools.len() as i64);
+                        if let Some(prev) = open_tools.remove(&idx) {
+                            // A duplicate add for the same original index:
+                            // flush the previous item before its slot is
+                            // replaced, and release its buffered bytes.
+                            buffered_bytes =
+                                buffered_bytes.saturating_sub(prev.delta_buf.len());
+                            match prev
+                                .flush(None, &state, &guardrails, &principal, active_skill.as_deref(), &model, &request_id)
+                                .await
+                            {
+                                Ok((frames, recorded)) => {
+                                    if let Some((id, item)) = recorded {
+                                        guarded_items.insert(id, item);
+                                    }
+                                    for frame in frames {
+                                        yield Ok(frame);
+                                    }
+                                }
+                                Err(err_bytes) => {
+                                    yield Ok(err_bytes);
+                                    aborted = true;
+                                    break 'outer;
+                                }
+                            }
+                        }
                         let item_type = json
                             .pointer("/item/type")
                             .and_then(Value::as_str)

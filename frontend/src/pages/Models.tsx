@@ -25,11 +25,17 @@ import { confirmLeave } from "../components/form";
 // roles with config:write get guided add-model/add-alias forms.
 
 export function curlFor(model: string): string {
+  // The JSON body sits inside single quotes in the generated shell command:
+  // close the quote for an embedded apostrophe, escape it, and reopen.
+  const body = JSON.stringify({ model, messages: [{ role: "user", content: "Hello" }] }).replaceAll(
+    "'",
+    "'\\''",
+  );
   return (
     `curl ${window.location.origin}/v1/chat/completions \\\n` +
     `  -H "Authorization: Bearer $EINFACHLLM_API_KEY" \\\n` +
     `  -H 'content-type: application/json' \\\n` +
-    `  -d '${JSON.stringify({ model, messages: [{ role: "user", content: "Hello" }] })}'`
+    `  -d '${body}'`
   );
 }
 
@@ -70,7 +76,7 @@ export const ROUTING_KEYS: Record<string, MessageKey> = {
   decision: "models.routing.decision",
 };
 
-export function ModelHealthBadge({ health }: { health?: HealthMap[string] }) {
+function ModelHealthBadge({ health }: { health?: HealthMap[string] }) {
   const t = useT();
   if (!health) return <span className="text-xs text-slate-400">—</span>;
   const styles: Record<string, string> = {

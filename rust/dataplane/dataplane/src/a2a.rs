@@ -373,6 +373,13 @@ fn effective_agents<'a>(
 
 /// `_rewrite_card`: the card as this gateway publishes it.
 pub(crate) fn rewrite_card(card: &Value, agent_id: &str, base: &str) -> Value {
+    // Callers validate the card is an object (`fetch_card`) and the relay
+    // checks `is_object` before rewriting; a direct caller with a scalar or
+    // array still gets its document back unchanged rather than a panic from
+    // indexing a non-object.
+    if !card.is_object() {
+        return card.clone();
+    }
     let mut out = card.clone();
     let gateway_url = format!("{base}/a2a/{agent_id}");
     // Replaced wholesale, never merged: a surviving upstream URL is a bypass
@@ -544,13 +551,21 @@ fn owning_team(p: &Principal) -> &str {
         if let Some(team) = &chain.delegation_team_id {
             return team;
         }
-        // A chained caller always has its chain ancestors populated: with no
-        // root delegation, the root caller's team owns, whatever the
-        // chain_only flag says — a mid-chain agent that is not chain-only
+        // The root key's team, resolved live when the handle resolved: a
+        // non-chain-only mid-chain agent has no ancestors to narrow by, and
         // must not fall back to the broker's own team either.
+        if let Some(team) = &chain.root_team_id {
+            return team;
+        }
+        // A chain-only caller also has its ancestors populated; the root
+        // caller's team owns when there is no root delegation.
         if let Some(root) = p.chain_ancestors.first() {
             return &root.team_id;
         }
+        // A chain with no resolvable root (legacy node, deleted root key)
+        // owns nothing rather than collapsing another tenant's conversation
+        // onto the broker's own team.
+        return "";
     }
     if let Some(d) = &p.delegation {
         return &d.team_id;
@@ -1009,6 +1024,9 @@ async fn fetch_card(state: &Arc<AppState>, agent: &A2aAgent) -> Result<Value, St
         .map_err(|err| format!("agent {} {err}", agent.id))?;
     let card: Value = serde_json::from_slice(&bytes)
         .map_err(|err| format!("agent {} sent a malformed card: {err}", agent.id))?;
+    if !card.is_object() {
+        return Err(format!("agent {} sent a non-object card", agent.id));
+    }
     if ttl > 0.0 {
         state.a2a_cards.lock().expect("a2a card lock").insert(
             agent.id.clone(),
@@ -1716,7 +1734,7 @@ async fn relay(
             );
         }
     };
-    if let Some(error) = reply.get("error") {
+    if let Some(error) = reply.get("error").filter(|e| !e.is_null()) {
         end_chain(state, node_id.as_deref()).await;
         // An in-band upstream error is the agent's answer, relayed verbatim
         // under the client's id — this gateway does not reinterpret it.
@@ -1837,18 +1855,21 @@ async fn buffered_reply(
             return Err("sent a malformed response".to_owned());
         }
         // Only this request's answer is this request's answer: a reply
-        // under another id, or an envelope with neither result nor error,
-        // must not be relabelled with the client's id and settled.
+        // under another id, or an envelope with neither result nor a
+        // non-null error, must not be relabelled with the client's id and
+        // settled. `"error": null` is no error.
+        let has_error = parsed.get("error").is_some_and(|error| !error.is_null());
         if parsed.get("id").and_then(|v| v.as_str()) != Some(sent_id)
-            || (parsed.get("result").is_none() && parsed.get("error").is_none())
+            || (parsed.get("result").is_none() && !has_error)
         {
             return Err("sent a reply that is not this request's".to_owned());
         }
         return Ok(parsed);
     }
     for message in crate::sse::json_messages(&text) {
+        let has_error = message.get("error").is_some_and(|error| !error.is_null());
         if message.get("id").and_then(|v| v.as_str()) == Some(sent_id)
-            && (message.get("result").is_some() || message.get("error").is_some())
+            && (message.get("result").is_some() || has_error)
         {
             return Ok(message);
         }
@@ -2295,6 +2316,13 @@ mod tests {
     }
 
     #[test]
+    fn rewriting_a_non_object_card_does_not_panic() {
+        for card in [json!([]), json!("card"), json!(3), json!(true), json!(null)] {
+            assert_eq!(rewrite_card(&card, "helper", "https://gw.example"), card);
+        }
+    }
+
+    #[test]
     fn locators_find_a_task_in_every_shape_the_wire_uses() {
         // A bare 0.3 Task.
         let task = json!({"id": "t1", "status": {"state": "working"}, "contextId": "c1"});
@@ -2439,15 +2467,22 @@ mod tests {
             path: vec!["a".into(), "b".into()],
             delegator_id: Some("bob".into()),
             delegation_team_id: Some("chain-root".into()),
+            root_team_id: Some("chain-root".into()),
             expires_at: chrono::Utc::now(),
             caller_keys: vec!["key-a".into()],
             session_id: None,
         });
         assert_eq!(owning_team(&p), "chain-root");
-        // A chain-only broker without a root delegation: the root caller's
-        // team, never the broker's own.
+        // A non-chain-only broker's chain carries the root key's team, so
+        // it never owns the conversation through its own team.
         p.delegation = None;
         p.chain.as_mut().unwrap().delegation_team_id = None;
+        p.chain.as_mut().unwrap().root_team_id = Some("root-team".into());
+        p.chain_only = false;
+        assert_eq!(owning_team(&p), "root-team");
+        // A chain-only broker without a root delegation: the root caller's
+        // team via the populated ancestors, never the broker's own.
+        p.chain.as_mut().unwrap().root_team_id = None;
         p.chain_only = true;
         let mut root = principal();
         root.team_id = "root-team".into();
@@ -2458,6 +2493,11 @@ mod tests {
         // broker's own team must not win the fallback (H-08).
         p.chain_only = false;
         assert_eq!(owning_team(&p), "root-team");
+        // A chain whose root team cannot be resolved owns nothing rather
+        // than collapsing onto the broker's own team.
+        p.chain.as_mut().unwrap().root_team_id = None;
+        p.chain_ancestors.clear();
+        assert_eq!(owning_team(&p), "");
         // Without a chain the broker's own team owns its sends.
         p.chain = None;
         p.chain_ancestors.clear();

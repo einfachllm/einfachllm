@@ -1,8 +1,5 @@
 import { useUrlText } from "../lib/urlState";
 
-/** A list's quick filters: `all` plus named predicates over its rows. */
-export type QuickFilterMap<R> = { all: (row: R) => boolean } & Record<string, (row: R) => boolean>;
-
 /** The chip look shared by quick filters and multi-select chip lists. */
 export function chipCls(on: boolean): string {
   return (

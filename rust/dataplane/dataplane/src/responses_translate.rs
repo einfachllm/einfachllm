@@ -586,6 +586,11 @@ pub struct ResponsesStreamTranslator {
     buf: Vec<u8>,
     started: bool,
     done: bool,
+    /// True only on a failure/cap-exceeded abort (not on a normal `[DONE]`):
+    /// `StreamRewriter::finished()` returns this so `translate_stream` drains
+    /// the inner relay to EOF and settles `successful_rpm` and half-open
+    /// health trials as complete.
+    aborted: bool,
     sequence: u64,
     /// Total text + tool-argument bytes retained so far across all items.
     accumulated_bytes: usize,
@@ -624,7 +629,7 @@ impl crate::sse::StreamRewriter for ResponsesStreamTranslator {
     }
 
     fn finished(&self) -> bool {
-        self.done
+        self.aborted
     }
 
     fn abort(&mut self, message: &str) -> Vec<u8> {
@@ -674,6 +679,7 @@ impl ResponsesStreamTranslator {
             buf: Vec::new(),
             started: false,
             done: false,
+            aborted: false,
             sequence: 0,
             accumulated_bytes: 0,
             store: None,
@@ -1006,6 +1012,7 @@ impl ResponsesStreamTranslator {
     /// Responses `error` event follows for a client that dispatches on it.
     /// Nothing is translated after this.
     fn fail(&mut self, code: &str, message: &str) -> Vec<u8> {
+        self.aborted = true;
         let mut out = self.start();
         out.extend(self.close_all("incomplete"));
         let mut response = response_object(
@@ -1196,6 +1203,7 @@ impl ResponsesStreamTranslator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sse::StreamRewriter;
 
     #[test]
     fn request_translation_maps_every_field() {
@@ -1614,7 +1622,10 @@ mod tests {
             })
         );
         assert_eq!(response["incomplete_details"], Value::Null);
-        // Nothing more after [DONE].
+        // Nothing more after [DONE], but a normal sentinel must let
+        // `translate_stream` drain the inner relay to EOF so its finalizer
+        // records success for RPM and half-open provider health.
+        assert!(!t.finished());
         assert!(t.finalize().is_empty());
     }
 

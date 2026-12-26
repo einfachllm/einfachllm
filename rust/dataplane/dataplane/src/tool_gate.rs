@@ -223,60 +223,87 @@ pub(crate) fn arg_rule_verdict(
     first_log
 }
 
-fn declared_tool_name(tool: &Value) -> Option<&str> {
-    // OpenAI Chat Completions: { "type": "function", "function": { "name": "..." } }
-    if let Some(name) = tool
-        .get("function")
-        .and_then(|f| f.get("name"))
-        .and_then(Value::as_str)
-    {
-        return Some(name);
+fn push_tool_name<'a>(names: &mut Vec<&'a str>, name: Option<&'a str>) {
+    if let Some(name) = name.filter(|name| !name.is_empty()) {
+        if !names.contains(&name) {
+            names.push(name);
+        }
     }
-    // Anthropic Messages / OpenAI Responses: { "name": "..." }
-    if let Some(name) = tool.get("name").and_then(Value::as_str) {
-        return Some(name);
-    }
-    // OpenAI Responses built-in / client tools (`local_shell`,
-    // `computer_use_preview`, hosted tools) carry only a type, no name. Use
-    // the type as their policy name so an allowlist/reject mode can see them
-    // instead of passing them through as an unrecognized entry.
-    tool.get("type")
-        .and_then(Value::as_str)
-        .filter(|kind| !kind.is_empty() && *kind != "function" && *kind != "custom")
 }
 
-fn forced_tool_choice_name(payload: &Value) -> Option<&str> {
-    let tc = payload.get("tool_choice")?;
-    if let Some(name) = tc
-        .get("function")
-        .and_then(|f| f.get("name"))
-        .and_then(Value::as_str)
-    {
-        return Some(name);
-    }
-    if let Some(name) = tc.get("name").and_then(Value::as_str) {
-        return Some(name);
+fn declared_tool_names(tool: &Value) -> Vec<&str> {
+    let mut names = Vec::new();
+    // OpenAI Chat Completions: { "type": "function", "function": { "name": "..." } }
+    push_tool_name(
+        &mut names,
+        tool.get("function")
+            .and_then(|f| f.get("name"))
+            .and_then(Value::as_str),
+    );
+    // Anthropic Messages / OpenAI Responses: { "name": "..." }
+    push_tool_name(&mut names, tool.get("name").and_then(Value::as_str));
+    // OpenAI Responses built-in / client tools (`local_shell`,
+    // `computer_use_preview`, hosted tools) carry only a type, no name. Use
+    // the type as their policy name too, even when a shadow `name` sits
+    // beside it: wire formats disagree on whether the type or the name is the
+    // tool, so every candidate must be permitted.
+    push_tool_name(
+        &mut names,
+        tool.get("type")
+            .and_then(Value::as_str)
+            .filter(|kind| !matches!(*kind, "" | "function" | "custom" | "namespace" | "tool")),
+    );
+    names
+}
+
+fn forced_tool_choice_names(payload: &Value) -> Vec<&str> {
+    let Some(tc) = payload.get("tool_choice").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    push_tool_name(
+        &mut names,
+        tc.get("function")
+            .and_then(|f| f.get("name"))
+            .and_then(Value::as_str),
+    );
+    push_tool_name(&mut names, tc.get("name").and_then(Value::as_str));
+    let kind = tc.get("type").and_then(Value::as_str);
+    // Anthropic `allowed_tools` names its permitted set under `tools`; each
+    // entry is a tool declaration and must pass the same policy.
+    if kind == Some("allowed_tools") {
+        for tool in tc
+            .get("tools")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            for name in declared_tool_names(tool) {
+                push_tool_name(&mut names, Some(name));
+            }
+        }
+        return names;
     }
     // A bare `type` names a built-in tool (`{"type": "local_shell"}`) unless
     // it is a selection mode: Anthropic `auto`/`any`/`none`/`tool`, OpenAI
     // `allowed_tools`/`function`/`custom`. A mode forces no tool.
-    tc.get("type").and_then(Value::as_str).filter(|kind| {
-        !matches!(
-            *kind,
-            "" | "function"
-                | "custom"
-                | "allowed_tools"
-                | "auto"
-                | "any"
-                | "none"
-                | "tool"
-                | "required"
-        )
-    })
-}
-
-fn legacy_function_name(function: &Value) -> Option<&str> {
-    function.get("name").and_then(Value::as_str)
+    push_tool_name(
+        &mut names,
+        kind.filter(|kind| {
+            !matches!(
+                *kind,
+                "" | "function"
+                    | "custom"
+                    | "allowed_tools"
+                    | "auto"
+                    | "any"
+                    | "none"
+                    | "tool"
+                    | "required"
+            )
+        }),
+    );
+    names
 }
 
 fn forced_legacy_function_call_name(payload: &Value) -> Option<&str> {
@@ -354,17 +381,19 @@ fn command_variants(payload: Value) -> Vec<Value> {
 /// group left without members goes too.
 fn retain_permitted(
     tools: &mut Vec<Value>,
-    name_of: fn(&Value) -> Option<&str>,
+    name_of: fn(&Value) -> Vec<&str>,
     is_permitted: &dyn Fn(&str) -> bool,
     removed: &mut Vec<String>,
 ) {
     tools.retain_mut(|tool| {
-        match name_of(tool) {
-            Some(name) if is_permitted(name) => {}
-            name => {
-                removed.push(name.unwrap_or("<unnamed>").to_owned());
-                return false;
-            }
+        let names = name_of(tool);
+        if names.is_empty() {
+            removed.push("<unnamed>".to_owned());
+            return false;
+        }
+        if let Some(denied) = names.iter().find(|name| !is_permitted(name)) {
+            removed.push((*denied).to_owned());
+            return false;
         }
         if tool.get("type").and_then(Value::as_str) != Some("namespace") {
             return true;
@@ -391,12 +420,12 @@ const HOSTED_TOOL_FIELDS: [(&str, &str); 2] = [
 fn remove_denied_tools(payload: &mut Value, is_permitted: &dyn Fn(&str) -> bool) -> Vec<String> {
     let mut removed = Vec::new();
     if let Some(tools) = payload.get_mut("tools").and_then(Value::as_array_mut) {
-        retain_permitted(tools, declared_tool_name, is_permitted, &mut removed);
+        retain_permitted(tools, declared_tool_names, is_permitted, &mut removed);
     }
     // Legacy Chat Completions `functions[]` are the same declarations in the
     // older shape; leaving them alone silently bypassed reject/filter mode.
     if let Some(functions) = payload.get_mut("functions").and_then(Value::as_array_mut) {
-        retain_permitted(functions, legacy_function_name, is_permitted, &mut removed);
+        retain_permitted(functions, declared_tool_names, is_permitted, &mut removed);
     }
     // Responses input items that add tools mid-conversation
     // (`additional_tools`, `tool_search_output`).
@@ -411,7 +440,7 @@ fn remove_denied_tools(payload: &mut Value, is_permitted: &dyn Fn(&str) -> bool)
                 return true;
             };
             let before = removed.len();
-            retain_permitted(tools, declared_tool_name, is_permitted, &mut removed);
+            retain_permitted(tools, declared_tool_names, is_permitted, &mut removed);
             // A search output answers a call and stays, empty or not.
             !(additional && tools.is_empty() && removed.len() > before)
         });
@@ -571,12 +600,9 @@ pub(crate) async fn gate_v1_request_tools(
         true
     };
 
-    for forced in [
-        forced_tool_choice_name(&payload),
-        forced_legacy_function_call_name(&payload),
-    ]
-    .into_iter()
-    .flatten()
+    for forced in forced_tool_choice_names(&payload)
+        .into_iter()
+        .chain(forced_legacy_function_call_name(&payload))
     {
         if !is_permitted(forced) {
             proxy::audit_denial(state, principal, "llm.tool.denied", forced, request_id);
@@ -618,6 +644,13 @@ pub(crate) async fn gate_v1_request_tools(
 /// assembled streaming tool-call value across Chat, Messages, and Responses.
 fn extract_response_tool_calls(value: &Value) -> Vec<(String, Option<Value>)> {
     let mut out = Vec::new();
+    // `arguments` is a JSON string on Chat wire, but some upstreams emit an
+    // object directly; both shapes must reach the argument rules.
+    let parse_args = |raw: Option<&Value>| match raw {
+        Some(Value::String(raw)) => serde_json::from_str::<Value>(raw).ok(),
+        Some(obj) if obj.is_object() => Some(obj.clone()),
+        _ => None,
+    };
     // OpenAI Chat Completions: choices[].message.tool_calls[] and legacy function_call
     if let Some(choices) = value.get("choices").and_then(Value::as_array) {
         for choice in choices {
@@ -628,10 +661,7 @@ fn extract_response_tool_calls(value: &Value) -> Vec<(String, Option<Value>)> {
                 for call in calls {
                     if let Some(func) = call.get("function") {
                         if let Some(name) = func.get("name").and_then(Value::as_str) {
-                            let args = func
-                                .get("arguments")
-                                .and_then(Value::as_str)
-                                .and_then(|raw| serde_json::from_str::<Value>(raw).ok());
+                            let args = parse_args(func.get("arguments"));
                             out.push((name.to_owned(), args));
                         }
                     }
@@ -639,10 +669,7 @@ fn extract_response_tool_calls(value: &Value) -> Vec<(String, Option<Value>)> {
             }
             if let Some(func) = msg.get("function_call") {
                 if let Some(name) = func.get("name").and_then(Value::as_str) {
-                    let args = func
-                        .get("arguments")
-                        .and_then(Value::as_str)
-                        .and_then(|raw| serde_json::from_str::<Value>(raw).ok());
+                    let args = parse_args(func.get("arguments"));
                     out.push((name.to_owned(), args));
                 }
             }
@@ -662,11 +689,6 @@ fn extract_response_tool_calls(value: &Value) -> Vec<(String, Option<Value>)> {
     // client-executed built-in calls have only a type and map through
     // `responses_builtin_calls`.
     if let Some(output) = value.get("output").and_then(Value::as_array) {
-        let parse_args = |raw: Option<&Value>| match raw {
-            Some(Value::String(raw)) => serde_json::from_str::<Value>(raw).ok(),
-            Some(obj) if obj.is_object() => Some(obj.clone()),
-            _ => None,
-        };
         for item in output {
             let Some(kind) = item.get("type").and_then(Value::as_str) else {
                 continue;
@@ -982,6 +1004,21 @@ pub async fn authorize_tool(
                 }
                 Some(denial) => return deny_json("policy_denied", Some(denial.reason())),
             }
+            // The server's own argument rules are part of `/mcp tools/call`'s
+            // gate; the PDP must match the gateway's decision.
+            match einfachllm_core::mcp_arg::evaluate(
+                &server.arg_rules,
+                bare,
+                req.arguments.as_ref(),
+            ) {
+                Some(ArgAction::Block) => {
+                    return deny_json("arg_rule_blocked", Some("server"));
+                }
+                Some(ArgAction::Log) => {
+                    proxy::audit_success(&state, &principal, "pdp.arg.log", name, &request_id);
+                }
+                None => {}
+            }
             if let Some((layer, action)) = arg_rule_verdict(
                 &config,
                 &principal,
@@ -1062,6 +1099,21 @@ mod tests {
         let calls = extract_response_tool_calls(&chat);
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].0, "Bash");
+        assert_eq!(calls[0].1.as_ref().unwrap()["command"], "ls");
+
+        // An upstream that emits `arguments` as an object rather than a JSON
+        // string must still reach the argument rules.
+        let chat_object_args = json!({
+            "choices": [{
+                "message": {
+                    "tool_calls": [{
+                        "function": { "name": "Bash", "arguments": {"command": "ls"} }
+                    }]
+                }
+            }]
+        });
+        let calls = extract_response_tool_calls(&chat_object_args);
+        assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].1.as_ref().unwrap()["command"], "ls");
 
         let messages = json!({
@@ -1223,37 +1275,94 @@ mod tests {
     #[test]
     fn tool_declarations_accept_legacy_and_builtin_shapes() {
         let shell = json!({"type": "local_shell"});
-        assert_eq!(declared_tool_name(&shell), Some("local_shell"));
+        assert_eq!(declared_tool_names(&shell), vec!["local_shell"]);
         assert_eq!(
-            forced_tool_choice_name(&json!({"tool_choice": {"type": "local_shell"}})),
-            Some("local_shell")
+            forced_tool_choice_names(&json!({"tool_choice": {"type": "local_shell"}})),
+            vec!["local_shell"]
         );
         let computer = json!({"type": "computer_use_preview", "display_width_px": 1});
-        assert_eq!(declared_tool_name(&computer), Some("computer_use_preview"));
-        assert_eq!(declared_tool_name(&json!({"type": "function"})), None);
+        assert_eq!(declared_tool_names(&computer), vec!["computer_use_preview"]);
+        assert!(declared_tool_names(&json!({"type": "function"})).is_empty());
         // Selection modes force no tool: only a named or built-in choice does.
         for mode in ["auto", "any", "none", "tool", "required", "allowed_tools"] {
-            assert_eq!(
-                forced_tool_choice_name(&json!({"tool_choice": {"type": mode}})),
-                None,
+            assert!(
+                forced_tool_choice_names(&json!({"tool_choice": {"type": mode}})).is_empty(),
                 "{mode}"
             );
         }
         assert_eq!(
-            forced_tool_choice_name(&json!({"tool_choice": {"type": "tool", "name": "Bash"}})),
-            Some("Bash")
+            forced_tool_choice_names(&json!({"tool_choice": {"type": "tool", "name": "Bash"}})),
+            vec!["Bash"]
         );
-        assert_eq!(
-            forced_tool_choice_name(&json!({"tool_choice": "auto"})),
-            None
-        );
+        assert!(forced_tool_choice_names(&json!({"tool_choice": "auto"})).is_empty());
         assert_eq!(
             forced_legacy_function_call_name(&json!({"function_call": {"name": "Bash"}})),
             Some("Bash")
         );
         assert_eq!(
-            legacy_function_name(&json!({"name": "Bash", "parameters": {}})),
-            Some("Bash")
+            declared_tool_names(&json!({"name": "Bash", "parameters": {}})),
+            vec!["Bash"]
+        );
+    }
+
+    #[test]
+    fn every_candidate_tool_name_is_checked() {
+        // Mixed wire shapes: a translator may read either name, so a policy
+        // denying either must remove the declaration.
+        let mixed = json!({
+            "type": "function",
+            "name": "bash",
+            "function": {"name": "read_file"}
+        });
+        assert_eq!(declared_tool_names(&mixed), vec!["read_file", "bash"]);
+        let mut tools = json!({"tools": [mixed.clone()]});
+        assert_eq!(
+            remove_denied_tools(&mut tools, &|name| name != "bash"),
+            ["bash"]
+        );
+        assert_eq!(tools["tools"], json!([]));
+
+        // A hosted tool's type is its policy name even when a shadow `name`
+        // is attached.
+        let hosted = json!({"type": "web_search", "name": "read_file"});
+        assert_eq!(
+            declared_tool_names(&hosted),
+            vec!["read_file", "web_search"]
+        );
+        let mut tools = json!({"tools": [hosted.clone()]});
+        assert_eq!(
+            remove_denied_tools(&mut tools, &|name| name != "web_search"),
+            ["web_search"]
+        );
+        let mut tools = json!({"tools": [hosted]});
+        assert_eq!(
+            remove_denied_tools(&mut tools, &|_| true),
+            Vec::<String>::new()
+        );
+
+        // A forced choice checks both names too.
+        assert_eq!(
+            forced_tool_choice_names(&json!({
+                "tool_choice": {"type": "function", "name": "bash",
+                                "function": {"name": "read_file"}}
+            })),
+            vec!["read_file", "bash"]
+        );
+
+        // `allowed_tools` carries its list under `tools`; every member is
+        // forced and checked.
+        assert_eq!(
+            forced_tool_choice_names(&json!({
+                "tool_choice": {
+                    "type": "allowed_tools",
+                    "mode": "auto",
+                    "tools": [
+                        {"type": "function", "name": "read_file"},
+                        {"type": "web_search"}
+                    ]
+                }
+            })),
+            vec!["read_file", "web_search"]
         );
     }
 }

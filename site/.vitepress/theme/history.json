@@ -65,5 +65,34 @@
       "agents": ["einfachllm mcp-bridge"],
       "sec": ["Device-flow developer SSO", "MCP OAuth 2.1"]
     }
+  },
+  {
+    "version": "0.5.0",
+    "date": "2026-12-23",
+    "title": "Coding agents and emergency stop",
+    "features": {
+      "apis": ["Gemini API for Gemini CLI", "Conversation state for Responses"],
+      "agents": ["MCP 2026-07-28", "Codex tools on translated models"],
+      "gov": ["Emergency stop for teams and organizations"],
+      "sec": ["Changed MCP tools can require re-approval", "Wider tool-policy coverage"],
+      "ops": ["Guided setup in the terminal", "Copy-ready client settings"]
+    }
+  },
+  {
+    "version": "0.5.1",
+    "date": "2026-12-23",
+    "title": "High-concurrency tool requests",
+    "features": {
+      "ops": ["mimalloc allocator and zero-copy tool-schema sizing"]
+    }
+  },
+  {
+    "version": "0.5.2",
+    "date": "2026-12-26",
+    "title": "Limit headroom and developer CLI",
+    "features": {
+      "apis": ["Rate-limit and budget headroom headers", "Identity, limits and usage on /v1/me"],
+      "ops": ["Developer CLI: status, models and usage"]
+    }
   }
 ]

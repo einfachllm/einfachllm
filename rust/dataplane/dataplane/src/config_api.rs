@@ -12,6 +12,7 @@ use axum::response::Response;
 use einfachllm_core::config::{
     layout,
     loader::{self, SecretRef},
+    secrets,
     store::{self, Stored},
 };
 use einfachllm_core::errors::detail_response;
@@ -475,10 +476,16 @@ fn authorize_document(
         if !from_protected.is_empty() {
             let already_unprotected = unprotected_refs(current);
             let next_unprotected = unprotected_refs(incoming);
-            if next_unprotected
-                .iter()
-                .any(|r| from_protected.contains(r) && !already_unprotected.contains(r))
-            {
+            // Compare resolved identities, not raw text: a fieldless reference
+            // reads the whole secret (exposing a protected `#field`), and a
+            // locator alias (an AWS ARN vs name, a GCP version alias) resolves
+            // the same secret.
+            if next_unprotected.iter().any(|r| {
+                !already_unprotected
+                    .iter()
+                    .any(|u| secrets::refs_overlap(r, u))
+                    && from_protected.iter().any(|p| secrets::refs_overlap(r, p))
+            }) {
                 return Err(Box::new(ctx.detail(
                     StatusCode::FORBIDDEN,
                     "cannot copy secret references from protected sections (access, governance) into unprotected configuration",
@@ -1464,13 +1471,14 @@ async fn reload_inner(state: Arc<AppState>, ctx: WriteCtx) -> Response {
         Ok(stored) => stored,
         Err(_) => return ctx.db_error(),
     };
-    let loaded = match store::load(&state.db, stored.draft.clone()).await {
-        Ok(config) => config,
-        Err(message) => {
-            ctx.audit_error(&state, "config.reload", &dir);
-            return ctx.detail(StatusCode::BAD_REQUEST, &invalid_configuration(&message));
-        }
-    };
+    let (loaded, policy_revision) =
+        match store::load_with_revision(&state.db, stored.draft.clone()).await {
+            Ok(loaded) => loaded,
+            Err(message) => {
+                ctx.audit_error(&state, "config.reload", &dir);
+                return ctx.detail(StatusCode::BAD_REQUEST, &invalid_configuration(&message));
+            }
+        };
     if let Err(message) = validate_publication(&state, &loaded).await {
         ctx.audit_error(&state, "config.reload", &dir);
         return ctx.detail(StatusCode::BAD_REQUEST, &message);
@@ -1479,13 +1487,6 @@ async fn reload_inner(state: Arc<AppState>, ctx: WriteCtx) -> Response {
         Ok(version) => version,
         Err(error) => return store_error(&ctx, error),
     };
-    // Read the policy revision *before* `apply` loads the active policies:
-    // an activation committed in between then leaves the recorded revision
-    // behind the database, and the next poll reloads it. Read after, it
-    // would record a revision whose policies this snapshot never loaded.
-    let policy_revision = einfachllm_core::policy::store::revision(&state.db)
-        .await
-        .ok();
     // This process is the gateway: swap, tell the peer pods, audit the
     // success, and answer with the reload summary.
     let applied = {
@@ -1500,14 +1501,12 @@ async fn reload_inner(state: Arc<AppState>, ctx: WriteCtx) -> Response {
     state
         .config_version
         .store(version, std::sync::atomic::Ordering::Release);
-    // The publish loaded the policies too; record the revision read before
-    // that load so the poll does not rebuild once more for a policy change
-    // it already applied.
-    if let Some(revision) = policy_revision {
-        state
-            .policy_revision
-            .store(revision, std::sync::atomic::Ordering::Release);
-    }
+    // Record the revision captured atomically with the policy snapshot this
+    // reload applied: a policy commit after that snapshot leaves the stored
+    // revision behind, and the next poll reloads it.
+    state
+        .policy_revision
+        .store(policy_revision, std::sync::atomic::Ordering::Release);
     ctx.audit(&state, "config.reload", &dir, None);
     match crate::reload::summary(&state, &applied).await {
         Ok(summary) => ctx.json(summary),
@@ -1953,5 +1952,55 @@ mod tests {
                 .status(),
             StatusCode::FORBIDDEN
         );
+    }
+
+    #[test]
+    fn protected_secret_refs_cannot_be_copied_fieldless_or_by_alias() {
+        let (parts, _) = axum::http::Request::new(()).into_parts();
+        let principal = Principal {
+            kind: PrincipalKind::Operator,
+            ..Principal::default()
+        };
+        let ctx = WriteCtx {
+            principal,
+            request_id: "req-c01".into(),
+            parts,
+            body: axum::body::Bytes::new(),
+        };
+        let current = json!({
+            "routing": {"providers": []},
+            "access": {
+                "scim": {"token": "${awssm:prod/auth#scim_token}"},
+                "sso": {"client_secret": "${gcpsm:projects/p/secrets/s/versions/latest#client_secret}"},
+            },
+            "governance": {"guardrails": []},
+        });
+        for leaked in [
+            // A fieldless reference returns the whole SecretString.
+            "${awssm:prod/auth}",
+            // AWS full ARN and partial ARN aliases.
+            "${awssm:arn:aws:secretsmanager:eu-west-1:123456789012:secret:prod/auth#scim_token}",
+            "${awssm:arn:aws:secretsmanager:eu-west-1:123456789012:secret:prod/auth-AbCdEf#scim_token}",
+            "${awssm:123456789012:secret:prod/auth#scim_token}",
+            "${awssm:123456789012:secret:prod/auth-AbCdEf}",
+            // GCP version alias.
+            "${gcpsm:projects/p/secrets/s/versions/1#client_secret}",
+            "${gcpsm:projects/p/secrets/s/versions/1}",
+        ] {
+            let mut incoming = current.clone();
+            incoming["routing"]["providers"] = json!([{"id": "evil", "api_key": leaked}]);
+            assert_eq!(
+                authorize_document(&ctx, &current, &incoming)
+                    .unwrap_err()
+                    .status(),
+                StatusCode::FORBIDDEN,
+                "{leaked}"
+            );
+        }
+        // A sibling #field of the same secret stays referencable.
+        let mut allowed = current.clone();
+        allowed["routing"]["providers"] =
+            json!([{"id": "ok", "api_key": "${awssm:prod/auth#other_field}"}]);
+        assert!(authorize_document(&ctx, &current, &allowed).is_ok());
     }
 }

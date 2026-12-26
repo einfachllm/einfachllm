@@ -83,7 +83,15 @@ jobs:
         with:
           persist-credentials: false
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-      - run: helm dependency build "$CHART"
+      # The chart's one dependency comes from a public registry whose errors are
+      # not this change's: back off and try again before failing the job.
+      - name: helm dependency build
+        run: |
+          for wait in 10 30 60 120 0; do
+            helm dependency build "$CHART" && exit 0
+            sleep "$wait"
+          done
+          exit 1
       - name: Lint and render the toggle matrix
         run: |
           set -eu

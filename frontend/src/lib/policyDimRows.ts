@@ -16,7 +16,7 @@ import type { MessageKey } from "../locales/en";
  * this upstream, across all callers". */
 export const RATE_DIM_KEYS = ["rpm", "tpm", "successful_rpm"] as const;
 
-export type RateDimKey = (typeof RATE_DIM_KEYS)[number];
+type RateDimKey = (typeof RATE_DIM_KEYS)[number];
 
 /** One editor field per rate dimension; labels are the i18n keys. */
 export const RATE_DIM_ROWS: { key: RateDimKey; label: MessageKey }[] = RATE_DIM_KEYS.map(
@@ -35,7 +35,7 @@ export function emptyRateDims(): Record<RateDimKey, number | null> {
 /** Every dimension of a rate policy body the backend validates. Money is
  * not one of them: it lives in `budget` policies, so a rate body carries the
  * rate dimensions alone. */
-export type DiffRowKey = RateDimKey;
+type DiffRowKey = RateDimKey;
 
 export function diffRows(): { key: DiffRowKey; label: MessageKey }[] {
   return [...RATE_DIM_ROWS];

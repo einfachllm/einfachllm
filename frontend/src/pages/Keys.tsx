@@ -143,6 +143,8 @@ function CreateKeyForm({
           : {}),
   });
   const create = useMutation({
+    // Do not retain the one-time secret in React Query's mutation cache.
+    gcTime: 0,
     mutationFn: () => api.createKey(request()),
     onSuccess: (k) => {
       onCreated(k);
@@ -715,6 +717,8 @@ export function Keys() {
   // Rotation returns the replacement secret, shown in the same one-time banner
   // a fresh mint uses — it is the only chance to copy it.
   const rotate = useMutation({
+    // Rotation returns the only copy of the replacement secret.
+    gcTime: 0,
     mutationFn: ({ id, grace }: { id: string; grace: number }) => api.rotateKey(id, grace),
     onSuccess: (created) => {
       setSecret(created);
