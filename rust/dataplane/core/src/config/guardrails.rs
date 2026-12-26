@@ -82,6 +82,19 @@ fn validate_presidio(step: &GuardrailStep) -> Option<String> {
     None
 }
 
+/// Like the analyzer, a service the operator runs, holding named configs.
+fn validate_nemo(step: &GuardrailStep) -> Option<String> {
+    if step.endpoint.as_deref().unwrap_or("").is_empty() {
+        return Some("requires 'endpoint' (the base URL of a NeMo Guardrails server)".to_string());
+    }
+    if step.config_id.as_deref().unwrap_or("").is_empty() {
+        return Some(
+            "requires 'config_id' (the rails config the NeMo Guardrails server runs)".to_string(),
+        );
+    }
+    None
+}
+
 fn spec_of(type_: &str) -> Option<Spec> {
     match type_ {
         "regex" => Some(Spec {
@@ -96,6 +109,10 @@ fn spec_of(type_: &str) -> Option<Spec> {
             modes: &["block", "log"],
             validate: validate_lakera,
         }),
+        "nemo" => Some(Spec {
+            modes: &["block", "log"],
+            validate: validate_nemo,
+        }),
         "presidio" => Some(Spec {
             modes: &["block", "redact", "log"],
             validate: validate_presidio,
@@ -107,7 +124,7 @@ fn spec_of(type_: &str) -> Option<Spec> {
 /// Every registered type name, sorted — the `unknown guardrail type` message
 /// enumerates them.
 fn registered() -> Vec<String> {
-    let mut names: Vec<String> = ["denylist", "lakera", "presidio", "regex"]
+    let mut names: Vec<String> = ["denylist", "lakera", "nemo", "presidio", "regex"]
         .iter()
         .map(|s| s.to_string())
         .collect();
@@ -181,7 +198,7 @@ mod tests {
         assert_eq!(
             err,
             "guardrail policy 'scan': unknown guardrail type 'magic' \
-             (registered: ['denylist', 'lakera', 'presidio', 'regex'])"
+             (registered: ['denylist', 'lakera', 'nemo', 'presidio', 'regex'])"
         );
     }
 
@@ -222,6 +239,33 @@ mod tests {
             "guardrail_policies:\n  scan:\n    steps:\n      - type: presidio\n        mode: redact\n        endpoint: http://presidio:3000\n",
         );
         assert!(ensure_guardrails_available(&settings_with(policy)).is_ok());
+    }
+
+    #[test]
+    fn nemo_needs_an_endpoint_and_a_config_and_cannot_redact() {
+        let check = |fields: &str| {
+            let policy = steps(&format!(
+                "guardrail_policies:\n  scan:\n    steps:\n      - type: nemo\n{fields}"
+            ));
+            ensure_guardrails_available(&settings_with(policy))
+        };
+        assert_eq!(
+            check("").unwrap_err(),
+            "guardrail policy 'scan': 'nemo': requires 'endpoint' \
+             (the base URL of a NeMo Guardrails server)"
+        );
+        assert_eq!(
+            check("        endpoint: http://nemo:8000\n").unwrap_err(),
+            "guardrail policy 'scan': 'nemo': requires 'config_id' \
+             (the rails config the NeMo Guardrails server runs)"
+        );
+        let full = "        endpoint: http://nemo:8000\n        config_id: safety\n";
+        assert!(check(full).is_ok());
+        assert_eq!(
+            check(&format!("{full}        mode: redact\n")).unwrap_err(),
+            "guardrail policy 'scan': guardrail 'nemo' does not support mode 'redact' \
+             (supported: ['block', 'log'])"
+        );
     }
 
     #[test]

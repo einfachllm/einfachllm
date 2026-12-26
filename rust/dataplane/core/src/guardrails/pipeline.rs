@@ -20,6 +20,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::lakera::LakeraGuardrail;
+use super::nemo::NemoGuardrail;
 use super::patterns::{DenylistGuardrail, RegexGuardrail};
 use super::presidio::PresidioGuardrail;
 use super::{redact, Extractor, Finding};
@@ -48,6 +49,9 @@ pub struct Step {
     pub language: Option<String>,
     #[serde(default)]
     pub score_threshold: Option<f64>,
+    /// The rails config a NeMo Guardrails server runs.
+    #[serde(default)]
+    pub config_id: Option<String>,
     /// Where an off-box step processes content (`crate::region`).
     #[serde(default)]
     pub region: Option<String>,
@@ -83,6 +87,7 @@ enum Matcher {
     Regex(RegexGuardrail),
     Denylist(DenylistGuardrail),
     Lakera(LakeraGuardrail),
+    Nemo(NemoGuardrail),
     Presidio(PresidioGuardrail),
 }
 
@@ -272,6 +277,7 @@ impl BuiltStep {
             Matcher::Regex(g) => texts.iter().map(|t| g.inspect(t)).collect(),
             Matcher::Denylist(g) => texts.iter().map(|t| g.inspect(t)).collect(),
             Matcher::Lakera(g) => g.inspect(texts, client).await,
+            Matcher::Nemo(g) => g.inspect(texts, client).await,
             Matcher::Presidio(g) => g.inspect(texts, client).await,
         }
     }
@@ -295,6 +301,11 @@ fn build(step: &Step) -> Option<BuiltStep> {
         "denylist" => Matcher::Denylist(DenylistGuardrail::new(&step.terms)),
         "lakera" => Matcher::Lakera(LakeraGuardrail::new(
             step.endpoint.as_deref(),
+            step.api_key.as_deref(),
+        )),
+        "nemo" => Matcher::Nemo(NemoGuardrail::new(
+            step.endpoint.as_deref().unwrap_or_default(),
+            step.config_id.as_deref().unwrap_or_default(),
             step.api_key.as_deref(),
         )),
         "presidio" => Matcher::Presidio(PresidioGuardrail::new(

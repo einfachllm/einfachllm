@@ -58,7 +58,7 @@ export function secretSchemes(doc: unknown): string[] {
   return [...found].sort();
 }
 
-/** Guardrail step types across all policies (`regex`, `presidio`, `lakera`).
+/** Guardrail step types across all policies (`regex`, `presidio`, `lakera`, `nemo`).
  * The document keeps them as `governance.guardrails.policies: {name: {steps}}`. */
 function guardrailTypes(doc: unknown): Set<string> {
   const types = new Set<string>();
@@ -101,6 +101,7 @@ export function integrations(doc: unknown): Integration[] {
     { id: "guardrails", side: "out", name: "Guardrails", on: policies > 0, detail: count(policies) },
     { id: "presidio", side: "out", name: "Presidio", on: guards.has("presidio") },
     { id: "lakera", side: "out", name: "Lakera", on: guards.has("lakera") },
+    { id: "nemo", side: "out", name: "NeMo Guardrails", on: guards.has("nemo") },
     // Who watches.
     { id: "otel", side: "watch", name: "OpenTelemetry", on: truthy(at(doc, "observability.exporters.otel.enabled")) },
     { id: "langfuse", side: "watch", name: "Langfuse", on: truthy(at(doc, "observability.exporters.langfuse.enabled")) },

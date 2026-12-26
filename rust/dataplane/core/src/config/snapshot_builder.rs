@@ -117,6 +117,7 @@ fn guardrail_step(step: &GuardrailStep) -> Json {
         "terms": step.terms,
         "language": step.language,
         "score_threshold": step.score_threshold,
+        "config_id": step.config_id,
         "endpoint": step.endpoint,
         "api_key": step.api_key,
         "region": step.region,

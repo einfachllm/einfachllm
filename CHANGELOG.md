@@ -10,6 +10,14 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+### Added
+- **NVIDIA NeMo Guardrails as a guardrail type:** a `type: nemo` step runs the
+  input rails of a NeMo Guardrails server you host (0.23 or newer) and blocks
+  or logs on its verdict, across `/v1`, MCP and A2A. It takes an `endpoint` and
+  a `config_id`; an unreachable server or an answer without a verdict fails the
+  request closed. `GET /admin/api/policies` shows the step's `config_id`. See
+  [docs/guardrails.md](docs/guardrails.md#nemo-guardrails).
+
 ## [0.5.2] - 2026-12-26
 
 Rate-limit and budget headroom headers, `/v1/me` and developer CLI commands,

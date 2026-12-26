@@ -18,6 +18,7 @@ const TARGET: Record<string, string> = {
   guardrails: "/governance",
   presidio: "/governance",
   lakera: "/governance",
+  nemo: "/governance",
 };
 
 const SIDES: { side: Side; title: MessageKey }[] = [

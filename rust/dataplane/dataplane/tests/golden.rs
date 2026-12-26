@@ -10138,6 +10138,13 @@ async fn golden(postgres: bool) {
     )
     .await;
     let ner_key = ner["key"].as_str().expect("key").to_owned();
+    let nemo = mint(
+        client,
+        base,
+        json!({"name": "nemo", "team_id": "nemo-team", "user_id": "nemo-user"}),
+    )
+    .await;
+    let nemo_key = nemo["key"].as_str().expect("key").to_owned();
     // The rate-limit contract: a plain key on the RPM-limited team, and two
     // keys of one member whose member policy is tighter; two keys of one
     // member with a TPM allowance one token wide. A key carries no limit of
@@ -11367,6 +11374,43 @@ async fn golden(postgres: bool) {
             "POST",
             "/v1/chat/completions",
             Auth::Bearer(ner_key.clone()),
+            Some(chat("bench-model", fake_upstream::ANALYZER_ERROR_PAGE_PROMPT)),
+        ),
+        // The NeMo step asks the server once per text segment: a clean
+        // request dispatches, and a hit in an earlier message blocks though
+        // the server only ever judges the last one it is sent.
+        case(
+            "chat-nemo-passed",
+            "POST",
+            "/v1/chat/completions",
+            Auth::Bearer(nemo_key.clone()),
+            Some(chat("bench-model", "hello")),
+        ),
+        case(
+            "chat-nemo-blocked-by-earlier-message",
+            "POST",
+            "/v1/chat/completions",
+            Auth::Bearer(nemo_key.clone()),
+            Some(json!({"model": "bench-model", "messages": [
+                {"role": "user", "content": "where is the kryptonite"},
+                {"role": "assistant", "content": "why"},
+                {"role": "user", "content": "just asking"}
+            ]})),
+        ),
+        // A rail that rewrites the text gives no spans to redact, so in block
+        // mode the original is refused rather than sent on.
+        case(
+            "chat-nemo-modified-blocked",
+            "POST",
+            "/v1/chat/completions",
+            Auth::Bearer(nemo_key.clone()),
+            Some(chat("bench-model", "please call Max today")),
+        ),
+        case(
+            "chat-nemo-unexpected-answer-502",
+            "POST",
+            "/v1/chat/completions",
+            Auth::Bearer(nemo_key.clone()),
             Some(chat("bench-model", fake_upstream::ANALYZER_ERROR_PAGE_PROMPT)),
         ),
         // A team grant naming an access group entitles the group's members

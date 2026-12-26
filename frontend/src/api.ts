@@ -854,13 +854,14 @@ export interface PolicyAttachment {
 }
 
 export interface GuardrailStepView {
-  type: string; // "regex" | "denylist" | "lakera" | "presidio"
+  type: string; // "regex" | "denylist" | "lakera" | "nemo" | "presidio"
   mode: string; // "block" | "redact" | "log"
   entities: string[];
   patterns: Record<string, string>;
   terms: string[];
   language: string | null;
   score_threshold: number | null;
+  config_id: string | null;
   endpoint: string | null;
   // The key itself never leaves the gateway — only whether one is set.
   has_api_key: boolean;

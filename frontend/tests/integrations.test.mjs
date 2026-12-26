@@ -84,16 +84,19 @@ test("guardrail backends are read from the steps of every policy", () => {
         policies: {
           strict: { steps: [{ type: "regex" }, { type: "presidio" }] },
           injection: { steps: [{ type: "lakera" }] },
+          topics: { steps: [{ type: "nemo" }] },
         },
       },
     },
   };
   const lit = on(doc);
   assert.equal(lit.guardrails, true);
-  assert.equal(node(doc, "guardrails").detail, "2");
+  assert.equal(node(doc, "guardrails").detail, "3");
   assert.equal(lit.presidio, true);
   assert.equal(lit.lakera, true);
+  assert.equal(lit.nemo, true);
   const regexOnly = on({ governance: { guardrails: { policies: { p: { steps: [{ type: "regex" }] } } } } });
   assert.equal(regexOnly.presidio, false);
   assert.equal(regexOnly.lakera, false);
+  assert.equal(regexOnly.nemo, false);
 });

@@ -19,6 +19,7 @@
 //! per-type validation) lives in `config::guardrails`.
 
 pub mod lakera;
+pub mod nemo;
 pub mod patterns;
 pub mod pipeline;
 pub mod presidio;

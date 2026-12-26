@@ -209,6 +209,7 @@ arguments/inputs are inspected before delivery (see
 | `regex` | no | block, redact, log | `entities` (built-in: `iban`, `credit_card`, `email` — heuristic patterns) and/or `patterns` (category → regex) |
 | `denylist` | no | block, redact, log | `terms` (literal, case-insensitive) |
 | `presidio` | no | block, redact, log | `endpoint` (required: the base URL of your Presidio Analyzer service), `entities` (Presidio entity filter, empty = all), `language` (default `en`), `score_threshold` (default `0.5`) |
+| `nemo` | no | block, log | `endpoint` (required: the base URL of your NeMo Guardrails server), `config_id` (required: the rails config it runs), `api_key` (optional `${...}` reference, sent as a bearer token) |
 | `lakera` | **yes** | block, log | `api_key` (required, `${...}` reference), `endpoint` (optional override) |
 
 `presidio` uses [Microsoft Presidio](https://microsoft.github.io/presidio/)'s
@@ -232,6 +233,46 @@ governance:
             entities: [PERSON, PHONE_NUMBER, EMAIL_ADDRESS, IBAN_CODE]
             score_threshold: 0.6
 ```
+
+### NeMo Guardrails
+
+`nemo` runs the **input rails** of an
+[NVIDIA NeMo Guardrails](https://docs.nvidia.com/nemo/guardrails/) server you
+host next to the gateway: jailbreak and topic checks, content safety with
+models such as NVIDIA's Nemotron safety guards, or your own Colang flows. Rails
+and their models are configured on that server; the step only names the config.
+
+```yaml
+governance:
+  guardrails:
+    policies:
+      safety:
+        steps:
+          - type: nemo
+            mode: block
+            endpoint: http://nemo-guardrails.einfachllm.svc:8000
+            config_id: content-safety   # a config directory on the server
+```
+
+- It needs NeMo Guardrails **0.23 or newer**, for the check-only endpoint
+  `POST {endpoint}/v1/checks`, and a Colang 1.0 config with at least one input
+  rail. Other NVIDIA products expose checks under different paths, which this
+  step does not call.
+- The gateway makes one check per text segment, up to 8 at a time, because the
+  server judges only the last user message of a request. A long conversation
+  therefore costs one rail run per message on every turn. System prompts,
+  assistant turns and tool traffic are checked by the same input rails.
+- The audited category is the name of the rail that blocked. A rail that
+  rewrites the text (masking, for example) counts as a hit with the category
+  `modified`: the server reports no spans, so the gateway cannot apply the
+  rewrite, and `redact` is refused at load. Use `presidio` or `regex` to
+  redact.
+- An unreachable server, a check over 30 seconds, or any answer without a
+  verdict (an unknown `config_id` included) fails the request closed (502).
+- It is not an egress guardrail: the endpoint is where you placed the server.
+  But a rails config can itself call a hosted model, such as NVIDIA's API
+  catalog. The gateway cannot see that, and the region ceiling does not cover
+  it: point the rails at models you host if content must stay on-prem.
 
 ## Egress (SaaS) guardrails
 
@@ -285,7 +326,7 @@ text):
 
 A new guardrail type is a matcher in `rust/dataplane/core/src/guardrails/`
 (`patterns.rs` holds `regex` and `denylist`, `presidio.rs` the analyzer call,
-`lakera.rs` the egress one), wired into `build()` in `pipeline.rs` — where a
+`nemo.rs` the NeMo Guardrails check, `lakera.rs` the egress one), wired into `build()` in `pipeline.rs` — where a
 SaaS type is marked `egress`, the property the sovereignty gate keys on — and
 into the load-time registry in
 `rust/dataplane/core/src/config/guardrails.rs`.

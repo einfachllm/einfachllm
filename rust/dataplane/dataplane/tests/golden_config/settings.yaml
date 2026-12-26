@@ -229,6 +229,14 @@ guardrail_policies:
         endpoint: ${FAKE_UPSTREAM_URL}
         entities: [PERSON]
         score_threshold: 0.6
+  # The NeMo Guardrails server is the fake upstream's /v1/checks: one rail
+  # blocks "kryptonite", another rewrites "Max".
+  guardrail-nemo-block:
+    steps:
+      - type: nemo
+        mode: block
+        endpoint: ${FAKE_UPSTREAM_URL}
+        config_id: golden-rails
 # The offboarding backstop: every mint is bounded by it, and an
 # expires_at beyond it is rejected with 400.
 max_key_lifetime_days: 365

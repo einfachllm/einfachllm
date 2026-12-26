@@ -51,6 +51,7 @@ function GuardrailStepLine({ s }: { s: GuardrailStepView }) {
     if (s.language) parts.push(s.language);
     if (s.score_threshold != null) parts.push(`≥ ${s.score_threshold}`);
   }
+  if (s.config_id) parts.push(s.config_id);
   if (s.endpoint) parts.push(s.endpoint);
   if (s.has_api_key) parts.push(t("policies.guardrailHasKey"));
   const patterns = Object.keys(s.patterns);

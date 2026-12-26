@@ -244,8 +244,8 @@ pub const LOCAL_SHELL_CALL_PROBE: &str = "trigger-local-shell-call";
 pub const CALL_DECLARED_TOOLS_PROMPT: &str = "call-declared-tools";
 /// The same for `shell_call`, whose commands are a list.
 pub const SHELL_CALL_PROBE: &str = "trigger-shell-call";
-/// A text the Presidio fake answers with a 200 that is no verdict, as a proxy
-/// in front of a dead analyzer does.
+/// A text the Presidio and NeMo fakes answer with a 200 that is no verdict, as
+/// a proxy in front of a dead service does.
 pub const ANALYZER_ERROR_PAGE_PROMPT: &str = "analyzer-error-page";
 /// A prompt that asks the fake's chat route to answer, buffered, with the
 /// request body it was sent as the message text: a case on a translating
@@ -1733,6 +1733,40 @@ async fn presidio_analyze(Json(body): Json<Value>) -> Response {
     Json(Value::Array(results)).into_response()
 }
 
+/// A NeMo Guardrails server with one config. Like the real one it judges only
+/// the last user message, so a caller that sends several at once is caught.
+async fn nemo_checks(Json(body): Json<Value>) -> Response {
+    let guardrails = &body["guardrails"];
+    if body["model"] != ""
+        || guardrails["config_id"] != "golden-rails"
+        || guardrails["rail_types"] != json!(["input"])
+    {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({"error": {"message": "Invalid config path", "type": "invalid_request_error"}})),
+        )
+            .into_response();
+    }
+    let text = body["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .rev()
+        .find(|m| m["role"] == "user")
+        .and_then(|m| m["content"].as_str())
+        .unwrap_or("");
+    let answer = if text.contains(ANALYZER_ERROR_PAGE_PROMPT) {
+        json!({"error": "backend unavailable"})
+    } else if text.contains("kryptonite") {
+        json!({"status": "blocked", "content": "I cannot help with that.", "rail": "block secrets"})
+    } else if text.contains("Max") {
+        json!({"status": "modified", "content": text.replace("Max", "<PERSON>")})
+    } else {
+        json!({"status": "passed", "content": text})
+    };
+    Json(answer).into_response()
+}
+
 /// The upstream's own credential, or a 401: the gateway must send the
 /// configured secret and never the caller's key.
 fn refuse_unless_bearer(headers: &HeaderMap, secret: &str) -> Option<Response> {
@@ -2951,6 +2985,7 @@ pub async fn start() -> String {
             post(bedrock_converse_stream),
         )
         .route("/analyze", post(presidio_analyze))
+        .route("/v1/checks", post(nemo_checks))
         .route("/mcp", post(mcp).get(mcp_stream))
         .route("/mcp-capped", post(mcp_capped))
         .route("/mcp-args", post(mcp_args))

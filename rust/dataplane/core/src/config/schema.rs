@@ -4589,6 +4589,8 @@ pub struct GuardrailStep {
     pub terms: Vec<String>,
     pub language: String,
     pub score_threshold: f64,
+    /// The rails config a `nemo` step runs on its server.
+    pub config_id: Option<String>,
     pub endpoint: Option<String>,
     pub api_key: Option<String>,
     /// Where a step that sends content off-box (`lakera`) processes it
@@ -4606,6 +4608,7 @@ const GUARDRAIL_STEP_FIELDS: &[&str] = &[
     "terms",
     "language",
     "score_threshold",
+    "config_id",
     "endpoint",
     "api_key",
     "region",
@@ -4636,6 +4639,7 @@ fn validate_guardrail_step(input: &Value) -> Result<GuardrailStep, VErrs> {
         },
     )
     .unwrap_or(0.5);
+    let config_id = f_nullable_str(&mut errs, entries, "config_id");
     let endpoint = f_nullable_str(&mut errs, entries, "endpoint");
     let api_key = f_nullable_str(&mut errs, entries, "api_key");
     let region = match key_of(entries, "region") {
@@ -4654,6 +4658,7 @@ fn validate_guardrail_step(input: &Value) -> Result<GuardrailStep, VErrs> {
         terms,
         language,
         score_threshold,
+        config_id,
         endpoint,
         api_key,
         region,

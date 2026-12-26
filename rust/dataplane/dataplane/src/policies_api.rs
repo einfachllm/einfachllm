@@ -1270,6 +1270,7 @@ fn guardrail_policies(config: &DpConfig, teams: &[Box<dyn RowLike>]) -> Vec<Valu
                             "terms": s.terms,
                             "language": s.language,
                             "score_threshold": s.score_threshold,
+                            "config_id": s.config_id,
                             "endpoint": s.endpoint,
                             "has_api_key": s.api_key.is_some(),
                         })

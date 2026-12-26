@@ -42,6 +42,10 @@ teams:
     org: golden
     name: NER Team
     guardrail_policy: guardrail-presidio-redact
+  - id: nemo-team
+    org: golden
+    name: NeMo Team
+    guardrail_policy: guardrail-nemo-block
   - id: backtrack-team
     org: golden
     name: Backtrack Team
