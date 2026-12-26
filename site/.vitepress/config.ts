@@ -14,6 +14,11 @@ const REPO = "https://github.com/einfachllm/einfachllm";
 // X, LinkedIn or Slack need absolute URLs, so the og:/twitter: tags are only
 // written when it is set; the copy the gateway serves at /docs has none.
 const SITE_URL = (process.env.SITE_URL ?? "").replace(/\/$/, "");
+// The release whose clickable console is published under live/ (the Pages
+// workflow sets it; scripts/live-preview puts the files there after the build).
+// Without it the landing page leaves the section out: the copy the gateway
+// serves at /docs has the real console next door.
+const LIVE_PREVIEW = process.env.LIVE_PREVIEW ?? "";
 // The preview image when a page names none in its `image` frontmatter.
 const DEFAULT_IMAGE = "/video/walkthrough-poster.jpg";
 
@@ -189,6 +194,7 @@ export default defineConfig({
     ];
   },
   themeConfig: {
+    livePreview: LIVE_PREVIEW,
     logo: { light: "/logo-light.svg", dark: "/logo-dark.svg", alt: "EinfachLLM" },
     search: { provider: "local" },
     socialLinks: [{ icon: "github", link: REPO }],

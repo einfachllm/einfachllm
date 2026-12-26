@@ -6,7 +6,8 @@ description: einfachllm is the open-source LLM and agent gateway for OpenAI and 
 ---
 
 <script setup>
-import { withBase } from "vitepress";
+import { useData, withBase } from "vitepress";
+const { theme } = useData();
 </script>
 
 <div class="landing">
@@ -22,6 +23,7 @@ import { withBase } from "vitepress";
     </p>
     <div class="landing-actions">
       <a class="landing-btn landing-btn-brand" href="reference/quickstart">Start with the quickstart</a>
+      <a v-if="theme.livePreview" class="landing-btn" href="#live">Click through the live console</a>
       <a class="landing-btn" href="#demo">Watch the 90-second demo</a>
       <a class="landing-btn" href="reference/introduction">New to gateways? Start here</a>
       <a class="landing-btn" href="#architecture">See the architecture</a>
@@ -38,6 +40,19 @@ import { withBase } from "vitepress";
   </section>
 
   <UmbrellaViz lang="en" />
+
+  <section v-if="theme.livePreview" class="landing-section" id="live">
+    <p class="landing-kicker">Try it here</p>
+    <h2>The real console. Click around.</h2>
+    <p class="landing-lede">
+      Send a prompt in the playground and find it under Requests, create a
+      key, add a team, filter the dashboard. Nothing to install, no sign-up.
+    </p>
+    <LivePreview />
+    <p class="landing-followup">
+      Run it on your own machine: <a href="reference/quickstart">Quickstart</a>
+    </p>
+  </section>
 
   <section class="landing-section" id="demo">
     <p class="landing-kicker">See it live</p>
@@ -64,6 +79,7 @@ import { withBase } from "vitepress";
   </section>
 
   <nav class="landing-pills" aria-label="Sections">
+    <a v-if="theme.livePreview" href="#live">Live console</a>
     <a href="#demo">Demo</a>
     <a href="#formats">OpenAI &amp; Anthropic</a>
     <a href="#included">Community Edition</a>

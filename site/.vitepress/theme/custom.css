@@ -194,6 +194,84 @@
   background: #0b1020;
 }
 
+/* The live console (LivePreview.vue): a browser frame around an iframe. */
+.live-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  font-size: 0.82rem;
+}
+
+.live-dots {
+  display: inline-flex;
+  gap: 0.35rem;
+}
+
+.live-dots i {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--vp-c-divider);
+}
+
+.live-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--vp-c-text-2);
+}
+
+.landing .live-bar a {
+  color: var(--landing-accent-strong);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.live-stage {
+  height: min(780px, 82vh);
+}
+
+.live-stage iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.live-launch {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.live-launch img {
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  opacity: 0.45;
+  transition: opacity 0.2s;
+}
+
+.live-launch:hover img,
+.live-launch:focus-visible img {
+  opacity: 0.6;
+}
+
+.live-launch .landing-btn {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+
 .landing figcaption {
   padding: 0.65rem 1rem;
   font-size: 0.82rem;
