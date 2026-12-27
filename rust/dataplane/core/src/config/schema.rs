@@ -2306,13 +2306,9 @@ fn decision_problem(
             super::super::textfmt::quote(&decision.model)
         ));
     }
-    // Both pick the leader themselves and would overrule the decision.
-    if policy.local_first || policy.session_affinity {
-        return Some(
-            "has `routing: decision`, which cannot be combined with `local_first` or \
-             `session_affinity`"
-                .into(),
-        );
+    // It picks the leader itself and would overrule the decision.
+    if policy.local_first {
+        return Some("has `routing: decision`, which cannot be combined with `local_first`".into());
     }
     None
 }
@@ -7113,10 +7109,6 @@ mod bounds {
             ),
             (
                 format!("{decision}{targets}    policy: {{local_first: true}}\n"),
-                "cannot be combined",
-            ),
-            (
-                format!("{decision}{targets}    policy: {{session_affinity: true}}\n"),
                 "cannot be combined",
             ),
             (

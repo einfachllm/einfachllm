@@ -74,7 +74,7 @@ Metrics (attributes: `model`, `provider`, `protocol`, `team`, `status`):
 | `einfachllm_errors_total` | counter (no `status` label — it would be the constant `error`) |
 | `einfachllm_tokens_total` (`direction`: `in`/`out`) | counter |
 | `einfachllm_cached_tokens_total` | counter |
-| `einfachllm_routing_decisions_total` (`model`, `target`, `result`: `chosen`/`low_confidence`/`failed`/`skipped`) | counter, *Prometheus-only* — what the decision model of a `routing: decision` alias picked; `target` is empty when it picked nothing ([routing.md](routing.md#route-by-prompt-a-decision-model)) |
+| `einfachllm_routing_decisions_total` (`model`, `target`, `result`: `chosen`/`low_confidence`/`remembered`/`failed`/`skipped`) | counter, *Prometheus-only* — what the decision model of a `routing: decision` alias picked; `remembered` is a session kept on its earlier pick without asking; `target` is empty when it picked nothing ([routing.md](routing.md#route-by-prompt-a-decision-model)) |
 | `einfachllm_response_cache_total` (`model`, `result`: `hit`/`miss`/`stored`) | counter, *Prometheus-only* — the gateway's own response cache ([response-cache.md](response-cache.md)) |
 | `einfachllm_response_cache_saved_tokens_total` / `einfachllm_response_cache_saved_cost_total` (`model`) | counter, *Prometheus-only* — tokens and cost not spent again thanks to cache hits |
 | `einfachllm_response_cache_l1_total` (`result`: `hit`/`miss`/`fill`/`stale`) | counter, *Prometheus-only* — the per-pod L1 in front of the response-cache table ([response-cache.md](response-cache.md)) |

@@ -1905,6 +1905,7 @@ mod tests {
             )),
             spend_cache: Arc::new(einfachllm_core::limits::cost::SpendCache::default()),
             cooldowns: None,
+            session_targets: einfachllm_core::limits::session_targets::SessionTargets::new(None),
             audit: einfachllm_core::audit::start(db.clone()),
             metrics: einfachllm_core::metrics::Metrics::default(),
             metrics_gate: proxy::MetricsGate::from_config(&cfg),

@@ -11,4 +11,5 @@ pub mod cooldowns;
 pub mod cost;
 pub mod redis_store;
 pub mod scoped;
+pub mod session_targets;
 pub mod store;

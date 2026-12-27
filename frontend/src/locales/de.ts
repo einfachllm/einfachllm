@@ -623,6 +623,7 @@ export const de: Record<MessageKey, string> = {
   "modelForms.localFirstHint": "Selbst betriebene Ziele zuerst; Cloud nur als Überlauf.",
   "modelForms.sessionAffinity": "Sitzungsbindung",
   "modelForms.sessionAffinityHint": "Eine Unterhaltung beim Ziel halten, das ihren Prompt-Cache hält.",
+  "modelForms.sessionAffinityDecisionHint": "Eine Unterhaltung beim zuerst gewählten Ziel halten, auch wenn spätere Anfragen schwieriger werden.",
   "modelForms.validating": "Validiert…",
   "modelForms.saveFailed": "Speichern fehlgeschlagen",
   "modelForms.savedNoReload":

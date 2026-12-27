@@ -561,6 +561,7 @@ export const zh: Record<MessageKey, string> = {
   "modelForms.localFirstHint": "优先使用自托管目标；云端目标仅用于溢出流量。",
   "modelForms.sessionAffinity": "会话亲和性",
   "modelForms.sessionAffinityHint": "让对话保持在持有其提示词缓存的目标上。",
+  "modelForms.sessionAffinityDecisionHint": "让对话保持在最初为其选择的目标上，即使后续请求变得更难。",
   "modelForms.validating": "正在验证…",
   "modelForms.saveFailed": "保存失败",
   "modelForms.savedNoReload": "已保存到 routing.models，需要由具有重新加载权限的管理员应用。",

@@ -10868,6 +10868,53 @@ async fn golden(postgres: bool) {
             key.clone(),
             Some(json!({"model": "decision-alias", "input": "hello"})),
         ),
+        // With session affinity the first confident pick stays: an unsure one
+        // is asked again, a later hard request is not, and another session
+        // gets its own.
+        with_header(
+            "X-EinfachLLM-Session",
+            "conv-d",
+            case(
+                "chat-decision-session-unsure",
+                "POST",
+                "/v1/chat/completions",
+                key.clone(),
+                Some(chat("decision-session-alias", "unsure")),
+            ),
+        ),
+        with_header(
+            "X-EinfachLLM-Session",
+            "conv-d",
+            case(
+                "chat-decision-session-first",
+                "POST",
+                "/v1/chat/completions",
+                key.clone(),
+                Some(chat("decision-session-alias", "hello")),
+            ),
+        ),
+        with_header(
+            "X-EinfachLLM-Session",
+            "conv-d",
+            case(
+                "chat-decision-session-kept",
+                "POST",
+                "/v1/chat/completions",
+                key.clone(),
+                Some(chat("decision-session-alias", "refactor the scheduler")),
+            ),
+        ),
+        with_header(
+            "X-EinfachLLM-Session",
+            "conv-e",
+            case(
+                "chat-decision-session-other",
+                "POST",
+                "/v1/chat/completions",
+                key.clone(),
+                Some(chat("decision-session-alias", "refactor the scheduler")),
+            ),
+        ),
         case(
             "chat-balanced-alias-first",
             "POST",
@@ -18320,20 +18367,25 @@ async fn golden(postgres: bool) {
     let path = expected_path();
     // Which target answered is the decision: the local one serves
     // `bench-model`, the other `alt-model`, which is also the default.
-    for (name, model) in [
-        ("chat-decision-easy", "bench-model"),
-        ("chat-decision-hard", "alt-model"),
-        ("chat-decision-unsure", "alt-model"),
-        ("chat-decision-failing", "alt-model"),
-        ("messages-decision-easy", "bench-model"),
-        ("messages-decision-reminder", "alt-model"),
-        ("responses-decision-easy", "bench-model"),
+    // The one call fewer is the decision a remembered session does not need.
+    for (name, model, calls) in [
+        ("chat-decision-easy", "bench-model", 2),
+        ("chat-decision-hard", "alt-model", 2),
+        ("chat-decision-unsure", "alt-model", 2),
+        ("chat-decision-failing", "alt-model", 2),
+        ("messages-decision-easy", "bench-model", 2),
+        ("messages-decision-reminder", "alt-model", 2),
+        ("responses-decision-easy", "bench-model", 2),
+        ("chat-decision-session-unsure", "alt-model", 2),
+        ("chat-decision-session-first", "bench-model", 2),
+        ("chat-decision-session-kept", "bench-model", 1),
+        ("chat-decision-session-other", "alt-model", 2),
     ] {
         assert_eq!(
             observed[name]["headers"]["x-einfachllm-routed-model"], model,
             "{name}"
         );
-        assert_eq!(observed[name]["upstream_calls"], 2, "{name}");
+        assert_eq!(observed[name]["upstream_calls"], calls, "{name}");
     }
     let decisions = json!(fake_upstream::decisions()).to_string();
     assert!(decisions.contains("refactor what"), "{decisions}");

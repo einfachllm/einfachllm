@@ -132,7 +132,7 @@ impl RedisBucketStore {
     /// arriving inside `DIAL_COOLDOWN` of it takes that failure as its own.
     /// The window is far shorter than the wrapper's probe interval, so it
     /// suppresses the repeats without ever delaying a recovery.
-    async fn connect(&self) -> Result<(ConnectionManager, u64), redis::RedisError> {
+    pub(super) async fn connect(&self) -> Result<(ConnectionManager, u64), redis::RedisError> {
         let cached =
             |state: &ConnState| -> Option<Result<(ConnectionManager, u64), redis::RedisError>> {
                 if let Some(conn) = state.conn.as_ref() {
@@ -249,7 +249,7 @@ impl RedisBucketStore {
     /// server drops fail one after another, and a probe between two of them
     /// can already have installed a healthy replacement; clearing
     /// unconditionally would throw that away and cost another dial.
-    async fn drop_connection(&self, generation: u64) {
+    pub(super) async fn drop_connection(&self, generation: u64) {
         let mut state = self.conn.write().await;
         if state.generation == generation {
             state.conn = None;

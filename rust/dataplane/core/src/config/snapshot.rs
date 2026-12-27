@@ -388,7 +388,8 @@ pub struct ModelCfg {
     /// `policy.local_first`: local providers lead, cloud is overflow.
     pub local_first: bool,
     /// `policy.session_affinity`: under a strategy that spreads requests
-    /// (`Balanced`, `Weighted`), the session id picks the leader.
+    /// (`Balanced`, `Weighted`), the session id picks the leader; under
+    /// `Decision` the first decision of a session keeps leading it.
     pub session_affinity: bool,
     /// Set exactly when `strategy` is `Decision`.
     #[serde(default)]
