@@ -1114,6 +1114,7 @@ pub async fn count_tokens(
     let model = parsed
         .get("model")
         .and_then(serde_json::Value::as_str)
+        .map(|requested| config.entry_name(requested))
         .unwrap_or("")
         .to_owned();
     // Enforce RPM ceilings before running guardrails or calling upstream so

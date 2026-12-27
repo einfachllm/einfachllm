@@ -440,13 +440,13 @@ fn with_header(name: &'static str, value: &'static str, mut case: Case) -> Case 
 }
 
 /// A Messages request the way Claude Code sends it beside a gateway key.
-fn with_claude_login(key: &str, name: &'static str, path: &str, login: bool) -> Case {
+fn with_claude_login(key: &str, name: &'static str, path: &str, login: bool, model: &str) -> Case {
     let auth = if login {
         Auth::Bearer("sk-ant-oat01-golden".to_owned())
     } else {
         Auth::None
     };
-    let body = json!({"model": "claude-login-model", "max_tokens": 16,
+    let body = json!({"model": model, "max_tokens": 16,
                       "messages": [{"role": "user", "content": "hello"}]});
     let mut case = case(name, "POST", path, auth, Some(body));
     case.raw_headers
@@ -11709,9 +11709,12 @@ async fn golden(postgres: bool) {
         // The caller's own Claude login: the gateway key in its own header,
         // the login forwarded; without a login, or on a surface that has
         // none, the model cannot be served.
-        with_claude_login(&plain_key, "messages-claude-login", "/v1/messages", true),
-        with_claude_login(&plain_key, "messages-claude-login-count", "/v1/messages/count_tokens", true),
-        with_claude_login(&plain_key, "messages-claude-login-missing", "/v1/messages", false),
+        with_claude_login(&plain_key, "messages-claude-login", "/v1/messages", true, "claude-login-model"),
+        with_claude_login(&plain_key, "messages-claude-login-count", "/v1/messages/count_tokens", true, "claude-login-model"),
+        with_claude_login(&plain_key, "messages-claude-login-missing", "/v1/messages", false, "claude-login-model"),
+        with_claude_login(&plain_key, "messages-claude-wildcard", "/v1/messages", true, "claude-wild-9"),
+        with_claude_login(&plain_key, "messages-claude-wildcard-itself", "/v1/messages", true, "claude-wild-*"),
+        case("model-card-claude-wildcard", "GET", "/v1/models/claude-wild-9", key.clone(), None),
         case(
             "chat-claude-login-model",
             "POST",

@@ -920,7 +920,7 @@ export const de: Record<MessageKey, string> = {
   "modelForms.errProvider": "Den Provider wählen, der dieses Modell bedient.",
   "modelForms.errUpstream": "Den Modellnamen eintragen, den der Provider erwartet.",
   "modelForms.errTargets": "Für jedes Ziel ein Modell wählen.",
-  "modelForms.publicNameHint": "Was Clients als `model` senden. Später nicht änderbar.",
+  "modelForms.publicNameHint": "Was Clients als `model` senden. Später nicht änderbar. Bei einem Anbieter mit eigener Claude-Anmeldung der Entwickler deckt `claude-*` als Name und Upstream-Modell alle Claude-Modelle ab.",
   "modelForms.targetN": "Ziel {n}",
   "modelForms.nSet": "{n} gesetzt",
   "modelForms.noneSet": "Nichts gesetzt",

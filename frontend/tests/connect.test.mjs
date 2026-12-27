@@ -27,6 +27,9 @@ const planEnv = execFileSync(
   { env: { ...process.env, EINFACHLLM_API_KEY: "ein_x", ANTHROPIC_AUTH_TOKEN: "old", ANTHROPIC_API_KEY: "old" } },
 ).toString();
 assert.equal(planEnv, "x-einfachllm-api-key: ein_x||");
+// A wildcard entry is no model to ask for: Claude Code picks its own.
+assert.ok(plan.includes("ANTHROPIC_MODEL"));
+assert.ok(!connectSnippets("claudePlan", origin, "claude-*")[0].code.includes("_MODEL"));
 assert.ok(connectSnippets("codex", origin, odd)[0].code.startsWith(`model = ${JSON.stringify(odd)}\n`));
 
 assert.equal(needsHttps("gemini", "http://llm.lan:8000"), true);

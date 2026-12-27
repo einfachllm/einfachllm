@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CLIENTS, connectSnippets, needsHttps, type Client, type Snippet } from "../lib/connect";
+import { CLIENTS, connectSnippets, isWildcard, needsHttps, type Client, type Snippet } from "../lib/connect";
 import { useT } from "../lib/i18n";
 import { CopyButton, Field, Input, Seg, Select } from "./ui";
 
@@ -34,8 +34,10 @@ export function ConnectClient({ secret, models = [] }: { secret?: string; models
     return () => controller.abort();
   }, [secret]);
 
-  const options = secret ? reachable : models;
-  const model = chosen || options[0] || "";
+  const options = (secret ? reachable : models).filter(
+    (id) => client === "claudePlan" || !isWildcard(id),
+  );
+  const model = (options.length === 0 || options.includes(chosen) ? chosen : options[0]) || "";
   const origin = window.location.origin;
   const labels: Record<Client, string> = {
     claude: "Claude Code",

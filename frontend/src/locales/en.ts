@@ -912,7 +912,7 @@ export const en = {
   "modelForms.errProvider": "Pick the provider that serves this model.",
   "modelForms.errUpstream": "Enter the model name the provider expects.",
   "modelForms.errTargets": "Pick a model for every target.",
-  "modelForms.publicNameHint": "What clients send as `model`. Cannot be changed later.",
+  "modelForms.publicNameHint": "What clients send as `model`. Cannot be changed later. With a provider that uses developers' own Claude login, `claude-*` as public name and upstream model covers every Claude model.",
   "modelForms.targetN": "Target {n}",
   "modelForms.nSet": "{n} set",
   "modelForms.noneSet": "None set",

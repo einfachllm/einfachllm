@@ -3636,7 +3636,7 @@ async fn precheck(
             &request_id,
         ));
     }
-    let model = match payload.get("model").and_then(|m| m.as_str()) {
+    let requested = match payload.get("model").and_then(|m| m.as_str()) {
         Some(model) if !model.is_empty() => model.to_owned(),
         _ => {
             return Err(error_response(
@@ -3647,6 +3647,9 @@ async fn precheck(
             ))
         }
     };
+    // The entry the name is served by: itself, or a wildcard. Every check and
+    // count from here on goes by the entry; the caller reads the name it sent.
+    let model = config.entry_name(&requested).to_owned();
     // Endpoint-specific body fields, before any limiter/budget check so an
     // endpoint 400 still precedes a 429 (the gateway's `require_fields`).
     if let Some((status, message)) = endpoint.validate_fields(&payload) {
@@ -3664,32 +3667,39 @@ async fn precheck(
     }
     // Per-key model allowlist, before the model lookup (gateway order).
     if !principal.allowed_models.is_empty() && !principal.allowed_models.contains(&model) {
-        audit_denial(state, &principal, "model.denied", &model, &request_id);
+        audit_denial(state, &principal, "model.denied", &requested, &request_id);
         return Err(error_response(
             StatusCode::FORBIDDEN,
             "model_not_allowed",
-            &format!("model '{model}' not allowed for this key"),
+            &format!("model '{requested}' not allowed for this key"),
             &request_id,
         ));
     }
     // Team entitlement (a grant may name an access group, expanded here);
     // an unknown team is denied by the principal resolution already.
     if !team_entitlement(&principal, &config, &model) {
-        audit_denial(state, &principal, "model.denied.team", &model, &request_id);
+        audit_denial(
+            state,
+            &principal,
+            "model.denied.team",
+            &requested,
+            &request_id,
+        );
         return Err(error_response(
             StatusCode::FORBIDDEN,
             "model_not_allowed",
-            &format!("model '{model}' not available to your team"),
+            &format!("model '{requested}' not available to your team"),
             &request_id,
         ));
     }
-    let model_cfg = match config.models.get(&model) {
+    let serving = config.serving(&requested);
+    let model_cfg = match serving.as_deref() {
         Some(cfg) => cfg,
         None => {
             return Err(error_response(
                 StatusCode::NOT_FOUND,
                 "model_not_found",
-                &format!("unknown model '{model}'"),
+                &format!("unknown model '{requested}'"),
                 &request_id,
             ))
         }
@@ -3703,8 +3713,9 @@ async fn precheck(
         .filter(|t| region_eligible(&principal, open, &t.region))
         .collect();
     if eligible.is_empty() {
-        let message = format!("no target of '{model}' runs in a region open to this organization");
-        audit_denial(state, &principal, "region.denied", &model, &request_id);
+        let message =
+            format!("no target of '{requested}' runs in a region open to this organization");
+        audit_denial(state, &principal, "region.denied", &requested, &request_id);
         return Err(error_response(
             StatusCode::FORBIDDEN,
             "region_blocked",
@@ -3715,7 +3726,8 @@ async fn precheck(
 
     // Before the router picks a leader: one this caller cannot use must not
     // stand in front of one they can.
-    if let Err(message) = crate::claude_login::narrow(&mut eligible, claude_login.is_some(), &model)
+    if let Err(message) =
+        crate::claude_login::narrow(&mut eligible, claude_login.is_some(), &requested)
     {
         return Err(error_response(
             StatusCode::BAD_REQUEST,
@@ -6566,12 +6578,13 @@ pub async fn retrieve_model(
         return denied;
     }
     let config = state.current_config();
+    let entry = config.entry_name(&model);
     if principal.allowlist_unparseable {
         return unreadable_allowlist(&request_id);
     }
     // An existing-but-forbidden name is a 404, like the gateway's: the card
     // answers only for what the key may use.
-    if !team_entitlement(&principal, &config, &model) {
+    if !team_entitlement(&principal, &config, entry) {
         return error_response(
             StatusCode::NOT_FOUND,
             "model_not_found",
@@ -6579,7 +6592,7 @@ pub async fn retrieve_model(
             &request_id,
         );
     }
-    if !model_requestable(&principal, &config, &model) {
+    if !model_requestable(&principal, &config, entry) {
         return error_response(
             StatusCode::NOT_FOUND,
             "model_not_found",
@@ -6589,7 +6602,7 @@ pub async fn retrieve_model(
     }
     let cfg = config
         .models
-        .get(&model)
+        .get(entry)
         .expect("model_requestable found the entry");
     let card = model_card(
         &model,
@@ -7425,7 +7438,7 @@ pub(crate) fn resolve_model(
     login: bool,
     request_id: &str,
 ) -> Result<Vec<Target>, Response> {
-    let model = match payload.get("model").and_then(|m| m.as_str()) {
+    let requested = match payload.get("model").and_then(|m| m.as_str()) {
         Some(model) if !model.is_empty() => model.to_owned(),
         _ => {
             return Err(error_response(
@@ -7436,32 +7449,41 @@ pub(crate) fn resolve_model(
             ))
         }
     };
+    let model = config.entry_name(&requested);
     if principal.allowlist_unparseable {
         return Err(unreadable_allowlist(request_id));
     }
-    if !principal.allowed_models.is_empty() && !principal.allowed_models.contains(&model) {
-        audit_denial(state, principal, "model.denied", &model, request_id);
+    if !principal.allowed_models.is_empty() && !principal.allowed_models.iter().any(|m| m == model)
+    {
+        audit_denial(state, principal, "model.denied", &requested, request_id);
         return Err(error_response(
             StatusCode::FORBIDDEN,
             "model_not_allowed",
-            &format!("model '{model}' not allowed for this key"),
+            &format!("model '{requested}' not allowed for this key"),
             request_id,
         ));
     }
-    if !team_entitlement(principal, config, &model) {
-        audit_denial(state, principal, "model.denied.team", &model, request_id);
+    if !team_entitlement(principal, config, model) {
+        audit_denial(
+            state,
+            principal,
+            "model.denied.team",
+            &requested,
+            request_id,
+        );
         return Err(error_response(
             StatusCode::FORBIDDEN,
             "model_not_allowed",
-            &format!("model '{model}' not available to your team"),
+            &format!("model '{requested}' not available to your team"),
             request_id,
         ));
     }
-    let Some(model_cfg) = config.models.get(&model) else {
+    let serving = config.serving(&requested);
+    let Some(model_cfg) = serving.as_deref() else {
         return Err(error_response(
             StatusCode::NOT_FOUND,
             "model_not_found",
-            &format!("unknown model '{model}'"),
+            &format!("unknown model '{requested}'"),
             request_id,
         ));
     };
@@ -7471,7 +7493,7 @@ pub(crate) fn resolve_model(
         .filter(|t| region_eligible(principal, config.open_region_set(), &t.region))
         .collect();
     if eligible.is_empty() {
-        audit_denial(state, principal, "region.denied", &model, request_id);
+        audit_denial(state, principal, "region.denied", &requested, request_id);
         return Err(error_response(
             StatusCode::FORBIDDEN,
             "region_blocked",
@@ -7479,7 +7501,7 @@ pub(crate) fn resolve_model(
             request_id,
         ));
     }
-    if let Err(message) = crate::claude_login::narrow(&mut eligible, login, &model) {
+    if let Err(message) = crate::claude_login::narrow(&mut eligible, login, &requested) {
         return Err(error_response(
             StatusCode::BAD_REQUEST,
             "invalid_request_error",

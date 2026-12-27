@@ -88,7 +88,7 @@ mappings on each team ([sso.md](sso.md#group-mappings-on-the-team)).
 
 A developer signed in to Claude Code with their own Claude plan can go through
 the gateway and keep using that plan. Add a provider that has no key of its own,
-and the models under the names Claude Code asks for:
+and one model entry for all Claude models:
 
 ```yaml
 providers:
@@ -99,9 +99,9 @@ providers:
     base_url: https://api.anthropic.com
     claude_login_passthrough: true
 models:
-  - name: claude-sonnet-5-6
+  - name: claude-*
     provider: claude-plan
-    upstream_model: claude-sonnet-5-6
+    upstream_model: claude-*
     subscription: true      # a label: the plan is flat-rate
     input_price: 0
     output_price: 0
@@ -119,6 +119,13 @@ claude
 
 - **The gateway key decides.** Access, regions, guardrails, rate limits and
   audit follow it, as for every request. The login is not a gateway credential.
+- **One entry, every model.** On such a provider a model name may be a prefix
+  and one `*` at the end, with the same `upstream_model`. It serves every model
+  id with that prefix, new ones included, unless the id has an entry of its own,
+  whose access rules then apply; the longest prefix wins. It is granted, limited
+  and counted as one model, `claude-*`; the usage row's upstream model is the
+  one that was asked for. An alias cannot target it. List models one by one
+  instead to allow only some of them. Elsewhere a `*` in a name has no meaning.
 - **The login is forwarded, never kept.** It goes to a provider with this field
   and to no other, and is not stored, logged or audited.
 - **Requests are logged like any other.** The usage row names the agent

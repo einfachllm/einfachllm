@@ -6181,6 +6181,36 @@ pub fn cross_file_refs(config: &Config, input: &Value) -> Result<(), VErrs> {
             ));
             return Err(verrs);
         };
+        if provider.claude_login_passthrough && mapping.name.contains('*') {
+            let quoted = super::super::textfmt::quote(&mapping.name);
+            let problem = if mapping.name.find('*') != Some(mapping.name.len() - 1)
+                || mapping.name.len() < 2
+            {
+                Some(format!(
+                    "model {quoted}: a wildcard is a prefix and one '*' at the end, e.g. 'claude-*'"
+                ))
+            } else if mapping.upstream_model != mapping.name {
+                Some(format!(
+                    "model {quoted}: a wildcard's upstream_model must be the same as its name"
+                ))
+            } else {
+                config
+                    .models
+                    .aliases
+                    .iter()
+                    .find(|a| a.targets.iter().any(|t| t.model == mapping.name))
+                    .map(|alias| {
+                        format!(
+                            "alias {} cannot target the wildcard model {quoted}",
+                            super::super::textfmt::quote(&alias.name)
+                        )
+                    })
+            };
+            if let Some(problem) = problem {
+                verrs.push(VErr::value_error(problem, input.clone()));
+                return Err(verrs);
+            }
+        }
         // An EU-region Bedrock provider must stay in the EU: a cross-region
         // inference profile routes the prompt (and the answer) through
         // whatever region its prefix names, and `global` leaves the choice

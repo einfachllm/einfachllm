@@ -130,13 +130,15 @@ routing:
   models:
     - {{name: claude, provider: plan, upstream_model: claude-up, subscription: true, input_price: 0, output_price: 0}}
     - {{name: paid, provider: company, upstream_model: claude-up, input_price: 1.0, output_price: 1.0}}
+    - {{name: "claude-*", provider: plan, upstream_model: "claude-*", subscription: true, input_price: 0, output_price: 0}}
+    - {{name: claude-company, provider: company, upstream_model: claude-up, input_price: 1.0, output_price: 1.0}}
   aliases:
     - {{name: either, targets: [claude, paid]}}
 tenancy:
   organizations:
     - {{id: org, name: Org}}
   teams:
-    - {{id: one, org: org, name: One, audit_content: true, allowed_models: [claude, paid, either]}}
+    - {{id: one, org: org, name: One, audit_content: true, allowed_models: [claude, paid, either, "claude-*"]}}
     - {{id: two, org: org, name: Two, allowed_models: [paid]}}
   users:
     - {{id: alice, org: org, type: human, email: alice@example.com, role: member, teams: [one, two]}}
@@ -373,6 +375,76 @@ async fn the_gateway_key_decides_and_the_login_goes_nowhere_else() {
         .await;
     assert_eq!(denied.status(), 403);
     assert_eq!(f.plan.count(), calls, "nothing was sent");
+}
+
+#[tokio::test]
+async fn a_wildcard_serves_every_claude_model_as_one_entry() {
+    let f = Fixture::start("claude-login-wildcard").await;
+    let key = f.key("one").await;
+    let messages = "/v1/messages";
+
+    // Any model id, asked of Anthropic by the name the client sent.
+    for (model, stream) in [("claude-new-9", false), ("claude-other-1.5", true)] {
+        let answer = f.claude(messages, &key, Some(LOGIN), model, stream).await;
+        assert_eq!(answer.status(), 200, "{model}");
+        let text = answer.text().await.unwrap();
+        assert!(!text.contains("claude-*"), "{text}");
+        assert_eq!(f.plan.last().2["model"], model);
+    }
+    let count = "/v1/messages/count_tokens";
+    let counted = f
+        .claude(count, &key, Some(LOGIN), "claude-new-9", false)
+        .await;
+    assert_eq!(counted.status(), 200);
+    assert_eq!(f.plan.last().2["model"], "claude-new-9");
+
+    // An entry of its own wins over the wildcard, and keeps its own access
+    // rule: the wildcard is no way around it.
+    let (plan, company) = (f.plan.count(), f.company.count());
+    for path in [messages, count] {
+        let own = f
+            .claude(path, &key, Some(LOGIN), "claude-company", false)
+            .await;
+        assert_eq!(own.status(), 403, "{path}");
+        // The wildcard is no model, and matches plain model ids only.
+        for name in ["claude-*", "claude-", "claude-a b", "claude-a/../b"] {
+            let answer = f.claude(path, &key, Some(LOGIN), name, false).await;
+            let want = if name == "claude-*" { 404 } else { 403 };
+            assert_eq!(answer.status(), want, "{path} {name}");
+        }
+        // Not granted to this team; no login; not a Claude name.
+        let outsider = f.key("two").await;
+        for (key, login, name, want) in [
+            (&outsider, Some(LOGIN), "claude-new-9", 403),
+            (&key, None, "claude-new-9", 400),
+            (&key, Some(LOGIN), "gpt-9", 403),
+        ] {
+            let answer = f.claude(path, key, login, name, false).await;
+            assert_eq!(answer.status(), want, "{path} {name}");
+        }
+    }
+    assert_eq!(f.company.count(), company);
+    assert_eq!(f.plan.count(), plan, "nothing was sent");
+
+    // Counted under the entry, with the real model beside it.
+    let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", f.db.display()))
+        .await
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let rows = sqlx::query("SELECT model, upstream_model FROM usage_logs WHERE status = 'success' ORDER BY upstream_model")
+            .fetch_all(&pool).await.unwrap();
+        if rows.len() == 2 {
+            for (row, upstream) in rows.iter().zip(["claude-new-9", "claude-other-1.5"]) {
+                assert_eq!(row.get::<String, _>("model"), "claude-*");
+                assert_eq!(row.get::<String, _>("upstream_model"), upstream);
+            }
+            break;
+        }
+        assert!(Instant::now() < deadline, "{} usage rows", rows.len());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    pool.close().await;
 }
 
 #[tokio::test]
