@@ -8,6 +8,7 @@ export const en = {
   "ui.emptyFiltered": "No rows match the filter.",
   "common.copy": "Copy",
   "common.copied": "Copied ✓",
+  "common.experimental": "experimental",
   "common.team": "Team",
   "common.user": "User",
   "common.select": "— select —",
@@ -705,7 +706,7 @@ export const en = {
   "models.routing.decision": "decision model",
 
   // Hardware
-  "hardware.intro": "Maintained by hand; it never changes routing.",
+  "hardware.intro": "Experimental: this page is still being worked on and may change. Maintained by hand; it never changes routing.",
   "hardware.reconcile": "Reconcile now",
   "hardware.reconciling": "Asking the engines…",
   "hardware.reconciledAt": "Engine reconcile at {time}",

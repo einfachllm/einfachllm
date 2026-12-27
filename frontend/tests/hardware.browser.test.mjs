@@ -120,6 +120,8 @@ test("the overview shows GPUs, free slots, the engine reconcile and a deployment
   const { page, goto } = await fixture(t);
   await goto("hardware");
   await page.getByText("Servers & GPUs", { exact: true }).waitFor();
+  // The page says it is experimental, next to its title.
+  await page.locator("header", { has: page.getByRole("heading", { name: "Hardware" }) }).getByText("experimental", { exact: true }).waitFor();
   // A tensor-parallel deployment spans its GPUs in one tile; GPU 3 is free.
   await page.getByText("GPU 0–1", { exact: true }).first().waitFor();
   const freeTiles = () => page.evaluate(() => [...document.querySelectorAll("div")].filter((d) => d.textContent === "free").length);

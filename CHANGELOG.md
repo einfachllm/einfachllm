@@ -11,9 +11,16 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- **Chinese (Simplified) as a third admin UI language**, next to English and
+  German. A browser set to Simplified Chinese starts in it; the language
+  buttons in the sidebar switch at any time.
 - **Porcelain and Blossom themes** in the admin UI: white cards floating on
   misty blue or blush, round corners, pill controls and six distinct chart
   colors.
+
+### Changed
+- **Hardware is marked as experimental** in the navigation, on its page and in
+  the API reference: it is still being worked on and may change.
 
 ### Removed
 - **The Sepia, Terminal and Colorful themes.** A browser that had one selected

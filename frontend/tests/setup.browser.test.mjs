@@ -154,25 +154,28 @@ test("the usage set decides what the navigation shows, at once", async t => {
   await goto();
   const sets = page.getByRole("group", { name: "Who uses this gateway?" });
   const nav = page.getByRole("navigation", { name: "Main navigation" });
+  // Its entry carries the "experimental" mark.
+  const HARDWARE = /^Hardware/;
   const pressed = name => sets.locator('button[aria-pressed="true"]').getByText(name, { exact: true }).waitFor();
   await pressed("Enterprise");
-  await nav.getByRole("link", { name: "Hardware", exact: true }).waitFor();
+  await nav.getByRole("link", { name: HARDWARE }).waitFor();
   await screenshot(page, "setup-usage-sets");
 
   await sets.getByRole("button", { name: /^Single/ }).click();
   await pressed("Single");
-  for (const name of ["Hardware", "Teams", "Organizations"]) await nav.getByRole("link", { name, exact: true }).waitFor({ state: "detached" });
+  await nav.getByRole("link", { name: HARDWARE }).waitFor({ state: "detached" });
+  for (const name of ["Teams", "Organizations"]) await nav.getByRole("link", { name, exact: true }).waitFor({ state: "detached" });
   await nav.getByRole("link", { name: "Models", exact: true }).waitFor();
   await screenshot(page, "setup-usage-sets-single");
 
   await sets.getByRole("button", { name: /^Team/ }).click();
   await pressed("Team");
   await nav.getByRole("link", { name: "Teams", exact: true }).waitFor();
-  assert.equal(await nav.getByRole("link", { name: "Hardware", exact: true }).count(), 0);
+  assert.equal(await nav.getByRole("link", { name: HARDWARE }).count(), 0);
 
   await sets.getByRole("button", { name: /^Enterprise/ }).click();
   await pressed("Enterprise");
-  await nav.getByRole("link", { name: "Hardware", exact: true }).waitFor();
+  await nav.getByRole("link", { name: HARDWARE }).waitFor();
   const writes = state.writes.filter(w => w.path === "/admin/api/config/values").map(w => w.body);
   assert.deepEqual(writes[1].values, { "access.admin_ui.hidden_pages": ["compliance", "hardware", "orgs"] });
   assert.deepEqual([writes[2].values, writes[2].reset], [{}, ["access.admin_ui.hidden_pages"]]);

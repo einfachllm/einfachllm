@@ -1555,6 +1555,9 @@ period, limit_value, spend_at_fire, fired_at}`; `limit` is 1–500 (default 100,
 
 ## Hardware inventory (`/admin/api/hardware*`)
 
+> **Experimental.** The hardware inventory is still being worked on; its page
+> and these endpoints may change in any release.
+
 An overview of the on-prem servers local models run on. The inventory is
 maintained by an admin and is documentation only: nothing on the request path
 reads it and it never changes routing. Only providers with `type: local` can
