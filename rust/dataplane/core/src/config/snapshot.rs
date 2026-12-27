@@ -191,8 +191,7 @@ fn default_invite_ttl_hours() -> i64 {
     24
 }
 
-/// Wire protocol the upstream speaks, mirroring the gateway's
-/// `ProviderProtocol`.
+/// Wire protocol the upstream speaks.
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Protocol {
     #[serde(rename = "openai")]
@@ -232,7 +231,7 @@ impl Protocol {
     }
 }
 
-/// The alias's `routing` strategy (`RoutingStrategy`).
+/// The alias's `routing` strategy.
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum Strategy {
@@ -252,7 +251,7 @@ pub struct Target {
     pub upstream_model: String,
     /// Provider region (`crate::region`): `local`, a continent or `unassigned`.
     pub region: String,
-    /// Provider kind, the gateway's `ProviderType`: `local` | `cloud`; feeds
+    /// Provider kind: `local` | `cloud`; feeds
     /// `usage_logs.provider_type`, which the local-savings views filter on,
     /// and the `local_first` tiers.
     pub provider_type: String,
@@ -306,7 +305,7 @@ pub struct Target {
     /// gateway-wide `settings.cache_ratio`).
     pub cache_ratio: f64,
     /// Client params removed before dispatch, then params forced over the
-    /// body (`_apply_route_params`): a key in both is forced, not removed.
+    /// body: a key in both is forced, not removed.
     pub parameter_drop: Vec<String>,
     pub parameter_override: serde_json::Map<String, serde_json::Value>,
     /// Relative share under `routing: weighted` (1 elsewhere).
@@ -367,7 +366,7 @@ pub struct ModelCfg {
     pub targets: Vec<Target>,
 }
 
-/// One configured provider, as `/admin/api/providers` lists it (`ProviderOut`).
+/// One configured provider, as `/admin/api/providers` lists it.
 /// The admin catalog reports only whether a credential is configured; the
 /// resolved credential itself is here for the gateway's own probes (health,
 /// model discovery), the same way the targets carry it for dispatch.
@@ -630,8 +629,7 @@ pub struct DpConfig {
     /// expanded by the gateway, and a group name shadows a same-named model.
     pub access_groups: Vec<String>,
     /// Each access group's member models (`ModelMapping.access_groups`,
-    /// inverted): a team entitlement naming a group expands to these, as the
-    /// gateway's `TenancyService._expand` did.
+    /// inverted): a team entitlement naming a group expands to these.
     #[serde(default)]
     pub access_group_members: std::collections::BTreeMap<String, Vec<String>>,
     /// `governance.model_rate_limits`: the global per-model ceilings, keyed by
@@ -934,7 +932,7 @@ pub struct DpConfig {
     #[serde(default)]
     pub model_order: Vec<String>,
     /// Config order of every catalog name — direct models then aliases —
-    /// which `/v1/models` preserves (the gateway's `_catalog`; `model_order`
+    /// which `/v1/models` preserves (`model_order`
     /// covers the direct models only).
     #[serde(default)]
     pub catalog_order: Vec<String>,

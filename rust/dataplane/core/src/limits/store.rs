@@ -186,7 +186,7 @@ impl AsyncBucketStore for MemoryBucketStore {
 }
 
 /// Seconds a failing shared store is skipped before the next request probes
-/// it again (`ResilientBucketStore._RETRY_SECONDS`).
+/// it again.
 const RETRY_SECONDS: f64 = 5.0;
 
 /// Fail-open wrapper: while the shared store errors, limits are enforced

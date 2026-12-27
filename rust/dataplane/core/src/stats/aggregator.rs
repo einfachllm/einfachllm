@@ -30,7 +30,7 @@ pub fn lock_key() -> i64 {
     (crate::retention::crc32(b"rollup:usage_hourly") & 0x7FFF_FFFF) as i64
 }
 
-/// Hours aggregated per transaction during backfill (`_BACKFILL_STEP`).
+/// Hours aggregated per transaction during backfill.
 const BACKFILL_STEP: chrono::Duration = chrono::Duration::hours(24);
 
 fn floor_hour(at: DateTime<Utc>) -> DateTime<Utc> {
@@ -39,7 +39,7 @@ fn floor_hour(at: DateTime<Utc>) -> DateTime<Utc> {
         .unwrap_or(at)
 }
 
-/// `_parse`: a watermark back to its instant.
+/// A watermark back to its instant.
 fn parse_bucket(raw: &str) -> Option<DateTime<Utc>> {
     chrono::NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M")
         .ok()
@@ -135,7 +135,7 @@ pub async fn run_until(db: &Db, target: DateTime<Utc>) -> Result<u64, sqlx::Erro
     }
 }
 
-/// `_try_lock`: the non-blocking transaction-scoped advisory lock; always
+/// The non-blocking transaction-scoped advisory lock; always
 /// held on SQLite.
 async fn try_lock(tx: &mut dbx::Tx) -> Result<bool, sqlx::Error> {
     if !tx.is_postgres() {
@@ -169,7 +169,7 @@ fn float_sum(db: &Db, expr: &str) -> String {
     }
 }
 
-/// `_aggregate`: fold raw served rows with `ts` in `[lo, hi)` into rollup
+/// Fold raw served rows with `ts` in `[lo, hi)` into rollup
 /// rows, one per (hour, team, model, provider, status).
 async fn aggregate(
     db: &Db,

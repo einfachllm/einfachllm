@@ -2127,7 +2127,7 @@ fn extra_headers(
     }
 }
 
-/// `probe_mcp_server`: a best-effort reachability probe for the admin
+/// A best-effort reachability probe for the admin
 /// servers page — one bounded `ping` through the normal upstream path. An
 /// in-band JSON-RPC error (ping unimplemented) still proves the upstream
 /// answered; only a transport failure or the timeout counts as down.

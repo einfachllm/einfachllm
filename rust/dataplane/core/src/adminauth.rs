@@ -38,13 +38,12 @@ use crate::session;
 pub const MASTER_KEY_ENV: &str = "EINFACHLLM_MASTER_KEY";
 
 /// TTL for the per-pod user-principal cache: bounds how stale a role/team
-/// change can be on a pod that did not serve the login (the gateway's
-/// `_SSO_PRINCIPAL_TTL_SECONDS`). The default; the live value comes from
+/// change can be on a pod that did not serve the login. The default; the live value comes from
 /// `settings.admin_principal_cache_ttl_seconds`.
 pub const DEFAULT_PRINCIPAL_TTL: Duration = Duration::from_secs(30);
 
-/// A missing or malformed `Authorization` header — the gateway's
-/// `_extract_bearer` failure (401, its exact detail string).
+/// A missing or malformed `Authorization` header:
+/// a 401 with this exact detail string.
 pub fn extract_bearer(headers: &HeaderMap) -> Result<String, AdminAuthError> {
     const DETAIL: &str = "missing or malformed Authorization header";
     let Some(value) = headers.get(axum::http::header::AUTHORIZATION) else {
@@ -223,8 +222,7 @@ pub fn build_principal(
     }
 }
 
-/// Per-pod TTL cache of resolved user principals (the gateway's
-/// `sso_principal_cache`): bounds how stale a role/team change can be on a
+/// Per-pod TTL cache of resolved user principals: bounds how stale a role/team change can be on a
 /// pod that did not serve the login. Only successful resolves are cached, so
 /// a user deleted or disabled in the DB stops resolving within the TTL.
 ///
@@ -307,7 +305,7 @@ impl PrincipalCache {
         self.generation.load(Ordering::Acquire)
     }
 
-    /// Drop one user's entry (`sso_principal_cache.pop`): a role, membership
+    /// Drop one user's entry: a role, membership
     /// or disable change must bite on this pod at once, not after the TTL.
     pub async fn invalidate(&self, user_id: &str) {
         self.generation.fetch_add(1, Ordering::AcqRel);

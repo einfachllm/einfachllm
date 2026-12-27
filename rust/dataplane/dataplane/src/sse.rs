@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-/// The gateway's `_MAX_TAP_BYTES`: past this without an event boundary the
+/// The tap's size cap: past this without an event boundary the
 /// tap is dropped and bytes pass through raw. The stream translators share
 /// the cap: past it they have no raw shape to fall back to, so they fail the
 /// stream instead of buffering on.
@@ -70,7 +70,7 @@ pub struct SseTee {
     overflowed: bool,
     pub usage: Option<serde_json::Value>,
     /// Tool-call index → function name, from `delta.tool_calls` entries that
-    /// carry a name (the gateway's `ToolCallCollector._names`).
+    /// carry a name.
     pub tool_names: BTreeMap<i64, String>,
     pub finish_reason: Option<String>,
     pub first_byte: Option<Instant>,
@@ -502,8 +502,7 @@ mod tests {
 }
 
 /// An upstream "event" larger than the parser's cap. Pathological rather
-/// than merely large: the relays treat it as the stream ending badly, which
-/// is what the gateway's `SseEventTooLarge` does.
+/// than merely large: the relays treat it as the stream ending badly.
 #[derive(Debug)]
 pub struct EventTooLarge(pub usize);
 

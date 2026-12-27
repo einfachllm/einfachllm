@@ -61,7 +61,7 @@ pub struct CallTiming {
     pub upstream_ttfb_secs: Option<f64>,
 }
 
-/// The label set shared by every model-call series (`export_labels`).
+/// The label set shared by every model-call series.
 /// `provider` is "" when no target was reached (all targets failed before a
 /// response), mirroring the gateway's empty `custom_llm_provider`.
 #[derive(Clone, Debug)]
@@ -211,7 +211,7 @@ impl Metrics {
 }
 
 impl Metrics {
-    /// The exporter's `_record`: one dispatched outcome (success or upstream
+    /// One dispatched outcome (success or upstream
     /// error) counted across every family; the errors counter drops `status`
     /// (it would be the constant "error"), and TTFT is observed only when the
     /// relay measured one (streaming); the latency split likewise only where
@@ -285,8 +285,7 @@ impl Metrics {
         }
     }
 
-    /// Snapshot of the usage sink's health, rendered at scrape time like the
-    /// gateway's `_SinkCollector`.
+    /// Snapshot of the usage sink's health, rendered at scrape time.
     /// The exporter's audit counter: one policy outcome, by action.
     pub fn record_audit(&self, action: &str, status: &str) {
         if let Some(sink) = self.sink.get() {

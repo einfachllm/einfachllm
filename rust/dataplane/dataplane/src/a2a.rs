@@ -72,7 +72,7 @@ const CHAIN_REFUSED: i64 = -32012;
 /// A send or result refused by the caller's guardrail policy.
 const GUARDRAIL_ERROR: i64 = -32013;
 
-// The gateway's exact refusal texts (`_PUSH_REFUSAL`, `_LIST_TASKS_REFUSAL`):
+// The gateway's exact refusal texts:
 // a client sees the same words whichever plane answered.
 const PUSH_REFUSAL: &str = "push notification configs are not proxied: the callback \
      would leave the gateway's audited, region-checked path. Use message/stream or \
@@ -371,7 +371,7 @@ fn effective_agents<'a>(
         .collect()
 }
 
-/// `_rewrite_card`: the card as this gateway publishes it.
+/// The card as this gateway publishes it.
 pub(crate) fn rewrite_card(card: &Value, agent_id: &str, base: &str) -> Value {
     // Callers validate the card is an object (`fetch_card`) and the relay
     // checks `is_object` before rewriting; a direct caller with a scalar or
@@ -455,7 +455,7 @@ pub(crate) fn rewrite_card(card: &Value, agent_id: &str, base: &str) -> Value {
     out
 }
 
-/// Task and context ids the upstream just told us about (`_locators`).
+/// Task and context ids the upstream just told us about.
 pub(crate) fn locators(result: &Value) -> BTreeSet<(String, Option<String>)> {
     let mut out = BTreeSet::new();
     let mut take = |obj: &Value, id_fields: &[&str]| {
@@ -499,8 +499,8 @@ pub(crate) fn locators(result: &Value) -> BTreeSet<(String, Option<String>)> {
     out
 }
 
-/// Task and context ids a send *refers to* and must therefore already own
-/// (`_referenced`). Only `params.message` is inspected — under both the
+/// Task and context ids a send *refers to* and must therefore already own.
+/// Only `params.message` is inspected — under both the
 /// camelCase and the proto field spellings, since the message is forwarded
 /// as it came and a 1.0 upstream may honour either.
 fn referenced(params: &Value) -> (BTreeSet<String>, BTreeSet<String>) {
@@ -605,7 +605,7 @@ fn message_contexts(result: &Value) -> BTreeSet<String> {
     out
 }
 
-/// `_unowned`. The two halves fail in opposite directions deliberately — see
+/// Which referenced ids the caller does not own. The two halves fail in opposite directions deliberately — see
 /// the module docstring.
 async fn unowned(
     db: &Db,
@@ -687,7 +687,7 @@ async fn ledger_ids(
     })
 }
 
-/// `_bind`: record ownership of tasks the upstream just created, under the
+/// Record ownership of tasks the upstream just created, under the
 /// effective owning team (delegating / chain-root, never a broker's own).
 /// Insert-once for the owner; a late `contextId` (a task first seen without
 /// one, named by a later SSE update) backfills a NULL binding but never

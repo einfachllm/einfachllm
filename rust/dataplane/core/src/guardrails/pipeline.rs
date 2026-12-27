@@ -192,7 +192,7 @@ impl Pipeline {
 
     /// Run `policy` against a `/v1` request body; see the module docstring.
     ///
-    /// `Err` is the gateway's `GuardrailUnavailable`: a step that could not
+    /// `Err` is a step that could not
     /// run at all, which the caller turns into a 502 rather than dispatching
     /// uninspected text.
     pub async fn apply(
