@@ -76,6 +76,7 @@ use einfachllm_core::limits::cost::ScopedCostExceeded;
 use einfachllm_core::limits::scoped::{
     Attachments, PolicyCatalog, RateHeadroom, ScopedLimitExceeded, ScopedLimiter,
 };
+use einfachllm_core::limits::session_targets::{self, SessionTargets};
 use einfachllm_core::metering::{
     compute_cost, compute_reference_cost, parse_usage, to_int, HoldGuard, Meter, ParsedUsage,
     TriedTarget, UsageEvent,
@@ -127,6 +128,9 @@ pub struct AppState {
     /// Cross-pod replication of provider parks and breaker opens; `None`
     /// without a shared store, and cooldowns stay per-process.
     pub cooldowns: Option<Arc<CooldownSync>>,
+    /// The target each conversation keeps on a decision alias with
+    /// `session_affinity`.
+    pub session_targets: SessionTargets,
     /// Denial audit rows (`audit_logs`), hash-chained like the gateway's.
     pub audit: Arc<Audit>,
     pub metrics: Metrics,
@@ -2601,6 +2605,63 @@ fn share_cooldown(state: &Arc<AppState>, provider_id: &str, opened: Option<Durat
     }
 }
 
+/// Whether there is anything to decide: a prompt endpoint with a choice of
+/// targets. Every other request keeps config order.
+fn decidable(endpoint: Endpoint, candidates: &[&Target]) -> bool {
+    matches!(
+        endpoint,
+        Endpoint::Chat | Endpoint::Messages | Endpoint::Responses
+    ) && candidates.len() > 1
+}
+
+/// The candidate a decision option names.
+fn option_index(candidates: &[&Target], name: &str) -> Option<usize> {
+    candidates.iter().position(|t| {
+        t.decision_option
+            .as_ref()
+            .is_some_and(|option| option.name == name)
+    })
+}
+
+/// [`decide`] with session affinity: the target the conversation was given
+/// before, else a new decision, which is then remembered. Only a decision
+/// that was followed is: one that failed or was not confident leaves the
+/// conversation open for the next turn's.
+#[allow(clippy::too_many_arguments)]
+async fn decide_for_session(
+    state: &Arc<AppState>,
+    config: &DpConfig,
+    principal: &Principal,
+    session: &str,
+    model: &str,
+    decision: &DecisionCfg,
+    endpoint: Endpoint,
+    payload: &serde_json::Value,
+    candidates: &[&Target],
+) -> Option<usize> {
+    let key = session_targets::key(&principal.team_id, &principal.lineage_id, model, session);
+    let held = state.session_targets.get(&key).await;
+    if let Some(name) = &held {
+        if let Some(index) = option_index(candidates, name) {
+            state
+                .metrics
+                .record_routing_decision(model, name, "remembered");
+            return Some(index);
+        }
+    }
+    let index = decide(
+        state, config, principal, model, decision, endpoint, payload, candidates,
+    )
+    .await?;
+    let name = &candidates[index].decision_option.as_ref()?.name;
+    // Another request of the conversation may have decided meanwhile.
+    let kept = state
+        .session_targets
+        .remember(&key, name, held.as_deref())
+        .await;
+    option_index(candidates, &kept).or(Some(index))
+}
+
 /// Ask a decision alias's model which of `candidates` should lead: the index
 /// of its choice, or `None` for config order. Routing never fails on it — a
 /// decision that cannot be made, is late or is not confident enough leaves
@@ -2619,11 +2680,9 @@ async fn decide(
     let record = |target: &str, result: &str| {
         state.metrics.record_routing_decision(model, target, result);
     };
-    let asked = matches!(
-        endpoint,
-        Endpoint::Chat | Endpoint::Messages | Endpoint::Responses
-    ) && candidates.len() > 1;
-    let question = asked.then(|| crate::decision::state(payload)).flatten();
+    let question = decidable(endpoint, candidates)
+        .then(|| crate::decision::state(payload))
+        .flatten();
     // The decider sees the prompt, so the caller's region ceiling holds for
     // it as for any target.
     let decider = config
@@ -3813,7 +3872,7 @@ async fn precheck(
     // The session's affinity target, if any: exempt from the health demotion
     // below only while it still leads (the protocol filter may remove it,
     // and its follower is not what the session is pinned to).
-    let pinned_target = pin.then(|| candidates.first().copied()).flatten();
+    let mut pinned_target = pin.then(|| candidates.first().copied()).flatten();
     if let Some(feature) = endpoint.feature() {
         // A target serves a feature endpoint when it speaks the protocol
         // and — for embeddings and rerank, which a chat model cannot answer
@@ -4120,20 +4179,44 @@ async fn precheck(
     // decision and the model reads the same redacted text a provider would.
     if let Some(decision) = &model_cfg.decision {
         let phase = Instant::now();
-        let chosen = decide(
-            state,
-            &config,
-            &ctx.principal,
-            &model,
-            decision,
-            endpoint,
-            &payload,
-            &candidates,
-        )
-        .await;
+        let session = ctx.session_id.as_deref().filter(|s| {
+            model_cfg.session_affinity && !s.trim().is_empty() && decidable(endpoint, &candidates)
+        });
+        let chosen = match session {
+            Some(session) => {
+                decide_for_session(
+                    state,
+                    &config,
+                    &ctx.principal,
+                    session,
+                    &model,
+                    decision,
+                    endpoint,
+                    &payload,
+                    &candidates,
+                )
+                .await
+            }
+            None => {
+                decide(
+                    state,
+                    &config,
+                    &ctx.principal,
+                    &model,
+                    decision,
+                    endpoint,
+                    &payload,
+                    &candidates,
+                )
+                .await
+            }
+        };
         if let Some(index) = chosen {
             let leader = candidates.remove(index);
             candidates.insert(0, leader);
+            if session.is_some() {
+                pinned_target = Some(leader);
+            }
         }
         if !model_cfg.fallback {
             candidates.truncate(1);

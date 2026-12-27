@@ -615,6 +615,7 @@ export const en = {
   "modelForms.localFirstHint": "Self-hosted targets lead; cloud ones serve only as overflow.",
   "modelForms.sessionAffinity": "Session affinity",
   "modelForms.sessionAffinityHint": "Keep a conversation on the target that holds its prompt cache.",
+  "modelForms.sessionAffinityDecisionHint": "Keep a conversation on the target first picked for it, even if later requests get harder.",
   "modelForms.validating": "Validating…",
   "modelForms.saveFailed": "Save failed",
   "modelForms.savedNoReload":

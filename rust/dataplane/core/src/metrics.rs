@@ -527,7 +527,7 @@ impl Metrics {
         }
         let _ = writeln!(
             out,
-            "# HELP einfachllm_routing_decisions_total Targets named by a decision model (chosen, low_confidence) and decisions not made (failed, skipped).\n\
+            "# HELP einfachllm_routing_decisions_total Targets named by a decision model (chosen, low_confidence), targets kept for a session (remembered) and decisions not made (failed, skipped).\n\
              # TYPE einfachllm_routing_decisions_total counter"
         );
         for (key, count) in &inner.routing_decisions {

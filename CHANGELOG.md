@@ -10,6 +10,13 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+### Added
+- **Session affinity for `routing: decision`** (`policy.session_affinity`, off
+  by default): a conversation stays on the first target the decision model
+  picked for it, so the provider's prompt cache keeps hitting and later turns
+  skip the decision. It is remembered until an hour after the last request, and
+  shared between pods when Redis is configured. See `docs/routing.md`.
+
 ### Changed
 - **Four routing strategies instead of seven**: `priority`, `balanced`,
   `weighted` and `decision`. The new `balanced` picks the target with the

@@ -36,7 +36,8 @@ fn spreads(strategy: Strategy) -> bool {
     matches!(strategy, Strategy::Balanced | Strategy::Weighted)
 }
 
-/// The session id that picks this request's leader, if one does.
+/// The session id that picks this request's leader, if one does. Not under
+/// `Decision`, where the session's first decision does (`proxy`).
 pub fn session_pin<'s>(model: &ModelCfg, session_id: Option<&'s str>) -> Option<&'s str> {
     session_id.filter(|_| model.session_affinity && spreads(model.strategy))
 }

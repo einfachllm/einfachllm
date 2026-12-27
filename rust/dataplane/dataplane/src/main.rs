@@ -135,6 +135,7 @@ use einfachllm_core::config::{sqlx_database_url, DpConfig};
 use einfachllm_core::limits::cooldowns::CooldownSync;
 use einfachllm_core::limits::redis_store::RedisBucketStore;
 use einfachllm_core::limits::scoped::ScopedLimiter;
+use einfachllm_core::limits::session_targets::SessionTargets;
 use einfachllm_core::limits::store::{AsyncBucketStore, MemoryBucketStore, ResilientBucketStore};
 use einfachllm_core::{audit, metering, metrics};
 
@@ -1289,6 +1290,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         scoped_limiter: ScopedLimiter::new(limiter_store(&shared_buckets)),
         spend_cache,
         cooldowns: cooldown_sync.clone(),
+        session_targets: SessionTargets::new(shared_buckets.clone()),
         audit,
         metrics: app_metrics,
         metrics_gate,

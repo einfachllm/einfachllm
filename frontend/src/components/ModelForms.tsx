@@ -163,8 +163,8 @@ export function CatalogEntryForm({
   const [minConfidence, setMinConfidence] = useState(decisionField(existing, "min_confidence"));
   const deciding = routing === "decision";
   // Priority already keeps a conversation on its first target, so session
-  // affinity is offered only where requests are spread.
-  const spreads = routing === "balanced" || routing === "weighted";
+  // affinity is offered only where its target can change between turns.
+  const canPin = routing !== "priority";
   const [fallback, setFallback] = useState(editing ? policyFlag(existing, "fallback") : true);
   const [localFirst, setLocalFirst] = useState(policyFlag(existing, "local_first"));
   // Pin a conversation to the target holding its prompt cache. Read from the
@@ -243,7 +243,7 @@ export function CatalogEntryForm({
       fallback,
       // The server refuses it here: the decision model picks the leader.
       local_first: localFirst && !deciding,
-      session_affinity: sessionAffinity && spreads,
+      session_affinity: sessionAffinity && canPin,
     };
     if (limitPolicy.trim()) alias.limit_policy = limitPolicy.trim();
     else remove.push("limit_policy");
@@ -614,12 +614,12 @@ export function CatalogEntryForm({
                   hint={t("modelForms.localFirstHint")}
                 />
               )}
-              {spreads && (
+              {canPin && (
                 <Checkbox
                   label={t("modelForms.sessionAffinity")}
                   checked={sessionAffinity}
                   onChange={setSessionAffinity}
-                  hint={t("modelForms.sessionAffinityHint")}
+                  hint={t(deciding ? "modelForms.sessionAffinityDecisionHint" : "modelForms.sessionAffinityHint")}
                 />
               )}
             </div>

@@ -18,6 +18,7 @@ use std::time::Duration;
 use einfachllm_core::limits::cooldowns::CooldownSync;
 use einfachllm_core::limits::redis_store::RedisBucketStore;
 use einfachllm_core::limits::scoped::{Attachments, LimitPolicy, PolicyCatalog, ScopedLimiter};
+use einfachllm_core::limits::session_targets::{self, SessionTargets};
 use einfachllm_core::limits::store::AsyncBucketStore;
 
 fn url() -> String {
@@ -221,4 +222,57 @@ async fn a_park_published_by_one_pod_reaches_the_other() {
         "the peer's remaining park, counting down from 30: {}",
         parks[0].1
     );
+}
+
+#[tokio::test]
+#[ignore = "needs REDIS_URL"]
+async fn a_session_keeps_one_target_on_every_pod() {
+    let pod = || {
+        let store = RedisBucketStore::open(&url(), Duration::from_secs(2)).expect("redis store");
+        SessionTargets::new(Some(Arc::new(store)))
+    };
+    let (a, b) = (pod(), pod());
+    let key = session_targets::key("team", "lineage", "auto", &scope("session"));
+
+    assert_eq!(a.get(&key).await, None);
+    assert_eq!(a.remember(&key, "small", None).await, "small");
+    // Pod B decided for the same new conversation at the same time: the first
+    // stored choice holds for both.
+    assert_eq!(b.remember(&key, "large", None).await, "small");
+    // The alias dropped "small", so pod B replaces it and pod A follows,
+    // although its own memory still says otherwise.
+    assert_eq!(b.remember(&key, "large", Some("small")).await, "large");
+    assert_eq!(a.get(&key).await.as_deref(), Some("large"));
+
+    let mut conn = redis::Client::open(url())
+        .expect("redis client")
+        .get_multiplexed_async_connection()
+        .await
+        .expect("connection");
+    let name = format!("einfachllm:st:{key}");
+    let ttl = |mut conn: redis::aio::MultiplexedConnection, name: String| async move {
+        let ttl: i64 = redis::cmd("PTTL")
+            .arg(name)
+            .query_async(&mut conn)
+            .await
+            .expect("PTTL");
+        ttl
+    };
+    let _: () = redis::cmd("PEXPIRE")
+        .arg(&name)
+        .arg(60_000)
+        .query_async(&mut conn)
+        .await
+        .expect("PEXPIRE");
+    a.get(&key).await;
+    assert!(ttl(conn.clone(), name.clone()).await > 3_000_000, "renewed");
+
+    // Redis lost it (a restart): the pod that remembers puts it back.
+    let _: () = redis::cmd("DEL")
+        .arg(&name)
+        .query_async(&mut conn)
+        .await
+        .expect("DEL");
+    assert_eq!(a.get(&key).await.as_deref(), Some("large"));
+    assert!(ttl(conn, name).await > 0);
 }

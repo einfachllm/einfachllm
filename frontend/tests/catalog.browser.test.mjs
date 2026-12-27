@@ -368,14 +368,15 @@ test("the alias form offers four strategies and drops affinity for priority", as
 });
 
 // Routing by a decision model needs a model, two targets and a description of
-// each; the flags it excludes are switched off with it.
+// each; local first is switched off with it, session affinity stays.
 test("the alias form saves decision routing", async (t) => {
   const { page, goto, state } = await fixture(t);
   await goto("models/smart");
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByLabel("Routing", { exact: false }).first().selectOption("decision");
   assert.equal(await page.getByRole("checkbox", { name: "Local first", exact: true }).count(), 0);
-  assert.equal(await page.getByRole("checkbox", { name: "Session affinity", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("checkbox", { name: "Session affinity", exact: true }).isChecked(), true);
+  await page.getByText("Keep a conversation on the target first picked for it").waitFor();
   await page.getByRole("textbox", { name: "Requests for target 1", exact: true }).fill("Complex coding");
   await page.getByRole("button", { name: "Save and apply", exact: true }).click();
   await page.getByText("At least two targets, each with a model and a description of its requests").waitFor();
@@ -394,5 +395,5 @@ test("the alias form saves decision routing", async (t) => {
     { model: "mistral/large", when: "Complex coding" },
     { model: "llama-local", when: "Simple questions" },
   ]);
-  assert.deepEqual(entry.policy, { fallback: true, local_first: false, session_affinity: false });
+  assert.deepEqual(entry.policy, { fallback: true, local_first: false, session_affinity: true });
 });

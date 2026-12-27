@@ -385,7 +385,7 @@ routing). `aliases` — optional intent names → ordered targets (Level 2).
 | `budget_policy` | str \| null | `null` | Budget policy applied at the model scope for this alias name. A `lifetime` window is refused here. |
 | `policy.fallback` | bool | `false` | If true, all eligible targets are tried in order until one answers; if false, only the leader. |
 | `policy.local_first` | bool | `false` | Prefer `type: local` providers; cloud targets serve only as overflow (see below). |
-| `policy.session_affinity` | bool | `false` | Pin a conversation to one target by hashing its session id, so the provider's prompt cache keeps hitting. Applies under `balanced` and `weighted`. See [Session affinity](#session-affinity). |
+| `policy.session_affinity` | bool | `false` | Pin a conversation to one target by hashing its session id, so the provider's prompt cache keeps hitting. Applies under `balanced` and `weighted`; under `decision` the session keeps the first target picked for it. See [Session affinity](#session-affinity). |
 
 Prices on an alias are inherited from whichever target serves the request.
 
@@ -410,7 +410,7 @@ failure.
   `fallback: false` the draw still applies: a traffic split without failover.
 - `decision` — a decision model reads the prompt and picks the leading target by
   the targets' `when` texts; the rest follow in config order. Needs at least two
-  targets, and cannot be combined with `local_first` or `session_affinity`. See
+  targets, and cannot be combined with `local_first`. See
   [routing.md](routing.md#route-by-prompt-a-decision-model).
 
 `balanced`, `weighted` and `decision` *select* a leading target, so they apply
@@ -585,6 +585,13 @@ Sessions split by `weight` under `weighted` and evenly under `balanced`. Under
 `priority` the flag has no effect: every conversation already stays on the first
 target.
 
+Under `decision` the target depends on the prompt, so it cannot be hashed: the
+first confident decision is remembered for the session, for an hour after its
+last request, and later turns skip the decision model. With
+`routing.resilience.redis.url` set, all pods share that memory (keys
+`einfachllm:st:*`, holding a hash and a model name); otherwise, or while Redis
+is down, each pod keeps its own. See [routing.md](routing.md#session-affinity).
+
 Only the leader is pinned: the tier is rotated so the hashed target leads and
 the rest keep their relative order, so a pinned provider that is full, broken or
 parked still fails over and the session simply lands elsewhere. A pinned
@@ -592,7 +599,7 @@ provider that is merely slow (over its `degraded_after_seconds`) keeps the
 session: it still holds the conversation's cache, and the demotion applies to
 the rest of the list only (a pinned target that cannot hold the request's
 context or lacks a capability it needs is still demoted). Requests with no
-session header fall back to the alias's routing strategy. The hash (BLAKE2b of
+session id fall back to the alias's routing strategy. The hash (BLAKE2b of
 the session id, nothing pod-local) is stable across processes and restarts, so
 every pod pins a given session to the same target.
 

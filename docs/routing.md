@@ -52,9 +52,8 @@ on first start.
 - **routing**: one of the four strategies above.
 - **fallback**: try the next target on a transient failure.
 - **local first**: local providers lead; cloud serves only as overflow.
-- **session affinity**: keep a conversation on one target. Offered with
-  `balanced` and `weighted`, the strategies that spread requests
-  ([below](#session-affinity)).
+- **session affinity**: keep a conversation on one target. Offered with every
+  strategy but `priority`, which does so anyway ([below](#session-affinity)).
 
 Regions are not set on the alias: a target serves only when its provider's
 region is open to the caller's organization (all are open by default).
@@ -161,8 +160,10 @@ Publish with a reload, then send requests to the model `auto`.
   cloud, through `fallback` or because the first target is a cloud one and the
   decision failed. To keep prompts local, use an alias with local targets only,
   or close the cloud regions for the organization.
-- `local_first` and `session_affinity` are refused with it: both pick the leader
-  themselves.
+- **Conversations:** by default a new user message can move a conversation to
+  another target. [Session affinity](#session-affinity) keeps it on the first
+  one picked.
+- `local_first` is refused with it: it picks the leader itself.
 - Embeddings, rerank, audio and image requests use config order.
 
 ### Without a GPU: the vLLM Semantic Router decision model
@@ -205,7 +206,8 @@ previous one left.
 3. **Strategy.** Each tier is ordered by the routing strategy. With **session
    affinity** under `balanced` or `weighted`, a request carrying a session id
    pins its leader instead (below).
-   With `decision`, the model is asked after the guardrails have run.
+   With `decision`, the model is asked after the guardrails have run, unless
+   session affinity already remembers a target for the session.
 4. **Fallback off?** The list is cut to its leader.
 5. **Demotions.** Targets move to the back, never out: a provider that is
    currently slow (`degraded_after_seconds`), a target whose `context_length`
@@ -249,6 +251,24 @@ by `weight` under `weighted`: a 95 / 5 canary gets about 5% of the conversations
 Under `priority` the flag changes nothing: every conversation already stays on
 the first target while it can serve.
 
+Under `decision` the first target the decision model picks is remembered for the
+session, and later turns skip the decision:
+
+- An answer that failed or was below `min_confidence` is not remembered. The
+  first target serves that turn, and the next one asks again.
+- A conversation that starts simple stays on the small model, also when it gets
+  harder. Leave the flag off if the best model per turn matters more than the
+  prompt cache.
+- Everything an agent sends under one session id shares the target. If it uses
+  the same alias for side tasks such as writing a title, such a request can be
+  the one that decides.
+- A target is forgotten after an hour without a request, or when it is no longer
+  a target of the alias. The memory belongs to the API key (rotations included)
+  and alias.
+- With Redis (`routing.resilience.redis.url`) all pods share the memory and it
+  survives a gateway restart. Without it, or while it is down, each pod
+  remembers its own sessions.
+
 The session id is the `X-EinfachLLM-Session` header (`runtime.headers.session`),
 or, without it, one the gateway recognises from common agent clients (their
 session headers, Claude Code's `metadata.user_id`, a `prompt_cache_key`). A
@@ -275,14 +295,15 @@ stays the last resort. More:
 
 - `balanced` counts in-flight requests **per pod** and per provider, and the
   slow-provider demotion uses per-pod measurements; replicas can disagree.
-  Circuit breakers and health checks are per pod too. Only `429` parks and
-  breaker opens are shared, and only with Redis configured.
+  Circuit breakers and health checks are per pod too. Only `429` parks, breaker
+  opens and the targets remembered for `decision` sessions are shared, and only
+  with Redis configured.
 - A decision adds its own latency to every request on the alias. The decision
   call is not in the usage log and not charged to budgets, and the decision
   provider's own limit and budget policies are not applied to it: a hosted
   decision model bills you outside the gateway's accounting.
-- A decision is made per user turn. A conversation can change targets between
-  turns, which loses the provider's prompt cache.
+- A decision is made per user turn. Without session affinity a conversation can
+  change targets between turns, which loses the provider's prompt cache.
 - Context fit is an estimate (characters ÷ 4 plus the client's completion
   ceiling) against hand-maintained `context_length` values, so it demotes and
   never refuses.

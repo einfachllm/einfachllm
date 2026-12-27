@@ -532,6 +532,17 @@ aliases:
     targets:
       - { model: local-model, when: "Easy questions" }
       - { model: alt-model, when: "Hard coding tasks" }
+  # As decision-alias, but a session keeps the first confident pick.
+  - name: decision-session-alias
+    routing: decision
+    decision:
+      model: decision-model
+      min_confidence: 0.5
+    targets:
+      - { model: alt-model, when: "Hard coding tasks" }
+      - { model: local-model, when: "Easy questions" }
+    policy:
+      session_affinity: true
   - name: decision-failing-alias
     routing: decision
     decision:
