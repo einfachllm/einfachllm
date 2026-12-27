@@ -102,20 +102,6 @@ models:
   - name: alt-model
     provider: fake
     upstream_model: alt-model
-  - name: dear-model
-    provider: fake
-    upstream_model: dear-model
-    input_price: 5.0
-    output_price: 5.0
-  - name: cheap-model
-    provider: fake
-    upstream_model: cheap-model
-    input_price: 0.5
-    output_price: 0.5
-  - name: half-priced-model
-    provider: fake
-    upstream_model: half-priced-model
-    input_price: 0.1
   - name: small-ctx-model
     provider: fake
     upstream_model: small-ctx-model
@@ -520,24 +506,11 @@ aliases:
     targets: [redirect-model, bench-model]
     policy:
       fallback: true
-  # Nothing in flight: the stable tie keeps config order.
-  - name: least-busy-alias
-    routing: least_busy
+  # Nothing in flight, so the two rotate: the first request leads with
+  # alt-model, the second with bench-model.
+  - name: balanced-alias
+    routing: balanced
     targets: [alt-model, bench-model]
-    policy:
-      fallback: true
-  # One provider behind both targets, so neither is "unmeasured" alone: the
-  # stable tie keeps config order.
-  - name: latency-alias
-    routing: latency
-    targets: [alt-model, bench-model]
-    policy:
-      fallback: true
-  # Cheapest first by input + output; a target priced on one side only
-  # ranks by that side, an unpriced cloud target last.
-  - name: cost-alias
-    routing: cost
-    targets: [dear-model, alt-model, cheap-model, half-priced-model]
     policy:
       fallback: true
   # The fake decider answers by the options' text. The default (first) target
@@ -567,19 +540,38 @@ aliases:
       - { model: alt-model, when: "Hard coding tasks" }
       - { model: local-model, when: "Easy questions" }
   - name: local-first-alias
+    routing: balanced
     targets: [bench-model, local-model]
     policy:
       fallback: true
       local_first: true
   # BLAKE2b("conv-a") lands on index 0, BLAKE2b("conv-b") on index 1.
   - name: affinity-alias
+    routing: balanced
     targets: [alt-model, bench-model]
+    policy:
+      fallback: true
+      session_affinity: true
+  # Affinity on a priority alias: every session keeps the first target.
+  - name: affinity-priority-alias
+    targets: [alt-model, bench-model]
+    policy:
+      fallback: true
+      session_affinity: true
+  # Affinity follows the weights: "conv-b" hashes to an odd number, which an
+  # even split pins to bench-model and 99 / 1 keeps on alt-model.
+  - name: affinity-weighted-alias
+    routing: weighted
+    targets:
+      - {model: alt-model, weight: 99}
+      - {model: bench-model, weight: 1}
     policy:
       fallback: true
       session_affinity: true
   # A mixed-protocol affinity alias: "conv-a" pins anthropic-model, which
   # chat serves and the embeddings filter removes (alt-model serves, un-pinned).
   - name: affinity-mixed-alias
+    routing: balanced
     targets: [anthropic-model, alt-model]
     policy:
       fallback: true

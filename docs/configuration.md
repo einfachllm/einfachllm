@@ -66,7 +66,7 @@ mappings on each team ([sso.md](sso.md#group-mappings-on-the-team)).
 | Field | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `id` | str | required | Unique provider id (referenced by models). |
-| `type` | `local` \| `cloud` | required | Routing tier: `local_first` leads with `local` providers, and `routing: cost` ranks an unpriced `local` target as free and an unpriced `cloud` one last. |
+| `type` | `local` \| `cloud` | required | Routing tier: `local_first` leads with `local` providers. |
 | `region` | `local` \| `eu` \| `north_america` \| `south_america` \| `asia` \| `oceania` \| `africa` \| `unassigned` | required | Where the provider runs: `local` (your own servers) or a continent. A request reaches it only when the region is open to the caller's organization (its `allowed_regions`, else `governance.open_regions`); `unassigned` is never open. A legacy `other` reads as `unassigned`. Operator-declared and taken as written: nothing derives it from `base_url` (only a Bedrock `aws_region` is cross-checked), so a provider tagged `eu` is one you vouch for. |
 | `base_url` | str | required | Upstream base URL. An `https://` upstream is verified against the bundled Mozilla roots plus the operating system's trust store (`SSL_CERT_FILE` / `SSL_CERT_DIR` override it), so an internal CA installed on the host is trusted. |
 | `api_key` | str \| null | `null` | Usually `${ENV_VAR}`; omit for local providers that need none. |
@@ -376,16 +376,16 @@ routing). `aliases` — optional intent names → ordered targets (Level 2).
 | `name` | str | required | Intent name (e.g. `eu-only`). Unique; cannot collide with a model name. |
 | `description` | str \| null | `null` | As on a model entry: a catalog note. |
 | `targets` | list[str \| {model, weight, when}] | required (≥1) | Model names, in config order. A plain string equals `{model: <name>, weight: 1}`. All must exist. `when` describes the requests a target is for: required on every target with `routing: decision`, refused otherwise. |
-| `routing` | `round_robin` \| `priority` \| `weighted` \| `least_busy` \| `cost` \| `latency` \| `decision` | `round_robin` | How eligible targets are ordered per request (see below). Non-default `weight`s require `routing: weighted`. |
+| `routing` | `priority` \| `balanced` \| `weighted` \| `decision` | `priority` | How eligible targets are ordered per request (see below). Non-default `weight`s require `routing: weighted`. |
 | `decision.model` | str | required with `routing: decision` | The `routing.models` entry that picks the target; its provider speaks `openai` and answers `POST /v1/systemone`. Not one of the targets. |
 | `decision.instructions` | str \| null | `null` | The question put to it; unset, the gateway asks which target suits the request's difficulty. |
 | `decision.timeout_seconds` | float | `1.0` | Longest wait for a decision (up to 30); after it, config order applies. |
 | `decision.min_confidence` | float \| null | `null` | 0 to 1. A less confident answer is ignored and config order applies. The value is not a probability of being right: set it from your own traffic. |
 | `limit_policy` | str \| null | `null` | Limit policy (a record on the Policies page) applied at the model scope **for this alias name**: every request dispatched as the alias counts against its ceilings, whichever key or team sent it — a cap on the alias, not on its targets. Unknown names fail validation. |
 | `budget_policy` | str \| null | `null` | Budget policy applied at the model scope for this alias name. A `lifetime` window is refused here. |
-| `policy.fallback` | bool | `false` | If true, all eligible targets are tried in order (load-balanced + failover); if false, only the first. |
+| `policy.fallback` | bool | `false` | If true, all eligible targets are tried in order until one answers; if false, only the leader. |
 | `policy.local_first` | bool | `false` | Prefer `type: local` providers; cloud targets serve only as overflow (see below). |
-| `policy.session_affinity` | bool | `false` | Pin a conversation to one target by hashing its session id, so the provider's prompt cache keeps hitting. See [Session affinity](#session-affinity). |
+| `policy.session_affinity` | bool | `false` | Pin a conversation to one target by hashing its session id, so the provider's prompt cache keeps hitting. Applies under `balanced` and `weighted`. See [Session affinity](#session-affinity). |
 
 Prices on an alias are inherited from whichever target serves the request.
 
@@ -397,61 +397,28 @@ For a task-oriented guide with examples, see [routing.md](routing.md).
 `policy.fallback` still decides whether targets beyond the first are tried on
 failure.
 
-- `round_robin` (default) — rotates the eligible list per request to spread
-  load; identical to the behavior before `routing` existed.
-- `priority` — strict config order, never rotated: target N+1 serves only when
-  target N is skipped (breaker open, at capacity) or fails.
+- `priority` (default) — strict config order, never rotated: target N+1 serves
+  only when target N is skipped (breaker open, at capacity) or fails. For
+  cheapest first, list the cheapest target first.
+- `balanced` — fewest in-flight requests first (counted per pod and provider);
+  equally busy targets take turns. It follows actual occupancy, so a pool of
+  comparable local runners stays even when requests differ a lot in length.
+  With `fallback: false` it still spreads: one target per request.
 - `weighted` — each request draws the leading target with probability
   proportional to its `weight` (integer ratios — `80`/`20` and `4`/`1` are
   equivalent); the remaining targets form a weighted fallback order. With
   `fallback: false` the draw still applies: a traffic split without failover.
-- `least_busy` — fewest in-flight requests first (counted per pod). Where
-  `round_robin` spreads requests evenly regardless of how long each one takes,
-  this follows actual occupancy — the better fit for a pool of comparable local
-  runners handling requests of very unequal length.
-- `cost` — cheapest first, ranked by the target's `input_price + output_price`
-  from its `routing.models` entry. The ranking is per target, not per request, so the whole
-  fallback order stays stable and reviewable. An unpriced **local** target sorts
-  as free (it runs on hardware you already pay for); an unpriced **cloud**
-  target sorts last, since unknown cloud spend is not a bet a cost strategy
-  should place.
-- `latency` — fastest first, by observed time-to-first-byte. Targets with no
-  usable measurement **lead**, keeping config order among themselves: unknown is
-  not slow, and ranking an unmeasured target last would keep traffic away from
-  it so it could never acquire a measurement. The estimate goes stale after a
-  spell of no traffic, which returns a demoted target to the front to be
-  re-measured — a provider that has since got faster is discovered rather than
-  written off on an old reading.
-
-  Use it only for targets you are genuinely indifferent between: the **same**
-  model on two local machines, or on two clouds. Ranking targets of *different*
-  quality by speed just picks the smallest model every time, which `priority`
-  says more plainly. Ranking local against cloud picks the cloud every time —
-  datacenter GPUs beat a workstation — which is exactly what `local_first`
-  exists to prevent, so combine the two rather than choosing between them:
-
-  ```yaml
-  aliases:
-    - name: qwen
-      routing: latency          # which local machine leads
-      targets: [qwen-mac, qwen-workstation, qwen-openrouter]
-      policy:
-        local_first: true       # cloud stays overflow
-        fallback: true
-  ```
-
-  Read as: whichever local box is answering faster right now takes the request;
-  the cloud serves only when every local one is saturated, broken or parked.
-
 - `decision` — a decision model reads the prompt and picks the leading target by
   the targets' `when` texts; the rest follow in config order. Needs at least two
   targets, and cannot be combined with `local_first` or `session_affinity`. See
   [routing.md](routing.md#route-by-prompt-a-decision-model).
 
-`weighted`, `least_busy`, `cost`, `latency` and `decision` *select* a leading target, so they
-apply with `fallback: false` too (one candidate, but the chosen one).
-`round_robin`'s rotation only means something across a fallback list, so with
-`fallback: false` it stays on the first eligible target.
+`balanced`, `weighted` and `decision` *select* a leading target, so they apply
+with `fallback: false` too (one candidate, but the chosen one).
+
+`round_robin`, `least_busy`, `latency` and `cost` were removed; what stored
+aliases became is in
+[routing.md](routing.md#upgrading-from-the-older-strategies).
 
 ```yaml
 aliases:
@@ -469,14 +436,14 @@ aliases:
 With `local_first: true` (and `fallback: true`), candidates are ordered
 local-tier first: `type: local` providers lead (load-spread among themselves),
 cloud targets follow as an overflow list, ordered by the alias's `routing`
-strategy without its round-robin rotation. A cloud target only
-serves when every local candidate is skipped — because its `max_concurrency`
-is saturated, its circuit breaker is open, it is parked after a 429, or it
-failed.
+strategy, with equally busy ones in config order instead of taking turns. A
+cloud target only serves when every local candidate is skipped — because its
+`max_concurrency` is saturated, its circuit breaker is open, it is parked after
+a 429, or it failed.
 
 `routing` applies *within* each tier, so `local_first` outranks it: with
-`local_first: true` and `routing: cost`, the local tier is ordered cheapest-first
-and still leads the cloud tier, however cheap a cloud target is.
+`local_first: true` and `routing: balanced`, the local tier is ordered by load
+and still leads the cloud tier, however idle a cloud target is.
 
 For **capacity-based** overflow the local provider must set `max_concurrency`
 (the number of requests your GPU serves in parallel); without it, local is only
@@ -610,10 +577,13 @@ Two rules keep this from doing harm of its own:
 
 Providers cache the *prefix* of a prompt and bill repeats of it cheaper, and an
 agent conversation is exactly a growing shared prefix — but that cache lives
-inside one provider. The default `round_robin` therefore throws the discount
-away on every alternate turn. `policy.session_affinity: true` picks the leading
-target by hashing the request's session id (`runtime.headers.session`), so a
-conversation stays put.
+inside one provider. A strategy that spreads requests therefore throws the
+discount away between turns. Under `balanced` and `weighted`,
+`policy.session_affinity: true` picks the leading target by hashing the
+request's session id (`runtime.headers.session`), so a conversation stays put.
+Sessions split by `weight` under `weighted` and evenly under `balanced`. Under
+`priority` the flag has no effect: every conversation already stays on the first
+target.
 
 Only the leader is pinned: the tier is rotated so the hashed target leads and
 the rest keep their relative order, so a pinned provider that is full, broken or
@@ -666,12 +636,6 @@ that benefits nothing. If every target is slow the least-slow one leads and the
 request is still served. The estimate needs a few samples before it bites and is
 discarded after a minute of silence, so a demoted provider is probed again
 rather than written off on measurements it has had no chance to disprove.
-
-The same measurement backs `routing: latency` (above). The two answer different
-questions and compose: the threshold is *"is this target still acceptable?"* —
-the right shape for local-vs-cloud, where you are trading money for latency and
-want to choose where the line sits — while the strategy is *"which of these
-equals is quickest?"*, for targets you have no preference between.
 
 A request counts as *successful* only once its response has been relayed in
 full — not when the upstream returns 2xx headers. A provider that reliably

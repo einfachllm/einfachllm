@@ -16,9 +16,6 @@ use einfachllm_core::config::{ModelCfg, Strategy, Target};
 pub struct Signals<'a> {
     /// In-flight requests per provider (this process).
     pub inflight: &'a HashMap<String, u32>,
-    /// Time-to-first-byte estimate per provider, `None` = not enough fresh
-    /// evidence to rank (unknown leads).
-    pub latency: &'a dyn Fn(&str) -> Option<f64>,
     /// The estimate when the provider is over its `degraded_after_secs`,
     /// else 0.0.
     pub degraded: &'a dyn Fn(&str, Option<f64>) -> f64,
@@ -32,25 +29,36 @@ pub fn random_fraction() -> f64 {
     (x >> 11) as f64 / (1u64 << 53) as f64
 }
 
-/// Cheapest first by `input + output`, a missing side counting as 0 exactly
-/// as billing reads it; a wholly unpriced local target sorts as free, a
-/// wholly unpriced cloud target last.
-fn price_key(t: &Target) -> (u8, f64) {
-    match (t.input_price, t.output_price) {
-        (None, None) if t.provider_type == "local" => (0, 0.0),
-        (None, None) => (1, 0.0),
-        (i, o) => (0, i.unwrap_or(0.0) + o.unwrap_or(0.0)),
-    }
+/// Whether the strategy spreads requests over its targets. Only then does
+/// session affinity mean anything: priority already keeps every conversation
+/// on its first target.
+fn spreads(strategy: Strategy) -> bool {
+    matches!(strategy, Strategy::Balanced | Strategy::Weighted)
+}
+
+/// The session id that picks this request's leader, if one does.
+pub fn session_pin<'s>(model: &ModelCfg, session_id: Option<&'s str>) -> Option<&'s str> {
+    session_id.filter(|_| model.session_affinity && spreads(model.strategy))
 }
 
 /// Session affinity: BLAKE2b (digest 8) of the session id, big-endian, mod
-/// the tier size. Nothing pod-local goes in, so every pod running the same
-/// config pins a session to the same target.
-fn affinity_index(session: &str, len: usize) -> usize {
+/// the tier's total weight, so sessions split over the targets by `weight`
+/// (evenly under `balanced`, where every weight is 1). Nothing pod-local goes
+/// in, so every pod running the same config pins a session to the same target.
+fn affinity_index(session: &str, tier: &[&Target]) -> usize {
     let mut hasher = Blake2b::<U8>::new();
     hasher.update(session.as_bytes());
     let digest: [u8; 8] = hasher.finalize().into();
-    (u64::from_be_bytes(digest) % len as u64) as usize
+    let total: u64 = tier.iter().map(|t| u64::from(t.weight)).sum();
+    let mut spot = u64::from_be_bytes(digest) % total.max(1);
+    for (i, t) in tier.iter().enumerate() {
+        let weight = u64::from(t.weight);
+        if spot < weight {
+            return i;
+        }
+        spot -= weight;
+    }
+    0
 }
 
 fn weighted_order(pairs: Vec<&Target>) -> Vec<&Target> {
@@ -73,9 +81,8 @@ fn weighted_order(pairs: Vec<&Target>) -> Vec<&Target> {
     ordered
 }
 
-/// One tier, by strategy. `rotate` is round-robin's
-/// per-request rotation (only with `fallback`), `pin` the session id.
-#[allow(clippy::too_many_arguments)]
+/// One tier, by strategy. `rotate` lets `balanced` rotate among equally busy
+/// targets, `pin` is the session id that picks the leader.
 fn order_tier<'a>(
     tier: Vec<&'a Target>,
     strategy: Strategy,
@@ -87,55 +94,27 @@ fn order_tier<'a>(
     if let Some(pin) = pin {
         if tier.len() > 1 {
             let mut routes = tier;
-            let idx = affinity_index(pin, routes.len());
+            let idx = affinity_index(pin, &routes);
             routes.rotate_left(idx);
             return routes;
         }
     }
     match strategy {
         Strategy::Weighted => weighted_order(tier),
-        Strategy::LeastBusy => {
-            let mut routes = tier;
-            routes.sort_by_key(|t| signals.inflight.get(&t.provider_id).copied().unwrap_or(0));
-            routes
-        }
-        Strategy::Cost => {
-            let mut routes = tier;
-            routes.sort_by(|a, b| {
-                price_key(a)
-                    .partial_cmp(&price_key(b))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-            routes
-        }
-        Strategy::Latency => {
-            // Unknown leads (a new target must get measured), known fastest first.
-            let mut unknown = Vec::new();
-            let mut known: Vec<(f64, &Target)> = Vec::new();
-            for t in tier {
-                match (signals.latency)(&t.provider_id) {
-                    None => unknown.push(t),
-                    Some(secs) => known.push((secs, t)),
-                }
-            }
-            if known.is_empty() {
-                return unknown;
-            }
-            known.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-            unknown.extend(known.into_iter().map(|(_, t)| t));
-            unknown
-        }
-        // A decision alias starts from config order: the decision model is
-        // asked once guardrails have run (`proxy::decide`).
-        Strategy::RoundRobin | Strategy::Priority | Strategy::Decision => {
+        Strategy::Balanced => {
             let mut routes = tier;
             if rotate && routes.len() > 1 {
                 let idx = (*cursor % routes.len() as u64) as usize;
                 *cursor += 1;
                 routes.rotate_left(idx);
             }
+            // Stable, so the rotation decides between equally busy targets.
+            routes.sort_by_key(|t| signals.inflight.get(&t.provider_id).copied().unwrap_or(0));
             routes
         }
+        // A decision alias starts from config order: the decision model is
+        // asked once guardrails have run (`proxy::decide`).
+        Strategy::Priority | Strategy::Decision => tier,
     }
 }
 
@@ -143,7 +122,9 @@ fn order_tier<'a>(
 /// local-first tiers), then `fallback: false` narrows to the leader — except
 /// for `Strategy::Decision`, whose leader is not known yet: the caller
 /// narrows once it is.
-/// `cursor` is the alias's round-robin counter.
+/// `cursor` is the alias's rotation counter. Only the leading tier rotates:
+/// cloud overflow behind a local tier keeps config order between equally busy
+/// targets.
 pub fn order_candidates<'a>(
     model: &ModelCfg,
     eligible: Vec<&'a Target>,
@@ -151,17 +132,12 @@ pub fn order_candidates<'a>(
     signals: &Signals,
     cursor: &mut u64,
 ) -> Vec<&'a Target> {
-    let rotate = model.strategy == Strategy::RoundRobin && model.fallback;
-    let pin = if model.session_affinity {
-        session_id
-    } else {
-        None
-    };
+    let pin = session_pin(model, session_id);
     let mut ordered = if model.local_first {
         let (local, cloud): (Vec<&Target>, Vec<&Target>) = eligible
             .into_iter()
             .partition(|t| t.provider_type == "local");
-        let mut ordered = order_tier(local, model.strategy, rotate, pin, signals, cursor);
+        let mut ordered = order_tier(local, model.strategy, true, pin, signals, cursor);
         ordered.extend(order_tier(
             cloud,
             model.strategy,
@@ -172,7 +148,7 @@ pub fn order_candidates<'a>(
         ));
         ordered
     } else {
-        order_tier(eligible, model.strategy, rotate, pin, signals, cursor)
+        order_tier(eligible, model.strategy, true, pin, signals, cursor)
     };
     if !model.fallback && model.strategy != Strategy::Decision {
         ordered.truncate(1);
@@ -186,8 +162,7 @@ pub fn order_candidates<'a>(
 /// rotate load-balancing state for a request that never dispatches.
 /// `eligible` arrives region-filtered; which ceiling filtered it is the
 /// caller's choice (the ceiling re-check lifts the caller's own and keeps the
-/// alias's). Session affinity counts through its *policy*: an affinity alias
-/// can lead any eligible target, so narrowing never applies.
+/// alias's).
 pub fn targets_of<'a>(model: &ModelCfg, eligible: Vec<&'a Target>) -> Vec<&'a Target> {
     if model.fallback {
         return eligible;
@@ -203,32 +178,13 @@ pub fn targets_of<'a>(model: &ModelCfg, eligible: Vec<&'a Target>) -> Vec<&'a Ta
             eligible = local;
         }
     }
-    // Config alone picks the leader for priority,
-    // round_robin (its rotation needs fallback) and cost; weighted draws per
-    // request, least_busy and latency rank on live signals, decision asks a
-    // model, session affinity hashes the caller — under those, any eligible
-    // target can lead.
-    let fixed = !model.session_affinity
-        && matches!(
-            model.strategy,
-            Strategy::Priority | Strategy::RoundRobin | Strategy::Cost
-        );
-    if !fixed {
-        return eligible;
+    // Config alone picks the leader only for priority; balanced follows load,
+    // weighted draws per request (or hashes the session) and decision asks a
+    // model, so under those any eligible target can lead.
+    if model.strategy == Strategy::Priority {
+        eligible.truncate(1);
     }
-    // Pure leader pick, reusing the real ordering rather than restating the
-    // policy: config order (priority / non-rotating round_robin) or the
-    // cheapest first (cost), then the one target a no-fallback alias serves.
-    let mut leader = eligible;
-    if model.strategy == Strategy::Cost {
-        leader.sort_by(|a, b| {
-            price_key(a)
-                .partial_cmp(&price_key(b))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-    }
-    leader.truncate(1);
-    leader
+    eligible
 }
 
 /// `order_by_health`: providers over their `degraded_after_secs` move to the
@@ -761,141 +717,87 @@ mod tests {
     fn quiet<'a>(inflight: &'a HashMap<String, u32>) -> Signals<'a> {
         Signals {
             inflight,
-            latency: &|_| None,
             degraded: &|_, _| 0.0,
         }
     }
 
     #[test]
-    fn round_robin_rotates_only_with_fallback_and_priority_never() {
+    fn balanced_leads_with_the_least_busy_and_rotates_ties() {
         let (a, b, c) = (
             target("a", "cloud"),
             target("b", "cloud"),
             target("c", "cloud"),
         );
-        let inflight = HashMap::new();
+        let idle = HashMap::new();
         let mut cursor = 0;
-        let rr = model(Strategy::RoundRobin, true);
-        assert_eq!(
+        let balanced = model(Strategy::Balanced, true);
+        let mut order = |model: &ModelCfg, inflight: &HashMap<String, u32>| {
             ids(&order_candidates(
-                &rr,
+                model,
                 vec![&a, &b, &c],
                 None,
-                &quiet(&inflight),
-                &mut cursor
-            )),
-            ["a", "b", "c"]
-        );
-        assert_eq!(
-            ids(&order_candidates(
-                &rr,
-                vec![&a, &b, &c],
-                None,
-                &quiet(&inflight),
-                &mut cursor
-            )),
-            ["b", "c", "a"]
-        );
-        // No fallback: round_robin keeps the first eligible target, always.
-        let single = model(Strategy::RoundRobin, false);
-        let mut cursor = 5;
-        assert_eq!(
-            ids(&order_candidates(
-                &single,
-                vec![&a, &b],
-                None,
-                &quiet(&inflight),
-                &mut cursor
-            )),
-            ["a"]
-        );
-        let prio = model(Strategy::Priority, true);
-        let mut cursor = 7;
-        assert_eq!(
-            ids(&order_candidates(
-                &prio,
-                vec![&b, &a],
-                None,
-                &quiet(&inflight),
-                &mut cursor
-            )),
-            ["b", "a"]
-        );
-        assert_eq!(cursor, 7);
+                &quiet(inflight),
+                &mut cursor,
+            ))
+        };
+        assert_eq!(order(&balanced, &idle), ["a", "b", "c"]);
+        assert_eq!(order(&balanced, &idle), ["b", "c", "a"]);
+        // Load outranks the rotation, which would have led with c.
+        let busy = HashMap::from([("c".to_owned(), 3), ("a".to_owned(), 1)]);
+        assert_eq!(order(&balanced, &busy), ["b", "a", "c"]);
+        // Without fallback it still spreads: one target per request, rotating.
+        let single = model(Strategy::Balanced, false);
+        assert_eq!(order(&single, &idle), ["a"]);
+        assert_eq!(order(&single, &idle), ["b"]);
+        assert_eq!(ids(&targets_of(&single, vec![&a, &b])), ["a", "b"]);
     }
 
     #[test]
-    fn cost_least_busy_and_latency_order_by_their_signal() {
-        let mut cheap = target("cheap", "cloud");
-        cheap.input_price = Some(1.0);
-        cheap.output_price = Some(1.0);
-        let mut dear = target("dear", "cloud");
-        dear.input_price = Some(5.0);
-        dear.output_price = Some(5.0);
-        let free_local = target("local", "local");
-        let unpriced_cloud = target("unknown", "cloud");
-        let inflight = HashMap::new();
-        let mut cursor = 0;
-        let cost = model(Strategy::Cost, true);
-        let ordered = order_candidates(
-            &cost,
-            vec![&dear, &unpriced_cloud, &cheap, &free_local],
-            None,
-            &quiet(&inflight),
-            &mut cursor,
-        );
-        // Unpriced local sorts as free (ties keep config order), unpriced cloud last.
-        assert_eq!(ids(&ordered), ["local", "cheap", "dear", "unknown"]);
-        // No fallback + cost: the cheapest eligible target alone.
-        let pick = model(Strategy::Cost, false);
-        assert_eq!(
-            ids(&order_candidates(
-                &pick,
-                vec![&dear, &cheap],
-                None,
-                &quiet(&inflight),
-                &mut cursor
-            )),
-            ["cheap"]
-        );
-
+    fn priority_keeps_config_order_whatever_the_load_or_session() {
         let (a, b) = (target("a", "cloud"), target("b", "cloud"));
-        let mut busy = HashMap::new();
-        busy.insert("a".to_owned(), 3);
-        let least = model(Strategy::LeastBusy, true);
-        assert_eq!(
-            ids(&order_candidates(
-                &least,
-                vec![&a, &b],
-                None,
-                &quiet(&busy),
-                &mut cursor
-            )),
-            ["b", "a"]
-        );
+        let busy = HashMap::from([("b".to_owned(), 3)]);
+        let mut cursor = 7;
+        let mut prio = model(Strategy::Priority, true);
+        prio.session_affinity = true;
+        for session in [None, Some("session-1"), Some("session-2"), Some("s3")] {
+            assert_eq!(session_pin(&prio, session), None);
+            let ordered =
+                order_candidates(&prio, vec![&b, &a], session, &quiet(&busy), &mut cursor);
+            assert_eq!(ids(&ordered), ["b", "a"]);
+        }
+        assert_eq!(cursor, 7);
+        prio.fallback = false;
+        assert_eq!(ids(&targets_of(&prio, vec![&b, &a])), ["b"]);
+    }
 
-        let latency = model(Strategy::Latency, true);
-        let signals = Signals {
-            inflight: &inflight,
-            latency: &|id| match id {
-                "a" => Some(0.9),
-                "b" => Some(0.2),
-                _ => None,
-            },
-            degraded: &|_, _| 0.0,
+    #[test]
+    fn affinity_splits_sessions_by_weight() {
+        let mut heavy = target("heavy", "cloud");
+        heavy.weight = 95;
+        let mut light = target("light", "cloud");
+        light.weight = 5;
+        let mut weighted = model(Strategy::Weighted, true);
+        weighted.session_affinity = true;
+        let inflight = HashMap::new();
+        let lead = |session: &str| {
+            let ordered = order_candidates(
+                &weighted,
+                vec![&heavy, &light],
+                Some(session),
+                &quiet(&inflight),
+                &mut 0,
+            );
+            assert_eq!(ordered.len(), 2);
+            ordered[0].provider_id.clone()
         };
-        let c = target("c", "cloud");
-        // Unknown leads, then fastest first.
-        assert_eq!(
-            ids(&order_candidates(
-                &latency,
-                vec![&a, &b, &c],
-                None,
-                &signals,
-                &mut cursor
-            )),
-            ["c", "b", "a"]
-        );
+        let mut light_leads = 0;
+        for i in 0..2000 {
+            let session = format!("session-{i}");
+            let leader = lead(&session);
+            assert_eq!(leader, lead(&session), "{session} moved");
+            light_leads += usize::from(leader == "light");
+        }
+        assert!((50..=150).contains(&light_leads), "{light_leads}/2000");
     }
 
     #[test]
@@ -941,7 +843,7 @@ mod tests {
             target("c1", "cloud"),
         );
         let inflight = HashMap::new();
-        let mut m = model(Strategy::RoundRobin, true);
+        let mut m = model(Strategy::Balanced, true);
         m.local_first = true;
         let mut cursor = 1;
         // Only the local tier rotates; cloud stays behind as overflow.
@@ -955,7 +857,7 @@ mod tests {
             )),
             ["l2", "l1", "c1"]
         );
-        let mut pinned = model(Strategy::RoundRobin, true);
+        let mut pinned = model(Strategy::Balanced, true);
         pinned.session_affinity = true;
         let (a, b, c) = (
             target("a", "cloud"),
@@ -991,7 +893,7 @@ mod tests {
         assert_eq!(first, expected);
         // The router's own hash: blake2b(b"session-1", digest_size=8) big-endian mod 3.
         assert_eq!(
-            affinity_index("session-1", 3),
+            affinity_index("session-1", &[&a, &b, &c]),
             reference_affinity("session-1", 3)
         );
     }
@@ -1011,7 +913,6 @@ mod tests {
         let fast = target("fast", "cloud");
         let signals = Signals {
             inflight: &inflight,
-            latency: &|_| None,
             degraded: &|id, threshold| {
                 if id == "slow" && threshold.is_some() {
                     4.0
@@ -1067,35 +968,6 @@ mod tests {
         assert_eq!(
             ids(&order_by_capabilities(vec![&tools_only, &both], &[])),
             ["tools", "both"]
-        );
-    }
-
-    #[test]
-    fn a_half_priced_target_ranks_by_the_side_it_names() {
-        let inflight = HashMap::new();
-        let signals = Signals {
-            inflight: &inflight,
-            latency: &|_| None,
-            degraded: &|_, _| 0.0,
-        };
-        let mut dear = target("dear", "cloud");
-        dear.input_price = Some(5.0);
-        dear.output_price = Some(5.0);
-        let mut half = target("half", "cloud");
-        half.input_price = Some(0.5);
-        let unpriced = target("unpriced", "cloud");
-        let mut model = model(Strategy::Cost, true);
-        model.local_first = false;
-        let mut cursor = 0;
-        assert_eq!(
-            ids(&order_candidates(
-                &model,
-                vec![&unpriced, &dear, &half],
-                None,
-                &signals,
-                &mut cursor
-            )),
-            ["half", "dear", "unpriced"]
         );
     }
 
@@ -1255,12 +1127,12 @@ mod tests {
                 &[target_json("a", "eu", ""), target_json("b", "local", "")],
                 ""
             )
-            .replace("\"priority\"", "\"least_busy\"")
+            .replace("\"priority\"", "\"balanced\"")
             .replace("\"local_first\": false", "\"local_first\": true")
         ));
         let cfg = DpConfig::from_json(&json).unwrap();
         let m = &cfg.models["m"];
-        assert_eq!(m.strategy, Strategy::LeastBusy);
+        assert_eq!(m.strategy, Strategy::Balanced);
         assert!(m.local_first);
         let inflight = HashMap::new();
         let mut cursor = 0;

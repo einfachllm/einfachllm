@@ -235,12 +235,12 @@ impl Protocol {
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum Strategy {
-    RoundRobin,
+    /// Config order: a primary with backups.
     Priority,
+    /// Fewest requests in flight, rotating among equals.
+    Balanced,
+    /// A random draw by `weight`.
     Weighted,
-    LeastBusy,
-    Cost,
-    Latency,
     /// A decision model picks the leader per request (`DecisionCfg`).
     Decision,
 }
@@ -387,7 +387,8 @@ pub struct ModelCfg {
     pub strategy: Strategy,
     /// `policy.local_first`: local providers lead, cloud is overflow.
     pub local_first: bool,
-    /// `policy.session_affinity`: the session header picks the leader.
+    /// `policy.session_affinity`: under a strategy that spreads requests
+    /// (`Balanced`, `Weighted`), the session id picks the leader.
     pub session_affinity: bool,
     /// Set exactly when `strategy` is `Decision`.
     #[serde(default)]
@@ -975,13 +976,12 @@ impl DpConfig {
     /// (`fallback`, `strategy`, `local_first`, `session_affinity`), every
     /// target's provider, endpoint,
     /// region and kind, upstream model, protocol, parameter rewrites and the
-    /// inputs its selection reads (weight, prices for `routing: cost`,
-    /// context window, capabilities, Bedrock region), in config order, and
+    /// inputs its selection reads (weight, context window, capabilities, Bedrock region), in config order, and
     /// the regions open to the caller. The response cache keys on it, so a
     /// published routing change, or a key that may reach other targets,
     /// never replays an answer another target produced. Credentials and
     /// timeouts are left out; live signals (health, latency, load,
-    /// round-robin position) are not configuration and cannot be. An unknown
+    /// rotation position) are not configuration and cannot be. An unknown
     /// model has an empty fingerprint.
     pub fn route_fingerprint(&self, model: &str, caller_regions: RegionSet) -> String {
         use sha2::{Digest, Sha256};
@@ -1012,8 +1012,6 @@ impl DpConfig {
                 target.parameter_drop,
                 target.parameter_override,
                 target.weight,
-                target.input_price,
-                target.output_price,
                 target.context_length,
                 target.capabilities,
                 target.aws_region,
@@ -1389,7 +1387,7 @@ mod tests {
         // local target, so it must start new entries.
         assert_ne!(before, changed(&|m| m.local_first = true));
         assert_ne!(before, changed(&|m| m.fallback = !m.fallback));
-        assert_ne!(before, changed(&|m| m.strategy = Strategy::Cost));
+        assert_ne!(before, changed(&|m| m.strategy = Strategy::Balanced));
         assert_ne!(before, changed(&|m| m.session_affinity = true));
         let decided = |instructions: Option<&str>, when: &str| {
             changed(&|m| {
@@ -1415,7 +1413,6 @@ mod tests {
             changed(&|m| m.targets[1].provider_type = "cloud".into())
         );
         assert_ne!(before, changed(&|m| m.targets[0].weight = 7));
-        assert_ne!(before, changed(&|m| m.targets[0].input_price = Some(9.0)));
         assert_ne!(before, changed(&|m| m.targets[0].context_length = Some(10)));
         assert_ne!(
             before,
@@ -1423,7 +1420,8 @@ mod tests {
         );
         // The caller's region ceiling is an input of the selection.
         assert_ne!(before, base.route_fingerprint("m", RegionSet::all()));
-        // A rotated credential or a timeout does not change the answer.
+        // A price, a rotated credential or a timeout does not change the answer.
+        assert_eq!(before, changed(&|m| m.targets[0].input_price = Some(9.0)));
         assert_eq!(
             before,
             changed(&|m| m.targets[0].api_key = Some("rotated".into()))

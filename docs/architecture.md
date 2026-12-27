@@ -90,7 +90,7 @@ responses:
    upstream call.
 6. **Resolve candidates** — the router orders what survived the ceiling (a
    direct model = one target; an alias = its targets, ordered by the alias's
-   strategy — round-robin, priority, weighted, least-busy, cost, or latency —
+   strategy — priority, balanced, weighted or a decision model —
    with optional session affinity and `local_first` tiering), then the
    endpoint's protocol filter drops targets it cannot speak: embeddings and
    rerank reach only OpenAI-wire targets that declare the capability (or

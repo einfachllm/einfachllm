@@ -67,8 +67,7 @@ gateway behaves exactly as before: every admitted request reaches a provider.
   is chosen — `fallback`, `routing` strategy, `local_first`,
   `session_affinity`, the alias's and the caller's region ceiling — and every
   target's provider, base URL, region, kind, upstream model, protocol,
-  parameter drops/overrides, weight, prices, context window and
-  capabilities. The match is exact: only the order of JSON object keys is
+  parameter drops/overrides, weight, context window and capabilities. The match is exact: only the order of JSON object keys is
   ignored — every string, including its case and whitespace, must be the
   same. So `How do I reset my password?` and `how do i reset my password?`
   are two entries. A routing change (`local_first` switched on, another

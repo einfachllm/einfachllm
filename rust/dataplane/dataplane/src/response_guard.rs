@@ -1898,7 +1898,7 @@ mod tests {
             policy_revision: std::sync::atomic::AtomicI64::new(1),
             budget_alerts: false,
             health: std::sync::Mutex::new(proxy::Health::default()),
-            round_robin: std::sync::Mutex::new(HashMap::new()),
+            rotation: std::sync::Mutex::new(HashMap::new()),
             meter: einfachllm_core::metering::start(db.clone()),
             scoped_limiter: einfachllm_core::limits::scoped::ScopedLimiter::new(Box::new(
                 einfachllm_core::limits::store::MemoryBucketStore::new(),

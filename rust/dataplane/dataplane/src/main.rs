@@ -1278,7 +1278,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         policy_revision: std::sync::atomic::AtomicI64::new(policy_revision),
         budget_alerts,
         health: std::sync::Mutex::new(proxy::Health::default()),
-        round_robin: std::sync::Mutex::new(HashMap::new()),
+        rotation: std::sync::Mutex::new(HashMap::new()),
         meter,
         // With `rate_limit_redis_url` the limiter shares one Redis keyspace —
         // the same one the gateway's pods use — wrapped fail-open around a

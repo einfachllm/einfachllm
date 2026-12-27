@@ -10869,25 +10869,18 @@ async fn golden(postgres: bool) {
             Some(json!({"model": "decision-alias", "input": "hello"})),
         ),
         case(
-            "chat-least-busy-alias",
+            "chat-balanced-alias-first",
             "POST",
             "/v1/chat/completions",
             key.clone(),
-            Some(chat("least-busy-alias", "hello")),
+            Some(chat("balanced-alias", "hello")),
         ),
         case(
-            "chat-latency-alias",
+            "chat-balanced-alias-second",
             "POST",
             "/v1/chat/completions",
             key.clone(),
-            Some(chat("latency-alias", "hello")),
-        ),
-        case(
-            "chat-cost-alias",
-            "POST",
-            "/v1/chat/completions",
-            key.clone(),
-            Some(chat("cost-alias", "hello")),
+            Some(chat("balanced-alias", "hello")),
         ),
         // Trace propagation: the upstream is sent a `traceparent` naming the
         // gateway's own attempt span, in the client's trace when the client
@@ -10953,6 +10946,28 @@ async fn golden(postgres: bool) {
                 "/v1/chat/completions",
                 key.clone(),
                 Some(chat("affinity-alias", "hello")),
+            ),
+        ),
+        with_header(
+            "X-EinfachLLM-Session",
+            "conv-b",
+            case(
+                "chat-affinity-priority-alias",
+                "POST",
+                "/v1/chat/completions",
+                key.clone(),
+                Some(chat("affinity-priority-alias", "hello")),
+            ),
+        ),
+        with_header(
+            "X-EinfachLLM-Session",
+            "conv-b",
+            case(
+                "chat-affinity-weighted-alias",
+                "POST",
+                "/v1/chat/completions",
+                key.clone(),
+                Some(chat("affinity-weighted-alias", "hello")),
             ),
         ),
         with_header(
@@ -15744,6 +15759,16 @@ async fn golden(postgres: bool) {
             master.clone(),
             Some(
                 json!({"entry":{"name":"duplicate-target-alias","targets":["bench-model","bench-model"]}}),
+            ),
+        ),
+        // A strategy that no longer exists: refused, naming its replacement.
+        case(
+            "admin-config-save-removed-routing",
+            "POST",
+            "/admin/api/config/items/aliases",
+            master.clone(),
+            Some(
+                json!({"entry":{"name":"old-routing-alias","routing":"latency","targets":["bench-model"]}}),
             ),
         ),
         case(

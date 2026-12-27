@@ -1147,6 +1147,64 @@ CREATE TABLE metadata_sections (version BIGINT NOT NULL REFERENCES metadata_vers
                    ALTER TABLE tool_results ADD COLUMN confidence character varying; \
                    ALTER TABLE tool_results ADD COLUMN command character varying",
     },
+    Migration {
+        // Seven routing strategies became four, and an alias record is
+        // validated strictly: one stored under a removed name would fail
+        // every publish and reload. In every metadata version, draft and
+        // history alike:
+        //
+        // - `least_busy` and `latency` become `balanced`.
+        // - `round_robin`, which an absent `routing` used to mean, becomes
+        //   `balanced` where it spread requests: with `fallback` (it rotated)
+        //   or `session_affinity` (it hashed the session). Without either it
+        //   served the first target, which is `priority`, the new default.
+        // - `cost` becomes `priority` with the targets in the order it ranked
+        //   them, by that version's prices: input + output, a missing side
+        //   counting as 0; an unpriced local target is free, an unpriced
+        //   cloud one goes last; ties keep their order.
+        id: "c61e0d9a7f38",
+        sqlite: r"UPDATE model_aliases SET attributes = json_set(attributes, '$.routing', 'balanced')
+WHERE json_extract(attributes, '$.routing') IN ('least_busy', 'latency')
+   OR (coalesce(json_extract(attributes, '$.routing'), 'round_robin') = 'round_robin'
+       AND (lower(json_extract(attributes, '$.policy.fallback')) IN ('1', 'true', 't', 'yes', 'y', 'on')
+            OR lower(json_extract(attributes, '$.policy.session_affinity')) IN ('1', 'true', 't', 'yes', 'y', 'on')));
+UPDATE model_aliases SET attributes = json_set(attributes, '$.routing', 'priority')
+WHERE json_extract(attributes, '$.routing') = 'round_robin';
+UPDATE model_aliases SET attributes = json_set(attributes, '$.routing', 'priority', '$.targets', json((
+    SELECT json_group_array(json(ranked.item)) FROM (
+        SELECT CASE e.type WHEN 'object' THEN e.value ELSE json_quote(e.value) END AS item
+        FROM json_each(model_aliases.attributes, '$.targets') e
+        LEFT JOIN models m ON m.version = model_aliases.version
+            AND m.name = CASE e.type WHEN 'object' THEN json_extract(e.value, '$.model') ELSE e.value END
+        LEFT JOIN providers p ON p.version = m.version AND p.id = m.provider_id
+        ORDER BY
+            CASE WHEN coalesce(json_extract(m.attributes, '$.input_price'), json_extract(m.attributes, '$.output_price')) IS NULL
+                      AND coalesce(json_extract(p.attributes, '$.type'), '') <> 'local' THEN 1 ELSE 0 END,
+            CAST(coalesce(json_extract(m.attributes, '$.input_price'), 0) AS REAL)
+                + CAST(coalesce(json_extract(m.attributes, '$.output_price'), 0) AS REAL),
+            e.key
+    ) ranked)))
+WHERE json_extract(attributes, '$.routing') = 'cost'",
+        postgres: r#"UPDATE model_aliases SET attributes = (attributes::jsonb || '{"routing":"balanced"}'::jsonb)::text
+WHERE attributes::jsonb ->> 'routing' IN ('least_busy', 'latency')
+   OR (coalesce(attributes::jsonb ->> 'routing', 'round_robin') = 'round_robin'
+       AND (lower(attributes::jsonb #>> '{policy,fallback}') IN ('1', 'true', 't', 'yes', 'y', 'on')
+            OR lower(attributes::jsonb #>> '{policy,session_affinity}') IN ('1', 'true', 't', 'yes', 'y', 'on')));
+UPDATE model_aliases SET attributes = (attributes::jsonb || '{"routing":"priority"}'::jsonb)::text
+WHERE attributes::jsonb ->> 'routing' = 'round_robin';
+UPDATE model_aliases SET attributes = (attributes::jsonb || jsonb_build_object('routing', 'priority', 'targets', (
+    SELECT jsonb_agg(e.item ORDER BY
+        CASE WHEN coalesce(m.attributes::jsonb ->> 'input_price', m.attributes::jsonb ->> 'output_price') IS NULL
+                  AND coalesce(p.attributes::jsonb ->> 'type', '') <> 'local' THEN 1 ELSE 0 END,
+        coalesce((m.attributes::jsonb ->> 'input_price')::double precision, 0)
+            + coalesce((m.attributes::jsonb ->> 'output_price')::double precision, 0),
+        e.position)
+    FROM jsonb_array_elements(model_aliases.attributes::jsonb -> 'targets') WITH ORDINALITY AS e(item, position)
+    LEFT JOIN models m ON m.version = model_aliases.version
+        AND m.name = CASE jsonb_typeof(e.item) WHEN 'object' THEN e.item ->> 'model' ELSE e.item #>> '{}' END
+    LEFT JOIN providers p ON p.version = m.version AND p.id = m.provider_id)))::text
+WHERE attributes::jsonb ->> 'routing' = 'cost'"#,
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1578,6 +1636,40 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn stored_routing_strategies_become_the_four_that_remain() {
+        let db = memory().await;
+        create_baseline(&db).await.unwrap();
+        let Db::Sqlite(pool) = &db else {
+            unreachable!()
+        };
+        for (index, migration) in MIGRATIONS.iter().enumerate() {
+            if migration.id == "c61e0d9a7f38" {
+                sqlx::raw_sql(include_str!("../tests/support/routing_strategies.sql"))
+                    .execute(pool)
+                    .await
+                    .unwrap();
+            }
+            assert!(apply_one(&db, migration, index).await.unwrap());
+        }
+        let expected: &[(i64, &str, Option<&str>, &str)] =
+            include!("../tests/support/routing_strategies_expected.in");
+        for (version, name, routing, targets) in expected {
+            let attributes: String = sqlx::query_scalar(
+                "SELECT attributes FROM model_aliases WHERE version = ? AND name = ?",
+            )
+            .bind(version)
+            .bind(name)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            let stored: serde_json::Value = serde_json::from_str(&attributes).unwrap();
+            let targets: serde_json::Value = serde_json::from_str(targets).unwrap();
+            assert_eq!(stored["routing"].as_str(), *routing, "{version}/{name}");
+            assert_eq!(stored["targets"], targets, "{version}/{name}");
+        }
     }
 
     /// Phase 1d: every agent marked on `users` moves into `agents` with its

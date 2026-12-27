@@ -35,7 +35,7 @@ const catalog = [
   entry({ name: "mistral/large", provider: "mistral", input_price: 2, output_price: 6, context_length: 128000, capabilities: ["tools"], cache_ratio: 0.1 }),
   entry({ name: "mistral-small", provider: "mistral", input_price: 0.2, output_price: 0.6, context_length: 32000, capabilities: ["embeddings"] }),
   entry({ name: "llama-local", provider: "ollama", region: "local", input_price: 0, output_price: 0, capabilities: ["vision"] }),
-  entry({ name: "smart", kind: "alias", region: null, protocol: null, routing: "priority", fallback: true,
+  entry({ name: "smart", kind: "alias", region: null, protocol: null, routing: "balanced", fallback: true,
     local_first: false,
     targets: [{ model: "mistral/large", weight: 1 }, { model: "llama-local", weight: 1 }] }),
 ];
@@ -44,7 +44,7 @@ const catalog = [
 // here and nowhere else: the catalog does not carry it, which is exactly why
 // the form has to read the stored entry.
 const rawAliases = [
-  { name: "smart", routing: "priority", targets: ["mistral/large", "llama-local"],
+  { name: "smart", routing: "balanced", targets: ["mistral/large", "llama-local"],
     policy: { fallback: true, local_first: false, session_affinity: true } },
 ];
 const usage = (key, name, requests, cost) => ({ [key]: name, requests, tokens: requests * 100, tokens_in: 0, tokens_out: 0, cached_tokens: 0,
@@ -339,9 +339,32 @@ test("a new alias offers session affinity unchecked", async (t) => {
   const { page, goto } = await fixture(t);
   await goto("models");
   await page.getByRole("button", { name: "Add alias", exact: true }).click();
+  await page.getByLabel("Routing", { exact: false }).first().selectOption("balanced");
   const pin = page.getByRole("checkbox", { name: "Session affinity", exact: true });
   await pin.waitFor();
   assert.equal(await pin.isChecked(), false);
+  await page.getByLabel("Routing", { exact: false }).first().selectOption("weighted");
+  assert.equal(await pin.count(), 1);
+});
+
+// Four strategies, and affinity only where requests are spread: switching an
+// affinity alias to priority drops the flag instead of keeping it hidden.
+test("the alias form offers four strategies and drops affinity for priority", async (t) => {
+  const { page, goto, state } = await fixture(t);
+  await goto("models/smart");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const routing = page.getByLabel("Routing", { exact: false }).first();
+  assert.deepEqual(await routing.locator("option").allTextContents(), ["Priority", "Balanced", "Weighted", "Decision model"]);
+  await routing.selectOption("priority");
+  assert.equal(await page.getByRole("checkbox", { name: "Session affinity", exact: true }).count(), 0);
+  await screenshot(page, "alias-form-priority");
+  await page.getByRole("button", { name: "Save and apply", exact: true }).click();
+  await until(() => state.writes.length === 1 && state.reloads === 1);
+  const { entry, remove } = state.writes[0];
+  // Priority is the schema default, so the stored name goes.
+  assert.equal(entry.routing, undefined);
+  assert.ok(remove.includes("routing"));
+  assert.deepEqual(entry.policy, { fallback: true, local_first: false, session_affinity: false });
 });
 
 // Routing by a decision model needs a model, two targets and a description of

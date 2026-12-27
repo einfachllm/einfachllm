@@ -24,12 +24,9 @@ Which target is tried first depends on the alias's **routing strategy**:
 
 | Strategy | Who leads | Typical use |
 | --- | --- | --- |
-| `round_robin` (default) | Rotates per request: `qwen-local`, then `mistral-eu`, then `gpt-eu`, … | Spread load evenly over equals |
-| `priority` | Always `qwen-local`; the next only when it is skipped or fails | A primary with backups |
+| `priority` (default) | Always `qwen-local`; the next only when it is skipped or fails | A primary with backups. List the cheapest first to save money |
+| `balanced` | The target with the fewest requests in flight; equally busy ones take turns | Spread load over equals |
 | `weighted` | Random draw by `weight`, e.g. 95 / 5 | Canary a new model |
-| `least_busy` | Fewest requests in flight on this pod | Local runners with very uneven request lengths |
-| `cost` | `qwen-local` (an unpriced **local** target counts as free), then `mistral-eu`, then `gpt-eu` | Cheapest first |
-| `latency` | Fastest measured time-to-first-byte; unmeasured targets lead until measured | The same model on interchangeable hosts |
 | `decision` | The target a decision model picks for this prompt | Easy prompts local, hard ones to a stronger cloud model |
 
 With **fallback** off (the default), only the leader is tried: a failure is
@@ -37,7 +34,7 @@ returned to the client. With fallback on, a `5xx`, a transport error, a `429` or
 a timeout moves the request to the next target. The client sees one response
 and never learns a fallback happened; the request log shows the chain.
 
-Everything here is off or neutral by default: a fresh alias round-robins its
+Everything here is off or neutral by default: a fresh alias serves its
 first eligible target, without fallback.
 
 ## Configure an alias
@@ -52,15 +49,17 @@ on first start.
 
 - **targets (tried in this order)**: the models behind the alias. With
   `weighted`, each target gets a **weight** (relative traffic share).
-- **routing**: one of the seven strategies above.
+- **routing**: one of the four strategies above.
 - **fallback**: try the next target on a transient failure.
 - **local first**: local providers lead; cloud serves only as overflow.
+- **session affinity**: keep a conversation on one target. Offered with
+  `balanced` and `weighted`, the strategies that spread requests
+  ([below](#session-affinity)).
 
 Regions are not set on the alias: a target serves only when its provider's
 region is open to the caller's organization (all are open by default).
 
-**Save and apply** publishes it. **Session affinity** is not on the form;
-set it through the API (below).
+**Save and apply** publishes it.
 
 ### Admin API
 
@@ -71,7 +70,7 @@ curl -X POST https://gateway.example/admin/api/config/items/aliases \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
   -d '{"entry": {
         "name": "chat",
-        "routing": "cost",
+        "routing": "balanced",
         "targets": ["qwen-local", "mistral-eu", "gpt-eu"],
         "policy": {"fallback": true, "local_first": true}
       }}'
@@ -204,7 +203,8 @@ previous one left.
 2. **Local first.** With `local_first`, the list splits into a local tier and a
    cloud tier; the cloud tier only ever comes after the local one.
 3. **Strategy.** Each tier is ordered by the routing strategy. With **session
-   affinity**, a request carrying a session id instead pins its leader (below).
+   affinity** under `balanced` or `weighted`, a request carrying a session id
+   pins its leader instead (below).
    With `decision`, the model is asked after the guardrails have run.
 4. **Fallback off?** The list is cut to its leader.
 5. **Demotions.** Targets move to the back, never out: a provider that is
@@ -240,10 +240,14 @@ a `504`. Details and every knob:
 ## Session affinity
 
 Providers bill a repeated prompt prefix cheaper, but that cache lives inside
-one provider, and `round_robin` moves every other turn of a conversation away
-from it. With `policy.session_affinity: true` the leader is chosen by hashing
-the session id, so a conversation stays on one target across turns, pods and
-restarts.
+one provider, and `balanced` or `weighted` can move every turn of a conversation
+away from it. With `policy.session_affinity: true` the leader is chosen by
+hashing the session id, so a conversation stays on one target across turns, pods
+and restarts. Conversations split over the targets evenly under `balanced`, and
+by `weight` under `weighted`: a 95 / 5 canary gets about 5% of the conversations.
+
+Under `priority` the flag changes nothing: every conversation already stays on
+the first target while it can serve.
 
 The session id is the `X-EinfachLLM-Session` header (`runtime.headers.session`),
 or, without it, one the gateway recognises from common agent clients (their
@@ -258,21 +262,19 @@ that is merely slow keeps the session, since it still holds the cache.
 
 `local_first` keeps cloud targets as **overflow**: a cloud target serves only
 when every local one is skipped (breaker open, parked, at `max_concurrency`) or
-fails. It outranks the strategy: with `routing: cost`, the cheapest local
-target leads even when a cloud one is cheaper.
+fails. It outranks the strategy: with `routing: balanced`, an idle cloud target
+still waits behind a busy local one.
 
 For overflow on load rather than only on failure, give the local provider a
-`max_concurrency` (how many requests the GPU serves at once). Pair `latency`
-with `local_first` to pick the faster of two local machines while the cloud
+`max_concurrency` (how many requests the GPU serves at once). Pair `balanced`
+with `local_first` to share the load between local machines while the cloud
 stays the last resort. More:
 [configuration.md › Local-first](configuration.md#local-first--cloud-overflow-local_first).
 
 ## Limits
 
-- `round_robin` only rotates when fallback is on. Without fallback it always
-  serves the first eligible target, the same as `priority`.
-- `least_busy` counts in-flight requests **per pod**, and `latency` and the
-  slow-provider demotion use per-pod measurements; replicas can disagree.
+- `balanced` counts in-flight requests **per pod** and per provider, and the
+  slow-provider demotion uses per-pod measurements; replicas can disagree.
   Circuit breakers and health checks are per pod too. Only `429` parks and
   breaker opens are shared, and only with Redis configured.
 - A decision adds its own latency to every request on the alias. The decision
@@ -292,3 +294,21 @@ stays the last resort. More:
   most expensive candidate, so a fallback to a pricier target is already
   covered: see
   [budgets-and-rate-limits.md](budgets-and-rate-limits.md).
+
+## Upgrading from the older strategies
+
+`round_robin`, `least_busy`, `latency` and `cost` no longer exist. The schema
+migration rewrites stored aliases; an API call or a seed file that still sends
+an old name is refused with the replacement to use.
+
+| Stored alias | Becomes | What changes |
+| --- | --- | --- |
+| `round_robin` (or no `routing`) with `fallback` or `session_affinity` | `balanced` | Load is considered; equally busy targets still take turns |
+| `round_robin` (or no `routing`) without either | `priority` | Nothing: it always served the first target |
+| `least_busy` | `balanced` | Equally busy targets take turns instead of the first always leading |
+| `latency` | `balanced` | Traffic spreads by load instead of following the fastest provider. `degraded_after_seconds` still moves a slow one back |
+| `cost` | `priority`, targets reordered cheapest first | The order no longer follows later price changes |
+
+`session_affinity` used to spread conversations evenly over every target,
+whatever the strategy. It now follows the weights under `weighted`, which can
+move running conversations once, and has no effect under `priority`.

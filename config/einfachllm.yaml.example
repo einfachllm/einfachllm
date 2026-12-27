@@ -112,9 +112,9 @@ routing:
   # runtime.
   #
   # !! The prices below are ILLUSTRATIVE PLACEHOLDERS, not a price list. Copy
-  #    your provider's current per-1M rates in before you rely on budgets, cost
-  #    reports or the `cost` routing strategy — every one of them reads these
-  #    numbers and nothing validates them against reality.
+  #    your provider's current per-1M rates in before you rely on budgets or
+  #    cost reports — both read these numbers and nothing validates them
+  #    against reality.
   models:
     - name: cloud-large
       provider: openai

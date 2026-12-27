@@ -764,3 +764,42 @@ async fn response_state_stores_serialize_with_purges_on_postgres() {
     pool.close().await;
     drop_database(&name).await;
 }
+
+/// The one migration that computes something: the same stored aliases as the
+/// SQLite unit test, with the same outcome.
+#[tokio::test]
+#[ignore = "needs POSTGRES_URL"]
+async fn stored_routing_strategies_become_the_four_that_remain() {
+    let (pool, name) = fresh().await;
+    let db = Db::Postgres(pool.clone());
+    schema::migrate(&db).await.expect("migrate");
+    // The migration changes records only, so stepping the stamp back to its
+    // predecessor replays it on the rows below.
+    sqlx::query("UPDATE schema_version SET version = 'a7d3f0b85c19'")
+        .execute(&pool)
+        .await
+        .expect("step back");
+    sqlx::raw_sql(include_str!("support/routing_strategies.sql"))
+        .execute(&pool)
+        .await
+        .expect("seed");
+    schema::migrate(&db).await.expect("replay");
+    let expected: &[(i64, &str, Option<&str>, &str)] =
+        include!("support/routing_strategies_expected.in");
+    for (version, alias, routing, targets) in expected {
+        let attributes: String = sqlx::query_scalar(
+            "SELECT attributes FROM model_aliases WHERE version = $1 AND name = $2",
+        )
+        .bind(version)
+        .bind(alias)
+        .fetch_one(&pool)
+        .await
+        .expect("alias");
+        let stored: serde_json::Value = serde_json::from_str(&attributes).expect("json");
+        let targets: serde_json::Value = serde_json::from_str(targets).expect("json");
+        assert_eq!(stored["routing"].as_str(), *routing, "{version}/{alias}");
+        assert_eq!(stored["targets"], targets, "{version}/{alias}");
+    }
+    pool.close().await;
+    drop_database(&name).await;
+}
