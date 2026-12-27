@@ -1960,7 +1960,7 @@ export const de: Record<MessageKey, string> = {
   "policies.cacheIntroShort":
     "Liefert eine gespeicherte Antwort, wenn ein Team oder Key exakt dieselbe Chat-Anfrage erneut sendet – ohne Aufruf beim Provider. Gecacht wird erst, wenn eine Richtlinie einem Team oder Key zugewiesen ist.",
   "policies.cacheIntro":
-    "Gespeichert werden nur Einzelantworten, die regulär endeten (ohne Tool-Aufrufe), gestreamt oder nicht, verschlüsselt in der Datenbank. Der Schlüssel umfasst Modell, Nachrichten (Leerraum und Groß-/Kleinschreibung im Benutzertext ignoriert) und Generierungseinstellungen. Antworten gelten pro Key oder für alle Keys des Teams, nie teamübergreifend. Cache-Control: no-cache überspringt das Nachschlagen, no-store zusätzlich das Speichern. Ein Key mit \"off\" nimmt sich von der Team-Richtlinie aus.",
+    "Gespeichert werden nur Einzelantworten, die regulär endeten (ohne Tool-Aufrufe), gestreamt oder nicht, verschlüsselt in der Datenbank. Der Schlüssel umfasst Modell, Nachrichten (exakt verglichen, auch Leerraum und Groß-/Kleinschreibung) und Generierungseinstellungen. Antworten gelten pro Key oder für alle Keys des Teams, nie teamübergreifend. Cache-Control: no-cache überspringt das Nachschlagen, no-store zusätzlich das Speichern. Ein Key mit \"off\" nimmt sich von der Team-Richtlinie aus.",
   "cache.label": "Antwort-Cache",
   "cache.none": "— kein Caching —",
   "cache.inheritNone": "— Team-Einstellung: kein Caching —",
