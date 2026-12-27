@@ -1214,6 +1214,9 @@ struct RequestCtx {
     /// Approved active skill resolved from `einfachllm-skill` at request
     /// precheck, carried into buffered and streaming response tool-call checks.
     active_skill: Option<Arc<einfachllm_core::skills::SkillRow>>,
+    /// Where a stream's finalizer reports a success, for a streamed answer
+    /// that is being copied for the response cache (`stream_cache`).
+    stream_settled: Option<crate::stream_cache::SettledSlot>,
 }
 
 impl RequestCtx {
@@ -1239,6 +1242,18 @@ impl RequestCtx {
             self.timeline.gateway_overhead(),
             self.timeline.upstream_ttfb(),
         )
+    }
+
+    /// A stream ended as a success: hand what it cost to the response cache's
+    /// copy of the answer, when there is one.
+    fn report_settled(&self, tokens_in: i64, tokens_out: i64, cost: f64) {
+        if let Some(slot) = &self.stream_settled {
+            let _ = slot.set(crate::stream_cache::Settled {
+                tokens_in,
+                tokens_out,
+                cost,
+            });
+        }
     }
 
     /// Record one candidate the dispatch walked past without serving —
@@ -4172,6 +4187,7 @@ async fn precheck(
         server_timing: state.server_timing,
         tool_results,
         active_skill,
+        stream_settled: None,
     };
 
     // `routing: decision`: the decision model names the leader. Here, after
@@ -5015,6 +5031,11 @@ pub(crate) async fn serve_chat(
             let principal = Arc::clone(&ctx.principal);
             let active_skill = ctx.active_skill.clone();
             let request_id = ctx.request_id.clone();
+            let write = cache.filter(|plan| plan.write);
+            let settled = crate::stream_cache::SettledSlot::default();
+            if write.is_some() {
+                ctx.stream_settled = Some(settled.clone());
+            }
             let resp = stream_response(
                 state.clone(),
                 config.clone(),
@@ -5025,19 +5046,35 @@ pub(crate) async fn serve_chat(
                 client_wants_usage,
                 hold,
             );
-            return with_cache_header(
-                crate::response_guard::guard_stream(
-                    resp,
-                    crate::response_guard::StreamWire::Chat,
-                    state,
-                    &config,
-                    principal,
-                    active_skill,
-                    model,
-                    request_id,
-                ),
-                cache_header,
+            let mut resp = crate::response_guard::guard_stream(
+                resp,
+                crate::response_guard::StreamWire::Chat,
+                state.clone(),
+                &config,
+                principal,
+                active_skill,
+                model.clone(),
+                request_id,
             );
+            // Copied behind the guardrails, so only what they released is
+            // stored, and only once the stream has ended normally.
+            if let Some(plan) = write {
+                resp = resp.map(|body| {
+                    crate::stream_cache::record(body, settled, move |answer, spent| async move {
+                        store_cached(
+                            &state,
+                            &plan,
+                            &model,
+                            &answer,
+                            spent.tokens_in,
+                            spent.tokens_out,
+                            spent.cost,
+                        )
+                        .await;
+                    })
+                });
+            }
+            return with_cache_header(resp, cache_header);
         }
         Picked::Buffered(target, status, content_type, bytes) => {
             (target, status, content_type, bytes)
@@ -5185,10 +5222,10 @@ fn with_cache_header(mut response: Response, value: Option<&'static str>) -> Res
     response
 }
 
-/// Store an answer before it is relayed, so the next identical request
-/// finds it. Only for a team or key that opted in, and only on a miss. A
-/// failed write is a miss next time, never an error now: the client gets
-/// its answer either way.
+/// Store an answer, so the next identical request finds it: a buffered one
+/// before it is relayed, a streamed one after its last event. Only for a
+/// team or key that opted in, and only on a miss. A failed write is a miss
+/// next time, never an error now: the client gets its answer either way.
 async fn store_cached(
     state: &Arc<AppState>,
     plan: &CachePlan,
@@ -6883,6 +6920,8 @@ impl StreamFinalizer {
         // stream the *client* abandoned is a success there and keeps the
         // partial text, which is what `dropped_status` already decides.
         if status == "success" {
+            self.ctx
+                .report_settled(event.tokens_in, event.tokens_out, cost);
             if let Some(row) = self.ctx.audit_row(
                 Some(&self.target),
                 captured,
@@ -7209,6 +7248,8 @@ impl AnthropicFinalizer {
         // The translated text, so the retained record reads the same whether
         // the request was served by an OpenAI or an Anthropic upstream.
         if status == "success" {
+            self.ctx
+                .report_settled(event.tokens_in, event.tokens_out, cost);
             if let Some(row) = self.ctx.audit_row(
                 Some(&self.target),
                 captured,
@@ -8224,6 +8265,7 @@ pub(crate) mod tests {
             server_timing: false,
             tool_results: Arc::new(Vec::new()),
             active_skill: None,
+            stream_settled: None,
         }
     }
 

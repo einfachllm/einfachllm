@@ -628,7 +628,7 @@
       "total": 1,
       "items": [
         {
-          "id": 332,
+          "id": 334,
           "ts": "<instant>",
           "request_id": "golden-a2a-guard-result-block",
           "api_key_id": "<hex32>",
@@ -23737,6 +23737,51 @@
     },
     "upstream_calls": 1
   },
+  "cache-chat-stream-miss": {
+    "status": 200,
+    "headers": {
+      "content-type": "text/event-stream",
+      "x-request-id": "golden-cache-chat-stream-miss",
+      "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
+      "x-einfachllm-cache": "miss",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": "data: {\"id\":\"chatcmpl-bench\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"bench-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-bench\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"bench-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-bench\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"bench-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-bench\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"bench-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-bench\",\"object\":\"chat.completion.chunk\",\"created\": 0,\"model\":\"bench-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+    "upstream_calls": 1
+  },
+  "cache-chat-stream-stored-hit": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-cache-chat-stream-stored-hit",
+      "x-einfachllm-cache": "hit",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "chatcmpl-cache-golden-cache-chat-stream-stored-hit",
+      "created": "<volatile>",
+      "model": "bench-model",
+      "object": "chat.completion",
+      "choices": [
+        {
+          "index": 0,
+          "message": {
+            "role": "assistant",
+            "content": "okokok"
+          },
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0
+      }
+    },
+    "upstream_calls": 0
+  },
   "cache-detach-audited-key": {
     "status": 200,
     "headers": {
@@ -25779,7 +25824,7 @@
     },
     "body": {
       "id": "golden-team",
-      "removed": 3
+      "removed": 4
     },
     "upstream_calls": 0
   },
@@ -26490,7 +26535,7 @@
       "total": 1,
       "items": [
         {
-          "id": 302,
+          "id": 304,
           "ts": "<instant>",
           "request_id": "golden-ch-b-chat",
           "api_key_id": "<hex32>",
@@ -26554,7 +26599,7 @@
       "total": 1,
       "items": [
         {
-          "id": 303,
+          "id": 305,
           "ts": "<instant>",
           "request_id": "golden-ch-b-send-next-hop",
           "api_key_id": "<hex32>",
@@ -29961,7 +30006,7 @@
       "total": 1,
       "items": [
         {
-          "id": 307,
+          "id": 309,
           "ts": "<instant>",
           "request_id": "golden-chat-tool-resp-guard-block",
           "api_key_id": "<hex32>",
@@ -31509,7 +31554,7 @@
       "total": 1,
       "items": [
         {
-          "id": 297,
+          "id": 299,
           "ts": "<instant>",
           "request_id": "golden-dg-chat-delegated",
           "api_key_id": "<hex32>",

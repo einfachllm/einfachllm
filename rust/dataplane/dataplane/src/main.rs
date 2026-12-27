@@ -124,6 +124,7 @@ mod spa;
 mod sse;
 mod sso_api;
 mod stats_api;
+mod stream_cache;
 mod tenancy_write;
 mod tool_gate;
 mod tool_policy_api;

@@ -567,7 +567,7 @@ timeout as a denial. Rules come from the
 
 By default every admitted request reaches a provider. A team or key with a
 `cache` policy attached opts in to the **response cache**: an exact repeat of
-an earlier non-streamed `/v1/chat/completions` answer is replayed from the
+an earlier `/v1/chat/completions` request, streamed or not, is answered from the
 gateway's database, encrypted at rest, without calling the provider
 (`x-einfachllm-cache: hit|miss|bypass`; `Cache-Control: no-cache` /
 `no-store` opt out per request). Stored answers are content, a deliberate

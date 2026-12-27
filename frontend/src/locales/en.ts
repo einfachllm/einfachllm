@@ -1942,7 +1942,7 @@ export const en = {
   "policies.cacheIntroShort":
     "Replays a stored answer when a team or key sends exactly the same chat request again, without calling the provider. Nothing is cached until a policy is attached to a team or key.",
   "policies.cacheIntro":
-    "Only non-streamed single answers that finished normally (no tool calls) are stored, encrypted in the database. The key covers the model, the messages (whitespace and case of user text ignored) and the generation settings. Answers are kept per key or shared across the team's keys, never across teams. Send Cache-Control: no-cache to skip the lookup, no-store to skip storing too. A key set to \"off\" opts out of its team's policy.",
+    "Only single answers that finished normally (no tool calls) are stored, streamed or not, encrypted in the database. The key covers the model, the messages (whitespace and case of user text ignored) and the generation settings. Answers are kept per key or shared across the team's keys, never across teams. Send Cache-Control: no-cache to skip the lookup, no-store to skip storing too. A key set to \"off\" opts out of its team's policy.",
   "cache.label": "Response cache",
   "cache.none": "— no caching —",
   "cache.inheritNone": "— team setting: no caching —",

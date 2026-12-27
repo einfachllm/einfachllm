@@ -55,12 +55,21 @@ gateway behaves exactly as before: every admitted request reaches a provider.
 ## What is cached
 
 - Only `/v1/chat/completions`, with `n` absent or 1.
-- Only answers that were **not streamed**, finished with `finish_reason:
-  "stop"`, carry no tool calls (nor a legacy `function_call`) and have plain
-  text content. What is stored is the answer after the output guardrails: an
-  answer they refuse is not stored, one they redact is stored redacted. A streamed
-  request can still be **served** from an answer stored by an earlier
-  non-streamed one: the replay is sent as server-sent events.
+- Only answers that finished with `finish_reason: "stop"`, carry no tool
+  calls (nor a legacy `function_call`), have plain text content and are at
+  most 256 KiB. What is stored is the answer after the output guardrails: an
+  answer they refuse is not stored, one they redact is stored redacted.
+- Streamed and non-streamed requests share their entries: either kind stores,
+  and either kind is served from what the other stored. A hit on a streamed
+  request is sent as server-sent events.
+- A **streamed** answer is copied while it is relayed and stored only once the
+  stream reached its normal end (`finish_reason: "stop"`, then `[DONE]`). When
+  the provider breaks off or reports an error, the client disconnects before
+  the end, or a token limit cuts the answer off, nothing is stored. An answer
+  that grows past the size limit stops being copied and keeps streaming. The
+  events never wait for the cache; only the close of the finished response
+  waits for the write. A stream carrying log probabilities, or delta fields
+  the gateway does not know how to join, is relayed but not stored.
 - The key is the team, the sharing scope, the model name the client asked
   for, the model's routing, and the request body without `stream`,
   `stream_options`, `user` and `store`. The routing part covers how a target
@@ -213,6 +222,6 @@ pods.
 
 ## Not (yet) covered
 
-Semantic matching (answering paraphrases), `/v1/messages`, `/v1/responses`,
-embeddings, and storing streamed answers. Provider-side prompt caching is
+Semantic matching (answering paraphrases), `/v1/messages`, `/v1/responses`
+and embeddings. Provider-side prompt caching is
 separate and unaffected — see [api.md](api.md#caching).
