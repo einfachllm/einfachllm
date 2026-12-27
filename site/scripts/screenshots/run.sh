@@ -11,12 +11,15 @@
 # (frontend), and curl. RECORD_VIDEO=1 records the walkthrough video into
 # site/public/video/ instead (record.mjs; needs ffmpeg): an animated intro on
 # the problem the gateway solves, then a tour of the console.
+# LIVE_PREVIEW_OUT=dir builds the website's clickable live preview there
+# instead (../live-preview/build.mjs; SITE_BASE as for the site build).
+# GATEWAY_BIN and SPA_DIR name another build, e.g. an unpacked release.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
-BIN="$REPO/rust/dataplane/target/release/einfachllm"
-SPA="$REPO/frontend/dist"
+BIN="${GATEWAY_BIN:-$REPO/rust/dataplane/target/release/einfachllm}"
+SPA="${SPA_DIR:-$REPO/frontend/dist}"
 OUT="${SCREENSHOT_OUT:-$REPO/site/public/img}"
 PORT="${GATEWAY_PORT:-18000}"
 BASE="http://127.0.0.1:$PORT"
@@ -94,6 +97,10 @@ kill "$GATEWAY"; wait "$GATEWAY" 2>/dev/null || true
 node --no-warnings "$HERE/backdate.mjs" "$WORK/demo.db"
 start_gateway
 
+if [ -n "${LIVE_PREVIEW_OUT:-}" ]; then
+  SCREENSHOT_MASTER_KEY="$MASTER" node "$HERE/../live-preview/build.mjs" "$LIVE_PREVIEW_OUT" "$BASE" "$KEY" "$SPA"
+  exit 0
+fi
 mkdir -p "$OUT"
 if [ -n "${RECORD_VIDEO:-}" ]; then
   # The walkthrough video instead of the screenshots: one clip per scene,

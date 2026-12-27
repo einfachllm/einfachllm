@@ -16,7 +16,7 @@
 
 use super::Finding;
 
-/// `_ENTITY_PATTERNS`, byte for byte. Deliberately heuristic — no checksum
+/// The built-in entity patterns. Deliberately heuristic — no checksum
 /// validation — because a false positive costs a placeholder while a false
 /// negative is what the presidio guardrail is for.
 pub const ENTITY_PATTERNS: &[(&str, &str)] = &[

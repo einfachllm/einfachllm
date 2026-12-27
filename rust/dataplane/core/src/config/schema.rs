@@ -3151,7 +3151,7 @@ pub fn validate_tenancy(input: &Value) -> Result<TenancyConfig, VErrs> {
     })
 }
 
-/// `TenancyConfig._validate_refs` over already-constructed lists — the form
+/// The tenancy reference checks over already-constructed lists — the form
 /// the team-file merge re-validates. Returns the first failure, if any.
 pub fn tenancy_refs_error(
     organizations: &[Organization],
@@ -6266,7 +6266,7 @@ pub struct Config {
 
 pub const ROLE_VALUES: &[&str] = &["admin", "member", "finops", "team_admin", "auditor"];
 
-/// `Config._cross_file_refs`, over already-validated sections.
+/// The cross-section reference checks, over already-validated sections.
 pub fn cross_file_refs(config: &Config, input: &Value) -> Result<(), VErrs> {
     let mut verrs = VErrs::new("Config");
     let providers_by_id: Vec<&Provider> = config.providers.providers.iter().collect();

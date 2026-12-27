@@ -76,7 +76,9 @@ const drops = computed(() =>
     const fs = R[sel.value].features[t.key] ?? [];
     return fs.map((name, m) => {
       const a = Math.PI + SEG * (j + (m + 1) / (fs.length + 1));
-      const r0 = RMAX + 22 + (m % 2) * 18;
+      // The outermost panels' labels stand beside the canopy: keep clear of them.
+      const outer = j === 0 || j === THEMES.length - 1;
+      const r0 = RMAX + 22 + (m % 2) * 18 + (outer ? 64 : 0);
       const x = CX + r0 * Math.cos(a), y = Math.max(CY + r0 * Math.sin(a) - 24, 16);
       return {
         key: `${R[sel.value].version}-${t.key}-${m}`, theme: t.key, title: name,
@@ -195,6 +197,11 @@ svg { display: block; width: 100%; height: auto; }
 @keyframes ru-fall { 0% { transform: translateY(-30px); opacity: 0; } 25% { opacity: 1; } 100% { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ru-drop { animation: none; } .ru-band { transition: none; } }
 .ru-controls { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+/* On a phone the version numbers need the whole width. */
+@media (max-width: 560px) {
+  .ru-controls { flex-direction: column; align-items: stretch; }
+  .ru-ticks { font-size: 11px; }
+}
 .ru-play {
   min-height: 44px; min-width: 76px; padding: 0 18px; border-radius: 999px; font-weight: 600;
   background: var(--vp-c-text-1); color: var(--vp-c-bg);

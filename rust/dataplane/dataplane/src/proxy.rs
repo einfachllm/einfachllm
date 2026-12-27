@@ -16,7 +16,7 @@
 //! - Candidate order (`routing`): the alias strategy within local-first
 //!   tiers, session affinity, `fallback: false` narrowing, then the health /
 //!   context-window / capability demotions.
-//! - Delivery health (`ProviderGuard`): a 429 parks the target for the
+//! - Delivery health: a 429 parks the target for the
 //!   upstream's `Retry-After` clamped to `provider_cooldown_secs`; transient
 //!   failures (connect error, first-byte timeout, 5xx, 408/409, broken body)
 //!   feed a circuit breaker that opens on a run of
@@ -113,7 +113,7 @@ pub struct AppState {
     /// `budget_alerts is not None`): the reload summary lists it as rebuilt.
     pub budget_alerts: bool,
     pub health: Mutex<Health>,
-    /// Per-alias round-robin cursor (`Router._rr`): rotates the eligible list
+    /// Per-alias round-robin cursor: rotates the eligible list
     /// of a `round_robin` + `fallback` alias per request, per process.
     pub round_robin: Mutex<HashMap<String, u64>>,
     pub meter: Arc<Meter>,
@@ -137,7 +137,7 @@ pub struct AppState {
     /// attempt instead of exhausting memory (`DP_MAX_RESPONSE_BYTES`).
     pub max_response_bytes: usize,
     /// Process start (epoch seconds): the stable `created` value of every
-    /// `/v1/models` card, like the gateway's import-time `_CREATED`.
+    /// `/v1/models` card.
     pub started_at_secs: u64,
     /// The master key (`EINFACHLLM_MASTER_KEY`), the root of admin-surface
     /// authentication (admin principal resolution in `einfachllm_core`).
@@ -367,8 +367,8 @@ impl AppState {
     }
 }
 
-/// Weight of the newest time-to-first-byte sample in the per-provider EWMA
-/// (`_LATENCY_ALPHA`), the sample floor before the estimate is trusted, and
+/// Weight of the newest time-to-first-byte sample in the per-provider EWMA,
+/// the sample floor before the estimate is trusted, and
 /// how long an estimate lives without fresh samples.
 const LATENCY_ALPHA: f64 = 0.3;
 const LATENCY_MIN_SAMPLES: u32 = 3;
@@ -415,7 +415,7 @@ struct Breaker {
     window: VecDeque<(u64, f64, f64)>,
 }
 
-/// Per-target delivery health — the gateway's `ProviderGuard`: 429 parks, a
+/// Per-target delivery health: 429 parks, a
 /// consecutive-failure / error-ratio breaker with a half-open trial, fail-fast
 /// concurrency caps, and the time-to-first-byte estimate the `latency`
 /// strategy and the health demotion read. Per process; with a shared store
@@ -684,7 +684,7 @@ impl Health {
     }
 
     /// One failed dispatch (transport error, 5xx, broken body) — never a 429
-    /// and never a terminal 4xx, like `ProviderGuard.record_failure`.
+    /// and never a terminal 4xx.
     ///
     /// Returns the cooldown when this failure is the one that opened the
     /// breaker, so the caller can share the finding with its peers. `None`
@@ -910,7 +910,7 @@ pub(crate) fn auth_error_response(err: AuthError, request_id: &str) -> Response 
     }
 }
 
-/// The gateway's `_audit`: a policy denial on the request path — an audit
+/// A policy denial on the request path — an audit
 /// row (actor = the key id, target = the model) plus the per-action metric.
 pub(crate) fn audit_denial(
     state: &AppState,
@@ -951,7 +951,7 @@ pub(crate) fn audit_success(
     state.audit.record(row);
 }
 
-/// `_audit_auth_failure`: the actor is a non-reversible fingerprint of the
+/// The actor is a non-reversible fingerprint of the
 /// presented key (the first 8 hex chars of its hash), the target the path.
 /// A malformed header is rejected before the gateway audits anything, and a
 /// backend outage is not a credential failure — neither writes a row.
@@ -999,7 +999,7 @@ pub(crate) fn audit_auth_failure(
     state.audit.record(event);
 }
 
-/// `_audit_prompt`: the request's content as the gateway serializes it for
+/// The request's content as the gateway serializes it for
 /// the retained record — chat's `messages`, the Responses API's `input`,
 /// `json.dumps(..., ensure_ascii=False)`. Embeddings and rerank capture
 /// nothing: the gateway attaches the record only from its chat, Anthropic
@@ -1169,7 +1169,7 @@ struct RequestCtx {
     /// The prompt-only estimate TPM took out of the bucket at admission.
     /// Settlement adds the rest, so the two together are what gets charged.
     tpm_reserve: i64,
-    /// `estimate_total_tokens`: prompt plus the completion ceiling. What TPM
+    /// Prompt plus the completion ceiling. What TPM
     /// is charged in total when the upstream reports no usage at all.
     tpm_estimate: i64,
     /// The bearer's hash, the key the principal cache is read by: settlement
@@ -1181,7 +1181,7 @@ struct RequestCtx {
     /// when all of them are dropped does the upstream apply its own.
     completion_ceilings: Vec<(&'static str, i64)>,
     completion_default: i64,
-    /// The serialized prompt for an opted-in key (`_AuditCtx.prompt`),
+    /// The serialized prompt for an opted-in key,
     /// captured *after* guardrail redaction so the retained record matches
     /// what was dispatched. `None` when the key and its team did not opt in,
     /// which is what keeps content out of an ordinary request. `Arc` because
@@ -1425,7 +1425,7 @@ where
 }
 
 /// Seconds from a `Retry-After` value: delay-seconds or the RFC HTTP-date
-/// form (the gateway's `_retry_after_seconds` accepts both).
+/// form.
 fn parse_retry_after(value: &str) -> Option<Duration> {
     if let Ok(secs) = value.trim().parse::<u64>() {
         return Some(Duration::from_secs(secs));
@@ -1436,7 +1436,7 @@ fn parse_retry_after(value: &str) -> Option<Duration> {
 }
 
 /// Exponential backoff with equal jitter: a random wait between half and all
-/// of `base * 2**attempt` (`_backoff_delay`).
+/// of `base * 2**attempt`.
 /// The longest one backoff sleep can be: `retries_per_target` has no upper
 /// bound in the config, and `base * 2^attempt` overflows `Duration` (a
 /// panic) long before that.
@@ -1459,8 +1459,7 @@ fn deadline_exceeded() -> (u16, String) {
 }
 
 /// Whether the request has spent its `request_deadline_secs` budget. Checked
-/// before starting another attempt or another candidate, never mid relay
-/// (`_out_of_time`).
+/// before starting another attempt or another candidate, never mid relay.
 fn out_of_time(started: Instant, deadline: Option<Duration>) -> bool {
     deadline.is_some_and(|d| started.elapsed() >= d)
 }
@@ -1480,7 +1479,7 @@ async fn read_bounded(mut resp: reqwest::Response, cap: usize) -> Result<Bytes, 
 }
 
 /// The error detail for a non-2xx upstream response, carrying the provider's
-/// own message when one can be extracted (`_upstream_error_detail`):
+/// own message when one can be extracted:
 /// understands `{"error": {"message"|"detail"}}`, `{"error": "..."}` and the
 /// flat `{"message"|"detail"}` variants; whitespace-collapsed and capped so a
 /// hostile upstream cannot bloat responses; non-JSON bodies keep the generic
@@ -1528,7 +1527,7 @@ pub(crate) fn unreadable_allowlist(request_id: &str) -> Response {
     )
 }
 
-/// Team entitlement (`TenancyService.team_allows` + `_expand`): empty =
+/// Team entitlement: empty =
 /// unrestricted; otherwise every entry is either a configured access group,
 /// which expands to its member models, or a literal public name. An entry
 /// naming a group is *replaced* by the group's members, so a group that
@@ -1715,7 +1714,7 @@ enum ProviderPolicyDenied {
     Cost(ScopedCostExceeded),
 }
 
-/// `_openai_message_text`: the assembled completion of a buffered chat
+/// The assembled completion of a buffered chat
 /// response — `choices[0].message.content` when it is a string.
 fn openai_message_text(parsed: &serde_json::Value) -> Option<String> {
     parsed
@@ -1739,7 +1738,7 @@ fn protocol_str(target: &Target) -> &'static str {
 }
 
 /// Whether any message, content part, or tool definition carries an Anthropic
-/// prompt-caching marker (`_cache_control_sites`).
+/// prompt-caching marker.
 fn has_cache_control(payload: &serde_json::Value) -> bool {
     let marked = |v: &serde_json::Value| {
         v.as_object()
@@ -1799,7 +1798,7 @@ fn strip_cache_control(payload: &serde_json::Value) -> Option<serde_json::Value>
 }
 
 /// The body one target receives: the model entry's `parameter_drop` then
-/// `parameter_override` (`_apply_route_params`), and — for OpenAI-protocol
+/// `parameter_override`, and — for OpenAI-protocol
 /// upstreams — Anthropic caching markers stripped. `None` when nothing
 /// changes (the hot path, no copy); the shared payload is never mutated, so
 /// the next candidate starts from the client's body again, like the gateway's
@@ -1846,7 +1845,7 @@ fn upstream_body(
     body
 }
 
-/// 408/409 are transient like 5xx (`_RETRYABLE_STATUS` / 5xx check), not the
+/// 408/409 are transient like 5xx, not the
 /// client's fault: retry the same target, then fall back.
 fn transient_status(code: u16) -> bool {
     code >= 500 || code == 408 || code == 409
@@ -2534,7 +2533,7 @@ async fn continue_or_backoff(
 }
 
 /// The request body, buffered against the live `max_request_body_bytes`
-/// (the gateway's `_precheck` bound): over-limit bodies get the gateway's
+/// (the request pre-check's bound): over-limit bodies get the gateway's
 /// exact 413, unreadable ones a 400.
 #[allow(clippy::result_large_err)] // `Response` errors are the handler shape
 pub async fn read_request_body(
@@ -3454,7 +3453,7 @@ impl Endpoint {
         }
     }
 
-    /// The gateway's `require_fields` hooks: endpoint-specific body validation
+    /// Endpoint-specific body validation
     /// right after the model is known and before any budget check, so an
     /// endpoint 400 still precedes a 429. `(status, message)` on failure.
     fn validate_fields(self, payload: &serde_json::Value) -> Option<(u16, String)> {
@@ -3548,7 +3547,7 @@ impl Endpoint {
     }
 }
 
-/// Everything the shared pipeline assembled for one request (`_PreCheck`):
+/// Everything the shared pipeline assembled for one request:
 /// the authenticated caller, the validated body, the region- and
 /// protocol-eligible candidates in router order, and the in-flight budget
 /// hold every dispatch loop settles or releases.
@@ -3589,8 +3588,8 @@ pub(crate) struct Authenticated {
     pub(crate) arrived: Instant,
 }
 
-/// The pre-dispatch pipeline shared by chat / embeddings / rerank / responses
-/// (the gateway's `_precheck`): buffer + parse the body, extract the model,
+/// The pre-dispatch pipeline shared by chat / embeddings / rerank / responses:
+/// buffer + parse the body, extract the model,
 /// enforce the fail-closed gates, the key allowlist and the team entitlement,
 /// resolve region-eligible candidates, apply the endpoint's protocol filter,
 /// run the soft budget check and reserve the in-flight hold. Order matches
@@ -3661,7 +3660,7 @@ async fn precheck(
     };
     // Read here rather than taken from the handler, and read again at
     // settlement: every limit this decides feeds a bucket, and a bucket's
-    // capacity is its identity — see `settlement_scope`. The freshest
+    // capacity is its identity. The freshest
     // snapshot is the one most likely to match the live bucket, so the reads
     // are deliberately not unified.
     let config = state.config.read().expect("config lock").clone();
@@ -3714,7 +3713,7 @@ async fn precheck(
         }
     };
     // Endpoint-specific body fields, before any limiter/budget check so an
-    // endpoint 400 still precedes a 429 (the gateway's `require_fields`).
+    // endpoint 400 still precedes a 429.
     if let Some((status, message)) = endpoint.validate_fields(&payload) {
         let status = StatusCode::from_u16(status).expect("valid status");
         return Err(error_response(
@@ -3780,8 +3779,7 @@ async fn precheck(
     }
 
     // The router's strategy order — including the `fallback: false` narrowing
-    // to one leader — runs before the feature filter, like the gateway's
-    // `resolve_candidates`: a no-fallback alias serves exactly one target per
+    // to one leader — runs before the feature filter: a no-fallback alias serves exactly one target per
     // request, so the filter must see only what can actually lead, and the
     // alias's round-robin cursor advances before the budget check, where the
     // gateway advances it.
@@ -3812,7 +3810,7 @@ async fn precheck(
     // protocol; a model served only by Anthropic providers is unsupported
     // (404), not a region error. The ceiling re-check asks the read-only
     // `targets_of` view with the caller's ceiling lifted but the alias's own
-    // still applied (`_feature_target_removed_by_ceiling`): only the caller's
+    // still applied: only the caller's
     // ceiling removing the last OpenAI-protocol target is a sovereignty
     // denial (403 + audit row). The alias ceiling or the no-fallback leader
     // rule removing it is a routing outcome — a 404, for a request no
@@ -4671,7 +4669,7 @@ async fn walk_candidates<'a>(
     }
     // Every candidate failed or was refused. A 429 is reported as the rate
     // limit it is, carrying the *shortest* remaining park across the
-    // candidates (`_upstream_exhausted`). Nothing will bill: drop the hold.
+    // candidates. Nothing will bill: drop the hold.
     drop(hold);
     let mut event = ctx.event(None, "error", Some(last.0 as i64), stream);
     event.latency_ms = ctx.started.elapsed().as_millis() as i64;
@@ -5495,8 +5493,8 @@ fn meter_usage(
     event.tokens_out = usage.tokens_out;
     event.cached_tokens = usage.cached_tokens;
     event.reasoning_tokens = usage.reasoning_tokens;
-    // Only the Anthropic translation reports cache writes; the gateway's
-    // `extract_usage` ignores the field on OpenAI upstreams.
+    // Only the Anthropic translation reports cache writes; the field
+    // is ignored on OpenAI upstreams.
     let usage = if matches!(
         target.protocol,
         Protocol::Anthropic | Protocol::Bedrock | Protocol::BedrockConverse
@@ -5518,8 +5516,8 @@ fn meter_usage(
     );
 }
 
-/// Rough token count for a rerank request (query + documents), ~4 chars/token
-/// (`_estimate_rerank_tokens`): rerank APIs rarely report an OpenAI-style
+/// Rough token count for a rerank request (query + documents), ~4 chars/token:
+/// rerank APIs rarely report an OpenAI-style
 /// `usage` block, so this meters cost when the upstream reports none.
 fn estimate_rerank_tokens(parsed: &serde_json::Value) -> i64 {
     // Characters, not bytes — a CJK body meters by its text length.
@@ -5605,7 +5603,7 @@ fn responses_usage(obj: &serde_json::Value) -> Option<ParsedUsage> {
 }
 
 /// The Responses `status` field, normalised to the Chat `finish_reason`
-/// vocabulary (`ResponsesCollector._responses_finish_reason`).
+/// vocabulary.
 fn responses_finish_reason(
     status: Option<&str>,
     obj: &serde_json::Value,
@@ -5630,7 +5628,7 @@ fn responses_finish_reason(
 }
 
 /// Tool-call names, in `output[]` order, from a Responses response object.
-/// `_responses_output_text`: the assembled completion of a buffered
+/// The assembled completion of a buffered
 /// Responses body — every `output[].content[]` part of type `output_text`,
 /// concatenated in order.
 fn responses_output_text(obj: &serde_json::Value) -> Option<String> {
@@ -6292,7 +6290,7 @@ fn buffered_responses(parsed: Option<&serde_json::Value>) -> Buffered {
     }
 }
 
-/// Metering state accumulated from one Responses stream (`_relay_responses`):
+/// Metering state accumulated from one Responses stream:
 /// the terminal `response.completed` event's object carries the usage, the
 /// complete `output[]` and the status; the model rides any event until seen.
 #[derive(Default)]
@@ -6391,7 +6389,7 @@ impl ResponsesTap {
             _ => &parsed,
         };
         if let Some(assembled) = self.capture.as_mut() {
-            // `_responses_delta_text`: only this event type, only its `delta`.
+            // Only this event type, only its `delta`.
             if parsed.get("type").and_then(|t| t.as_str()) == Some("response.output_text.delta") {
                 if let Some(delta) = parsed.get("delta").and_then(|d| d.as_str()) {
                     crate::sse::push_capped(assembled, delta, crate::sse::MAX_CAPTURE_BYTES);
@@ -6409,8 +6407,8 @@ impl ResponsesTap {
     }
 }
 
-/// Settles a Responses stream: meters the tapped usage and records the call
-/// (`_relay_responses`'s `finally` block). A stream that died mid-body is an
+/// Settles a Responses stream: meters the tapped usage and records the call.
+/// A stream that died mid-body is an
 /// error outcome that still carries the metered tokens/cost.
 struct ResponsesFinalizer {
     state: Arc<AppState>,
@@ -6668,7 +6666,7 @@ pub async fn retrieve_model(
 
 /// The catalog filter shared by the list and retrieve endpoints: the key's
 /// allowlist, the team's (literal) entitlement and the sovereignty ceiling —
-/// the same checks `_precheck` applies before dispatch, so listing and
+/// the same checks applied before dispatch, so listing and
 /// dispatching agree.
 /// The retrieve path's remaining checks — the key's allowlist and the
 /// sovereignty ceiling; the team entitlement is fail-closed before this runs
@@ -6806,7 +6804,7 @@ impl StreamFinalizer {
         let settle = (event.tokens_in, event.tokens_out, !event.estimated);
         let metered = (event.tokens_in, event.tokens_out, event.cached_tokens);
         // The retained record. A stream the *upstream* broke is metered as
-        // an error and writes nothing, like the gateway's `on_error`; a
+        // an error and writes nothing; a
         // stream the *client* abandoned is a success there and keeps the
         // partial text, which is what `dropped_status` already decides.
         if status == "success" {

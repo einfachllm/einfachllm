@@ -1,0 +1,255 @@
+/*
+ * The landing page (site/index.md). It is dark in both modes: its frontmatter
+ * puts the default theme's `dark` class on the layout, and the variables that
+ * the default theme resolves on :root are set again here. Everything is scoped
+ * under .home-page, so no other page is affected.
+ */
+.home-page {
+  --home-bg: #111214;
+  --home-panel: #1b1d20;
+  --home-raised: #33373c;
+  --home-ink: #f4f6f8;
+  --home-soft: #b5bcc3;
+  --home-sky: #62c5ee;
+  --home-pale: #d9f3fd;
+  --home-pink: #ff5c9d;
+  --home-font: "Geist Variable", Inter, ui-sans-serif, system-ui, sans-serif;
+  --home-mono: "Geist Mono Variable", ui-monospace, Menlo, Consolas, monospace;
+  --vp-c-bg: var(--home-bg);
+  --vp-c-bg-alt: #0c0d0e;
+  --vp-c-bg-elv: var(--home-panel);
+  --vp-c-bg-soft: var(--home-panel);
+  --vp-c-gutter: #2a2d31;
+  --vp-c-divider: #2a2d31;
+  --vp-c-brand-1: #8fd7ef;
+  /* The release umbrella's controls. */
+  --landing-accent: var(--home-sky);
+  --vp-nav-bg-color: var(--home-bg);
+  --vp-nav-screen-bg-color: var(--home-bg);
+  color-scheme: dark;
+  background: var(--home-bg);
+  color: var(--home-ink);
+  font-family: var(--home-font);
+}
+
+/* The strip behind an overscroll, and the page while the layout loads. */
+body:has(.home-page) {
+  background: #111214;
+}
+
+/* The default theme picks the logo by the class on <html>. */
+.home-page .VPNavBarTitle .VPImage.light { display: none; }
+.home-page .VPNavBarTitle .VPImage.dark { display: block !important; }
+
+/* The page has one look, so it offers no light/dark switch. */
+.home-page .VPNavBarAppearance,
+.home-page .VPNavScreenAppearance,
+.home-page .VPNavBarExtra { display: none; }
+
+.home h1, .home h2, .home h3, .home p, .home pre, .home ul, .home figure { margin: 0; padding: 0; }
+.home a { color: inherit; text-decoration: none; }
+.home h1, .home h2 { font-weight: 600; text-wrap: balance; }
+.home :focus-visible, .gh-star:focus-visible { outline: 3px solid var(--home-sky, #38a6cf); outline-offset: 3px; }
+.home section { scroll-margin-top: var(--vp-nav-height, 64px); }
+.home-nowrap { white-space: nowrap; }
+.home-wrap { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
+
+/* ---------- Buttons ---------- */
+
+.home-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+
+.home-btn, .home .gh-star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 52px;
+  padding: 0 26px;
+  border-radius: 999px;
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.15s;
+}
+
+.home .home-btn-light { background: var(--home-ink); color: var(--home-bg); }
+.home .home-btn-light:hover { background: #bce8f7; }
+.home .home-btn-quiet { background: #26292d; }
+.home .home-btn-quiet:hover { background: var(--home-raised); }
+.home .home-btn-dark { background: var(--home-bg); color: #fff; }
+.home .home-btn-dark:hover { background: #006786; }
+.home .home-btn-white { background: #fff; color: var(--home-bg); }
+.home .home-btn-white:hover { background: #bce8f7; }
+
+/* The star button: in the navigation bar on every page, larger on this one. */
+.gh-star {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 999px;
+  color: var(--vp-c-text-1);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.gh-star:hover { border-color: var(--vp-c-brand-1); }
+.gh-star svg { color: #c88a2b; }
+.dark .gh-star svg { color: #f0b64f; }
+.gh-star b { padding-left: 9px; border-left: 1px solid var(--vp-c-divider); font-weight: 600; font-variant-numeric: tabular-nums; }
+.VPNavBar .gh-star { margin-left: 16px; }
+.VPNavScreen .gh-star { min-height: 44px; margin-top: 24px; }
+
+.home .gh-star { padding: 0 22px; border-color: #43484f; }
+.home .gh-star b { border-left-color: #5a6068; }
+.home .home-end .gh-star { border-color: #7fa9b8; color: inherit; }
+.home .home-end .gh-star b { border-left-color: #7fa9b8; }
+.home .home-end .gh-star svg { color: #96610f; }
+
+/* Between 768px and 1100px the bar has no room for the words next to the links. */
+@media (max-width: 1100px) {
+  .VPNavBar .gh-star { padding: 0 11px; }
+  .VPNavBar .gh-star span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+
+@media (max-width: 767px) {
+  .VPNavBar .gh-star { display: none; }
+}
+
+/* ---------- Hero ---------- */
+
+.home-hero { position: relative; min-height: 800px; overflow: hidden; }
+.home-hero .home-wrap { position: relative; padding-top: 84px; }
+.home-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+.home h1 { max-width: 9.2em; font-size: clamp(42px, 5.6vw, 80px); line-height: 1.02; letter-spacing: -0.045em; }
+.home-lede { max-width: 33em; margin: 28px 0 34px !important; font-size: 20px; line-height: 1.55; color: #c3c9cf; }
+.home-facts { display: flex; flex-wrap: wrap; gap: 10px 26px; max-width: 760px; margin-top: 44px !important; list-style: none; font-size: 15px; color: #c3c9cf; }
+.home-facts li { display: flex; align-items: center; gap: 9px; }
+
+/* ---------- Sections ---------- */
+
+.home h2 { font-size: clamp(34px, 4vw, 54px); line-height: 1.06; letter-spacing: -0.035em; }
+.home .home-sub { max-width: 36em; margin-top: 16px; font-size: 18px; line-height: 1.6; color: var(--home-soft); }
+.home-sub a, .home-note a, .home-tile p a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.home .home-sub a, .home .home-note a { color: #bce8f7; }
+.home-sub a:hover, .home-note a:hover, .home-tile p a:hover { text-decoration-thickness: 2px; }
+
+.home-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.home-tabs button { min-height: 44px; padding: 0 16px; border-radius: 999px; font-size: 15px; font-weight: 500; color: var(--home-soft); }
+.home-tabs button:hover { color: #fff; }
+.home-tabs button[aria-pressed="true"] { background: var(--home-raised); color: #fff; }
+
+/* ---------- Install ---------- */
+
+.home-install { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 9fr); gap: 32px 48px; align-items: center; padding-top: 56px; padding-bottom: 110px; }
+.home .home-install h2 { font-size: clamp(34px, 3vw, 42px); }
+.home-term { min-width: 0; padding: 12px; border: 1px solid var(--home-raised); border-radius: 20px; background: var(--home-panel); }
+.home-term-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.home-term pre { padding: 20px 14px 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.75; color: #bce8f7; }
+.home code, .home pre { font-family: var(--home-mono); }
+.home-copy { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 999px; background: #26292d; font-size: 14px; }
+.home-copy:hover { background: var(--home-raised); }
+.home .home-note { padding: 8px 14px 12px; font-size: 14px; line-height: 1.5; color: #a9b1b8; }
+
+/* ---------- Console ---------- */
+
+.home-live { padding-bottom: 120px; }
+.home-live h2 { text-align: center; }
+.home .home-live .home-sub { margin: 16px auto 40px; text-align: center; }
+.home-window { position: relative; overflow: hidden; border: 1px solid #43484f; border-radius: 22px; background: var(--home-panel); box-shadow: 0 0 140px rgba(98, 197, 238, 0.28), 0 0 40px rgba(255, 92, 157, 0.16); }
+.home-bar { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 6px 18px; font-size: 15px; }
+.home-dots { display: flex; gap: 7px; }
+.home-dots i { width: 11px; height: 11px; border-radius: 50%; background: #5a6068; }
+.home-bar-title { color: var(--home-soft); }
+.home .home-bar-link { margin-left: auto; font-size: 14px; white-space: nowrap; color: #bce8f7; }
+.home-bar-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+/* The console's own page and sidebar colours, below a screenshot that ends early. */
+.home-shot { aspect-ratio: 5 / 3; overflow: hidden; background: linear-gradient(90deg, #eae9e9 14.86%, #f3f2f2 0); }
+.home-shot img { display: block; width: 100%; height: auto; }
+.home-window iframe { display: block; width: 100%; height: min(780px, 82vh); border: 0; }
+.home-launch { position: absolute; right: 28px; bottom: 28px; }
+.home-console figcaption { max-width: 48em; margin: 20px auto 0; font-size: 14px; line-height: 1.55; text-align: center; color: #a9b1b8; }
+
+/* ---------- Feature tiles ---------- */
+
+.home-features { padding-bottom: 120px; }
+.home-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; margin-top: 48px; }
+.home-tile { --line: #43484f; --track: #2a2d31; --bar: var(--home-sky); --hot: var(--home-pink); --on-hot: #1a0510; --view: var(--home-bg); --soft: var(--home-soft); display: flex; flex-direction: column; grid-column: span 2; min-width: 0; padding: 28px; border-radius: 22px; background: var(--home-panel); }
+.home-tile-half { grid-column: span 3; }
+.home-tile-light { --line: #7fa9b8; --track: #b3dcec; --bar: #0088b0; --hot: #d6006c; --on-hot: #fff; --view: #fff; --soft: #23495a; background: var(--home-pale); color: #0c2a36; }
+.home h3 { margin: 28px 0 8px; font-size: 22px; line-height: 1.25; font-weight: 600; letter-spacing: -0.02em; }
+.home-tile > p { font-size: 16px; line-height: 1.55; color: var(--soft); }
+.home-view { display: flex; flex: 1; flex-direction: column; justify-content: center; min-height: 200px; padding: 12px; border-radius: 14px; background: var(--view); font-size: 15px; }
+.home-view-roomy { gap: 18px; padding: 22px; }
+/* The texts start on one line across a row, however long they are. */
+@supports (grid-template-rows: subgrid) {
+  .home-tile { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; grid-row: span 3; row-gap: 0; }
+}
+
+.home-budget { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 12px; line-height: 1.4; }
+.home-budget b { font-weight: 600; }
+.home-budget i { width: 100%; height: 10px; border-radius: 5px; background: linear-gradient(var(--bar) 0 0) 0 / var(--used) 100% no-repeat var(--track); }
+.home-budget-high { --bar: var(--hot); }
+
+.home-row { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 12px; }
+.home-row em { margin-left: auto; font-size: 14px; font-style: normal; color: var(--soft); }
+.home-row code { font-size: 14px; }
+.home-row strong { margin-left: auto; font-weight: 600; }
+.home-row span { color: var(--soft); }
+.home-row span + code { margin-left: auto; font-size: 13px; }
+.home-row-note { font-size: 14px; color: var(--soft); }
+.home-row-dot::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--bar); }
+
+.home-route { flex-direction: row; align-items: center; min-height: 264px; padding: 22px; }
+.home-route > svg { flex: 1; width: 0; min-width: 0; height: 220px; fill: none; stroke: var(--line); stroke-width: 2; }
+.home-route > .home-fan { flex: 1.4; }
+.home-route path { vector-effect: non-scaling-stroke; }
+.home-hot { stroke: var(--hot); stroke-width: 3; }
+.home-node { display: grid; flex: none; place-items: center; width: 50px; height: 50px; border: 1.5px solid var(--line); border-radius: 50%; }
+.home-node-big { width: 84px; height: 84px; }
+.home-node-on { border-color: var(--hot); background: var(--hot); color: var(--on-hot); }
+/* As high as the fan, so that its four ends meet the four circles. */
+.home-targets { display: flex; flex-direction: column; justify-content: space-around; height: 220px; }
+
+.home .home-redacted { font-size: 18px; line-height: 1.85; }
+.home-redacted mark { padding: 3px 7px; border-radius: 4px; background: var(--hot); color: var(--on-hot); font-family: var(--home-mono); font-size: 14px; white-space: nowrap; }
+
+/* ---------- Release history ---------- */
+
+.home-history { padding-bottom: 120px; }
+.home-history .ru { margin-top: 40px; }
+
+/* ---------- Closing band ---------- */
+
+.home-end { background: var(--home-pale); color: #0c2a36; }
+.home-end .home-wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 28px; padding-top: 72px; padding-bottom: 72px; }
+
+/* ---------- Narrow screens ---------- */
+
+@media (max-width: 980px) {
+  .home-install { grid-template-columns: minmax(0, 1fr); }
+  .home-tile, .home-tile-half { grid-column: 1 / -1; }
+  .home-view { min-height: 0; }
+}
+
+@media (max-width: 820px) {
+  /* The door moves below the text. */
+  .home-hero { padding-bottom: 440px; }
+  .home-hero .home-wrap { padding-top: 40px; }
+  .home-art { top: auto; height: 460px; }
+  .home-install { padding-bottom: 80px; }
+  .home-dots { display: none; }
+  .home-bar { flex-wrap: wrap; padding: 6px; }
+  .home-bar .home-bar-link { margin: 0 12px 8px; }
+  .home-tabs button { padding: 0 13px; }
+  .home-launch { position: static; width: 100%; border-radius: 0; }
+  .home-tile { padding: 20px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-btn, .gh-star { transition: none; }
+}

@@ -158,7 +158,7 @@ impl PolicyCatalog {
 }
 
 impl PolicyCatalog {
-    /// `_resolve`: an explicit name wins, `None` inherits the scope default,
+    /// An explicit name wins, `None` inherits the scope default,
     /// and both `unlimited` and a dangling name mean no policy at all.
     fn resolve(&self, name: Option<&str>, default: Option<&str>) -> Option<&LimitPolicy> {
         match name {

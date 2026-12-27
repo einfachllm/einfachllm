@@ -292,7 +292,7 @@ const USERS_SQL: &str =
      LEFT JOIN team_membership m ON m.user_id = u.id";
 const USERS_ORDER: &str = " ORDER BY u.id, m.team_id";
 
-/// One user's row group → the `UserOut` shape.
+/// One user's row group → the user object the API returns.
 fn user_json(first: &dyn RowLike, rows: &[Box<dyn RowLike>]) -> Value {
     let mut teams: Vec<String> = Vec::new();
     let mut team_roles: BTreeMap<String, String> = BTreeMap::new();
@@ -370,7 +370,7 @@ fn hide_unreachable_owner(user: &mut Value, visible: &dyn Fn(&str) -> bool) {
     }
 }
 
-/// `KeyOut`, field for field. The integer ceilings are widened to `BIGINT`
+/// The key list columns. The integer ceilings are widened to `BIGINT`
 /// (Postgres stores them as `INT4`) and `expires_at` is rendered per backend
 /// (`ts_column`), the two column types `RowLike` cannot decode as they stand.
 fn keys_sql(db: &Db) -> String {

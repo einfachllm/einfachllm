@@ -25,7 +25,7 @@ struct Bucket {
     updated: f64,
 }
 
-/// Seconds between prune sweeps (`BucketStore._PRUNE_INTERVAL`).
+/// Seconds between prune sweeps.
 const PRUNE_INTERVAL: f64 = 60.0;
 
 /// The wall clock, seconds since the epoch as a float. Wall clock and not a
@@ -65,7 +65,7 @@ impl BucketStore {
         Self::with_clock(Box::new(wall_clock))
     }
 
-    /// A store on an injected clock, for tests (the gateway's `time_fn`).
+    /// A store on an injected clock, for tests.
     pub fn with_clock(now: Clock) -> Self {
         Self {
             state: Mutex::new(State {
@@ -141,8 +141,7 @@ impl BucketStore {
     }
 
     /// Refill (and create, or reset on a changed limit) one bucket, returning
-    /// a handle to it. Runs the prune sweep first, like the gateway's
-    /// `_refill`, so the sweep is driven by access rather than a timer task.
+    /// a handle to it. Runs the prune sweep first, so the sweep is driven by access rather than a timer task.
     fn refill<'a>(state: &'a mut State, now: f64, scope_id: &str, limit: i64) -> &'a mut Bucket {
         Self::prune(state, now);
         let stale = match state.buckets.get(scope_id) {

@@ -65,7 +65,7 @@ fn falsy(v: &Value) -> bool {
 
 /// Copy a prompt-caching marker from an OpenAI-shaped part/tool onto its
 /// Anthropic translation — dropping it silently forfeits the cache-read
-/// discount on repeated prefixes (`_carry_cache_control`).
+/// discount on repeated prefixes.
 fn carry_cache_control(source: &Map<String, Value>, target: &mut Value) {
     if let Some(marker) = source.get("cache_control").filter(|m| m.is_object()) {
         target["cache_control"] = marker.clone();
@@ -104,7 +104,7 @@ fn image_block(part: &Map<String, Value>) -> Option<Value> {
 
 /// Normalize an OpenAI message content into Anthropic's content shape:
 /// strings pass through, text and image parts are translated, other part
-/// types are ignored (`_to_anthropic_content`).
+/// types are ignored.
 fn to_anthropic_content(content: &Value) -> Value {
     match content {
         // Valid in OpenAI (assistant messages with only tool calls); send
@@ -439,8 +439,7 @@ pub fn openai_body_to_anthropic(body: &Value) -> Value {
 
 /// Convert a non-streaming Anthropic Messages response to OpenAI shape.
 /// `requested_model` is the public model name from the original request —
-/// echoed back so the client sees what it asked for, not the upstream id
-/// (`anthropic_response_to_openai`).
+/// echoed back so the client sees what it asked for, not the upstream id.
 pub fn response_to_openai(payload: &Value, requested_model: &str) -> Value {
     let empty = Map::new();
     let obj = payload.as_object().unwrap_or(&empty);
@@ -615,7 +614,7 @@ pub fn sse_event(event_type: Option<&str>, data: &Value) -> Vec<u8> {
     format!("event: {name}\ndata: {data}\n\n").into_bytes()
 }
 
-/// An OpenAI streaming content chunk (`_openai_chunk`).
+/// An OpenAI streaming content chunk.
 fn content_chunk(
     chunk_id: &str,
     model: &str,
@@ -639,7 +638,7 @@ fn content_chunk(
     })
 }
 
-/// An OpenAI streaming chunk carrying one tool-call delta (`_openai_tool_chunk`).
+/// An OpenAI streaming chunk carrying one tool-call delta.
 fn tool_chunk(
     chunk_id: &str,
     model: &str,
@@ -670,7 +669,7 @@ fn tool_chunk(
     })
 }
 
-/// Cross-event state while translating a stream (`_StreamState`):
+/// Cross-event state while translating a stream:
 /// `block_to_tool` maps an Anthropic content-block index to the 0-based OpenAI
 /// tool-call index (text blocks get no entry).
 #[derive(Default)]
@@ -683,8 +682,7 @@ struct StreamState {
 
 /// Incrementally translate an Anthropic SSE byte stream into OpenAI SSE
 /// chunks: feed raw upstream bytes as they arrive, forward what comes back.
-/// Usage is tracked across events for metering, exactly like the gateway's
-/// `AnthropicStreamTranslator`.
+/// Usage is tracked across events for metering.
 /// The most one upstream SSE event may occupy before the relay gives up,
 /// the same bound the Bedrock frame decoder applies.
 const MAX_EVENT_BYTES: usize = 16 * 1024 * 1024;
@@ -715,10 +713,9 @@ pub struct StreamTranslator {
     /// Whether any content block arrived, i.e. the model produced output.
     pub content_seen: bool,
     /// Mapped OpenAI finish reason, set by the message_delta that carries the
-    /// stop reason (`UsageLog.finish_reason`).
+    /// stop reason.
     pub finish_reason: Option<&'static str>,
-    /// Tool names in call order, one entry per tool_use block
-    /// (`UsageLog.tool_call_count` / `tool_call_logs`).
+    /// Tool names in call order, one entry per tool_use block.
     pub tool_names: Vec<String>,
     /// Assembled `text_delta` content for an opted-in key, mirroring the
     /// SSE tee's accumulator on the OpenAI path. `None` — the default —
@@ -887,7 +884,7 @@ impl StreamTranslator {
         out
     }
 
-    /// Usage bookkeeping (`_usage_from_event` + `feed_event`): `message_start`
+    /// Usage bookkeeping: `message_start`
     /// carries input tokens (excluding cache reads/writes) and the cache
     /// counts, `message_delta` the final output tokens — plus, on some relays
     /// (z.ai), the real input counts after a `message_start` with 0.
@@ -962,7 +959,7 @@ impl StreamTranslator {
     }
 
     /// Translate one parsed Anthropic SSE event into zero or more OpenAI
-    /// chunks (`_event_to_chunks`).
+    /// chunks.
     fn event_to_chunks(&mut self, event_type: Option<&str>, data: &Value, out: &mut Vec<u8>) {
         match event_type {
             Some("message_start") => {
@@ -1094,7 +1091,7 @@ impl StreamTranslator {
 
 /// Parse a single SSE event block into `(event, data)`; unparseable or
 /// non-object data becomes an empty object so one hostile event cannot
-/// unwind the relay (`_parse_event_block`).
+/// unwind the relay.
 fn parse_event_block(block: &[u8]) -> (Option<String>, Value) {
     let mut event_type: Option<String> = None;
     let mut data_lines: Vec<&[u8]> = Vec::new();

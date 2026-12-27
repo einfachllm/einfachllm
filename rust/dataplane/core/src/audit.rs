@@ -36,7 +36,7 @@
 //! second process sharing the file cannot fork the chain either.
 //! `GET /admin/api/audit/verify` walks rows from every writer as one chain.
 //!
-//! Same queue + batch-flush shape as the gateway's `AuditLogCallback`: a
+//! Same queue + batch-flush shape as the usage writer: a
 //! bounded queue, a flusher that retries a failed batch three times with a
 //! growing backoff and then drops-and-counts, so a DB outage never wedges a
 //! request and never loses events silently (`einfachllm_sink_dropped_total
@@ -52,9 +52,9 @@ use tokio::sync::{mpsc, oneshot};
 use crate::auth::Db;
 
 /// `zlib.crc32(b"audit-chain:audit_logs") & 0x7FFF_FFFF` — the gateway's
-/// advisory-lock key (`audit_chain.CHAIN_LOCK_KEY`).
+/// advisory-lock key.
 const CHAIN_LOCK_KEY: i64 = 1_229_763_999;
-/// `sha256(b"einfachllm-audit-chain-genesis")` (`audit_chain.GENESIS`).
+/// `sha256(b"einfachllm-audit-chain-genesis")`.
 pub const GENESIS: &str = "1df0356ba28727282abf51cd532805b946e6998ee9aebbf89cb97f8a9a20983f";
 
 /// Domain separator of the v2 canonical encoding. It opens the hashed
@@ -71,7 +71,7 @@ const FLUSH_INTERVAL: Duration = Duration::from_millis(500);
 const FLUSH_RETRIES: usize = 3;
 const FLUSH_RETRY_BACKOFF: Duration = Duration::from_secs(1);
 
-/// The flat shape that lands in `audit_logs` (`AuditRecord`). `team_id` is
+/// The flat shape that lands in `audit_logs`. `team_id` is
 /// NULL on the request path — the gateway's denial emitters pass none — and
 /// carries the team on the admin write surface, where key and tenancy
 /// lifecycle rows are team-scoped. Either way it is part of the hash.

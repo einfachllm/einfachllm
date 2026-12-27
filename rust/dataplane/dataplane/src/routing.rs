@@ -73,7 +73,7 @@ fn weighted_order(pairs: Vec<&Target>) -> Vec<&Target> {
     ordered
 }
 
-/// `Router._order`: one tier, by strategy. `rotate` is round-robin's
+/// One tier, by strategy. `rotate` is round-robin's
 /// per-request rotation (only with `fallback`), `pin` the session id.
 #[allow(clippy::too_many_arguments)]
 fn order_tier<'a>(
@@ -180,7 +180,7 @@ pub fn order_candidates<'a>(
     ordered
 }
 
-/// `Router.targets_of` after eligibility, read-only: every target `model` can
+/// The targets after eligibility, read-only: every target `model` can
 /// ever be served by. No cursor advance and no live-signal draw — the read the
 /// feature endpoints' ceiling re-check asks, where a mutating resolve would
 /// rotate load-balancing state for a request that never dispatches.
@@ -203,7 +203,7 @@ pub fn targets_of<'a>(model: &ModelCfg, eligible: Vec<&'a Target>) -> Vec<&'a Ta
             eligible = local;
         }
     }
-    // `Router._leader_is_fixed`: config alone picks the leader for priority,
+    // Config alone picks the leader for priority,
     // round_robin (its rotation needs fallback) and cost; weighted draws per
     // request, least_busy and latency rank on live signals, decision asks a
     // model, session affinity hashes the caller — under those, any eligible
@@ -342,7 +342,7 @@ fn str_len(v: &serde_json::Value) -> u64 {
     }
 }
 
-/// `_content_len`: a string's length, or the summed `text` of a parts list.
+/// A string's length, or the summed `text` of a parts list.
 fn content_len(content: Option<&serde_json::Value>) -> u64 {
     match content {
         Some(serde_json::Value::String(s)) => s.chars().count() as u64,
@@ -568,7 +568,7 @@ pub fn estimate_messages_request_tokens(payload: &serde_json::Value) -> u64 {
         .saturating_add(positive_int(payload, "max_tokens").unwrap_or(0))
 }
 
-/// `_completion_estimate`: the request's completion ceiling, else the
+/// The request's completion ceiling, else the
 /// deployment default.
 /// Every completion ceiling the client named, in the precedence order the
 /// estimate reads them. A target can drop a field before dispatch, and a
@@ -673,7 +673,7 @@ pub fn required_capabilities(payload: &serde_json::Value) -> Vec<&'static str> {
     required
 }
 
-/// `_model_diverges`: case-insensitive, tolerating one name extending the
+/// Case-insensitive, tolerating one name extending the
 /// other across a separator boundary (`gpt-4o` → `gpt-4o-2024-05-13`,
 /// `llama3` → `llama3:latest`).
 pub fn model_diverges(expected: &str, got: &str) -> bool {

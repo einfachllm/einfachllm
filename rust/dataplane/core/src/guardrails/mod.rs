@@ -777,7 +777,7 @@ fn every_string_inner(value: &mut Value, decode_json: bool, visit: &mut dyn FnMu
     }
 }
 
-/// `_redact`: replace matched spans with `[REDACTED:<category>]`.
+/// Replace matched spans with `[REDACTED:<category>]`.
 ///
 /// Overlapping spans are clipped to what an earlier replacement has not
 /// already consumed, so overlaps collapse into adjacent placeholders instead

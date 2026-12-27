@@ -31,7 +31,7 @@ const QUEUE_CAPACITY: usize = 10_000;
 const FLUSH_INTERVAL: Duration = Duration::from_millis(500);
 const FLUSH_RETRIES: usize = 3;
 const FLUSH_RETRY_BACKOFF: Duration = Duration::from_secs(1);
-/// `inference_audit._REDACTED`.
+/// What a redacted match is replaced with.
 const REDACTED: &str = "[REDACTED]";
 
 /// The flat shape that lands in `inference_audit` (`InferenceAuditRecord`).
@@ -126,7 +126,7 @@ impl InferenceAudit {
         }
     }
 
-    /// `_redact`: every configured pattern's matches become `[REDACTED]`, in
+    /// Every configured pattern's matches become `[REDACTED]`, in
     /// config order. A pattern that fails to match anything leaves the text
     /// untouched. A pattern the engine cannot finish on this text (the
     /// backtrack limit, on a pathological pattern over long content) fails

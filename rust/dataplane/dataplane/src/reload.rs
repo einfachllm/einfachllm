@@ -492,7 +492,7 @@ pub async fn summary(state: &AppState, applied: &Applied) -> Result<Json, sqlx::
     }))
 }
 
-/// The gateway's `_restart_required`: sections the reload validated and
+/// Sections the reload validated and
 /// swapped but which are built once at boot, so the change waits for a
 /// restart. Same names, same order.
 pub fn restart_required(old: &Config, new: &Config) -> Vec<&'static str> {

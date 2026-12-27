@@ -11,7 +11,7 @@
 //!   averages over success rows only (the `CASE` has no `ELSE`, so error rows
 //!   contribute neither numerator nor denominator); `avg_ttft_ms` averages
 //!   over rows that *have* a TTFT, i.e. streaming ones.
-//! * **`_IS_SERVED` is `shadow IS false`**, not `= false` — NULL-safe, and
+//! * **The served-rows filter is `shadow IS false`**, not `= false` — NULL-safe, and
 //!   deliberately different from the windowed cost sums, which use
 //!   `shadow IS NOT true` and therefore *include* NULL-shadow rows.
 
@@ -21,7 +21,7 @@ pub mod windows;
 
 use crate::auth::{Db, RowLike};
 
-/// `_IS_SERVED`: rows flagged `shadow` are excluded from every aggregate.
+/// Rows flagged `shadow` are excluded from every aggregate.
 /// They are traffic mirrored by the removed alias `shadow` experiment — the
 /// gateway writes none any more, but databases keep the ones it did, and
 /// they were never client requests.
@@ -41,7 +41,7 @@ pub fn cache_hit_count(db: &Db, column: &str) -> String {
     }
 }
 
-/// `_error_rate`: errors over *all* recorded rows, `0.0` when there are none.
+/// Errors over *all* recorded rows, `0.0` when there are none.
 pub fn error_rate(requests: i64, errors: i64) -> f64 {
     let total = requests + errors;
     if total == 0 {
@@ -120,7 +120,7 @@ pub fn summary_json(row: &dyn RowLike) -> serde_json::Value {
     })
 }
 
-/// `queries.summary`: one row of nineteen aggregates over the served rows the
+/// One row of nineteen aggregates over the served rows the
 /// caller can see.
 pub fn summary_sql(db: &Db, filters: &[String]) -> String {
     let served = is_served(db);
@@ -158,8 +158,7 @@ pub fn summary_sql(db: &Db, filters: &[String]) -> String {
     )
 }
 
-/// `queries.timeseries`: per-bucket counters, capped at
-/// `_MAX_TIMESERIES_BUCKETS` so a fine bucket over a wide window cannot
+/// Per-bucket counters, capped so a fine bucket over a wide window cannot
 /// return an unbounded result.
 pub fn timeseries_sql(db: &Db, bucket: &str, filters: &[String]) -> String {
     let expr = bucket_expr(db, bucket);
@@ -207,7 +206,7 @@ pub fn byte_order(db: &Db, expr: &str) -> String {
     }
 }
 
-/// `_top_usage`: the 11-field top row over success rows, grouped by one
+/// The 11-field top row over success rows, grouped by one
 /// column. The group column's NULLs are excluded, and `requests` is a plain
 /// `COUNT(id)` because the whole query is already success-filtered.
 pub fn top_sql(db: &Db, column: &str, filters: &[String], limit: i64) -> String {
@@ -270,7 +269,7 @@ pub fn top_tools_sql(db: &Db, filters: &[String], limit: i64) -> String {
     )
 }
 
-/// `denials_by_action`: the audit actions that mean a request was refused.
+/// The audit actions that mean a request was refused.
 pub const DENIAL_PREFIXES: &[&str] = &[
     "ratelimit.",
     "rate_limit.",
@@ -304,7 +303,7 @@ pub fn denials_sql(filters: &[String]) -> String {
     )
 }
 
-/// `_DECODE_TOKENS` / `_DECODE_MS`: the decode phase of a streamed response
+/// The decode phase of a streamed response
 /// — output tokens and the milliseconds after first token. Zero for a row
 /// that did not stream, so a non-streaming group reports no throughput rather
 /// than an infinite one.
@@ -319,7 +318,7 @@ const DECODE_MS: &str =
 /// or INT8 and answers 0 for anything else). Every such expression is cast
 /// to DOUBLE PRECISION, which SQLite reads as REAL — the same number either
 /// way, and the one the mapping can read.
-/// `_performance_query`: per-group latency percentiles, busiest group first.
+/// Per-group latency percentiles, busiest group first.
 ///
 /// Dialect-branched for the same reason the gateway branches it, and to the
 /// same values:
