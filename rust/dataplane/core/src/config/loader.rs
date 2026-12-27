@@ -1398,6 +1398,48 @@ mod tests {
         assert!(err.contains("references unknown provider 'ghost'"), "{err}");
     }
 
+    #[test]
+    fn a_wildcard_model_is_a_prefix_on_a_claude_login_provider() {
+        let dir = tmp("wildcard");
+        write(
+            &dir,
+            PROVIDERS_FILE,
+            "providers:
+  - {id: plan, type: cloud, region: local, base_url: 'https://api.anthropic.com', protocol: anthropic, claude_login_passthrough: true}
+  - {id: other, type: local, region: local, base_url: 'http://x'}
+",
+        );
+        let load = |provider: &str, name: &str, upstream: &str, rest: &str| {
+            write(
+                &dir,
+                MODELS_FILE,
+                &format!(
+                    "models:
+  - {{name: '{name}', provider: {provider}, upstream_model: '{upstream}'}}
+{rest}"
+                ),
+            );
+            load_config(dir.to_str().expect("utf8")).map(|_| ())
+        };
+        load("plan", "claude-*", "claude-*", "").unwrap();
+        for (name, upstream) in [
+            ("*", "*"),
+            ("claude-*-5", "claude-*-5"),
+            ("claude-**", "claude-**"),
+            ("claude-*", "claude-sonnet"),
+        ] {
+            let err = load("plan", name, upstream, "").unwrap_err();
+            assert!(err.contains("wildcard"), "{name}: {err}");
+        }
+        let alias = "aliases:
+  - {name: a, targets: ['claude-*']}
+";
+        let err = load("plan", "claude-*", "claude-*", alias).unwrap_err();
+        assert!(err.contains("cannot target the wildcard"), "{err}");
+        // Elsewhere a star is just a character in a name, as before.
+        load("other", "*-x*", "u", "").unwrap();
+    }
+
     /// SSO-only for people: switching local credentials off needs the IdP
     /// that replaces them.
     #[test]

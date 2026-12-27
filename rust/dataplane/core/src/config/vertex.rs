@@ -1002,6 +1002,7 @@ mod tests {
             azure_client_secret: None,
             azure_authority_host: None,
             google_service_account_json: json,
+            claude_login_passthrough: false,
         }
     }
 
@@ -1023,6 +1024,7 @@ mod tests {
             azure_client_secret: None,
             azure_authority_host: None,
             google_service_account_json: None,
+            claude_login_passthrough: false,
             input_price: None,
             output_price: None,
             cached_input_price: None,

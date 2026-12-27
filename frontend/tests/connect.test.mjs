@@ -19,6 +19,17 @@ const env = execFileSync("sh", ["-c", `${claude}\nprintf '%s|%s' "$ANTHROPIC_MOD
   env: { ...process.env, EINFACHLLM_API_KEY: "ein_x" },
 }).toString();
 assert.equal(env, `${odd}|ein_x`);
+// The Claude plan snippet leaves Claude Code's own login in charge.
+const plan = connectSnippets("claudePlan", origin, odd)[0].code.replace(/\nclaude$/, "");
+const planEnv = execFileSync(
+  "sh",
+  ["-c", `${plan}\nprintf '%s|%s|%s' "$ANTHROPIC_CUSTOM_HEADERS" "$ANTHROPIC_AUTH_TOKEN" "$ANTHROPIC_API_KEY"`],
+  { env: { ...process.env, EINFACHLLM_API_KEY: "ein_x", ANTHROPIC_AUTH_TOKEN: "old", ANTHROPIC_API_KEY: "old" } },
+).toString();
+assert.equal(planEnv, "x-einfachllm-api-key: ein_x||");
+// A wildcard entry is no model to ask for: Claude Code picks its own.
+assert.ok(plan.includes("ANTHROPIC_MODEL"));
+assert.ok(!connectSnippets("claudePlan", origin, "claude-*")[0].code.includes("_MODEL"));
 assert.ok(connectSnippets("codex", origin, odd)[0].code.startsWith(`model = ${JSON.stringify(odd)}\n`));
 
 assert.equal(needsHttps("gemini", "http://llm.lan:8000"), true);

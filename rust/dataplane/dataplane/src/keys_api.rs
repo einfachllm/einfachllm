@@ -213,6 +213,7 @@ pub(crate) async fn effective_limits(
     // key's allowlist, the team's entitlement (including access groups) and
     // its organization's region ceiling. Answer like an unknown model so a
     // caller cannot probe unentitled names or reach outside its tenant.
+    let model = model.map(|model| snapshot.entry_name(model));
     if let Some(model) = model {
         let Some(model_cfg) = snapshot.models.get(model) else {
             return Err(EffectiveError::UnknownModel(model.to_owned()));

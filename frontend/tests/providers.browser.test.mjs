@@ -272,3 +272,34 @@ test("an Azure provider signs in with Entra ID: the principal goes in the entry,
     assert.ok(state.writes[4].remove.includes(field), field);
   }
 });
+
+test("a provider on each developer's Claude login has no key, and gets one back when switched off", async (t) => {
+  const claude = { id: "claude", type: "cloud", region: "north_america", base_url: "https://api.anthropic.com", protocol: "anthropic", api_key: "${ANTHROPIC_API_KEY}" };
+  const { state, page, goto } = await fixture(t, { localSecrets: true, providers: [claude] });
+  await goto("providers");
+  const row = page.getByRole("row").filter({ hasText: "api.anthropic.com" });
+  const edit = row.getByRole("button", { name: "Edit", exact: true });
+  const save = page.getByRole("button", { name: "Save and apply", exact: true });
+  const login = page.getByLabel("Use each developer's own Claude login");
+
+  await edit.click();
+  await login.check();
+  assert.equal(await page.getByLabel("API key", { exact: true }).count(), 0);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await save.click();
+  await row.getByText("Developer's Claude login", { exact: true }).waitFor();
+  assert.equal(state.writes[0].entry.claude_login_passthrough, true);
+  assert.equal(state.writes[0].entry.api_key, undefined);
+  assert.ok(state.writes[0].remove.includes("api_key"));
+
+  // Switched off, the field goes and the provider takes a key again.
+  await edit.click();
+  assert.equal(await login.isChecked(), true);
+  await login.uncheck();
+  await page.getByLabel("API key", { exact: true }).fill("sk-plain");
+  await save.click();
+  await until(() => state.writes.length === 2);
+  assert.equal(state.writes[1].api_key, "sk-plain");
+  assert.equal(state.writes[1].entry.claude_login_passthrough, undefined);
+  assert.ok(state.writes[1].remove.includes("claude_login_passthrough"));
+});

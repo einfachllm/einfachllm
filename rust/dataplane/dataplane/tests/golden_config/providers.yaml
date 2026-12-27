@@ -15,6 +15,14 @@ providers:
     protocol: anthropic
     api_key: ${GOLDEN_ANTHROPIC_KEY}
     base_url: ${FAKE_UPSTREAM_URL}
+  # The same fake reached with each caller's own Claude login: no credential
+  # here, the request's `Authorization` is forwarded.
+  - id: fake-claude-login
+    type: cloud
+    region: eu
+    protocol: anthropic
+    claude_login_passthrough: true
+    base_url: ${FAKE_UPSTREAM_URL}
   # The same fake on its own provider id: the budget cases must not find
   # their target parked by the throttling case (which parks `fake`).
   - id: fake-hold

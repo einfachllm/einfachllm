@@ -5,7 +5,7 @@
 // EINFACHLLM_API_KEY, so a copied block can go into a chat, a ticket or a
 // repository without leaking anything.
 
-export const CLIENTS = ["claude", "codex", "gemini", "cursor", "python", "mcp"] as const;
+export const CLIENTS = ["claude", "claudePlan", "codex", "gemini", "cursor", "python", "mcp"] as const;
 export type Client = (typeof CLIENTS)[number];
 
 export interface Snippet {
@@ -19,6 +19,9 @@ const sq = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`;
 
 /** A string TOML and Python read back unchanged (both take JSON's escapes). */
 const quoted = (text: string) => JSON.stringify(text);
+
+/** An entry like `claude-*`: it covers model names and is none itself. */
+export const isWildcard = (model: string) => model.endsWith("*");
 
 /** The steps for one client. `origin` has no trailing slash. */
 export function connectSnippets(client: Client, origin: string, model: string): Snippet[] {
@@ -35,6 +38,28 @@ export function connectSnippets(client: Client, origin: string, model: string): 
             // Background tasks use a second model; without this they ask
             // for one the key may not reach.
             `export ANTHROPIC_DEFAULT_HAIKU_MODEL=${sq(model)}`,
+            "claude",
+          ].join("\n"),
+        },
+      ];
+    // Claude Code keeps its own Claude login in Authorization, so the
+    // gateway key travels in a header of its own; a leftover token or API
+    // key in the shell would replace the login.
+    case "claudePlan":
+      return [
+        {
+          target: "shell",
+          code: [
+            "unset ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY",
+            `export ANTHROPIC_BASE_URL=${sq(origin)}`,
+            `export ANTHROPIC_CUSTOM_HEADERS="x-einfachllm-api-key: $EINFACHLLM_API_KEY"`,
+            // A wildcard serves whatever Claude Code asks for itself.
+            ...(isWildcard(model)
+              ? []
+              : [
+                  `export ANTHROPIC_MODEL=${sq(model)}`,
+                  `export ANTHROPIC_DEFAULT_HAIKU_MODEL=${sq(model)}`,
+                ]),
             "claude",
           ].join("\n"),
         },

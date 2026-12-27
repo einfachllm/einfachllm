@@ -10,6 +10,14 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+### Added
+- **Claude Code on a developer's own Claude plan:** a provider with
+  `claude_login_passthrough` sends requests to Anthropic with the caller's
+  Claude login instead of an API key. The gateway key travels in
+  `x-einfachllm-api-key` and still decides access, limits, sessions and logs;
+  the login is never stored or sent to another provider. A model named
+  `claude-*` on such a provider covers every Claude model.
+
 ## [0.5.2] - 2026-12-26
 
 Rate-limit and budget headroom headers, `/v1/me` and developer CLI commands,

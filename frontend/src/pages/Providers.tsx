@@ -38,7 +38,7 @@ export function HealthBadge({ status, latency }: { status?: HealthStatus; latenc
   );
 }
 
-type KeySource = "encrypted" | "local" | "reference" | "entra" | "set" | "none";
+type KeySource = "encrypted" | "local" | "reference" | "entra" | "claudeLogin" | "set" | "none";
 
 /** Where a provider's credential comes from. The raw entry (config:write) tells
  * a stored key from a reference; without it only "set or not" is known. */
@@ -47,6 +47,8 @@ export function keySource(provider: Provider, raw: ConfigItem | undefined): KeyS
   if (raw) {
     // An Azure service principal stands in for the key.
     if (raw.azure_client_id) return "entra";
+    // Each caller's own Claude login does too.
+    if (raw.claude_login_passthrough === true) return "claudeLogin";
     if (typeof value !== "string" || value === "") return "none";
     if (isStoredReference(value)) return value.startsWith("${enc:") ? "encrypted" : "local";
     return "reference";

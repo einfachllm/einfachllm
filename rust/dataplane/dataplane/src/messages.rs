@@ -33,6 +33,7 @@ use axum::extract::State;
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 
+use crate::claude_login::ClaudeLogin;
 use crate::{proxy, proxy::AppState};
 use einfachllm_core::config::Target;
 use einfachllm_core::metering::to_int;
@@ -908,10 +909,16 @@ pub(crate) fn error_message(body: &[u8], status: u16) -> String {
 /// with its `Retry-After` and request id kept: Anthropic SDKs read the
 /// former on 429/529, and the latter is how a client report is joined to
 /// the logs. A 401 is the auth dependency's own answer and keeps the
-/// OpenAI-style envelope, as it always has on this surface.
+/// OpenAI-style envelope, as it always has on this surface. An answer
+/// relayed to a Claude login's owner is already Anthropic's own.
 async fn anthropic_envelope(state: &AppState, inner: Response) -> Response {
     let status = inner.status();
-    if status == StatusCode::UNAUTHORIZED {
+    if status == StatusCode::UNAUTHORIZED
+        || inner
+            .extensions()
+            .get::<crate::claude_login::Relayed>()
+            .is_some()
+    {
         return inner;
     }
     let retry_after = inner.headers().get(header::RETRY_AFTER).cloned();
@@ -934,8 +941,24 @@ async fn anthropic_envelope(state: &AppState, inner: Response) -> Response {
 /// actually sends. The synthesised bearer is also what an auth failure is
 /// audited under, so a bad `x-api-key` lands under the key's fingerprint
 /// rather than as "unknown".
+///
+/// A key in its own header (`claude_login::GATEWAY_KEY_HEADER`) is the only
+/// gateway credential of the request: `Authorization` then belongs to the
+/// client's upstream login and is replaced here, so nothing past this point
+/// authenticates, audits or fingerprints it.
 fn with_bearer(headers: &HeaderMap) -> HeaderMap {
     let mut auth_headers = headers.clone();
+    if let Some(key) = headers.get(crate::claude_login::GATEWAY_KEY_HEADER) {
+        auth_headers.remove(header::AUTHORIZATION);
+        if let Some(value) = key
+            .to_str()
+            .ok()
+            .and_then(|key| HeaderValue::from_str(&format!("Bearer {key}")).ok())
+        {
+            auth_headers.insert(header::AUTHORIZATION, value);
+        }
+        return auth_headers;
+    }
     if auth_headers.get(header::AUTHORIZATION).is_none() {
         if let Some(key) = headers.get("x-api-key").and_then(|v| v.to_str().ok()) {
             if let Ok(value) = header::HeaderValue::from_str(&format!("Bearer {key}")) {
@@ -1001,7 +1024,11 @@ pub async fn messages(
         Ok(principal) => principal,
         Err(response) => return anthropic_envelope(&state, response).await,
     };
-    let authenticated = proxy::Authenticated { principal, arrived };
+    let authenticated = proxy::Authenticated {
+        principal,
+        arrived,
+        claude_login: ClaudeLogin::from_headers(&headers),
+    };
     match proxy::serve_messages(state.clone(), peer, &auth_headers, body, authenticated).await {
         Ok(response) => response,
         Err(inner) => {
@@ -1072,13 +1099,22 @@ pub async fn count_tokens(
             ))
         }
     }
-    let targets = match proxy::resolve_model(&state, &config, &principal, &parsed, &request_id) {
+    let login = ClaudeLogin::from_headers(&headers);
+    let targets = match proxy::resolve_model(
+        &state,
+        &config,
+        &principal,
+        &parsed,
+        login.is_some(),
+        &request_id,
+    ) {
         Ok(targets) => targets,
         Err(response) => return anthropic_envelope(&state, response).await,
     };
     let model = parsed
         .get("model")
         .and_then(serde_json::Value::as_str)
+        .map(|requested| config.entry_name(requested))
         .unwrap_or("")
         .to_owned();
     // Enforce RPM ceilings before running guardrails or calling upstream so
@@ -1125,6 +1161,7 @@ pub async fn count_tokens(
         target,
         &upstream,
         headers.get("anthropic-beta"),
+        login.as_ref(),
         &request_id,
     )
     .await
@@ -1135,7 +1172,10 @@ pub async fn count_tokens(
         // collapsed to the gateway's own detail — the same rewrapping every
         // other upstream failure gets (`proxy::upstream_error_detail`, capped
         // and never a verbatim body) — while the status and its error type
-        // are kept.
+        // are kept. A login's owner gets Anthropic's own words.
+        Ok((status, bytes)) if target.claude_login_passthrough && !status.is_success() => {
+            crate::claude_login::relay(status, None, &request_id, bytes)
+        }
         Ok((status, bytes)) if status.is_success() => with_request_id(
             (status, [(header::CONTENT_TYPE, "application/json")], bytes).into_response(),
         ),

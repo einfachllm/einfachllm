@@ -87,6 +87,7 @@ fn target(
         "azure_client_secret": provider.azure_client_secret,
         "azure_authority_host": provider.azure_authority_host,
         "google_service_account_json": provider.google_service_account_json,
+        "claude_login_passthrough": provider.claude_login_passthrough,
         "input_price": mapping.input_price,
         "output_price": mapping.output_price,
         "cached_input_price": mapping.cached_input_price,
@@ -754,6 +755,7 @@ pub fn build_snapshot(config: &Config, database_url: &str) -> Json {
                 "azure_client_secret": p.azure_client_secret,
                 "azure_authority_host": p.azure_authority_host,
                 "google_service_account_json": p.google_service_account_json,
+                "claude_login_passthrough": p.claude_login_passthrough,
             })).collect::<Vec<_>>(),
             "model_order": config.models.models.iter().map(|m| &m.name).collect::<Vec<_>>(),
             "catalog_order": config.models.models.iter().map(|m| &m.name)

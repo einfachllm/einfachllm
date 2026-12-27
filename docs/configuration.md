@@ -71,6 +71,7 @@ mappings on each team ([sso.md](sso.md#group-mappings-on-the-team)).
 | `base_url` | str | required | Upstream base URL. An `https://` upstream is verified against the bundled Mozilla roots plus the operating system's trust store (`SSL_CERT_FILE` / `SSL_CERT_DIR` override it), so an internal CA installed on the host is trusted. |
 | `api_key` | str \| null | `null` | Usually `${ENV_VAR}`; omit for local providers that need none. |
 | `protocol` | `openai` \| `anthropic` \| `bedrock` \| `bedrock_converse` \| `azure` \| `vertex` | `openai` | Wire protocol; chooses request/response translation and auth. See [Amazon Bedrock](#amazon-bedrock), [Bedrock Converse](#amazon-bedrock-converse-every-model), [Azure OpenAI](#azure-openai) and [Google Vertex AI](#google-vertex-ai). |
+| `claude_login_passthrough` | bool | `false` | `protocol: anthropic` only — requests go out with the caller's own Claude login instead of a provider credential. `api_key` is refused beside it, and so is any `base_url` but `https://api.anthropic.com` (loopback excepted). See [Claude subscriptions](#claude-subscriptions-claude-code). |
 | `max_concurrency` | int ≥ 1 \| null | `null` | Max in-flight requests to this provider; at the cap the router fails fast to the next target. `null` = unlimited. |
 | `cache_ratio` | 0 ≤ float ≤ 1 \| null | `null` | Provider-level cache discount for cached-prompt billing. `null` = the gateway default (`routing.cache_ratio`). |
 | `limit_policy` | str \| null | `null` | Name of a limit policy (a record on the Policies page) attached to this provider. Unknown names fail validation. |
@@ -82,6 +83,70 @@ mappings on each team ([sso.md](sso.md#group-mappings-on-the-team)).
 | `azure_tenant_id`, `azure_client_id`, `azure_client_secret` | str \| null | `null` | `protocol: azure` only — a Microsoft Entra ID service principal, all three or none, instead of `api_key` (one of the two is required); rejected on any other protocol. `azure_client_secret` must be a `${…}` reference in the stored config — the config store refuses a literal credential. The admin UI and the config items API accept it as a separate `azure_client_secret` body parameter instead: the server stages the pasted secret in the credential store (a `${local:…}` / `${enc:…}` reference) exactly like a pasted `api_key`, so a principal is completed from the UI alone. |
 | `azure_authority_host` | URL \| null | `null` | `protocol: azure` with Entra ID only — the token authority; `null` = `https://login.microsoftonline.com`. Set it for sovereign clouds: on `login.microsoftonline.us` and `login.chinacloudapi.cn` the token is minted for that cloud's Cognitive Services audience (`cognitiveservices.azure.us` / `.cn`), elsewhere for `cognitiveservices.azure.com`. |
 | `google_service_account_json` | str \| null | `null` | `protocol: vertex` only — the Google service-account key as JSON (a `service_account` key carrying a non-empty `client_email` and `private_key`); the gateway mints and caches an OAuth2 bearer from it with the JWT-bearer grant. Rejected on any other protocol, and `api_key` is rejected on `vertex`. The whole key must be a `${…}` reference (env / `enc:` / `local:` / secret-manager backend) — the config store refuses a literal credential, and the SPA pastes it into the credential store, which writes the reference. |
+
+### Claude subscriptions (Claude Code)
+
+A developer signed in to Claude Code with their own Claude plan can go through
+the gateway and keep using that plan. Add a provider that has no key of its own,
+and one model entry for all Claude models:
+
+```yaml
+providers:
+  - id: claude-plan
+    type: cloud
+    region: north_america
+    protocol: anthropic
+    base_url: https://api.anthropic.com
+    claude_login_passthrough: true
+models:
+  - name: claude-*
+    provider: claude-plan
+    upstream_model: claude-*
+    subscription: true      # a label: the plan is flat-rate
+    input_price: 0
+    output_price: 0
+```
+
+Each developer signs in once with `/login` in Claude Code and sends the gateway
+key in a header of its own:
+
+```bash
+unset ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY
+export ANTHROPIC_BASE_URL="https://llm.your-org.example"
+export ANTHROPIC_CUSTOM_HEADERS="x-einfachllm-api-key: $EINFACHLLM_API_KEY"
+claude
+```
+
+- **The gateway key decides.** Access, regions, guardrails, rate limits and
+  audit follow it, as for every request. The login is not a gateway credential.
+- **One entry, every model.** On such a provider a model name may be a prefix
+  and one `*` at the end, with the same `upstream_model`. It serves every model
+  id with that prefix, new ones included, unless the id has an entry of its own,
+  whose access rules then apply; the longest prefix wins. It is granted, limited
+  and counted as one model, `claude-*`; the usage row's upstream model is the
+  one that was asked for. An alias cannot target it. List models one by one
+  instead to allow only some of them. Elsewhere a `*` in a name has no meaning.
+- **The login is forwarded, never kept.** It goes to a provider with this field
+  and to no other, and is not stored, logged or audited.
+- **Requests are logged like any other.** The usage row names the agent
+  (`claude-cli`) and Claude Code's session id; prompts and answers are kept
+  only for a key or team with `audit_content`.
+- **No spill-over.** A request with a login uses only such providers, even on an
+  alias that also names others; one without a login never uses them. Anthropic's
+  refusals and plan-limit headers are relayed unchanged, and one developer's
+  exhausted plan does not park the provider for the rest.
+- **Messages only.** Chat Completions, Responses, Gemini and the playground have
+  no login to forward and answer 400.
+- **Budgets see the model's prices.** With prices of 0 a money budget does not
+  move; use request and token limits.
+- **Do not rewrite these requests.** Anthropic asks gateways to forward the body
+  unchanged, so redacting guardrails, `parameter_override` and `parameter_drop`
+  can make it refuse them.
+
+Each developer uses their own plan, under Anthropic's terms for it: Anthropic
+does not allow one subscription to serve other people. Check
+[its rules](https://code.claude.com/docs/en/legal-and-compliance) before a
+rollout.
 
 ### Amazon Bedrock
 

@@ -76,8 +76,9 @@ pub async fn me(
         Err(msg) => return bad_request(&msg, &rid),
     };
     let model = q.model.as_deref().filter(|m| !m.is_empty());
+    let config = state.current_config();
+    let model = model.map(|model| config.entry_name(model));
     if let Some(model) = model {
-        let config = state.current_config();
         if !team_entitlement(&principal, &config, model)
             || !model_requestable(&principal, &config, model)
         {

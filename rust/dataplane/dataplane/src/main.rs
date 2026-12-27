@@ -76,6 +76,7 @@ mod bootstrap;
 mod budget_view;
 mod cache_policy_api;
 mod catalog;
+mod claude_login;
 mod cli;
 mod client_cli;
 mod config_api;

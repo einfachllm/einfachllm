@@ -754,6 +754,9 @@ pub struct Provider {
     pub azure_client_secret: Option<String>,
     pub azure_authority_host: Option<String>,
     pub google_service_account_json: Option<String>,
+    /// `protocol: anthropic` only: requests are sent with the caller's own
+    /// Claude login instead of a provider credential.
+    pub claude_login_passthrough: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -784,6 +787,7 @@ const PROVIDER_FIELDS: &[&str] = &[
     "azure_client_secret",
     "azure_authority_host",
     "google_service_account_json",
+    "claude_login_passthrough",
 ];
 
 pub fn validate_provider(input: &Value) -> Result<Provider, VErrs> {
@@ -870,6 +874,8 @@ pub fn validate_provider(input: &Value) -> Result<Provider, VErrs> {
     let azure_authority_host = f_nullable_str(&mut errs, entries, "azure_authority_host");
     let google_service_account_json =
         f_nullable_str(&mut errs, entries, "google_service_account_json");
+    let claude_login_passthrough =
+        f_opt_bool(&mut errs, entries, "claude_login_passthrough").unwrap_or(false);
     extras(&mut errs, entries, PROVIDER_FIELDS);
     // The same check MCP servers get. A base_url without a scheme is a
     // typo the gateway cannot route to on any protocol, and on `bedrock`
@@ -906,10 +912,12 @@ pub fn validate_provider(input: &Value) -> Result<Provider, VErrs> {
         azure_client_secret,
         azure_authority_host,
         google_service_account_json,
+        claude_login_passthrough,
     };
     if let Some(msg) = bedrock_credentials(&provider)
         .or_else(|| azure_credentials(&provider))
         .or_else(|| google_credentials(&provider))
+        .or_else(|| claude_login(&provider))
     {
         errs.push(VErr::value_error(msg, input.clone()));
         return Err(errs);
@@ -1139,6 +1147,40 @@ fn google_credentials(p: &Provider) -> Option<String> {
         }
     }
     None
+}
+
+/// A `claude_login_passthrough` provider hands the caller's own Claude login
+/// upstream, so it may only be Anthropic itself (loopback for tests and a
+/// local relay) and has no credential of its own.
+fn claude_login(p: &Provider) -> Option<String> {
+    if !p.claude_login_passthrough {
+        return None;
+    }
+    let id = super::super::textfmt::quote(&p.id);
+    if p.protocol != "anthropic" {
+        return Some(format!(
+            "provider {id}: 'claude_login_passthrough' applies only to protocol 'anthropic'"
+        ));
+    }
+    if p.api_key.is_some() {
+        return Some(format!(
+            "provider {id}: give either api_key or claude_login_passthrough, not both"
+        ));
+    }
+    let anthropic = url::Url::parse(&p.base_url).is_ok_and(|url| match url.host() {
+        Some(url::Host::Domain(host)) => {
+            (host == "api.anthropic.com" && url.scheme() == "https") || host == "localhost"
+        }
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    });
+    (!anthropic).then(|| {
+        format!(
+            "provider {id}: with claude_login_passthrough the base_url must be \
+             https://api.anthropic.com — a Claude login is sent nowhere else"
+        )
+    })
 }
 
 fn field_of<'p>(p: &'p Provider, name: &str) -> Option<&'p str> {
@@ -6139,6 +6181,36 @@ pub fn cross_file_refs(config: &Config, input: &Value) -> Result<(), VErrs> {
             ));
             return Err(verrs);
         };
+        if provider.claude_login_passthrough && mapping.name.contains('*') {
+            let quoted = super::super::textfmt::quote(&mapping.name);
+            let problem = if mapping.name.find('*') != Some(mapping.name.len() - 1)
+                || mapping.name.len() < 2
+            {
+                Some(format!(
+                    "model {quoted}: a wildcard is a prefix and one '*' at the end, e.g. 'claude-*'"
+                ))
+            } else if mapping.upstream_model != mapping.name {
+                Some(format!(
+                    "model {quoted}: a wildcard's upstream_model must be the same as its name"
+                ))
+            } else {
+                config
+                    .models
+                    .aliases
+                    .iter()
+                    .find(|a| a.targets.iter().any(|t| t.model == mapping.name))
+                    .map(|alias| {
+                        format!(
+                            "alias {} cannot target the wildcard model {quoted}",
+                            super::super::textfmt::quote(&alias.name)
+                        )
+                    })
+            };
+            if let Some(problem) = problem {
+                verrs.push(VErr::value_error(problem, input.clone()));
+                return Err(verrs);
+            }
+        }
         // An EU-region Bedrock provider must stay in the EU: a cross-region
         // inference profile routes the prompt (and the answer) through
         // whatever region its prefix names, and `global` leaves the choice
@@ -6621,6 +6693,39 @@ mod bounds {
             let err = provider(extra).expect_err(extra).render();
             assert!(err.contains(needle), "{extra}: {err}");
         }
+    }
+
+    /// A Claude login may only be forwarded to Anthropic itself, and never
+    /// beside a provider credential.
+    #[test]
+    fn a_claude_login_is_forwarded_to_anthropic_only() {
+        let provider = |base_url: &str, rest: &str| {
+            let text =
+                format!("id: p\ntype: cloud\nregion: north_america\nbase_url: {base_url}\n{rest}");
+            validate_provider(&parse(&text).expect("yaml"))
+        };
+        let on = "protocol: anthropic\nclaude_login_passthrough: true\n";
+        for ok in [
+            "https://api.anthropic.com",
+            "http://127.0.0.1:9",
+            "http://[::1]:9",
+        ] {
+            assert!(provider(ok, on).unwrap().claude_login_passthrough, "{ok}");
+        }
+        for elsewhere in [
+            "http://api.anthropic.com",
+            "https://api.anthropic.com.evil.example",
+            "https://api.anthropic.com@evil.example",
+            "https://relay.example",
+            "http://10.0.0.1",
+        ] {
+            assert!(provider(elsewhere, on).is_err(), "{elsewhere}");
+        }
+        let anthropic = "https://api.anthropic.com";
+        assert!(provider(anthropic, &format!("{on}api_key: k\n")).is_err());
+        assert!(provider(anthropic, "claude_login_passthrough: true\n").is_err());
+        let off = provider(anthropic, "protocol: anthropic\n").unwrap();
+        assert!(!off.claude_login_passthrough);
     }
 
     /// A `vertex` provider authenticates with its Google service-account key

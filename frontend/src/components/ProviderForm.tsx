@@ -3,7 +3,7 @@ import { BudgetPicker, LimitPicker } from "./PolicyPickers";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type CatalogEntry, type ConfigItem } from "../api";
 import { isSecretReference, isStoredReference, secretStorage } from "../lib/secretStorage";
-import { Field, FormSection, Input, SecretInput, Select, Textarea, ToggleChip } from "./ui";
+import { Checkbox, Field, FormSection, Input, SecretInput, Select, Textarea, ToggleChip } from "./ui";
 import { Form, FormActions, FormHeader, isDirty, metadataSpecs, secretVar, useUnsavedGuard } from "./form";
 import { useT } from "../lib/i18n";
 import { normalizeRegion, regionLabelKey } from "../lib/regions";
@@ -68,6 +68,9 @@ interface ProviderDraft {
   // that cannot offer storage still round-trips it instead of dropping it.
   stored_ref: string;
   protocol: string;
+  // protocol "anthropic" only: requests carry the caller's own Claude login,
+  // so the provider has no key of its own.
+  claude_login_passthrough: boolean;
   max_concurrency: string;
   // The provider scope of the conjunction: a rate policy (its rpm counts
   // every request this provider serves) and a budget policy over its spend.
@@ -117,6 +120,7 @@ function draftFrom(item: ConfigItem | null): ProviderDraft {
     api_key: isStoredReference(item?.api_key) ? "" : value("api_key"),
     stored_ref: isStoredReference(item?.api_key) ? value("api_key") : "",
     protocol: value("protocol"),
+    claude_login_passthrough: item?.claude_login_passthrough === true,
     max_concurrency: value("max_concurrency"),
     limit_policy: value("limit_policy"),
     budget_policy: value("budget_policy"),
@@ -179,6 +183,7 @@ function toEntry(draft: ProviderDraft): {
   const entra = draft.protocol === "azure" && draft.azureAuth === "entra";
   const vertex = draft.protocol === "vertex";
   const bedrock = isBedrockProtocol(draft.protocol);
+  const claudeLogin = draft.protocol === "anthropic" && draft.claude_login_passthrough;
   if (entra) {
     // The principal replaces the key: the server refuses both at once.
     remove.push("api_key", ...BEDROCK_FIELDS);
@@ -203,6 +208,9 @@ function toEntry(draft: ProviderDraft): {
     // Bedrock authenticates via SigV4 with aws_* fields and refuses api_key.
     remove.push("api_key", ...AZURE_FIELDS);
     for (const field of BEDROCK_FIELDS) optional(field, draft[field].trim());
+  } else if (claudeLogin) {
+    // The caller's login replaces the key: the server refuses both at once.
+    remove.push("api_key", ...AZURE_FIELDS, ...BEDROCK_FIELDS);
   } else {
     if (draft.credentialMode === "local") {
       // Empty keeps the stored key; the server writes the new reference.
@@ -226,6 +234,8 @@ function toEntry(draft: ProviderDraft): {
     remove.push("google_service_account_json");
   }
   optional("protocol", draft.protocol);
+  if (claudeLogin) entry.claude_login_passthrough = true;
+  else remove.push("claude_login_passthrough");
   const concurrency = Number(draft.max_concurrency);
   optional(
     "max_concurrency",
@@ -348,6 +358,7 @@ export function ProviderForm({
   const entra = draft.protocol === "azure" && draft.azureAuth === "entra";
   const vertex = draft.protocol === "vertex";
   const bedrock = isBedrockProtocol(draft.protocol);
+  const claudeLogin = draft.protocol === "anthropic" && draft.claude_login_passthrough;
   // A secret is present either as a freshly pasted one or as the stored one an
   // edit keeps (mirrors the api_key field, which the server never requires the
   // form to resend). Without one, the server refuses the incomplete principal.
@@ -688,7 +699,16 @@ export function ProviderForm({
           </>
         )}
 
-        {!entra && !vertex && !bedrock && (
+        {draft.protocol === "anthropic" && (
+          <Checkbox
+            label={t("providerForm.claudeLogin")}
+            hint={t("providerForm.claudeLoginHint")}
+            checked={draft.claude_login_passthrough}
+            onChange={(checked) => set({ claude_login_passthrough: checked })}
+          />
+        )}
+
+        {!entra && !vertex && !bedrock && !claudeLogin && (
           <div className="grid gap-3 sm:grid-cols-3">
             {localAvailable && (
               <Field label={t("providerForm.credentialMode")}>

@@ -258,7 +258,8 @@ pub struct Target {
     pub provider_type: String,
     pub protocol: Protocol,
     /// The provider's resolved credential; sent as a bearer token (openai) or
-    /// `x-api-key` (anthropic). The caller's own bearer is never forwarded.
+    /// `x-api-key` (anthropic). The caller's own bearer is never forwarded,
+    /// except a Claude login to a `claude_login_passthrough` target.
     pub api_key: Option<String>,
     /// A `bedrock` / `bedrock_converse` provider's static AWS credentials (the loader requires
     /// the first three); the request is SigV4-signed with them.
@@ -287,6 +288,10 @@ pub struct Target {
     /// bearer with the JWT-bearer grant.
     #[serde(default)]
     pub google_service_account_json: Option<String>,
+    /// The request goes out with the caller's own Claude login; the loader
+    /// allows it on Anthropic's own host only and refuses `api_key` with it.
+    #[serde(default)]
+    pub claude_login_passthrough: bool,
     /// Per-1M-token prices of the model entry this target resolves to (an
     /// alias inherits its target's prices); a missing side bills 0.
     pub input_price: Option<f64>,
@@ -345,6 +350,22 @@ impl Target {
     }
 }
 
+/// A wildcard entry: only on a provider that forwards the caller's own Claude
+/// login (the loader refuses it elsewhere in that shape), so a `*` in any
+/// other model name stays the literal it always was.
+fn is_wildcard(name: &str, cfg: &ModelCfg) -> bool {
+    cfg.direct && name.ends_with('*') && cfg.targets.iter().all(|t| t.claude_login_passthrough)
+}
+
+/// What a wildcard may match: a model id as Anthropic writes them. The name
+/// goes into the usage row as the upstream model, so it stays short and plain.
+fn is_plain_model_id(name: &str) -> bool {
+    name.len() <= 100
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'))
+}
+
 #[derive(Deserialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct ModelCfg {
@@ -398,6 +419,9 @@ pub struct ProviderCfg {
     /// the probe and the model list authenticate the way dispatch does.
     #[serde(default)]
     pub google_service_account_json: Option<String>,
+    /// As on its targets: there is no credential here to probe with.
+    #[serde(default)]
+    pub claude_login_passthrough: bool,
 }
 
 /// A trusted issuer of humans' tokens for delegation: the workload issuer's
@@ -955,6 +979,47 @@ impl DpConfig {
     /// timeouts are left out; live signals (health, latency, load,
     /// round-robin position) are not configuration and cannot be. An unknown
     /// model has an empty fingerprint.
+    /// The model entry that serves `requested`: the entry of that name, else
+    /// the longest wildcard (`claude-*`) it falls under, else the name
+    /// itself, which no entry then serves. Access, limits, budgets and usage
+    /// all go by the entry, so a wildcard is granted and counted as one model
+    /// and a client cannot invent names to be counted under.
+    pub fn entry_name<'a>(&'a self, requested: &'a str) -> &'a str {
+        if self.models.contains_key(requested) || !is_plain_model_id(requested) {
+            return requested;
+        }
+        self.models
+            .iter()
+            .filter(|(name, cfg)| {
+                is_wildcard(name, cfg)
+                    && requested
+                        .strip_prefix(name.trim_end_matches('*'))
+                        .is_some_and(|rest| !rest.is_empty())
+            })
+            .map(|(name, _)| name.as_str())
+            .max_by_key(|name| name.len())
+            .unwrap_or(requested)
+    }
+
+    /// The configuration `requested` is dispatched with: its entry's, where a
+    /// wildcard's target asks the upstream for the requested model. `None`
+    /// for an unknown name and for the wildcard itself, which is no model.
+    pub fn serving(&self, requested: &str) -> Option<std::borrow::Cow<'_, ModelCfg>> {
+        let entry = self.entry_name(requested);
+        let cfg = self.models.get(entry)?;
+        if !is_wildcard(entry, cfg) {
+            return Some(std::borrow::Cow::Borrowed(cfg));
+        }
+        if entry == requested {
+            return None;
+        }
+        let mut cfg = cfg.clone();
+        for target in &mut cfg.targets {
+            target.upstream_model = requested.to_owned();
+        }
+        Some(std::borrow::Cow::Owned(cfg))
+    }
+
     pub fn route_fingerprint(&self, model: &str, caller_regions: RegionSet) -> String {
         use sha2::{Digest, Sha256};
         let Some(cfg) = self.models.get(model) else {
@@ -989,6 +1054,7 @@ impl DpConfig {
                 target.context_length,
                 target.capabilities,
                 target.aws_region,
+                target.claude_login_passthrough,
             ]));
         }
         hex::encode(hasher.finalize())
