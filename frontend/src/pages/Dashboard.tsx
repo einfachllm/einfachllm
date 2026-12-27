@@ -740,7 +740,7 @@ export function Dashboard() {
         />
       </div>
 
-      <details className="rounded-md border border-line-soft bg-white px-4 py-3">
+      <details className="surface rounded-md border border-line-soft bg-white px-4 py-3">
         <summary className="cursor-pointer select-none text-sm font-semibold text-slate-700">
           {t("dashboard.moreMetrics")}
         </summary>

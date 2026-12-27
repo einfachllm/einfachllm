@@ -200,7 +200,7 @@ function PerfTable({
                 <th className="py-1.5 text-right font-normal">p50</th>
                 <th className="py-1.5 text-right font-normal">p95</th>
                 <th className="py-1.5 text-right font-normal">p99</th>
-                <th className="py-1.5 text-right font-normal">ttft</th>
+                <th className="py-1.5 text-right font-normal">TTFT</th>
                 <th
                   className="py-1.5 text-right font-normal"
                   title={t("performance.overheadHint")}
@@ -338,7 +338,7 @@ function SelectionDetail({
           }
         />
       </div>
-      <details className="rounded-md border border-line-soft bg-white px-4 py-3">
+      <details className="surface rounded-md border border-line-soft bg-white px-4 py-3">
         <summary className="cursor-pointer select-none text-sm font-semibold text-slate-700">
           {t("performance.moreMetrics")}
         </summary>
@@ -356,7 +356,7 @@ function SelectionDetail({
             value={row.requests > 0 ? ms(row.p99_latency_ms) : "—"}
           />
           <Kpi
-            label="ttft"
+            label="TTFT"
             value={row.avg_ttft_ms > 0 ? ms(row.avg_ttft_ms) : "—"}
           />
           <Kpi

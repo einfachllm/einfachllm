@@ -37,7 +37,7 @@ export function Invite() {
         <p className="mt-3 text-sm">{t("invite.done", { user: accept.data.user_id })}</p>
         <a
           href="/admin/app/"
-          className="mt-4 flex w-full items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-slate-50 hover:bg-accent-600"
+          className="btn mt-4 flex w-full items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-slate-50 hover:bg-accent-600"
         >
           {t("invite.toLogin")}
         </a>

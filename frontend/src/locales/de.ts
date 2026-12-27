@@ -88,9 +88,8 @@ export const de: Record<MessageKey, string> = {
   // Theme names
   "theme.broadsheet": "Broadsheet",
   "theme.dark": "Dunkel",
-  "theme.sepia": "Sepia",
-  "theme.terminal": "Terminal",
-  "theme.colorful": "Bunt",
+  "theme.porcelain": "Porzellan",
+  "theme.blossom": "Blüte",
 
   // Navigation
   "nav.group.monitor": "Beobachten",

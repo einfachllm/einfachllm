@@ -2,7 +2,7 @@
 // are stateless and master-key logins have no user record to hang prefs on.
 // The inline script in index.html reads the same keys before first paint.
 
-export const THEMES = ["broadsheet", "dark", "colorful", "sepia", "terminal"] as const;
+export const THEMES = ["broadsheet", "dark", "porcelain", "blossom"] as const;
 export type Theme = (typeof THEMES)[number];
 
 export type Lang = "en" | "de";
@@ -10,12 +10,20 @@ export type Lang = "en" | "de";
 const THEME_KEY = "einfachllm.theme";
 const LANG_KEY = "einfachllm.lang";
 
+/** Schemes that were removed: a stored choice moves to its closest successor.
+ * The inline script in index.html carries the same map. */
+const RETIRED_THEMES: Record<string, Theme> = {
+  contrast: "blossom",
+  colorful: "blossom",
+  sepia: "porcelain",
+  terminal: "dark",
+};
+
 export function loadTheme(): Theme {
   try {
-    const stored = localStorage.getItem(THEME_KEY);
-    // `colorful` replaced the `contrast` scheme; a stored choice follows it.
-    const t = stored === "contrast" ? "colorful" : stored;
-    return THEMES.includes(t as Theme) ? (t as Theme) : "broadsheet";
+    const stored = localStorage.getItem(THEME_KEY) ?? "";
+    if (Object.hasOwn(RETIRED_THEMES, stored)) return RETIRED_THEMES[stored];
+    return THEMES.includes(stored as Theme) ? (stored as Theme) : "broadsheet";
   } catch {
     return "broadsheet";
   }

@@ -10,6 +10,16 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+### Added
+- **Porcelain and Blossom themes** in the admin UI: white cards floating on
+  misty blue or blush, round corners, pill controls and six distinct chart
+  colors.
+
+### Removed
+- **The Sepia, Terminal and Colorful themes.** A browser that had one selected
+  moves to the closest remaining theme: Sepia to Porcelain, Terminal to Dark,
+  Colorful to Blossom. Broadsheet stays the default.
+
 ## [0.5.2] - 2026-12-26
 
 Rate-limit and budget headroom headers, `/v1/me` and developer CLI commands,
