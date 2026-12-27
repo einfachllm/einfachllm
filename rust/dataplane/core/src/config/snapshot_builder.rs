@@ -244,21 +244,31 @@ pub fn build_snapshot(config: &Config, database_url: &str) -> Json {
             .iter()
             .map(|t| {
                 let mapping = mapping_of(&t.model);
-                target(mapping, provider_of(&mapping.provider), settings, t.weight)
+                let mut out = target(mapping, provider_of(&mapping.provider), settings, t.weight);
+                if let Some(when) = &t.when {
+                    out["decision_option"] = json!({"name": t.model, "when": when});
+                }
+                out
             })
             .collect();
-        models.insert(
-            alias.name.clone(),
-            json!({
-                "direct": false,
-                "description": alias.description,
-                "fallback": alias.policy.fallback,
-                "strategy": alias.routing,
-                "local_first": alias.policy.local_first,
-                "session_affinity": alias.policy.session_affinity,
-                "targets": targets,
-            }),
-        );
+        let mut entry = json!({
+            "direct": false,
+            "description": alias.description,
+            "fallback": alias.policy.fallback,
+            "strategy": alias.routing,
+            "local_first": alias.policy.local_first,
+            "session_affinity": alias.policy.session_affinity,
+            "targets": targets,
+        });
+        if let Some(decision) = &alias.decision {
+            entry["decision"] = json!({
+                "model": decision.model,
+                "instructions": decision.instructions,
+                "timeout_secs": decision.timeout_seconds,
+                "min_confidence": decision.min_confidence,
+            });
+        }
+        models.insert(alias.name.clone(), entry);
     }
 
     let mut access_groups: Vec<&String> = config

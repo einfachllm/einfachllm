@@ -10,6 +10,14 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+### Added
+- **`routing: decision`** on an alias: a decision model (NVIDIA Nemotron 3.5
+  Decision, `POST /v1/systemone`) reads each prompt and picks the target by a
+  short description of what each one is for, such as simple prompts to a local
+  model and complex coding to a cloud one. It sees the text after guardrail
+  redaction. Without a usable answer the first target leads. New metric
+  `einfachllm_routing_decisions_total`.
+
 ## [0.5.2] - 2026-12-26
 
 Rate-limit and budget headroom headers, `/v1/me` and developer CLI commands,

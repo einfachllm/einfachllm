@@ -89,6 +89,11 @@ providers:
     max_concurrency: 8
     degraded_after_seconds: 5.0
     read_timeout_seconds: 30.0
+  # The decision model's own server, so its failures count against no target.
+  - id: fake-decision
+    type: local
+    region: local
+    base_url: ${FAKE_UPSTREAM_URL}
   # Configured but unrouted: no model targets it. The admin catalog lists
   # every configured provider, so /admin/api/providers must show it.
   - id: fake-unrouted
