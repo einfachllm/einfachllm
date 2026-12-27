@@ -264,7 +264,7 @@ fn header_field(value: &str) -> String {
         .collect()
 }
 
-/// `_sd_escape`: control characters first — so an injected newline cannot
+/// Control characters first — so an injected newline cannot
 /// forge a second frame — then the RFC's own three escapes, in this order.
 fn sd_escape(value: &str) -> String {
     let mut out = String::with_capacity(value.len());

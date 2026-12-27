@@ -191,8 +191,7 @@ fn default_invite_ttl_hours() -> i64 {
     24
 }
 
-/// Wire protocol the upstream speaks, mirroring the gateway's
-/// `ProviderProtocol`.
+/// Wire protocol the upstream speaks.
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Protocol {
     #[serde(rename = "openai")]
@@ -232,7 +231,7 @@ impl Protocol {
     }
 }
 
-/// The alias's `routing` strategy (`RoutingStrategy`).
+/// The alias's `routing` strategy.
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum Strategy {
@@ -242,6 +241,30 @@ pub enum Strategy {
     LeastBusy,
     Cost,
     Latency,
+    /// A decision model picks the leader per request (`DecisionCfg`).
+    Decision,
+}
+
+/// `routing: decision`, as the request path reads it.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionCfg {
+    /// The `models` entry that decides.
+    pub model: String,
+    #[serde(default)]
+    pub instructions: Option<String>,
+    pub timeout_secs: f64,
+    #[serde(default)]
+    pub min_confidence: Option<f64>,
+}
+
+/// What the decision model is told about one target of a decision alias.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionOption {
+    /// The target's `models` entry name: the option key it answers with.
+    pub name: String,
+    pub when: String,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -252,7 +275,7 @@ pub struct Target {
     pub upstream_model: String,
     /// Provider region (`crate::region`): `local`, a continent or `unassigned`.
     pub region: String,
-    /// Provider kind, the gateway's `ProviderType`: `local` | `cloud`; feeds
+    /// Provider kind: `local` | `cloud`; feeds
     /// `usage_logs.provider_type`, which the local-savings views filter on,
     /// and the `local_first` tiers.
     pub provider_type: String,
@@ -306,7 +329,7 @@ pub struct Target {
     /// gateway-wide `settings.cache_ratio`).
     pub cache_ratio: f64,
     /// Client params removed before dispatch, then params forced over the
-    /// body (`_apply_route_params`): a key in both is forced, not removed.
+    /// body: a key in both is forced, not removed.
     pub parameter_drop: Vec<String>,
     pub parameter_override: serde_json::Map<String, serde_json::Value>,
     /// Relative share under `routing: weighted` (1 elsewhere).
@@ -329,6 +352,9 @@ pub struct Target {
     /// Declared features (`schema::CAPABILITIES`); empty = undeclared, never
     /// demoted.
     pub capabilities: Vec<String>,
+    /// Set on every target of a `routing: decision` alias, nowhere else.
+    #[serde(default)]
+    pub decision_option: Option<DecisionOption>,
 }
 
 impl Target {
@@ -363,11 +389,14 @@ pub struct ModelCfg {
     pub local_first: bool,
     /// `policy.session_affinity`: the session header picks the leader.
     pub session_affinity: bool,
+    /// Set exactly when `strategy` is `Decision`.
+    #[serde(default)]
+    pub decision: Option<DecisionCfg>,
     /// Targets in config order.
     pub targets: Vec<Target>,
 }
 
-/// One configured provider, as `/admin/api/providers` lists it (`ProviderOut`).
+/// One configured provider, as `/admin/api/providers` lists it.
 /// The admin catalog reports only whether a credential is configured; the
 /// resolved credential itself is here for the gateway's own probes (health,
 /// model discovery), the same way the targets carry it for dispatch.
@@ -630,8 +659,7 @@ pub struct DpConfig {
     /// expanded by the gateway, and a group name shadows a same-named model.
     pub access_groups: Vec<String>,
     /// Each access group's member models (`ModelMapping.access_groups`,
-    /// inverted): a team entitlement naming a group expands to these, as the
-    /// gateway's `TenancyService._expand` did.
+    /// inverted): a team entitlement naming a group expands to these.
     #[serde(default)]
     pub access_group_members: std::collections::BTreeMap<String, Vec<String>>,
     /// `governance.model_rate_limits`: the global per-model ceilings, keyed by
@@ -934,7 +962,7 @@ pub struct DpConfig {
     #[serde(default)]
     pub model_order: Vec<String>,
     /// Config order of every catalog name — direct models then aliases —
-    /// which `/v1/models` preserves (the gateway's `_catalog`; `model_order`
+    /// which `/v1/models` preserves (`model_order`
     /// covers the direct models only).
     #[serde(default)]
     pub catalog_order: Vec<String>,
@@ -989,6 +1017,23 @@ impl DpConfig {
                 target.context_length,
                 target.capabilities,
                 target.aws_region,
+            ]));
+        }
+        // Which target answers also depends on who decides, and by what text.
+        if let Some(decision) = &cfg.decision {
+            let decider = self
+                .models
+                .get(&decision.model)
+                .and_then(|m| m.targets.first());
+            part(serde_json::json!([
+                decision.model,
+                decider.map(|t| [&t.provider_id, &t.base_url, &t.region, &t.upstream_model]),
+                decision.instructions,
+                decision.min_confidence,
+                cfg.targets
+                    .iter()
+                    .map(|t| t.decision_option.as_ref().map(|o| [&o.name, &o.when]))
+                    .collect::<Vec<_>>(),
             ]));
         }
         hex::encode(hasher.finalize())
@@ -1346,6 +1391,23 @@ mod tests {
         assert_ne!(before, changed(&|m| m.fallback = !m.fallback));
         assert_ne!(before, changed(&|m| m.strategy = Strategy::Cost));
         assert_ne!(before, changed(&|m| m.session_affinity = true));
+        let decided = |instructions: Option<&str>, when: &str| {
+            changed(&|m| {
+                m.decision = Some(DecisionCfg {
+                    model: "d".into(),
+                    instructions: instructions.map(str::to_owned),
+                    timeout_secs: 1.0,
+                    min_confidence: None,
+                });
+                m.targets[0].decision_option = Some(DecisionOption {
+                    name: "a".into(),
+                    when: when.into(),
+                });
+            })
+        };
+        assert_ne!(before, decided(None, "easy"));
+        assert_ne!(decided(None, "easy"), decided(None, "hard"));
+        assert_ne!(decided(None, "easy"), decided(Some("pick"), "easy"));
         assert_ne!(before, changed(&|m| m.targets.swap(0, 1)));
         assert_ne!(before, changed(&|m| m.targets[0].region = "asia".into()));
         assert_ne!(

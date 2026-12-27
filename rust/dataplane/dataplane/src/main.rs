@@ -83,6 +83,7 @@ mod config_seed;
 mod config_store;
 mod converse;
 mod costs_api;
+mod decision;
 mod docs_check;
 mod docs_index;
 mod docs_site;
@@ -602,7 +603,7 @@ enum MasterKey {
 }
 
 /// `einfachllm serve`: one command from nothing to a gateway
-/// open in the browser (`cli._serve`). Every step is idempotent.
+/// open in the browser. Every step is idempotent.
 /// `serve`'s schema refusal names the database it refused and, for one a
 /// newer build wrote, the ways out: a first-time user meets this after
 /// trying a development build and has no other place to learn them.

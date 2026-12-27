@@ -215,7 +215,7 @@ pub enum AdminCommand {
     },
 }
 
-/// `_die`: the message after `error: `; the caller prints and exits 1.
+/// The message after `error: `; the caller prints and exits 1.
 #[derive(Debug, PartialEq)]
 pub struct Die(pub String);
 
@@ -356,7 +356,7 @@ impl Requester for Http {
     }
 }
 
-/// `_query`: append the set parameters, drop the unset ones (`urlencode`
+/// Append the set parameters, drop the unset ones (`urlencode`
 /// spells a space as `+`).
 fn query(path: &str, params: &[(&str, Option<String>)]) -> String {
     let mut serializer = url::form_urlencoded::Serializer::new(String::new());
@@ -452,7 +452,7 @@ fn yaml_to_json(value: &Yaml) -> Value {
     }
 }
 
-/// `_sanitize`: redact anything secret-shaped (a literal `api_key`; a
+/// Redact anything secret-shaped (a literal `api_key`; a
 /// `${ENV}` reference is not a secret).
 fn sanitize(raw: &mut Value) {
     if let Some(providers) = raw
@@ -995,7 +995,7 @@ fn truthy(value: &Value) -> bool {
     }
 }
 
-/// `_download`: stream an export to a file or stdout. A file destination is
+/// Stream an export to a file or stdout. A file destination is
 /// written atomically — into a temporary sibling that replaces the target
 /// only once the copy completes — so a mid-stream disconnect leaves any
 /// previous archive intact.

@@ -659,7 +659,7 @@ pub struct KeyCache {
     /// Bumped by every invalidation. A fill captured before an invalidation
     /// (the DB read raced a revocation or tenancy change) is discarded in
     /// `put` instead of resurrecting the stale snapshot for a full TTL — the
-    /// same generation guard as `BudgetTracker._spend_gen`.
+    /// same generation guard the budget spend cache uses.
     generation: AtomicU64,
 }
 
@@ -752,8 +752,7 @@ impl KeyCache {
     }
 }
 
-/// The bearer token's SHA-256, parsed exactly like the gateway's
-/// `_extract_bearer`: the RFC 6750 scheme is matched case-insensitively and
+/// The bearer token's SHA-256. The RFC 6750 scheme is matched case-insensitively and
 /// the token is everything after the seven-character `bearer ` prefix —
 /// untrimmed, so a token the gateway rejects (say, a doubled space) is not
 /// quietly accepted here.
@@ -777,8 +776,7 @@ fn bearer_token(headers: &axum::http::HeaderMap) -> Option<&str> {
 }
 
 /// Cache-first authentication; only valid principals are cached, so revoked /
-/// expired / disabled / suspended and unknown keys hit the DB on every call (same policy
-/// as `require_api_key`).
+/// expired / disabled / suspended and unknown keys hit the DB on every call.
 ///
 /// A bearer that is a workload token (a JWT whose `iss` is a configured
 /// workload issuer) is verified and resolved through the key bound to its
@@ -1205,7 +1203,7 @@ mod tests {
 
     #[test]
     fn bearer_token_is_taken_verbatim_like_the_gateway() {
-        // `_extract_bearer` slices after "bearer " without trimming: a doubled
+        // The token is sliced after "bearer " without trimming: a doubled
         // space hashes " sekrit", which no stored key matches. Trimming here
         // would serve a token the gateway rejects.
         let canonical = hash_bearer(&headers("Bearer sekrit")).unwrap();

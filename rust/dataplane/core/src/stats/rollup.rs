@@ -16,7 +16,7 @@
 //!   groups (`column IS NOT NULL`); the rollup side must exclude `''` or a
 //!   group would appear or vanish exactly at the watermark boundary.
 //! * **`requests` counts successes only** in the summary, the timeseries and
-//!   the grouped series — errors are their own figure — but `_top_usage` is
+//!   the grouped series — errors are their own figure — but the top-usage query is
 //!   already success-filtered, so there it is the whole count.
 //! * **The rollup does not carry `api_key_id` or `user_id`.** A per-key or
 //!   per-member scope falls back to the raw query wholesale; so do minute
@@ -33,13 +33,13 @@ pub const WATERMARK_NAME: &str = "usage_hourly";
 /// The rollup's bucket key: a lexically-ordered UTC string, compared as text.
 const BUCKET_FMT: &str = "%Y-%m-%d %H:00";
 
-/// `_fmt`: an instant as a rollup bucket key.
+/// An instant as a rollup bucket key.
 pub fn fmt_bucket(at: DateTime<Utc>) -> String {
     at.format(BUCKET_FMT).to_string()
 }
 
-/// `_parse`: a bucket key back to its instant. The stored form is
-/// `%Y-%m-%d %H:00`, which `_parse` reads with `%Y-%m-%d %H:%M`.
+/// A bucket key back to its instant. The stored form is
+/// `%Y-%m-%d %H:00`, which is read with `%Y-%m-%d %H:%M`.
 fn parse_bucket(raw: &str) -> Option<DateTime<Utc>> {
     chrono::NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M")
         .ok()
@@ -97,7 +97,7 @@ impl Split {
     }
 }
 
-/// `_split`.
+/// Splits a time range into its rollup-served and raw-served parts.
 pub fn split(
     since: Option<DateTime<Utc>>,
     until: Option<DateTime<Utc>>,
@@ -131,7 +131,7 @@ pub fn split(
     }
 }
 
-/// `_EMPTY_SUMS`: the mergeable form of the summary's aggregates — sums and
+/// The mergeable form of the summary's aggregates — sums and
 /// counts only, so two parts add.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Sums {
@@ -256,7 +256,7 @@ fn raw_window(db: &Db, lo: Option<DateTime<Utc>>, hi: Option<DateTime<Utc>>) -> 
     parts
 }
 
-/// `_rollup_range`: the rollup's bucket predicate, a text comparison.
+/// The rollup's bucket predicate, a text comparison.
 fn rollup_window(lo: Option<DateTime<Utc>>, hi: DateTime<Utc>) -> Vec<String> {
     let mut parts = Vec::new();
     if let Some(lo) = lo {
@@ -274,8 +274,8 @@ fn where_clause(parts: &[String]) -> String {
     }
 }
 
-/// `_raw_summary_sums`. Note the two deliberate differences from
-/// `queries.summary`'s SQL: `latency` is a **sum over successes** rather than
+/// The summary sums over raw rows. Note the two deliberate differences from
+/// the plain summary's SQL: `latency` is a **sum over successes** rather than
 /// an average, and `ttft` is a sum plus a count, so the parts can be merged.
 fn raw_summary_sql(db: &Db, filters: &[String]) -> String {
     let mut parts = vec![super::is_served(db).to_owned()];
@@ -313,7 +313,7 @@ fn raw_summary_sql(db: &Db, filters: &[String]) -> String {
     )
 }
 
-/// `_rollup_summary_sums`. The integer aggregates are cast to `BIGINT`
+/// The summary sums over the rollup. The integer aggregates are cast to `BIGINT`
 /// because Postgres `sum(bigint)` is `NUMERIC`, which `RowLike` cannot
 /// decode; SQLite reads `BIGINT` as its own integer.
 fn rollup_summary_sql(filters: &[String]) -> String {
@@ -676,7 +676,7 @@ fn rollup_top_sql(column: &str, filters: &[String]) -> String {
     )
 }
 
-/// `_top_usage`: the merged groups, highest `requests` first, capped at
+/// The merged groups, highest `requests` first, capped at
 /// `limit`.
 ///
 /// Ties are ordered by group name (the merge map is sorted, the sort stable).
@@ -775,7 +775,7 @@ pub fn series_group(group_by: &str) -> Option<(&'static str, &'static str)> {
 /// wide series cap cannot combine into a response nobody can render.
 pub const MAX_SERIES_CELLS: usize = 20_000;
 
-/// `_series_group_totals`: the window total per group, with no bucket
+/// The window total per group, with no bucket
 /// dimension — used to pick the top-N series before the far wider bucketed
 /// query runs.
 async fn series_group_totals(
@@ -819,7 +819,7 @@ async fn series_group_totals(
     Ok(totals)
 }
 
-/// `_series_cells`: per-(bucket, group) metric sums. `group_by = None`
+/// Per-(bucket, group) metric sums. `group_by = None`
 /// returns per-bucket totals under the group key `""` — the same code path,
 /// so a chart's `other` band can never diverge from its series.
 async fn series_cells(

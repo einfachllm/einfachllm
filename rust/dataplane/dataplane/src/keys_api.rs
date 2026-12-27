@@ -1,6 +1,6 @@
 //! The key detail reads: the key, its effective limits and its time series.
 //!
-//! All three share one scope rule, `_load_key_in_scope`: an unknown id and an
+//! All three share one scope rule: an unknown id and an
 //! id outside the caller's `keys:read` reach both answer 404, so a direct
 //! lookup cannot confirm that a key exists elsewhere. The reach is the union
 //! of whole teams and the caller's own keys, exactly as the list read builds
@@ -53,7 +53,7 @@ fn key_detail_sql(db: &Db, key_id: &str) -> String {
     )
 }
 
-/// `_load_key_in_scope`: the row, or the 404 both an unknown id and an
+/// The row, or the 404 both an unknown id and an
 /// out-of-reach id answer with.
 pub(crate) async fn load_key_in_scope(
     state: &Arc<AppState>,
@@ -126,7 +126,7 @@ pub async fn get_key(
         None => return db_unavailable(&ctx.request_id),
     };
 
-    // `key_last_used`: MAX(ts) over the key's served rows, NULL if never used.
+    // MAX(ts) over the key's served rows, NULL if never used.
     let last_used_sql = format!(
         "SELECT {} FROM usage_logs WHERE {key_filter} AND {}",
         ts_column(&state.db, "max(usage_logs.ts)", "last_used"),

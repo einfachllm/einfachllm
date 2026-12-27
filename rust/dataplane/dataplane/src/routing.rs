@@ -73,7 +73,7 @@ fn weighted_order(pairs: Vec<&Target>) -> Vec<&Target> {
     ordered
 }
 
-/// `Router._order`: one tier, by strategy. `rotate` is round-robin's
+/// One tier, by strategy. `rotate` is round-robin's
 /// per-request rotation (only with `fallback`), `pin` the session id.
 #[allow(clippy::too_many_arguments)]
 fn order_tier<'a>(
@@ -125,7 +125,9 @@ fn order_tier<'a>(
             unknown.extend(known.into_iter().map(|(_, t)| t));
             unknown
         }
-        Strategy::RoundRobin | Strategy::Priority => {
+        // A decision alias starts from config order: the decision model is
+        // asked once guardrails have run (`proxy::decide`).
+        Strategy::RoundRobin | Strategy::Priority | Strategy::Decision => {
             let mut routes = tier;
             if rotate && routes.len() > 1 {
                 let idx = (*cursor % routes.len() as u64) as usize;
@@ -138,7 +140,9 @@ fn order_tier<'a>(
 }
 
 /// `Router.resolve_candidates` after eligibility: strategy (within
-/// local-first tiers), then `fallback: false` narrows to the leader.
+/// local-first tiers), then `fallback: false` narrows to the leader — except
+/// for `Strategy::Decision`, whose leader is not known yet: the caller
+/// narrows once it is.
 /// `cursor` is the alias's round-robin counter.
 pub fn order_candidates<'a>(
     model: &ModelCfg,
@@ -170,13 +174,13 @@ pub fn order_candidates<'a>(
     } else {
         order_tier(eligible, model.strategy, rotate, pin, signals, cursor)
     };
-    if !model.fallback {
+    if !model.fallback && model.strategy != Strategy::Decision {
         ordered.truncate(1);
     }
     ordered
 }
 
-/// `Router.targets_of` after eligibility, read-only: every target `model` can
+/// The targets after eligibility, read-only: every target `model` can
 /// ever be served by. No cursor advance and no live-signal draw — the read the
 /// feature endpoints' ceiling re-check asks, where a mutating resolve would
 /// rotate load-balancing state for a request that never dispatches.
@@ -199,10 +203,11 @@ pub fn targets_of<'a>(model: &ModelCfg, eligible: Vec<&'a Target>) -> Vec<&'a Ta
             eligible = local;
         }
     }
-    // `Router._leader_is_fixed`: config alone picks the leader for priority,
+    // Config alone picks the leader for priority,
     // round_robin (its rotation needs fallback) and cost; weighted draws per
-    // request, least_busy and latency rank on live signals, session affinity
-    // hashes the caller — under those, any eligible target can lead.
+    // request, least_busy and latency rank on live signals, decision asks a
+    // model, session affinity hashes the caller — under those, any eligible
+    // target can lead.
     let fixed = !model.session_affinity
         && matches!(
             model.strategy,
@@ -337,7 +342,7 @@ fn str_len(v: &serde_json::Value) -> u64 {
     }
 }
 
-/// `_content_len`: a string's length, or the summed `text` of a parts list.
+/// A string's length, or the summed `text` of a parts list.
 fn content_len(content: Option<&serde_json::Value>) -> u64 {
     match content {
         Some(serde_json::Value::String(s)) => s.chars().count() as u64,
@@ -563,7 +568,7 @@ pub fn estimate_messages_request_tokens(payload: &serde_json::Value) -> u64 {
         .saturating_add(positive_int(payload, "max_tokens").unwrap_or(0))
 }
 
-/// `_completion_estimate`: the request's completion ceiling, else the
+/// The request's completion ceiling, else the
 /// deployment default.
 /// Every completion ceiling the client named, in the precedence order the
 /// estimate reads them. A target can drop a field before dispatch, and a
@@ -668,7 +673,7 @@ pub fn required_capabilities(payload: &serde_json::Value) -> Vec<&'static str> {
     required
 }
 
-/// `_model_diverges`: case-insensitive, tolerating one name extending the
+/// Case-insensitive, tolerating one name extending the
 /// other across a separator boundary (`gpt-4o` → `gpt-4o-2024-05-13`,
 /// `llama3` → `llama3:latest`).
 pub fn model_diverges(expected: &str, got: &str) -> bool {
@@ -732,6 +737,7 @@ mod tests {
             context_length: None,
             max_output_tokens: None,
             capabilities: vec![],
+            decision_option: None,
         }
     }
 
@@ -743,6 +749,7 @@ mod tests {
             strategy,
             local_first: false,
             session_affinity: false,
+            decision: None,
             targets: vec![],
         }
     }
@@ -914,6 +921,16 @@ mod tests {
             }
         }
         assert!(heavy_leads > 140, "heavy led {heavy_leads}/200");
+    }
+
+    #[test]
+    fn a_decision_alias_keeps_every_target_until_it_is_decided() {
+        let (a, b) = (target("a", "local"), target("b", "cloud"));
+        let inflight = HashMap::new();
+        let decided = model(Strategy::Decision, false);
+        let ordered = order_candidates(&decided, vec![&a, &b], None, &quiet(&inflight), &mut 0);
+        assert_eq!(ids(&ordered), ["a", "b"]);
+        assert_eq!(ids(&targets_of(&decided, vec![&a, &b])), ["a", "b"]);
     }
 
     #[test]

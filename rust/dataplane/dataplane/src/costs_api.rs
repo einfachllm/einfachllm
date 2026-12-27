@@ -29,7 +29,7 @@ use crate::keys_api::bad_request;
 use crate::proxy::AppState;
 use crate::stats_api::StatsQuery;
 
-/// `_ScopeFilter`: the resolved `usage_logs` filter for one principal.
+/// The resolved `usage_logs` filter for one principal.
 pub struct ScopeFilter {
     /// `own` | `team` | `mixed` | `all` — echoed in the response.
     pub scope: &'static str,
@@ -38,7 +38,7 @@ pub struct ScopeFilter {
 }
 
 impl ScopeFilter {
-    /// The visibility predicate, as `queries._visible` builds it: a union of
+    /// The visibility predicate: a union of
     /// the two dimensions, or nothing at all for an `all` grant.
     pub fn visibility(&self) -> Vec<String> {
         self.visibility_on("usage_logs")
@@ -180,7 +180,7 @@ pub async fn usage_summary(
     )
 }
 
-/// `_budgets_for`: the budgets the principal burns against, narrowed to their
+/// The budgets the principal burns against, narrowed to their
 /// reach, in the Budgets overview's row shape (`level`, `id`, `name`,
 /// `policy`, `source`, `windows`, each window with its spend and reset).
 ///
@@ -900,7 +900,7 @@ pub async fn request_log_detail(
     )
 }
 
-/// `_request_content`: what was captured, and whether it may be shown.
+/// What was captured, and whether it may be shown.
 ///
 /// Existence is reported even when the content stays hidden — an operator
 /// needs to know the compliance export has something to give them. The row is

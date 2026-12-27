@@ -9,7 +9,7 @@
 //! from the request means DB write load scales with the flush interval, not
 //! the request rate.
 //!
-//! Budgets are enforced softly (like `BudgetTracker`): fresh persisted spend
+//! Budgets are enforced softly: fresh persisted spend
 //! plus this process's not-yet-flushed deltas plus its live *holds* — the
 //! worst-case cost of every request still in flight (`reserve`), checked
 //! before dispatch. A hold is an RAII guard: it is released when the request
@@ -48,7 +48,7 @@ pub struct UsageEvent {
     pub model: String,
     pub provider_id: Option<String>,
     pub upstream_model: Option<String>,
-    /// The gateway's `ProviderType` of the serving target: `local` | `cloud`.
+    /// The provider kind of the serving target: `local` | `cloud`.
     /// The local-savings aggregates filter on this column, so a row without
     /// it drops out of those views.
     pub provider_type: Option<String>,
@@ -62,7 +62,7 @@ pub struct UsageEvent {
     pub tokens_out: i64,
     pub cached_tokens: i64,
     /// Anthropic cache-creation tokens (a subset of `tokens_in`); OpenAI-style
-    /// upstreams report no cache write, so 0 there — like `UsageSummary`.
+    /// upstreams report no cache write, so 0 there.
     pub cache_write_tokens: i64,
     pub reasoning_tokens: i64,
     pub cost: f64,
@@ -360,8 +360,8 @@ pub struct ParsedUsage {
     pub cached_tokens: i64,
     pub reasoning_tokens: i64,
     /// The gateway-only `prompt_tokens_details.cache_write_tokens` extension
-    /// that the Anthropic translation emits; the gateway's `extract_usage`
-    /// never reads it from an OpenAI upstream, so callers store it only for
+    /// that the Anthropic translation emits; it
+    /// is never read from an OpenAI upstream, so callers store it only for
     /// Anthropic targets.
     pub cache_write_tokens: i64,
 }
@@ -586,7 +586,7 @@ enum MeterMsg {
     Drain(oneshot::Sender<()>),
 }
 
-/// One in-flight reservation (`BudgetHold`): its worst-case amount, held
+/// One in-flight reservation: its worst-case amount, held
 /// against every budget scope the request spends on.
 struct Hold {
     /// For the expiry warning only.
@@ -626,7 +626,7 @@ impl Holds {
         self.held.get(scope).copied().unwrap_or(0.0)
     }
 
-    /// `_sweep_holds`: expire holds past their TTL.
+    /// Expire holds past their TTL.
     fn sweep(&mut self, now: Instant) {
         let expired: Vec<u64> = self
             .live
@@ -645,8 +645,7 @@ impl Holds {
     }
 }
 
-/// A reservation that releases itself when dropped (`BudgetTracker.release`
-/// in a `finally`): every exit from the request path — settled, failed,
+/// A reservation that releases itself when dropped: every exit from the request path — settled, failed,
 /// cancelled by a disconnect — returns the held amount.
 pub struct HoldGuard {
     meter: Arc<Meter>,
@@ -883,7 +882,7 @@ impl Meter {
         self.over_locked(&holds, reading)
     }
 
-    /// `BudgetTracker.reserve`: hold `amount` against every scope in `scopes`
+    /// Hold `amount` against every scope in `scopes`
     /// for one in-flight request — so the hold counts in every window those
     /// scopes have, not only a lifetime one (D7). `Ok(None)` when holds are
     /// disabled (TTL 0) or the amount is not positive — nothing to release
@@ -1596,7 +1595,7 @@ async fn after_commit(meter: &Meter, events: &[UsageEvent], flush_meta: Option<(
     // lock that `over_locked` acquires, so admission never observes the torn
     // state where both the cache and `pending` carry the same batch.
     meter.commit_and_forget(events, flush_meta, &touched_scopes, &deltas);
-    // The same touched scopes feed the budget-alert evaluator (`on_flush` on
+    // The same touched scopes feed the budget-alert evaluator (the flush hook on
     // the gateway's usage writer): spend moved, so a threshold may have been
     // crossed. Non-blocking — the evaluation itself happens on the alert
     // task, never on the flush.

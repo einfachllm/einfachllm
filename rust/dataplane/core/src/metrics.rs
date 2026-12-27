@@ -61,7 +61,7 @@ pub struct CallTiming {
     pub upstream_ttfb_secs: Option<f64>,
 }
 
-/// The label set shared by every model-call series (`export_labels`).
+/// The label set shared by every model-call series.
 /// `provider` is "" when no target was reached (all targets failed before a
 /// response), mirroring the gateway's empty `custom_llm_provider`.
 #[derive(Clone, Debug)]
@@ -135,6 +135,9 @@ struct Inner {
     /// `einfachllm_mcp_denied_total{reason}`: the MCP gateway's policy
     /// denials, by the audit action's reason slug.
     mcp_denied: BTreeMap<Vec<String>, u64>,
+    /// `einfachllm_routing_decisions_total{model,target,result}`: what the
+    /// decision model of a `routing: decision` alias answered.
+    routing_decisions: BTreeMap<Vec<String>, u64>,
     /// `einfachllm_response_cache_total{model,result}`: lookups that hit or
     /// missed, and answers stored (`crate::response_cache`).
     response_cache: BTreeMap<Vec<String>, u64>,
@@ -211,7 +214,7 @@ impl Metrics {
 }
 
 impl Metrics {
-    /// The exporter's `_record`: one dispatched outcome (success or upstream
+    /// One dispatched outcome (success or upstream
     /// error) counted across every family; the errors counter drops `status`
     /// (it would be the constant "error"), and TTFT is observed only when the
     /// relay measured one (streaming); the latency split likewise only where
@@ -285,8 +288,7 @@ impl Metrics {
         }
     }
 
-    /// Snapshot of the usage sink's health, rendered at scrape time like the
-    /// gateway's `_SinkCollector`.
+    /// Snapshot of the usage sink's health, rendered at scrape time.
     /// The exporter's audit counter: one policy outcome, by action.
     pub fn record_audit(&self, action: &str, status: &str) {
         if let Some(sink) = self.sink.get() {
@@ -306,6 +308,16 @@ impl Metrics {
     pub fn record_mcp_denied(&self, reason: &str) {
         let mut inner = self.inner.lock().expect("metrics lock");
         *inner.mcp_denied.entry(vec![reason.to_owned()]).or_default() += 1;
+    }
+
+    /// One routing decision for the alias `model`. `target` is the option the
+    /// decision model named, "" when there was no usable answer.
+    pub fn record_routing_decision(&self, model: &str, target: &str, result: &str) {
+        let mut inner = self.inner.lock().expect("metrics lock");
+        *inner
+            .routing_decisions
+            .entry(vec![model.to_owned(), target.to_owned(), result.to_owned()])
+            .or_default() += 1;
     }
 
     /// One response-cache outcome for `model`: `hit`, `miss` or `stored`.
@@ -511,6 +523,18 @@ impl Metrics {
                 out,
                 "einfachllm_mcp_denied_total{{{}}} {count}",
                 labels_tag(key, &["reason"])
+            );
+        }
+        let _ = writeln!(
+            out,
+            "# HELP einfachllm_routing_decisions_total Targets named by a decision model (chosen, low_confidence) and decisions not made (failed, skipped).\n\
+             # TYPE einfachllm_routing_decisions_total counter"
+        );
+        for (key, count) in &inner.routing_decisions {
+            let _ = writeln!(
+                out,
+                "einfachllm_routing_decisions_total{{{}}} {count}",
+                labels_tag(key, &["model", "target", "result"])
             );
         }
         let _ = writeln!(

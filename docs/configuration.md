@@ -375,8 +375,12 @@ routing). `aliases` — optional intent names → ordered targets (Level 2).
 | --- | --- | --- | --- |
 | `name` | str | required | Intent name (e.g. `eu-only`). Unique; cannot collide with a model name. |
 | `description` | str \| null | `null` | As on a model entry: a catalog note. |
-| `targets` | list[str \| {model, weight}] | required (≥1) | Model names, in config order. A plain string equals `{model: <name>, weight: 1}`. All must exist. |
-| `routing` | `round_robin` \| `priority` \| `weighted` \| `least_busy` \| `cost` \| `latency` | `round_robin` | How eligible targets are ordered per request (see below). Non-default `weight`s require `routing: weighted`. |
+| `targets` | list[str \| {model, weight, when}] | required (≥1) | Model names, in config order. A plain string equals `{model: <name>, weight: 1}`. All must exist. `when` describes the requests a target is for: required on every target with `routing: decision`, refused otherwise. |
+| `routing` | `round_robin` \| `priority` \| `weighted` \| `least_busy` \| `cost` \| `latency` \| `decision` | `round_robin` | How eligible targets are ordered per request (see below). Non-default `weight`s require `routing: weighted`. |
+| `decision.model` | str | required with `routing: decision` | The `routing.models` entry that picks the target; its provider speaks `openai` and answers `POST /v1/systemone`. Not one of the targets. |
+| `decision.instructions` | str \| null | `null` | The question put to it; unset, the gateway asks which target suits the request's difficulty. |
+| `decision.timeout_seconds` | float | `1.0` | Longest wait for a decision (up to 30); after it, config order applies. |
+| `decision.min_confidence` | float \| null | `null` | 0 to 1. A less confident answer is ignored and config order applies. The value is not a probability of being right: set it from your own traffic. |
 | `limit_policy` | str \| null | `null` | Limit policy (a record on the Policies page) applied at the model scope **for this alias name**: every request dispatched as the alias counts against its ceilings, whichever key or team sent it — a cap on the alias, not on its targets. Unknown names fail validation. |
 | `budget_policy` | str \| null | `null` | Budget policy applied at the model scope for this alias name. A `lifetime` window is refused here. |
 | `policy.fallback` | bool | `false` | If true, all eligible targets are tried in order (load-balanced + failover); if false, only the first. |
@@ -439,7 +443,12 @@ failure.
   Read as: whichever local box is answering faster right now takes the request;
   the cloud serves only when every local one is saturated, broken or parked.
 
-`weighted`, `least_busy`, `cost` and `latency` *select* a leading target, so they
+- `decision` — a decision model reads the prompt and picks the leading target by
+  the targets' `when` texts; the rest follow in config order. Needs at least two
+  targets, and cannot be combined with `local_first` or `session_affinity`. See
+  [routing.md](routing.md#route-by-prompt-a-decision-model).
+
+`weighted`, `least_busy`, `cost`, `latency` and `decision` *select* a leading target, so they
 apply with `fallback: false` too (one candidate, but the chosen one).
 `round_robin`'s rotation only means something across a fallback list, so with
 `fallback: false` it stays on the first eligible target.

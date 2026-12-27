@@ -74,6 +74,7 @@ Metrics (attributes: `model`, `provider`, `protocol`, `team`, `status`):
 | `einfachllm_errors_total` | counter (no `status` label — it would be the constant `error`) |
 | `einfachllm_tokens_total` (`direction`: `in`/`out`) | counter |
 | `einfachllm_cached_tokens_total` | counter |
+| `einfachllm_routing_decisions_total` (`model`, `target`, `result`: `chosen`/`low_confidence`/`failed`/`skipped`) | counter, *Prometheus-only* — what the decision model of a `routing: decision` alias picked; `target` is empty when it picked nothing ([routing.md](routing.md#route-by-prompt-a-decision-model)) |
 | `einfachllm_response_cache_total` (`model`, `result`: `hit`/`miss`/`stored`) | counter, *Prometheus-only* — the gateway's own response cache ([response-cache.md](response-cache.md)) |
 | `einfachllm_response_cache_saved_tokens_total` / `einfachllm_response_cache_saved_cost_total` (`model`) | counter, *Prometheus-only* — tokens and cost not spent again thanks to cache hits |
 | `einfachllm_response_cache_l1_total` (`result`: `hit`/`miss`/`fill`/`stale`) | counter, *Prometheus-only* — the per-pod L1 in front of the response-cache table ([response-cache.md](response-cache.md)) |
@@ -180,7 +181,7 @@ client how long the gateway's own checks took, which is why it is opt-in.
 Error responses never carry it.
 
 **Traces** (`otel.traces: true`): the request span gets one child per phase
-— `auth`, `read_body`, `admission`, `guardrails`, `route`, and an `upstream`
+— `auth`, `read_body`, `admission`, `guardrails`, `decision` (decision aliases only), `route`, and an `upstream`
 span per attempt (provider, upstream model, attempt number, HTTP status;
 error status on a 4xx/5xx or a transport failure). A gap between `upstream`
 spans is retry backoff. A valid inbound W3C `traceparent` makes the request

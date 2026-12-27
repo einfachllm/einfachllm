@@ -78,7 +78,7 @@ impl Otel {
     }
 }
 
-/// `export_labels`: the five attributes every model-call metric carries.
+/// The five attributes every model-call metric carries.
 pub struct Labels {
     pub model: String,
     pub provider: String,

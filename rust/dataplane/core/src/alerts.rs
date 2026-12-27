@@ -42,7 +42,7 @@ pub struct Scope {
     pub id: String,
 }
 
-/// What a channel is handed (`AlertPayload`).
+/// What a channel is handed.
 #[derive(Clone, Debug)]
 pub struct Payload {
     pub scope: &'static str,
@@ -63,7 +63,7 @@ impl Payload {
         self.spend / self.limit * 100.0
     }
 
-    /// `AlertPayload.text()`, em-dash included — it is the Slack-visible
+    /// The one-line text, em-dash included — it is the Slack-visible
     /// line, so the wording is part of the contract.
     pub fn text(&self) -> String {
         format!(
@@ -80,7 +80,7 @@ impl Payload {
         )
     }
 
-    /// `AlertPayload.as_dict()`. The key order is the JSON body's order, and
+    /// The JSON payload. The key order is the JSON body's order, and
     /// `id` (not `scope_id`) plus the 1-decimal `percentage` are the two
     /// easy ones to get wrong.
     pub fn as_dict(&self) -> serde_json::Value {
@@ -182,7 +182,7 @@ enum Msg {
 }
 
 impl Alerts {
-    /// The usage writer's `on_flush` hook: which scopes a flushed batch
+    /// The usage writer's flush hook: which scopes a flushed batch
     /// touched. Non-blocking and cheap — no DB work happens here, exactly
     /// like the gateway's, so a slow evaluation cannot back up a flush. A
     /// full queue drops the notification and counts it
@@ -683,7 +683,7 @@ fn period_name(period: crate::limits::cost::Period) -> &'static str {
     }
 }
 
-/// `_crossings`: every configured threshold this window's spend is at or past.
+/// Every configured threshold this window's spend is at or past.
 /// A single flush that jumps several fires one payload per threshold — dedup,
 /// not the comparison, is what makes each fire once.
 fn crossings(thresholds: &[f64], scope: &Scope, window: &WindowState) -> Vec<Payload> {
@@ -887,7 +887,7 @@ async fn post_webhook(
     Ok(())
 }
 
-/// `EmailAlertChannel._send_sync`: the one-line summary, a blank line, then
+/// The one-line summary, a blank line, then
 /// every `as_dict()` entry except `text`.
 fn email_body(payload: &Payload) -> String {
     let mut lines = vec![payload.text(), String::new()];

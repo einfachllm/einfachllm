@@ -71,6 +71,19 @@ The split is deliberate and worth keeping:
 A page that starts explaining `providers.yaml` belongs in `docs/`, not in the
 handbook.
 
+## Landing page
+
+`index.md` holds the text; its styles are in `.vitepress/theme/home.css`, its
+parts (`HomeDoor`, `InstallTabs`, `LivePreview`, `GitHubStar`, `HomeIcon`) next
+to it. The page is dark in both modes. Its typefaces are npm packages built
+into the site, so the page loads nothing from another host. The commands in
+`InstallTabs.vue` repeat `docs/quickstart.md`; change them together.
+
+"Star on GitHub" links to the repository, where starring is one click. The
+number is `GITHUB_STARS` at build time (the Pages workflow reads it from the
+GitHub API), so it is as fresh as the last publish; without the variable the
+button has no number.
+
 ## Release history
 
 The landing page's "How it grew" umbrella (`.vitepress/theme/ReleaseUmbrella.vue`)
@@ -107,8 +120,8 @@ site/scripts/screenshots/run.sh
 
 If the installed Chromium does not match the pinned Playwright, pass its path
 as `PLAYWRIGHT_CHROMIUM_EXECUTABLE`. The playground image's height follows the
-longer answer, the dashboard's and each `ui-admin-*` image's the page content,
-so update the `width`/`height` attributes in `index.md` when they change.
+longer answer, the dashboard's and each `ui-admin-*` image's the page content; the
+landing page shows the top 5:3 of each.
 
 The landing page's demo video (`public/video/walkthrough.mp4` and its poster
 `walkthrough-poster.jpg`) comes from the same demo instance:
@@ -149,8 +162,8 @@ GATEWAY_BIN=$REL/einfachllm SPA_DIR=$REL/static/app SITE_BASE=/einfachllm/ \
 SITE_BASE=/einfachllm/ node site/scripts/live-preview/check.mjs site/.vitepress/dist
 ```
 
-`LIVE_PREVIEW` is the version the landing page names; without it the section is
-left out. That is the case for the copy the gateway serves at `/docs`, where the
+`LIVE_PREVIEW` is the version the landing page names; without it the section
+shows only the screenshots. That is the case for the copy the gateway serves at `/docs`, where the
 real console is next door.
 
 ## Base path

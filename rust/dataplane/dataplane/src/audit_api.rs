@@ -53,7 +53,7 @@ impl Filters {
     }
 }
 
-/// `audit_visibility`: the WHERE fragment, or `None` for an unrestricted
+/// The WHERE fragment, or `None` for an unrestricted
 /// reach. An empty team set yields `IN ()`, which matches nothing — the
 /// fail-closed answer, not an unfiltered one. The team ids are bound, not
 /// quoted: they come from the DB, but the same path serves client filters.

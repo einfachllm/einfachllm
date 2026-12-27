@@ -984,6 +984,15 @@ async fn observe(
     let resp = req.send().await.expect("request");
     let status = resp.status().as_u16();
     let mut headers = Map::new();
+    // The Messages and Responses answers name the alias, so only this header
+    // tells which target a decision picked.
+    if case.name.contains("-decision-") {
+        let routed = resp.headers().get("x-einfachllm-routed-model");
+        headers.insert(
+            "x-einfachllm-routed-model".to_owned(),
+            json!(routed.and_then(|v| v.to_str().ok())),
+        );
+    }
     for name in [
         "content-type",
         "retry-after",
@@ -10797,6 +10806,68 @@ async fn golden(postgres: bool) {
             key.clone(),
             Some(chat("local-first-alias", "hello")),
         ),
+        // `routing: decision`: easy goes to the local target, hard to the
+        // other one; an unsure or failed decision leaves the first target.
+        case(
+            "chat-decision-easy",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(chat("decision-alias", "hello")),
+        ),
+        case(
+            "chat-decision-hard",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(chat("decision-alias", "refactor the scheduler")),
+        ),
+        case(
+            "chat-decision-unsure",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(chat("decision-alias", "unsure")),
+        ),
+        case(
+            "chat-decision-failing",
+            "POST",
+            "/v1/chat/completions",
+            key.clone(),
+            Some(chat("decision-failing-alias", "hello")),
+        ),
+        case(
+            "messages-decision-easy",
+            "POST",
+            "/v1/messages",
+            key.clone(),
+            Some(json!({"model": "decision-alias", "max_tokens": 16,
+                        "messages": [{"role": "user", "content": "hello"}]})),
+        ),
+        // A tool loop with a client note next to the tool result: still the
+        // hard request that started the turn.
+        case(
+            "messages-decision-reminder",
+            "POST",
+            "/v1/messages",
+            key.clone(),
+            Some(json!({"model": "decision-reminder-alias", "max_tokens": 16, "messages": [
+                {"role": "user", "content": "refactor the scheduler"},
+                {"role": "assistant", "content": [
+                    {"type": "tool_use", "id": "toolu_1", "name": "read", "input": {}}]},
+                {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "toolu_1", "content": "ok"},
+                    {"type": "text",
+                     "text": "<system-reminder>use the task tools</system-reminder>"}]},
+            ]})),
+        ),
+        case(
+            "responses-decision-easy",
+            "POST",
+            "/v1/responses",
+            key.clone(),
+            Some(json!({"model": "decision-alias", "input": "hello"})),
+        ),
         case(
             "chat-least-busy-alias",
             "POST",
@@ -11350,6 +11421,15 @@ async fn golden(postgres: bool) {
             "/v1/chat/completions",
             Auth::Bearer(backtrack_key.clone()),
             Some(chat("bench-model", &format!("{}c", "a".repeat(28)))),
+        ),
+        // The decision model reads what a provider would: the redacted text
+        // (asserted on the fake's side, below).
+        case(
+            "chat-decision-redacted",
+            "POST",
+            "/v1/chat/completions",
+            Auth::Bearer(ner_key.clone()),
+            Some(chat("decision-alias", "refactor what Max wrote")),
         ),
         // The Presidio step redacts the span the analyzer reported and
         // audits `presidio:PERSON`; the request still dispatches.
@@ -18213,6 +18293,27 @@ async fn golden(postgres: bool) {
 
     let observed = Value::Object(observed.into_iter().collect());
     let path = expected_path();
+    // Which target answered is the decision: the local one serves
+    // `bench-model`, the other `alt-model`, which is also the default.
+    for (name, model) in [
+        ("chat-decision-easy", "bench-model"),
+        ("chat-decision-hard", "alt-model"),
+        ("chat-decision-unsure", "alt-model"),
+        ("chat-decision-failing", "alt-model"),
+        ("messages-decision-easy", "bench-model"),
+        ("messages-decision-reminder", "alt-model"),
+        ("responses-decision-easy", "bench-model"),
+    ] {
+        assert_eq!(
+            observed[name]["headers"]["x-einfachllm-routed-model"], model,
+            "{name}"
+        );
+        assert_eq!(observed[name]["upstream_calls"], 2, "{name}");
+    }
+    let decisions = json!(fake_upstream::decisions()).to_string();
+    assert!(decisions.contains("refactor what"), "{decisions}");
+    assert!(!decisions.contains("Max"), "{decisions}");
+
     // The recording is SQLite's; the Postgres run only ever compares to it.
     if !postgres && std::env::var("GOLDEN_RECORD").is_ok() {
         std::fs::write(

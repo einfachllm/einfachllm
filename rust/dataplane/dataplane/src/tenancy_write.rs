@@ -60,7 +60,7 @@ use einfachllm_core::config::schema::{
 /// `User.source` values for IdP-provisioned rows (`db/models.IDP_SOURCES`).
 const IDP_SOURCES: [&str; 2] = ["sso", "scim"];
 
-/// Team fields an explicit `clear` may null out (`_TEAM_CLEARABLE`). The
+/// Team fields an explicit `clear` may null out. The
 /// retired money columns are refused by name before this list is read.
 const TEAM_CLEARABLE: [&str; 9] = [
     "limit_policy",
@@ -100,9 +100,9 @@ pub(crate) struct RevokedKey {
 
 /// What the write ordering has to do after the rows are mutated: the
 /// transactional notify → commit → this pod's tenancy refresh → cache drops →
-/// audit (`tenancy_admin._finish`).
+/// audit.
 ///
-/// The gateway refreshes an in-memory `TenancySnapshot` here; this side reads
+/// There is no in-memory tenancy copy to refresh: the gateway reads
 /// tenancy straight from the database behind the key cache, so dropping that
 /// cache *is* the refresh — the next request re-reads the rows this
 /// transaction just wrote.
@@ -227,7 +227,7 @@ fn validate_role(config: &DpConfig, role: &str) -> Result<(), String> {
     ))
 }
 
-/// `_validate_assignable_role`: the name must resolve, and a per-team
+/// The name must resolve, and a per-team
 /// assignment must additionally be team-assignable.
 fn validate_assignable_role(config: &DpConfig, role: &str, per_team: bool) -> Result<(), String> {
     validate_role(config, role)?;
@@ -244,7 +244,7 @@ fn role_grants(config: &DpConfig, role: &str) -> Grants {
     grants_for_role(role, &custom_roles(config)).unwrap_or_default()
 }
 
-/// `_validate_team_fields`, in the gateway's order — the first failure is the
+/// The team field checks, in a fixed order — the first failure is the
 /// message the 422 carries.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn validate_team_fields(
@@ -305,7 +305,7 @@ async fn load_user(tx: &mut Tx, user_id: &str) -> Result<Option<UserRow>, sqlx::
         }))
 }
 
-/// `_require_idp_free`: an IdP-managed identity refuses local identity and
+/// An IdP-managed identity refuses local identity and
 /// membership edits — the next sync would overwrite them.
 fn require_idp_free(ctx: &WriteCtx, user: &UserRow, operation: &str) -> Option<Response> {
     let source = user.source.as_deref()?;
@@ -322,7 +322,7 @@ fn require_idp_free(ctx: &WriteCtx, user: &UserRow, operation: &str) -> Option<R
     ))
 }
 
-/// `_require_reach`: every touched team must be inside the caller's
+/// Every touched team must be inside the caller's
 /// `users:write` reach.
 fn require_reach(ctx: &WriteCtx, teams: &BTreeSet<String>) -> Option<Response> {
     let reach = ctx.principal.reach(Permission::UsersWrite);
@@ -343,7 +343,7 @@ fn require_reach(ctx: &WriteCtx, teams: &BTreeSet<String>) -> Option<Response> {
     ))
 }
 
-/// `_require_grantable`: refuse a membership that would confer more than the
+/// Refuse a membership that would confer more than the
 /// caller holds in that team.
 ///
 /// Checked against exactly what the membership confers, which depends on the
