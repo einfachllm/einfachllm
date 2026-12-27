@@ -70,8 +70,8 @@ export function SubscriptionBadge({ entry }: { entry: ModelCatalogEntry }) {
 // Routing strategies → message keys, translated at render (hooks stay inside
 // components).
 export const ROUTING_KEYS: Record<string, MessageKey> = {
-  round_robin: "models.routing.roundRobin",
   priority: "models.routing.priority",
+  balanced: "models.routing.balanced",
   weighted: "models.routing.weighted",
   decision: "models.routing.decision",
 };
@@ -207,7 +207,7 @@ function modelColumns(
               → {e.targets.map((x) => x.model).join(" → ")}
             </span>
           )}
-          {e.kind === "alias" && e.routing && e.routing !== "round_robin" && (
+          {e.kind === "alias" && e.routing && e.routing !== "priority" && (
             <span className="ml-2">
               <Tag color="neutral">
                 {ROUTING_KEYS[e.routing] ? t(ROUTING_KEYS[e.routing]) : e.routing}

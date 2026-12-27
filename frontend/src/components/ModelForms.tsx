@@ -17,21 +17,15 @@ import { BudgetPicker, LimitPicker } from "./PolicyPickers";
 // the user's config file.
 
 type Routing =
-  | "round_robin"
   | "priority"
+  | "balanced"
   | "weighted"
-  | "least_busy"
-  | "cost"
-  | "latency"
   | "decision";
 
 const ROUTINGS: Routing[] = [
-  "round_robin",
   "priority",
+  "balanced",
   "weighted",
-  "least_busy",
-  "cost",
-  "latency",
   "decision",
 ];
 // The schema's `CAPABILITIES` (core/src/config/schema.rs), same order.
@@ -160,7 +154,7 @@ export function CatalogEntryForm({
     Array.isArray(existing?.capabilities) ? (existing.capabilities as string[]).map(String) : [],
   );
   const [routing, setRouting] = useState<Routing>(
-    (str(existing, "routing") || "round_robin") as Routing,
+    (str(existing, "routing") || "priority") as Routing,
   );
   const [targets, setTargets] = useState<Target[]>(() =>
     editing ? targetsFrom(existing) : [{ ...NEW_TARGET, model: modelNames[0] ?? "" }],
@@ -168,6 +162,9 @@ export function CatalogEntryForm({
   const [decisionModel, setDecisionModel] = useState(decisionField(existing, "model"));
   const [minConfidence, setMinConfidence] = useState(decisionField(existing, "min_confidence"));
   const deciding = routing === "decision";
+  // Priority already keeps a conversation on its first target, so session
+  // affinity is offered only where requests are spread.
+  const spreads = routing === "balanced" || routing === "weighted";
   const [fallback, setFallback] = useState(editing ? policyFlag(existing, "fallback") : true);
   const [localFirst, setLocalFirst] = useState(policyFlag(existing, "local_first"));
   // Pin a conversation to the target holding its prompt cache. Read from the
@@ -225,8 +222,8 @@ export function CatalogEntryForm({
     const alias: ConfigItem = { name: name.trim() };
     if (description.trim()) alias.description = description.trim();
     else remove.push("description");
-    // round_robin is the schema default — omit it to keep the file minimal.
-    if (routing !== "round_robin") alias.routing = routing;
+    // priority is the schema default — omit it to keep the file minimal.
+    if (routing !== "priority") alias.routing = routing;
     else remove.push("routing");
     alias.targets = targets.map((target) =>
       routing === "weighted"
@@ -244,9 +241,9 @@ export function CatalogEntryForm({
     // deep, so a flag that is not here would survive an edit.
     alias.policy = {
       fallback,
-      // Both pick the leader themselves; the server refuses them here.
+      // The server refuses it here: the decision model picks the leader.
       local_first: localFirst && !deciding,
-      session_affinity: sessionAffinity && !deciding,
+      session_affinity: sessionAffinity && spreads,
     };
     if (limitPolicy.trim()) alias.limit_policy = limitPolicy.trim();
     else remove.push("limit_policy");
@@ -610,20 +607,20 @@ export function CatalogEntryForm({
                 hint={t("modelForms.fallbackHint")}
               />
               {!deciding && (
-                <>
-                  <Checkbox
-                    label={t("modelForms.localFirst")}
-                    checked={localFirst}
-                    onChange={setLocalFirst}
-                    hint={t("modelForms.localFirstHint")}
-                  />
-                  <Checkbox
-                    label={t("modelForms.sessionAffinity")}
-                    checked={sessionAffinity}
-                    onChange={setSessionAffinity}
-                    hint={t("modelForms.sessionAffinityHint")}
-                  />
-                </>
+                <Checkbox
+                  label={t("modelForms.localFirst")}
+                  checked={localFirst}
+                  onChange={setLocalFirst}
+                  hint={t("modelForms.localFirstHint")}
+                />
+              )}
+              {spreads && (
+                <Checkbox
+                  label={t("modelForms.sessionAffinity")}
+                  checked={sessionAffinity}
+                  onChange={setSessionAffinity}
+                  hint={t("modelForms.sessionAffinityHint")}
+                />
               )}
             </div>
           </div>

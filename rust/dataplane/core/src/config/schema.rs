@@ -2336,6 +2336,20 @@ pub struct Alias {
     pub policy: AliasPolicy,
 }
 
+/// What to write instead of a strategy that no longer exists. Stored aliases
+/// were migrated; a script or a seed file may still send the old name.
+fn removed_routing(value: &Value) -> Option<String> {
+    let Value::Str(name) = value else {
+        return None;
+    };
+    let instead = match name.as_str() {
+        "round_robin" | "least_busy" | "latency" => "use `balanced`",
+        "cost" => "use `priority` and list the cheapest target first",
+        _ => return None,
+    };
+    Some(format!("`routing: {name}` no longer exists: {instead}"))
+}
+
 fn validate_alias(input: &Value) -> Result<Alias, VErrs> {
     let mut errs = VErrs::new("Alias");
     let Some(entries) = as_dict(input) else {
@@ -2379,21 +2393,17 @@ fn validate_alias(input: &Value) -> Result<Alias, VErrs> {
             None
         }
     };
+    if let Some(message) = key_of(entries, "routing").and_then(removed_routing) {
+        errs.push(VErr::value_error(message, input.clone()));
+        return Err(errs);
+    }
     let routing = f_opt_enum(
         &mut errs,
         entries,
         "routing",
-        &[
-            "round_robin",
-            "priority",
-            "weighted",
-            "least_busy",
-            "cost",
-            "latency",
-            "decision",
-        ],
+        &["priority", "balanced", "weighted", "decision"],
     )
-    .unwrap_or_else(|| "round_robin".to_string());
+    .unwrap_or_else(|| "priority".to_string());
     let decision = f_nullable_model(
         &mut errs,
         entries,
@@ -7133,6 +7143,23 @@ mod bounds {
         let decision = config.aliases[0].decision.as_ref().expect("decision");
         assert_eq!(decision.timeout_seconds, 1.0);
         assert_eq!(decision.min_confidence, None);
+    }
+
+    #[test]
+    fn a_removed_routing_strategy_names_its_replacement() {
+        for (old, want) in [
+            ("round_robin", "use `balanced`"),
+            ("least_busy", "use `balanced`"),
+            ("latency", "use `balanced`"),
+            ("cost", "use `priority` and list the cheapest"),
+        ] {
+            let err = models_error(&format!(
+                "aliases:\n  - name: a\n    routing: {old}\n    targets: [m]\n"
+            ));
+            assert!(err.contains(want), "{old}: {err}");
+        }
+        let err = models_error("aliases:\n  - name: a\n    routing: random\n    targets: [m]\n");
+        assert!(err.contains("balanced"), "{err}");
     }
 
     #[test]

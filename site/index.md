@@ -101,7 +101,7 @@ const { theme } = useData();
           </span>
         </div>
         <h3>Routing with fallback</h3>
-        <p>Round-robin, priority, weighted, least-busy, cost or latency. If a provider fails, the next one you allowed takes over. <a href="reference/routing">Routing</a></p>
+        <p>Priority, balanced, weighted, or a decision model that reads the prompt. If a provider fails, the next one you allowed takes over. <a href="reference/routing">Routing</a></p>
       </article>
       <article class="home-tile">
         <div class="home-view">

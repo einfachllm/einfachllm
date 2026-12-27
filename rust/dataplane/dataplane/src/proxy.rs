@@ -113,9 +113,9 @@ pub struct AppState {
     /// `budget_alerts is not None`): the reload summary lists it as rebuilt.
     pub budget_alerts: bool,
     pub health: Mutex<Health>,
-    /// Per-alias round-robin cursor: rotates the eligible list
-    /// of a `round_robin` + `fallback` alias per request, per process.
-    pub round_robin: Mutex<HashMap<String, u64>>,
+    /// Per-alias rotation cursor: a `balanced` alias rotates among equally
+    /// busy targets per request, per process.
+    pub rotation: Mutex<HashMap<String, u64>>,
     pub meter: Arc<Meter>,
     /// Named limit policies across the key, member, team, model and provider
     /// scopes (`settings.limit_policies`).
@@ -417,8 +417,8 @@ struct Breaker {
 
 /// Per-target delivery health: 429 parks, a
 /// consecutive-failure / error-ratio breaker with a half-open trial, fail-fast
-/// concurrency caps, and the time-to-first-byte estimate the `latency`
-/// strategy and the health demotion read. Per process; with a shared store
+/// concurrency caps, and the time-to-first-byte estimate the health
+/// demotion reads. Per process; with a shared store
 /// configured, parks and breaker opens found elsewhere arrive as parks
 /// through `apply_shared_cooldown`, nothing else is shared.
 pub struct Health {
@@ -656,10 +656,6 @@ impl Health {
             Some(ewma) if ewma > threshold => ewma,
             _ => 0.0,
         }
-    }
-
-    fn latency_for(&self, id: &str) -> Option<f64> {
-        self.fresh_estimate(id)
     }
 
     fn record_success(&mut self, id: &str, settings: BreakerSettings) {
@@ -3781,12 +3777,12 @@ async fn precheck(
     // The router's strategy order — including the `fallback: false` narrowing
     // to one leader — runs before the feature filter: a no-fallback alias serves exactly one target per
     // request, so the filter must see only what can actually lead, and the
-    // alias's round-robin cursor advances before the budget check, where the
+    // alias's rotation cursor advances before the budget check, where the
     // gateway advances it.
     let session_id = header_tag(headers, &config.session_header)
         .or_else(|| infer_session(headers, &payload))
         .or_else(|| principal.chain.as_ref().and_then(|c| c.session_id.clone()));
-    let pin = model_cfg.session_affinity && session_id.is_some();
+    let pin = routing::session_pin(model_cfg, session_id.as_deref()).is_some();
     let state_targets: Vec<&Target> = if endpoint == Endpoint::Responses {
         eligible.clone()
     } else {
@@ -3794,14 +3790,12 @@ async fn precheck(
     };
     let narrowed: Vec<&Target> = {
         let health = state.health.lock().expect("health lock");
-        let latency = |id: &str| health.latency_for(id);
         let degraded = |id: &str, threshold: Option<f64>| health.degraded_for(id, threshold);
         let signals = Signals {
             inflight: &health.inflight,
-            latency: &latency,
             degraded: &degraded,
         };
-        let mut cursors = state.round_robin.lock().expect("round robin lock");
+        let mut cursors = state.rotation.lock().expect("rotation lock");
         let cursor = cursors.entry(model.clone()).or_default();
         routing::order_candidates(model_cfg, eligible, session_id.as_deref(), &signals, cursor)
     };
@@ -4153,11 +4147,9 @@ async fn precheck(
     let route = Instant::now();
     let ordered: Vec<&Target> = {
         let health = state.health.lock().expect("health lock");
-        let latency = |id: &str| health.latency_for(id);
         let degraded = |id: &str, threshold: Option<f64>| health.degraded_for(id, threshold);
         let signals = Signals {
             inflight: &health.inflight,
-            latency: &latency,
             degraded: &degraded,
         };
         let pinned = routing::still_leads(pinned_target, &candidates);
@@ -9077,10 +9069,10 @@ pub(crate) mod tests {
         let mut health = Health::default();
         health.record_latency("p", 2.0);
         health.record_latency("p", 2.0);
-        assert_eq!(health.latency_for("p"), None);
+        assert_eq!(health.fresh_estimate("p"), None);
         assert_eq!(health.degraded_for("p", Some(1.0)), 0.0);
         health.record_latency("p", 2.0);
-        assert_eq!(health.latency_for("p"), Some(2.0));
+        assert_eq!(health.fresh_estimate("p"), Some(2.0));
         assert_eq!(health.degraded_for("p", Some(1.0)), 2.0);
         assert_eq!(health.degraded_for("p", Some(3.0)), 0.0);
         assert_eq!(
@@ -9090,11 +9082,11 @@ pub(crate) mod tests {
         );
         // EWMA with alpha 0.3.
         health.record_latency("p", 12.0);
-        assert!((health.latency_for("p").unwrap() - 5.0).abs() < 1e-9);
+        assert!((health.fresh_estimate("p").unwrap() - 5.0).abs() < 1e-9);
         // Stale samples are discarded rather than trusted.
         health.latency.get_mut("p").unwrap().updated =
             Some(Instant::now() - Duration::from_secs(61));
-        assert_eq!(health.latency_for("p"), None);
+        assert_eq!(health.fresh_estimate("p"), None);
         health.record_latency("p", 1.0); // starts over
         assert_eq!(health.latency["p"].samples, 1);
         assert_eq!(health.latency["p"].ewma, 1.0);

@@ -10,6 +10,29 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+### Changed
+- **Four routing strategies instead of seven**: `priority`, `balanced`,
+  `weighted` and `decision`. The new `balanced` picks the target with the
+  fewest requests in flight and takes turns between equally busy ones.
+  `priority` is now the default for an alias that names no strategy.
+  **Migration:** stored aliases are rewritten by the schema migration:
+  `round_robin` becomes `balanced` with fallback or session affinity on and
+  `priority` otherwise, `least_busy` and `latency` become `balanced`, and `cost`
+  becomes `priority` with its targets reordered cheapest first. Two of them
+  behave differently: former `latency` aliases spread load instead of following
+  the fastest provider, and former `cost` aliases keep their order when prices
+  change. Scripts and seed files must send the new names; an old one is refused
+  with its replacement, and an alias created without `routing` no longer
+  rotates. See `docs/routing.md`.
+- **Session affinity follows the strategy.** It spread conversations evenly over
+  every target, backups included. Under `weighted` it now splits them by weight,
+  and under `priority` it has no effect, so conversations stay on the first
+  target. Running conversations on such aliases can move once.
+
+### Removed
+- **The routing strategies `round_robin`, `least_busy`, `latency` and `cost`**;
+  see above.
+
 ## [0.5.3] - 2026-12-27
 
 Prompt-based routing with a decision model, the admin UI in Chinese, and two

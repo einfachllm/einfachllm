@@ -1,0 +1,13 @@
+// (version, alias, routing after the migration, targets after it)
+&[
+    (0, "default-fallback", Some("balanced"), r#"["dear","cheap"]"#),
+    (0, "default-pinned", Some("balanced"), r#"["dear","cheap"]"#),
+    (0, "default-single", None, r#"["dear","cheap"]"#),
+    (0, "rr-fallback", Some("balanced"), r#"["dear","cheap"]"#),
+    (0, "rr-single", Some("priority"), r#"["dear","cheap"]"#),
+    (0, "least", Some("balanced"), r#"["dear","cheap"]"#),
+    (0, "fastest", Some("balanced"), r#"["dear","cheap"]"#),
+    (0, "cheapest", Some("priority"), r#"["box","half","cheap",{"model":"dear","weight":1},"unpriced"]"#),
+    (0, "split", Some("weighted"), r#"[{"model":"dear","weight":3},"cheap"]"#),
+    (1, "cheapest", Some("priority"), r#"["box","half",{"model":"dear","weight":1},"cheap","unpriced"]"#),
+]
