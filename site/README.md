@@ -155,7 +155,7 @@ publish and then clicks through it (`check.mjs`). To do the same by hand, with
 an unpacked Linux release in `$REL`:
 
 ```bash
-(cd site && LIVE_PREVIEW=v0.5.2 SITE_BASE=/einfachllm/ npm run build)
+(cd site && LIVE_PREVIEW=v0.5.3 SITE_BASE=/einfachllm/ npm run build)
 GATEWAY_BIN=$REL/einfachllm SPA_DIR=$REL/static/app SITE_BASE=/einfachllm/ \
   LIVE_PREVIEW_OUT=$PWD/site/.vitepress/dist/live site/scripts/screenshots/run.sh
 (cd frontend && npm ci)
