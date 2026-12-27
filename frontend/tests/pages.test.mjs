@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { ADMIN_PAGES, LOCKED_PAGES, USAGE_SETS, hiddenFor, hiddenPages, usageSetOf } from "../src/lib/pages.ts";
+import { LANGS } from "../src/lib/prefs.ts";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -19,11 +20,11 @@ test("the page ids match the server's lists", () => {
   assert.deepEqual([...LOCKED_PAGES], rustList(schema, "LOCKED_ADMIN_PAGES"));
 });
 
-test("every page is a navigation entry with a label in both languages", () => {
+test("every page is a navigation entry with a label in every language", () => {
   const app = read("../src/App.tsx");
   const navIds = [...app.matchAll(/\bid: "([a-z]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...navIds].sort(), [...ADMIN_PAGES].sort());
-  for (const locale of ["en", "de"]) {
+  for (const locale of LANGS) {
     const messages = read(`../src/locales/${locale}.ts`);
     for (const page of ADMIN_PAGES) {
       assert.ok(messages.includes(`"nav.${page}":`), `${locale}: nav.${page}`);

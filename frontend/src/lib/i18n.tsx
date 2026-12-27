@@ -1,11 +1,14 @@
-// Hand-rolled i18n (no library — offline/sovereign, EN/DE only). en.ts is the
-// source of truth; de.ts is typed Record<MessageKey, string> so tsc fails the
-// build on missing or extra German keys. Server-delivered strings (API errors,
+// Hand-rolled i18n (no library — offline/sovereign, EN/DE/ZH only). en.ts is
+// the source of truth; de.ts and zh.ts are typed Record<MessageKey, string> so
+// tsc fails the build on missing or extra keys. Server-delivered strings (API errors,
 // role/permission ids) and generated code snippets stay English by design.
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { en, type MessageKey } from "../locales/en";
 import { de } from "../locales/de";
+import { zh } from "../locales/zh";
 import { loadLang, saveLang, type Lang } from "./prefs";
+
+const MESSAGES: Record<Lang, Record<MessageKey, string>> = { en, de, zh };
 
 const LangContext = createContext<{ lang: Lang; setLang: (l: Lang) => void }>({
   lang: "en",
@@ -33,11 +36,11 @@ function interpolate(msg: string, vars?: Record<string, string | number>): strin
 /** Translation lookup with {name}-style interpolation. */
 export function useT(): (key: MessageKey, vars?: Record<string, string | number>) => string {
   const { lang } = useContext(LangContext);
-  return (key, vars) => interpolate((lang === "de" ? de[key] : en[key]) ?? en[key], vars);
+  return (key, vars) => interpolate(MESSAGES[lang][key] ?? en[key], vars);
 }
 
-/** Two-form plural (EN and DE both distinguish only one/other): picks the
- * `<key>.one` / `<key>.other` message and injects {count}. */
+/** Two-form plural (EN and DE distinguish only one/other, ZH has one
+ * form and repeats it): picks the `<key>.one` / `<key>.other` message and injects {count}. */
 export function useTn(): (
   key: string,
   count: number,

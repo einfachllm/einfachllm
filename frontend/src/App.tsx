@@ -7,10 +7,12 @@ import { clearPlaygroundKey } from "./lib/playgroundKey";
 import { clearConversations } from "./lib/playgroundStorage";
 import {
   applyTheme,
+  LANGS,
   loadTheme,
   setupDismissed,
   subscribeSetupDismissed,
   THEMES,
+  type Lang,
   type Theme,
 } from "./lib/prefs";
 import { useLang, useT, type MessageKey } from "./lib/i18n";
@@ -19,6 +21,7 @@ import { Invite } from "./pages/Invite";
 import { Login } from "./pages/Login";
 import { SkillsPanel } from "./components/SkillsPanel";
 import { confirmLeave } from "./components/form";
+import { Tag } from "./components/ui";
 
 const Audit = lazy(() => import("./pages/Audit").then(module => ({ default: module.Audit })));
 const ConfigEditor = lazy(() => import("./pages/ConfigEditor").then(module => ({ default: module.ConfigEditor })));
@@ -87,6 +90,8 @@ type NavItem = {
   // page whose cards are each gated by their own permission).
   perm: string | string[];
   descKey: MessageKey;
+  /** Marked in the navigation and next to the page title. */
+  experimental?: boolean;
 };
 // Any of these unlocks the governance overview; each of its cards checks its own.
 const GOVERNANCE_PERMS = ["tenancy:read", "keys:read", "policies:read", "audit:read"];
@@ -132,6 +137,7 @@ const NAV_GROUPS: { titleKey: MessageKey; items: NavItem[] }[] = [
         labelKey: "nav.hardware",
         perm: "providers:read",
         descKey: "nav.hardware.desc",
+        experimental: true,
       },
       { id: "mcp", to: "/mcp", icon: "mcp", labelKey: "nav.mcp", perm: "providers:read", descKey: "nav.mcp.desc" },
       {
@@ -279,6 +285,13 @@ function SignOutIcon() {
   );
 }
 
+/** Each language in its own words, so it is found whatever the UI speaks. */
+const LANG_NAMES: Record<Lang, { short: string; name: string }> = {
+  en: { short: "EN", name: "English" },
+  de: { short: "DE", name: "Deutsch" },
+  zh: { short: "中", name: "简体中文" },
+};
+
 /** Sidebar preference block: color scheme (pure CSS via data-theme, no context
  * needed) and UI language (context — switching rerenders the tree). */
 function PrefsPicker() {
@@ -313,7 +326,7 @@ function PrefsPicker() {
             setTheme(next);
             applyTheme(next);
           }}
-          className="w-[78px] cursor-pointer appearance-none bg-transparent text-[10.5px] text-slate-600 outline-none"
+          className="w-[66px] cursor-pointer appearance-none bg-transparent text-[10.5px] text-slate-600 outline-none"
         >
           {THEMES.map((id) => (
             <option key={id} value={id}>
@@ -339,13 +352,15 @@ function PrefsPicker() {
       <span
         role="group"
         aria-label={t("shell.language")}
-        className="ml-auto inline-flex overflow-hidden rounded-sm border border-line text-[10.5px]"
+        className="ml-auto inline-flex shrink-0 overflow-hidden rounded-sm border border-line text-[10.5px]"
       >
-        {(["en", "de"] as const).map((id, i) => (
+        {LANGS.map((id, i) => (
           <button
             key={id}
             type="button"
             aria-pressed={lang === id}
+            aria-label={LANG_NAMES[id].name}
+            title={LANG_NAMES[id].name}
             onClick={() => setLang(id)}
             className={
               (i > 0 ? "border-l border-line " : "") +
@@ -353,7 +368,7 @@ function PrefsPicker() {
               (lang === id ? "bg-accent text-slate-50" : "text-slate-600 hover:bg-hover")
             }
           >
-            {id.toUpperCase()}
+            {LANG_NAMES[id].short}
           </button>
         ))}
       </span>
@@ -630,6 +645,11 @@ function Sidebar({
                           className={active ? "text-accent" : "text-slate-400"}
                         />
                         <span className="truncate">{t(n.labelKey)}</span>
+                        {n.experimental && (
+                          <span className="ml-auto shrink-0 text-[10px] font-normal text-slate-500">
+                            {t("common.experimental")}
+                          </span>
+                        )}
                       </Link>
                     );
                   })}
@@ -888,7 +908,10 @@ function Shell({
                     {t(group.titleKey)}
                   </div>
                 )}
-                <h1 className="text-[23px] font-semibold">{title}</h1>
+                <div className="flex items-center gap-2.5">
+                  <h1 className="text-[23px] font-semibold">{title}</h1>
+                  {current?.experimental && <Tag color="accent2">{t("common.experimental")}</Tag>}
+                </div>
                 {/* The one-line purpose, visible rather than a hover tooltip. */}
                 {current && <p className="mt-0.5 text-sm text-slate-500">{t(current.descKey)}</p>}
               </div>

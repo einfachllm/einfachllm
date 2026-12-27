@@ -5,7 +5,8 @@
 export const THEMES = ["broadsheet", "dark", "porcelain", "blossom"] as const;
 export type Theme = (typeof THEMES)[number];
 
-export type Lang = "en" | "de";
+export const LANGS = ["en", "de", "zh"] as const;
+export type Lang = (typeof LANGS)[number];
 
 const THEME_KEY = "einfachllm.theme";
 const LANG_KEY = "einfachllm.lang";
@@ -40,18 +41,27 @@ export function applyTheme(t: Theme): void {
   }
 }
 
+/** The Chinese strings are Simplified: a browser set to Traditional Chinese
+ * starts in English. The inline script in index.html carries the same test. */
+const SIMPLIFIED_CHINESE = /^zh(?!.*-(hant|tw|hk|mo)\b)\b/i;
+
+/** The `<html lang>` value: the full tag makes the browser pick Simplified
+ * glyphs for the characters Chinese and Japanese fonts draw differently. */
+const htmlLang = (l: Lang): string => (l === "zh" ? "zh-CN" : l);
+
 export function loadLang(): Lang {
   try {
-    const l = localStorage.getItem(LANG_KEY);
-    if (l === "en" || l === "de") return l;
+    const l = localStorage.getItem(LANG_KEY) as Lang;
+    if (LANGS.includes(l)) return l;
   } catch {
     // fall through to browser detection
   }
-  return /^de\b/i.test(navigator.language) ? "de" : "en";
+  if (/^de\b/i.test(navigator.language)) return "de";
+  return SIMPLIFIED_CHINESE.test(navigator.language) ? "zh" : "en";
 }
 
 export function saveLang(l: Lang): void {
-  document.documentElement.lang = l;
+  document.documentElement.lang = htmlLang(l);
   try {
     localStorage.setItem(LANG_KEY, l);
   } catch {

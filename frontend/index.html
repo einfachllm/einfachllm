@@ -22,8 +22,13 @@
         else if (t === "terminal") t = "dark";
         if (t && t !== "broadsheet") document.documentElement.dataset.theme = t;
         var l = localStorage.getItem("einfachllm.lang");
-        document.documentElement.lang =
-          l === "de" || l === "en" ? l : /^de\b/i.test(navigator.language) ? "de" : "en";
+        if (l !== "en" && l !== "de" && l !== "zh")
+          l = /^de\b/i.test(navigator.language)
+            ? "de"
+            : /^zh(?!.*-(hant|tw|hk|mo)\b)\b/i.test(navigator.language)
+              ? "zh"
+              : "en";
+        document.documentElement.lang = l === "zh" ? "zh-CN" : l;
       } catch (e) {}
     </script>
   </head>

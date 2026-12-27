@@ -10,6 +10,7 @@ export const de: Record<MessageKey, string> = {
   "ui.emptyFiltered": "Keine Treffer für den Filter.",
   "common.copy": "Kopieren",
   "common.copied": "Kopiert ✓",
+  "common.experimental": "experimentell",
   "common.team": "Team",
   "common.user": "Benutzer",
   "common.select": "— auswählen —",
@@ -713,7 +714,7 @@ export const de: Record<MessageKey, string> = {
   "models.routing.decision": "Entscheidungsmodell",
 
   // Hardware
-  "hardware.intro": "Wird von Hand gepflegt und ändert das Routing nicht.",
+  "hardware.intro": "Experimentell: An dieser Seite wird noch gearbeitet, sie kann sich ändern. Wird von Hand gepflegt und ändert das Routing nicht.",
   "hardware.reconcile": "Abgleich jetzt",
   "hardware.reconciling": "Frage die Engines ab…",
   "hardware.reconciledAt": "Engine-Abgleich um {time}",
