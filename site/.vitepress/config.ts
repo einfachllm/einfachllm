@@ -16,9 +16,15 @@ const REPO = "https://github.com/einfachllm/einfachllm";
 const SITE_URL = (process.env.SITE_URL ?? "").replace(/\/$/, "");
 // The release whose clickable console is published under live/ (the Pages
 // workflow sets it; scripts/live-preview puts the files there after the build).
-// Without it the landing page leaves the section out: the copy the gateway
+// Without it the landing page shows screenshots only: the copy the gateway
 // serves at /docs has the real console next door.
 const LIVE_PREVIEW = process.env.LIVE_PREVIEW ?? "";
+// The repository's star count at build time, shown on the "Star on GitHub"
+// buttons (the Pages workflow sets it). Without it they show no number.
+const GITHUB_STARS = process.env.GITHUB_STARS ? Number(process.env.GITHUB_STARS) : null;
+if (GITHUB_STARS !== null && !Number.isInteger(GITHUB_STARS)) {
+  throw new Error(`GITHUB_STARS is not a number: ${process.env.GITHUB_STARS}`);
+}
 // The preview image when a page names none in its `image` frontmatter.
 const DEFAULT_IMAGE = "/video/walkthrough-poster.jpg";
 
@@ -195,9 +201,9 @@ export default defineConfig({
   },
   themeConfig: {
     livePreview: LIVE_PREVIEW,
+    githubStars: GITHUB_STARS,
     logo: { light: "/logo-light.svg", dark: "/logo-dark.svg", alt: "EinfachLLM" },
     search: { provider: "local" },
-    socialLinks: [{ icon: "github", link: REPO }],
     nav: [
       { text: "Demo", link: "/demo" },
       { text: "Handbook", link: "/handbook/" },

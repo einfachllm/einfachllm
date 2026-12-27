@@ -2,15 +2,18 @@ import DefaultTheme from "vitepress/theme";
 import { inBrowser } from "vitepress";
 import { defineComponent, h, onMounted, watch } from "vue";
 import type { Theme } from "vitepress";
+// The landing page's typefaces, served from this site.
+import "@fontsource-variable/geist/wght.css";
+import "@fontsource-variable/geist-mono/wght.css";
 import "./custom.css";
-import UmbrellaViz from "./UmbrellaViz.vue";
+import "./home.css";
+import GitHubStar from "./GitHubStar.vue";
 import ReleaseUmbrella from "./ReleaseUmbrella.vue";
-import LivePreview from "./LivePreview.vue";
 import BlogIndex from "./BlogIndex.vue";
 import BlogPostHeader from "./BlogPostHeader.vue";
 
 /*
- * Scroll reveal for the landing page (site/index.md).
+ * Scroll reveal for the .landing pages (site/demo.md, site/editions.md).
  * The markup stays plain HTML — no Vue wrappers, no per-page script — so the
  * static render is the same document as the hydrated one. An IntersectionObserver
  * adds .landing-in as elements enter the viewport. The hidden state lives only
@@ -25,7 +28,7 @@ const REVEAL_SELECTOR = [
   ".landing-cta",
 ].join(", ");
 
-const STAGGER_SELECTOR = ".landing-grid, .landing-steps, .landing-features";
+const STAGGER_SELECTOR = ".landing-steps";
 
 let observer: IntersectionObserver | null = null;
 
@@ -110,13 +113,13 @@ const theme: Theme = {
         h(DefaultTheme.Layout as any, props, {
           ...ctx.slots,
           "doc-before": () => h(BlogPostHeader),
+          "nav-bar-content-after": () => h(GitHubStar),
+          "nav-screen-content-after": () => h(GitHubStar),
         });
     },
   }),
   enhanceApp({ app, router, siteData }) {
-    app.component("UmbrellaViz", UmbrellaViz);
     app.component("ReleaseUmbrella", ReleaseUmbrella);
-    app.component("LivePreview", LivePreview);
     app.component("BlogIndex", BlogIndex);
     if (!inBrowser) return;
     redirectLegacy(siteData.value.base);
