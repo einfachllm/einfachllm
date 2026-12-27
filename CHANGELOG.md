@@ -10,7 +10,19 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-27
+
+Prompt-based routing with a decision model, the admin UI in Chinese, and two
+soft themes in place of three old ones.
+
 ### Added
+- **Aliases routed by a decision model** (`routing: decision`): a small model
+  reads each prompt and picks the target whose `when` text fits, for example a
+  local model for simple questions and a cloud model for complex coding. It
+  answers `POST /v1/systemone` (NVIDIA Nemotron 3.5 Decision, vLLM Semantic
+  Router). If it times out, fails or is less confident than `min_confidence`,
+  the first target leads. `einfachllm_routing_decisions_total` counts the
+  picks. See `docs/routing.md`.
 - **Chinese (Simplified) as a third admin UI language**, next to English and
   German. A browser set to Simplified Chinese starts in it; the language
   buttons in the sidebar switch at any time.

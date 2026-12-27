@@ -94,5 +94,14 @@
       "apis": ["Rate-limit and budget headroom headers", "Identity, limits and usage on /v1/me"],
       "ops": ["Developer CLI: status, models and usage"]
     }
+  },
+  {
+    "version": "0.5.3",
+    "date": "2026-12-27",
+    "title": "Routing by prompt",
+    "features": {
+      "apis": ["A decision model picks the target per prompt"],
+      "ops": ["Porcelain and Blossom themes", "Admin UI in Chinese"]
+    }
   }
 ]
