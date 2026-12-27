@@ -52,12 +52,9 @@ interface Series {
 /**
  * Series inks: the `--color-series-*` tokens (index.css). By default they are
  * steps of the two existing spot-ink ramps rather than a categorical palette;
- * only the `colorful` scheme gives them six distinct hues.
+ * only the soft schemes (`porcelain`, `blossom`) give them six distinct hues.
  *
- * The design language has exactly two inks (cyan + magenta), and each theme
- * remaps them — `terminal` prints them as phosphor green and amber. Six
- * hand-picked hues per scheme would be undesignable in `terminal` and would
- * break silently since no CI check renders a theme. These tokens are already redefined per theme, so the ramp
+ * Broadsheet and Dark have exactly two inks (cyan + magenta), so their ramp
  * costs no new tokens and separates series by lightness as well as hue.
  *
  * `var()` in an inline style (not a Tailwind `fill-*` utility) so the value

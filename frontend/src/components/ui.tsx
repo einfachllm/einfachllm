@@ -108,7 +108,7 @@ export function Button({
     <button
       type={type}
       className={
-        "inline-flex items-center justify-center gap-1.5 rounded-md transition " +
+        "btn inline-flex items-center justify-center gap-1.5 rounded-md transition " +
         "disabled:cursor-not-allowed disabled:opacity-45 " +
         `${look} ${dims} ` +
         className
@@ -457,7 +457,7 @@ export function OtpInput({
   const boxCls = (filled: boolean, cursor: boolean) =>
     // Surface and ink are the ones every other input already uses (`Input`,
     // `Select`): a second set of colours for the same field would have to
-    // track five themes instead of inheriting them.
+    // track every theme instead of inheriting them.
     "flex h-10 w-8 items-center justify-center rounded-md border bg-white font-mono text-base " +
     (invalid
       ? "border-red-500 text-danger "
@@ -542,7 +542,7 @@ export function Card({ children, className = "" }: { children: ReactNode; classN
   // generated CSS is not guaranteed, so don't rely on "last class wins").
   const bg = className.split(" ").some((c) => c.startsWith("bg-")) ? "" : "bg-white ";
   return (
-    <div className={"rounded-md border border-line-soft p-4 " + bg + className}>{children}</div>
+    <div className={"surface rounded-md border border-line-soft p-4 " + bg + className}>{children}</div>
   );
 }
 
@@ -911,8 +911,8 @@ export function Tag({
   children,
 }: {
   color?: "accent" | "accent2" | "neutral";
-  /** A stable category index (0–5) a scheme may tint a neutral chip by
-   * (index.css, `colorful`); the other schemes ignore it. */
+  /** A stable category index (0–5) a scheme may tint a neutral chip by; none
+   * does today. */
   hue?: number;
   children: ReactNode;
 }) {
@@ -923,7 +923,7 @@ export function Tag({
   }[color];
   return (
     <span data-hue={color === "neutral" ? hue : undefined}
-      className={"inline-flex items-center rounded-sm px-2.5 py-[3px] text-[11px] " + palette}>
+      className={"tag inline-flex items-center rounded-sm px-2.5 py-[3px] text-[11px] " + palette}>
       {children}
     </span>
   );
@@ -947,7 +947,7 @@ export function Seg<T extends string>({
     <span
       role="group"
       aria-label={label}
-      className="inline-flex overflow-hidden rounded-md border border-line text-[13px]"
+      className="seg inline-flex overflow-hidden rounded-md border border-line text-[13px]"
     >
       {options.map((o, i) => (
         <button

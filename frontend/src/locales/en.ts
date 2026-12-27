@@ -88,9 +88,8 @@ export const en = {
   // Theme names
   "theme.broadsheet": "Broadsheet",
   "theme.dark": "Dark",
-  "theme.sepia": "Sepia",
-  "theme.terminal": "Terminal",
-  "theme.colorful": "Colorful",
+  "theme.porcelain": "Porcelain",
+  "theme.blossom": "Blossom",
 
   // Navigation
   "nav.group.monitor": "Monitor",
@@ -2165,7 +2164,7 @@ export const en = {
   "dashboard.th.requests": "requests",
   "dashboard.th.tokens": "tokens",
   "dashboard.th.latency": "latency",
-  "dashboard.th.ttft": "ttft",
+  "dashboard.th.ttft": "TTFT",
   "dashboard.th.cost": "cost",
 
   // Performance page

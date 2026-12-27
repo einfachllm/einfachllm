@@ -234,7 +234,7 @@ function NavIcon({ name, className = "" }: { name: NavIconName; className?: stri
 }
 
 /** The group's styling hook (`overview`, `traffic`, …): a scheme may give
- * each navigation group its own ink (index.css, `colorful`). */
+ * each navigation group its own ink; none does today. */
 function groupInk(titleKey: MessageKey): string {
   return titleKey.slice(titleKey.lastIndexOf(".") + 1);
 }
@@ -515,7 +515,7 @@ function Sidebar({
       .toUpperCase() || "?";
 
   return (
-    <aside className="flex w-[214px] shrink-0 flex-col overflow-hidden bg-white max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 lg:sticky lg:top-0 lg:h-screen">
+    <aside className="rail flex w-[214px] shrink-0 flex-col overflow-hidden bg-white max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 lg:sticky lg:top-0 lg:h-screen">
       <div className="flex items-center gap-2 px-3 pb-2.5 pt-4">
         <BrandMark size={20} />
         <span className="text-[19px] font-semibold tracking-tight [font-family:var(--font-display)]">
@@ -845,7 +845,7 @@ function Shell({
   }, [sidebarOpen]);
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900">
+    <div className="app-shell flex min-h-screen bg-slate-50 text-slate-900">
       {sidebarOpen && (
         <>
           {/* Backdrop for the mobile overlay rail; inert on desktop. */}
@@ -868,7 +868,7 @@ function Shell({
         </>
       )}
       <main className="min-w-0 flex-1 overflow-x-hidden px-6 py-6 lg:px-10">
-        <header className="mb-8 border-b border-line pb-4">
+        <header className="page-head mb-8 border-b border-line pb-4">
           <div className="flex items-end justify-between gap-3">
             <div className="flex items-center gap-3">
               {!sidebarOpen && (

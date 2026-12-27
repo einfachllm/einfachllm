@@ -16,8 +16,10 @@
       // default theme). Keys mirror src/lib/prefs.ts.
       try {
         var t = localStorage.getItem("einfachllm.theme");
-        // `colorful` replaced the `contrast` scheme (src/lib/prefs.ts).
-        if (t === "contrast") t = "colorful";
+        // Removed schemes move to their successor (src/lib/prefs.ts).
+        if (t === "contrast" || t === "colorful") t = "blossom";
+        else if (t === "sepia") t = "porcelain";
+        else if (t === "terminal") t = "dark";
         if (t && t !== "broadsheet") document.documentElement.dataset.theme = t;
         var l = localStorage.getItem("einfachllm.lang");
         document.documentElement.lang =

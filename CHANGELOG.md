@@ -11,12 +11,14 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
-- **`routing: decision`** on an alias: a decision model (NVIDIA Nemotron 3.5
-  Decision, `POST /v1/systemone`) reads each prompt and picks the target by a
-  short description of what each one is for, such as simple prompts to a local
-  model and complex coding to a cloud one. It sees the text after guardrail
-  redaction. Without a usable answer the first target leads. New metric
-  `einfachllm_routing_decisions_total`.
+- **Porcelain and Blossom themes** in the admin UI: white cards floating on
+  misty blue or blush, round corners, pill controls and six distinct chart
+  colors.
+
+### Removed
+- **The Sepia, Terminal and Colorful themes.** A browser that had one selected
+  moves to the closest remaining theme: Sepia to Porcelain, Terminal to Dark,
+  Colorful to Blossom. Broadsheet stays the default.
 
 ## [0.5.2] - 2026-12-26
 

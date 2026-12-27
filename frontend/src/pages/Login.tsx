@@ -270,7 +270,7 @@ export function Login({
         <div className="mt-4">
           <a
             href="/admin/sso/login"
-            className="flex w-full items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-slate-50 hover:bg-accent-600"
+            className="btn flex w-full items-center justify-center rounded-md bg-accent px-4 py-2 text-sm font-semibold text-slate-50 hover:bg-accent-600"
           >
             {t("login.sso.button")}
           </a>
