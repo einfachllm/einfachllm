@@ -38,7 +38,9 @@ const pick = () => {
 
 const update = db.prepare("UPDATE usage_logs SET ts = ? WHERE id = ?");
 db.exec("BEGIN");
-for (const { id } of rows) update.run(fmt(new Date(pick().getTime() + Math.floor(Math.random() * 3_600_000))), id);
+// In id order, as a gateway writes them: the request log lists by id.
+const times = rows.map(() => pick().getTime() + Math.floor(Math.random() * 3_600_000)).sort((a, b) => a - b);
+rows.forEach(({ id }, i) => update.run(fmt(new Date(times[i])), id));
 const oldest = hours[hours.length - 1];
 const watermark = fmt(new Date(oldest.getTime() - 3_600_000)).slice(0, 13) + ":00";
 db.prepare("UPDATE rollup_watermarks SET watermark = ? WHERE name = 'usage_hourly'").run(watermark);

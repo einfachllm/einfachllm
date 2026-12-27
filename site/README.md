@@ -119,14 +119,39 @@ recording) and encodes the clips with ffmpeg. Playwright's own ffmpeg must be
 installed (`npx playwright install ffmpeg` in `frontend/`). Re-record it with
 the screenshots when the SPA changes.
 
-The landing page's demo video (`public/video/walkthrough.mp4` and its poster
-`walkthrough-poster.jpg`) comes from the same demo instance:
-`RECORD_VIDEO=1 site/scripts/screenshots/run.sh` plays an animated intro on the
-problem the gateway solves, then tours the console with Playwright
-(`record.mjs`: captions, chapter bar, zoom and cursor are drawn in for the
-recording) and encodes the clips with ffmpeg. Playwright's own ffmpeg must be
-installed (`npx playwright install ffmpeg` in `frontend/`). Re-record it with
-the screenshots when the SPA changes.
+## Live preview
+
+The landing page's "Launch the live console" opens the admin SPA of a published
+release, clickable, at `live/`. GitHub Pages runs no server, so
+`scripts/live-preview/runtime.js` answers the SPA's API calls in the browser:
+
+- The SPA is the release's own bundle. Only its mount path (`/admin/app`) and
+  the gateway address in copy-and-paste snippets are replaced.
+- Lists and settings are the answers a real gateway of that release gave for
+  the demo company, recorded at build time together with its whole request log.
+  Dates are moved so that the traffic is always the last two days.
+- Dashboard, usage, performance and budget figures are computed from that log.
+  `build.mjs` asks the real gateway the same questions and fails when an answer
+  differs, so a release that changes them needs `runtime.js` updated.
+- Playground requests, and keys, teams, organizations and users a visitor
+  creates or changes, live in the page's memory until a reload. Playground
+  answers are samples. Every other write is refused with a message.
+
+`.github/workflows/pages.yml` builds it from the latest release on every
+publish and then clicks through it (`check.mjs`). To do the same by hand, with
+an unpacked Linux release in `$REL`:
+
+```bash
+(cd site && LIVE_PREVIEW=v0.5.2 SITE_BASE=/einfachllm/ npm run build)
+GATEWAY_BIN=$REL/einfachllm SPA_DIR=$REL/static/app SITE_BASE=/einfachllm/ \
+  LIVE_PREVIEW_OUT=$PWD/site/.vitepress/dist/live site/scripts/screenshots/run.sh
+(cd frontend && npm ci)
+SITE_BASE=/einfachllm/ node site/scripts/live-preview/check.mjs site/.vitepress/dist
+```
+
+`LIVE_PREVIEW` is the version the landing page names; without it the section is
+left out. That is the case for the copy the gateway serves at `/docs`, where the
+real console is next door.
 
 ## Base path
 
@@ -153,7 +178,8 @@ build with `SITE_BASE=/docs/` and copies the output to
 else is needed for that path.
 
 For GitHub Pages, `.github/workflows/pages.yml` builds with
-`SITE_BASE=/einfachllm/` and publishes to `https://einfachllm.github.io/einfachllm/`.
+`SITE_BASE=/einfachllm/` and publishes to `https://einfachllm.github.io/einfachllm/`. The
+live preview in it comes from the latest release, not from the commit.
 It runs only when started by hand (Actions → pages → Run workflow), never on
 push; set Settings → Pages → Source to "GitHub Actions" once before the first
 run. For any other static host, build with the matching `SITE_BASE` and upload

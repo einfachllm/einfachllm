@@ -7,6 +7,11 @@
 #
 # The build mirrors docs/ into reference/ (scripts/sync-reference.mjs), so
 # the published reference is the docs/ of the commit the run is started on.
+#
+# The landing page's live console comes from the latest release instead: its
+# Linux archive is downloaded and verified, its gateway answers for a demo
+# company, and its admin SPA is published with those answers (site/README.md,
+# "Live preview").
 name: pages
 
 on:
@@ -22,7 +27,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      attestations: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,6 +42,19 @@ jobs:
           cache: npm
           cache-dependency-path: site/package-lock.json
 
+      - name: Download the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          mkdir "$RUNNER_TEMP/release" && cd "$RUNNER_TEMP/release"
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern 'einfachllm-*-linux-x86_64.tar.gz' --pattern SHA256SUMS
+          sha256sum --ignore-missing --strict --check SHA256SUMS
+          gh attestation verify einfachllm-*-linux-x86_64.tar.gz --repo "$GITHUB_REPOSITORY"
+          tar xzf einfachllm-*-linux-x86_64.tar.gz --strip-components=1
+          version="$(./einfachllm --version | awk '{print $NF}')"
+          echo "LIVE_PREVIEW=v${version#v}" >>"$GITHUB_ENV"
+
       - name: Build the documentation site
         working-directory: site
         # A project page is served under /<repo>/; the base must match it, or
@@ -42,6 +63,18 @@ jobs:
         run: |
           npm ci
           SITE_BASE=/einfachllm/ SITE_URL=https://einfachllm.github.io npm run build
+
+      - name: Add the live console
+        run: |
+          GATEWAY_BIN="$RUNNER_TEMP/release/einfachllm" SPA_DIR="$RUNNER_TEMP/release/static/app" \
+            SITE_BASE=/einfachllm/ LIVE_PREVIEW_OUT="$PWD/site/.vitepress/dist/live" \
+            site/scripts/screenshots/run.sh
+
+      - name: Click through the live console
+        run: |
+          npm ci --prefix frontend
+          PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)" SITE_BASE=/einfachllm/ \
+            node site/scripts/live-preview/check.mjs site/.vitepress/dist
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
