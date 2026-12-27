@@ -8,7 +8,10 @@ import { THEMES, loadTheme } from "../src/lib/prefs.ts";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 const css = read("../src/index.css");
-const boot = read("../index.html").match(/<script>([\s\S]*?)<\/script>/)[1];
+// The inline pre-paint script: the one <script> tag without attributes.
+const html = read("../index.html");
+const bootStart = html.indexOf("<script>") + "<script>".length;
+const boot = html.slice(bootStart, html.indexOf("</script>", bootStart));
 
 // Every `--color-*` a scheme's own block sets.
 function tokens(theme) {
