@@ -7719,6 +7719,78 @@ async fn observe_p0_hardening(
         200
     );
 
+    // A stored credential's host is not the editor's to move: the upstream
+    // key would be sent to it. Everything else about the entry stays editable.
+    for (name, expected, entry) in [
+        (
+            "p0-items-stored-credential-redirect-denied",
+            403,
+            json!({"base_url": "https://elsewhere.example"}),
+        ),
+        (
+            "p0-items-provider-edit-allowed",
+            200,
+            json!({"read_timeout_seconds": 600}),
+        ),
+    ] {
+        let trip = case(
+            name,
+            "PATCH",
+            "/admin/api/config/items/providers/fake-anthropic",
+            editor(),
+            Some(json!({"entry": entry})),
+        );
+        observed.insert(
+            name.into(),
+            observe(client, base, upstream, config_dir, &trip).await,
+        );
+        assert_eq!(observed[name]["status"], expected, "{name}");
+    }
+    let restored = client
+        .patch(format!(
+            "{base}/admin/api/config/items/providers/fake-anthropic"
+        ))
+        .bearer_auth(MASTER_KEY)
+        .json(&json!({"entry": {}, "remove": ["read_timeout_seconds"]}))
+        .send()
+        .await
+        .expect("restore fake-anthropic");
+    assert_eq!(restored.status(), 200, "restore fake-anthropic");
+
+    // Every team shares the provider's account, so another team's response id
+    // is refused here: `golden-team` was handed `resp_bench` long ago.
+    let minted: Value = client
+        .post(format!("{base}/admin/keys"))
+        .bearer_auth(MASTER_KEY)
+        .json(
+            &json!({"name": "p0-foreign-response", "team_id": "mirror-team",
+                      "user_id": "mirror-user"}),
+        )
+        .send()
+        .await
+        .expect("mint p0-foreign-response")
+        .json()
+        .await
+        .expect("minted key");
+    let trip = case(
+        "p0-responses-foreign-previous-id-denied",
+        "POST",
+        "/v1/responses",
+        Auth::Bearer(minted["key"].as_str().expect("key").to_owned()),
+        Some(
+            json!({"model": "responses-declared-native-model", "input": "hello",
+                    "previous_response_id": "resp_bench"}),
+        ),
+    );
+    observed.insert(
+        trip.name.into(),
+        observe(client, base, upstream, config_dir, &trip).await,
+    );
+    assert_eq!(
+        observed["p0-responses-foreign-previous-id-denied"]["status"],
+        403
+    );
+
     // An encrypted key sealed for one provider, pasted into another's entry.
     let created = client
         .post(format!("{base}/admin/api/config/items/providers"))

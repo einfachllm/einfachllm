@@ -474,7 +474,8 @@ what it serves:
   provider whose `capabilities` are undeclared or include `responses`
   (OpenAI, Azure OpenAI with `protocol: azure`) — gets the body opaquely: only `model` and `stream`
   are acted on, the rest (`input`, `instructions`, `tools`,
-  `previous_response_id`, …) is forwarded as sent, and the response is
+  `previous_response_id`, …) is forwarded as sent (an id of another team is a
+  403, see [stateful-responses.md](stateful-responses.md)), and the response is
   streamed back unbuffered (SSE when `stream: true`). Usage is metered from
   the Responses `input_tokens` / `output_tokens` block.
 - **Every other target** — an Anthropic-protocol or Bedrock provider, or an

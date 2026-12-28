@@ -1947,6 +1947,7 @@ mod tests {
             inference_audit: einfachllm_core::inference_audit::start(db.clone(), &[]),
             response_cache: None,
             response_cache_l1: Arc::new(einfachllm_core::response_cache::ResponseCacheL1::default()),
+            response_owners: einfachllm_core::response_owner::start(db.clone()),
             response_state: None,
             siem: None,
             langfuse: None,

@@ -213,6 +213,20 @@ pub async fn active_version(db: &Db) -> Result<i64, Error> {
         .ok_or_else(|| Error::Invalid("metadata has not been initialized".into()))
 }
 
+/// Every provider record and section, over the draft and all published versions,
+/// that names a `${...}` reference. Identical ones appear once.
+pub async fn credential_history(db: &Db) -> Result<Vec<Value>, sqlx::Error> {
+    Ok(dbx::all_rows(
+        db,
+        "SELECT attributes FROM providers WHERE attributes LIKE '%${%' \
+         UNION SELECT attributes FROM metadata_sections WHERE attributes LIKE '%${%'",
+    )
+    .await?
+    .iter()
+    .filter_map(|row| serde_json::from_str(&row.opt_string("attributes")?).ok())
+    .collect())
+}
+
 /// Called in the same transaction as the one-time users/teams seed.
 pub async fn initialize(tx: &mut Tx, document: &Document) -> Result<bool, Error> {
     check_document(document)?;

@@ -5,7 +5,8 @@
 //! eligible targets are all translated and `settings.responses_state_enabled`
 //! is on. A model mixing native-Responses and translated targets refuses
 //! `previous_response_id`: one state owner per model. Native-only targets
-//! keep the provider-owned passthrough untouched.
+//! keep the provider-owned passthrough; an id known to belong to another team
+//! is refused.
 //!
 //! For a translated model the plan resolves the previous id before
 //! guardrails/limits/context routing, reconstructs the raw `input` array from
@@ -25,6 +26,7 @@ use serde_json::{json, Value};
 use einfachllm_core::auth::Principal;
 use einfachllm_core::config::DpConfig;
 use einfachllm_core::errors::error_response;
+use einfachllm_core::response_owner;
 use einfachllm_core::response_state::{self, Lookup, Scope, StoreError, Transcript};
 
 use crate::proxy::AppState;
@@ -88,6 +90,9 @@ pub(crate) async fn prepare(
             MIXED_PREVIOUS_UNSUPPORTED,
             request_id,
         ));
+    }
+    if native > 0 {
+        refuse_foreign_ids(state, principal, payload, request_id).await?;
     }
     if !config.responses_state_enabled || translated == 0 || native > 0 {
         return Ok(None);
@@ -189,6 +194,38 @@ pub(crate) async fn prepare(
         persist: store_requested,
         previous_response_id: previous_id,
     }))
+}
+
+/// Refuse a native request that names a response or stored item of another
+/// team. All teams share the provider's account, so the provider would serve it.
+async fn refuse_foreign_ids(
+    state: &AppState,
+    principal: &Principal,
+    payload: &Value,
+    request_id: &str,
+) -> Result<(), Response> {
+    let ids = response_owner::referenced_ids(payload);
+    if ids.is_empty() {
+        return Ok(());
+    }
+    match response_owner::any_foreign(&state.db, &principal.team_id, &ids).await {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(error_response(
+            StatusCode::FORBIDDEN,
+            "permission_error",
+            "a stored response or item named in this request is not available to this key",
+            request_id,
+        )),
+        Err(err) => {
+            eprintln!("response owner lookup failed: {err}");
+            Err(error_response(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "service_unavailable",
+                "could not check who owns the stored response",
+                request_id,
+            ))
+        }
+    }
 }
 
 /// Refresh the stored input from the final (post-guardrail) payload.

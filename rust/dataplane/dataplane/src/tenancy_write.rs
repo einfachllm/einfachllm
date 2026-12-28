@@ -2114,6 +2114,9 @@ pub async fn delete_team(
         && einfachllm_core::response_state::purge_team(&mut tx, &team_id)
             .await
             .is_ok()
+        && einfachllm_core::response_owner::retire_team(&mut tx, &team_id)
+            .await
+            .is_ok()
         && tx
             .execute("DELETE FROM teams WHERE id = ?", &[Val::str(&team_id)])
             .await

@@ -1029,6 +1029,29 @@ pub async fn logout(
     resp
 }
 
+/// End every sign-in of a user whose password changes, inside the caller's
+/// write transaction: the console sessions and the OAuth grants of their
+/// coding agents. Whoever signed in with the old password must not keep access
+/// through a device they approved with it. API keys are not sign-ins and stay.
+/// The caller holds `lock_user_credentials` and calls `forget_sign_ins` with
+/// the returned access hashes once `tx` is committed.
+pub(crate) async fn end_sign_ins_in_tx(
+    tx: &mut dbx::Tx,
+    user_id: &str,
+) -> Result<Vec<String>, sqlx::Error> {
+    stamp_session_revoked_in_tx(tx, Some(user_id)).await?;
+    einfachllm_core::oauth::revoke_for_identity(tx, Some(user_id), None).await
+}
+
+/// Drop what this pod cached for the sign-ins `end_sign_ins_in_tx` ended; the
+/// peers are told by the notifies queued in that transaction.
+pub(crate) async fn forget_sign_ins(state: &AppState, user_id: &str, access_hashes: &[String]) {
+    state.admin_principals.invalidate(user_id).await;
+    for hash in access_hashes {
+        state.cache.invalidate(hash).await;
+    }
+}
+
 /// Atomically stamp `session_revoked_at = now` and queue `SESSION_REVOKE`
 /// inside the caller's open write transaction (`user_id == None` targets
 /// `master_credential`, upserting if the row does not exist yet). Callers
@@ -1811,6 +1834,15 @@ pub async fn set_own_password(
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
     };
+    // Before any row lock: a sign-in being approved or refreshed takes this
+    // lock first and the user's row after it.
+    if einfachllm_core::oauth::lock_user_credentials(&mut tx, &user_id)
+        .await
+        .is_err()
+    {
+        tx.rollback().await;
+        return db_unavailable(&request_id);
+    }
     if let Err(resp) = ensure_session_current(
         &state,
         &mut tx,
@@ -1849,17 +1881,17 @@ pub async fn set_own_password(
             return db_unavailable(&request_id);
         }
     }
-    if stamp_session_revoked_in_tx(&mut tx, Some(&user_id))
-        .await
-        .is_err()
-    {
-        tx.rollback().await;
-        return db_unavailable(&request_id);
-    }
+    let revoked = match end_sign_ins_in_tx(&mut tx, &user_id).await {
+        Ok(hashes) => hashes,
+        Err(_) => {
+            tx.rollback().await;
+            return db_unavailable(&request_id);
+        }
+    };
     if tx.commit().await.is_err() {
         return db_unavailable(&request_id);
     }
-    state.admin_principals.invalidate(&user_id).await;
+    forget_sign_ins(&state, &user_id, &revoked).await;
     tokio::time::sleep(std::time::Duration::from_millis(2)).await;
     audit(
         &state,
@@ -1952,6 +1984,15 @@ pub async fn set_user_password(
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
     };
+    // Before any row lock: a sign-in being approved or refreshed takes this
+    // lock first and the user's row after it.
+    if einfachllm_core::oauth::lock_user_credentials(&mut tx, &user_id)
+        .await
+        .is_err()
+    {
+        tx.rollback().await;
+        return db_unavailable(&request_id);
+    }
     // Re-verify the target's credential kind and grant ceiling against the
     // locked current row: a user demoted, switched to IdP-managed, or deleted
     // while the KDF ran must not receive the password write.
@@ -2012,17 +2053,17 @@ pub async fn set_user_password(
         tx.rollback().await;
         return db_unavailable(&request_id);
     }
-    if stamp_session_revoked_in_tx(&mut tx, Some(&user_id))
-        .await
-        .is_err()
-    {
-        tx.rollback().await;
-        return db_unavailable(&request_id);
-    }
+    let revoked = match end_sign_ins_in_tx(&mut tx, &user_id).await {
+        Ok(hashes) => hashes,
+        Err(_) => {
+            tx.rollback().await;
+            return db_unavailable(&request_id);
+        }
+    };
     if tx.commit().await.is_err() {
         return db_unavailable(&request_id);
     }
-    state.admin_principals.invalidate(&user_id).await;
+    forget_sign_ins(&state, &user_id, &revoked).await;
     tokio::time::sleep(std::time::Duration::from_millis(2)).await;
     audit(
         &state,

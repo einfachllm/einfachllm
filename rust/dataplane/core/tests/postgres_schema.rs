@@ -773,7 +773,7 @@ async fn the_secret_holder_is_backfilled_from_the_users_own_mints() {
     let db = Db::Postgres(pool.clone());
     schema::migrate(&db).await.expect("migrate");
     sqlx::raw_sql(
-        "ALTER TABLE api_keys DROP COLUMN secret_holder; \
+        "DROP TABLE response_owners; ALTER TABLE api_keys DROP COLUMN secret_holder; \
          UPDATE schema_version SET version = 'c61e0d9a7f38'",
     )
     .execute(&pool)
@@ -810,10 +810,10 @@ async fn stored_routing_strategies_become_the_four_that_remain() {
     let db = Db::Postgres(pool.clone());
     schema::migrate(&db).await.expect("migrate");
     // The migration changes records only, so stepping the stamp back to its
-    // predecessor replays it on the rows below; the one column a later
-    // migration adds goes first.
+    // predecessor replays it on the rows below; what later migrations add
+    // goes first.
     sqlx::raw_sql(
-        "ALTER TABLE api_keys DROP COLUMN secret_holder; \
+        "DROP TABLE response_owners; ALTER TABLE api_keys DROP COLUMN secret_holder; \
          UPDATE schema_version SET version = 'a7d3f0b85c19'",
     )
     .execute(&pool)

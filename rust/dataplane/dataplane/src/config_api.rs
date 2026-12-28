@@ -22,6 +22,7 @@ use serde_json::{json, Value as Json};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+const REDIRECTED_CREDENTIAL: &str = "this change would send a stored credential to a host it was not used with — enter the credential again, or make the change with full admin rights or the master key";
 const DOCUMENT_NAME: &str = "metadata.json";
 const EDITABLE_VALUES: &[&str] = &[
     "runtime.currency",
@@ -511,8 +512,9 @@ async fn save(
     ctx: &WriteCtx,
     stored: &Stored,
     doc: Json,
+    staged: &[StagedSecret],
 ) -> Result<(), Response> {
-    let doc = validate(&state.db, ctx, stored, doc).await?;
+    let doc = validate(&state.db, ctx, stored, doc, staged).await?;
     persist(state, ctx, stored, &doc).await
 }
 async fn validate(
@@ -520,6 +522,7 @@ async fn validate(
     ctx: &WriteCtx,
     stored: &Stored,
     mut doc: Json,
+    staged: &[StagedSecret],
 ) -> Result<Json, Response> {
     if let Err(e) = require_editable(ctx) {
         return Err(*e);
@@ -528,6 +531,15 @@ async fn validate(
         return Err(*e);
     }
     store::normalize(&mut doc).map_err(|m| ctx.detail(StatusCode::BAD_REQUEST, &m))?;
+    if !can_edit_protected_sections(&ctx.principal) {
+        let staged: Vec<String> = staged.iter().map(StagedSecret::reference).collect();
+        if crate::credential_routes::redirects_a_credential(db, &stored.draft, &doc, &staged)
+            .await
+            .map_err(|_| ctx.db_error())?
+        {
+            return Err(ctx.detail(StatusCode::FORBIDDEN, REDIRECTED_CREDENTIAL));
+        }
+    }
     store::check_document(&doc).map_err(|e| store_error(ctx, e))?;
     // An admin save must not publish an attachment that enforces nothing at
     // its scope. This is the authoring gate: `store::load` (and therefore
@@ -643,7 +655,7 @@ pub async fn files_put(
     if let Err(r) = check_revision(&ctx, &stored, body.revision.as_deref()) {
         return *r;
     }
-    let doc = match validate(&state.db, &ctx, &stored, doc).await {
+    let doc = match validate(&state.db, &ctx, &stored, doc, &[]).await {
         Ok(d) => d,
         Err(r) => return r,
     };
@@ -899,7 +911,7 @@ async fn create_item_inner(
         }
     };
     items.push(Json::Object(body.entry));
-    if let Err(r) = save(&state, &ctx, &stored, doc).await {
+    if let Err(r) = save(&state, &ctx, &stored, doc, &staged).await {
         // Rollback deletes private files; keep that I/O off async workers.
         unstage(staged).await;
         return r;
@@ -1012,7 +1024,7 @@ async fn bulk_create_item(
         Err(m) => return ctx.detail(StatusCode::BAD_REQUEST, &invalid_configuration(&m)),
     };
     let (created, skipped) = bulk_apply(items, entries, key_field);
-    if let Err(r) = save(&state, &ctx, &stored, doc).await {
+    if let Err(r) = save(&state, &ctx, &stored, doc, &[]).await {
         return r;
     }
     ctx.audit(&state, "config.edit", &format!("{section}/bulk"), None);
@@ -1159,7 +1171,7 @@ async fn update_item(
             return r;
         }
     };
-    if let Err(r) = save(&state, &ctx, &stored, doc).await {
+    if let Err(r) = save(&state, &ctx, &stored, doc, &staged).await {
         unstage(staged).await;
         return r;
     }
@@ -1214,7 +1226,7 @@ pub async fn items_delete(
         );
     };
     items.remove(index);
-    if let Err(r) = save(&state, &ctx, &stored, doc).await {
+    if let Err(r) = save(&state, &ctx, &stored, doc, &[]).await {
         return r;
     }
     ctx.audit(&state, "config.edit", &format!("{section}/{key}"), None);
@@ -1321,7 +1333,7 @@ pub async fn values_patch(State(state): State<Arc<AppState>>, req: Request) -> R
     for path in body.reset {
         set_path(&mut doc, &path, None);
     }
-    if let Err(r) = save(&state, &ctx, &stored, doc).await {
+    if let Err(r) = save(&state, &ctx, &stored, doc, &[]).await {
         return r;
     }
     ctx.audit(&state, "config.edit", &touched.join(","), None);

@@ -256,11 +256,35 @@ async fn device_flow_and_mcp_oauth_pkce_end_to_end() {
         .await
         .unwrap();
     assert_eq!(consent_page.status(), 200);
-    assert!(consent_page
-        .text()
-        .await
-        .unwrap()
-        .contains("action=\"/admin/oauth/device\""));
+    // The page names what is being approved, and says the name proves nothing.
+    let consent_html = consent_page.text().await.unwrap();
+    for expected in [
+        "action=\"/admin/oauth/device\"",
+        "Authorize claude-code",
+        "<code>llm mcp</code>",
+        user_code,
+        "Unverified app.",
+        "value=\"approve\"",
+    ] {
+        assert!(
+            consent_html.contains(expected),
+            "{expected}: {consent_html}"
+        );
+    }
+    // Without a code that can be approved there is nothing to approve.
+    for (query, rejected) in [("", false), ("?user_code=BBBB-BBBB", true)] {
+        let page = client
+            .get(format!("{}/admin/oauth/device{query}", gw.base))
+            .header(reqwest::header::COOKIE, &alice_cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(page.status(), 200);
+        let html = page.text().await.unwrap();
+        assert!(html.contains("method=\"GET\""), "{html}");
+        assert!(!html.contains("value=\"approve\""), "{html}");
+        assert_eq!(html.contains("not valid or has expired"), rejected);
+    }
 
     // An unsupported scope is refused at initiation.
     let bad_scope = client
@@ -748,4 +772,125 @@ async fn device_flow_and_mcp_oauth_pkce_end_to_end() {
         .await
         .unwrap();
     assert_eq!(after_self_rev.status(), 401);
+}
+
+/// Sign a device in as `cookie`'s user; the access and the refresh token.
+async fn device_login(client: &reqwest::Client, base: &str, cookie: &str) -> (String, String) {
+    let init: Value = client
+        .post(format!("{base}/oauth/device/authorize"))
+        .form(&[("client_id", "claude-code")])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let approved = client
+        .post(format!("{base}/admin/oauth/device"))
+        .header(reqwest::header::COOKIE, cookie)
+        .header("X-Requested-With", "einfachllm")
+        .form(&[
+            ("user_code", init["user_code"].as_str().unwrap()),
+            ("team_id", "eng"),
+            ("decision", "approve"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(approved.status(), 200);
+    let token: Value = client
+        .post(format!("{base}/oauth/token"))
+        .form(&[
+            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ("device_code", init["device_code"].as_str().unwrap()),
+            ("client_id", "claude-code"),
+        ])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    (
+        token["access_token"].as_str().expect("access").to_owned(),
+        token["refresh_token"].as_str().expect("refresh").to_owned(),
+    )
+}
+
+/// Whoever knew the old password must not stay in through a device they
+/// approved with it, whichever way the password is changed.
+#[tokio::test]
+async fn a_new_password_ends_the_users_device_logins() {
+    let config = CONFIG_ENABLED.replace(
+        "access:\n",
+        "access:\n  invites:\n    base_url: https://gateway.oauth-test.example\n",
+    );
+    let gw = gateway::boot("oauth-password", &config, MASTER_KEY, &[]);
+    let client = gateway::client();
+    gateway::wait_health(&client, &gw.base).await;
+    let passwords: Vec<String> = (0..4)
+        .map(|_| format!("OAuth-Test-{}!2026", uuid::Uuid::new_v4()))
+        .collect();
+    let mut cookie = gateway::sign_in(&client, &gw.base, MASTER_KEY, "alice", &passwords[0]).await;
+
+    for (n, how) in [(1, "own"), (2, "admin"), (3, "invite")] {
+        let (access, refresh) = device_login(&client, &gw.base, &cookie).await;
+        let works = || async {
+            client
+                .get(format!("{}/v1/models", gw.base))
+                .bearer_auth(&access)
+                .send()
+                .await
+                .unwrap()
+                .status()
+        };
+        assert_eq!(works().await, 200, "{how}: before");
+        let changed = match how {
+            "own" => client
+                .post(format!("{}/admin/security/password", gw.base))
+                .header(reqwest::header::COOKIE, &cookie)
+                .header("X-Requested-With", "einfachllm")
+                .json(&json!({"current_password": passwords[0], "new_password": passwords[n]})),
+            "admin" => client
+                .post(format!("{}/admin/users/alice/password", gw.base))
+                .bearer_auth(MASTER_KEY)
+                .json(&json!({"new_password": passwords[n]})),
+            _ => {
+                let invite: Value = client
+                    .post(format!("{}/admin/api/users/alice/invite", gw.base))
+                    .bearer_auth(MASTER_KEY)
+                    .json(&json!({}))
+                    .send()
+                    .await
+                    .unwrap()
+                    .json()
+                    .await
+                    .unwrap();
+                let url = invite["url"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("invite: {invite}"));
+                let token = url.split_once('#').expect("token").1;
+                client
+                    .post(format!("{}/admin/invite/accept", gw.base))
+                    .json(&json!({"token": token, "new_password": passwords[n]}))
+            }
+        }
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(changed.status(), 200, "{how}: change");
+        assert_eq!(works().await, 401, "{how}: access token");
+        let refreshed = client
+            .post(format!("{}/oauth/token", gw.base))
+            .form(&[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", refresh.as_str()),
+                ("client_id", "claude-code"),
+            ])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(refreshed.status(), 400, "{how}: refresh token");
+        cookie = gateway::sign_in(&client, &gw.base, MASTER_KEY, "alice", &passwords[n]).await;
+    }
 }

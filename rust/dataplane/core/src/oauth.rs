@@ -616,6 +616,29 @@ pub async fn get_device_code_by_user_code(
     }))
 }
 
+/// The client and scope a pending, unexpired user code was issued for: what the
+/// approval page names. `None` for a code that cannot be approved.
+pub async fn pending_device_request(
+    db: &Db,
+    raw_user_code: &str,
+) -> Result<Option<(String, String)>, sqlx::Error> {
+    let code = normalize_user_code(raw_user_code);
+    if code.is_empty() {
+        return Ok(None);
+    }
+    let now = db_now(is_pg(db));
+    let row = opt_row(
+        db,
+        &format!(
+            "SELECT client_id, scope FROM oauth_device_codes \
+             WHERE user_code = ? AND status = 'pending' AND expires_at > {now}"
+        ),
+        &[Val::str(&code)],
+    )
+    .await?;
+    Ok(row.map(|row| (row.string_("client_id"), row.string_("scope"))))
+}
+
 pub async fn approve_device_code(
     db: &Db,
     raw_user_code: &str,

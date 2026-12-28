@@ -1224,6 +1224,22 @@ WHERE attributes::jsonb ->> 'routing' = 'cost'"#,
                    WHERE (id, 'user:' || user_id) IN (SELECT target, actor FROM audit_logs \
                    WHERE action = 'key.mint')",
     },
+    Migration {
+        // The team a provider-held `/v1/responses` id was handed to
+        // (`response_owner.rs`): the SHA-256 of the id, no content. An id may
+        // have more than one owner; `expires_at` is epoch seconds.
+        id: "e41b7c95d3a8",
+        sqlite: "CREATE TABLE response_owners ( \
+                 id_hash VARCHAR NOT NULL, team_id VARCHAR NOT NULL, expires_at BIGINT NOT NULL, \
+                 PRIMARY KEY (id_hash, team_id)); \
+                 CREATE INDEX ix_response_owners_team_id ON response_owners (team_id); \
+                 CREATE INDEX ix_response_owners_expires_at ON response_owners (expires_at)",
+        postgres: "CREATE TABLE response_owners ( \
+                   id_hash character varying NOT NULL, team_id character varying NOT NULL, \
+                   expires_at bigint NOT NULL, PRIMARY KEY (id_hash, team_id)); \
+                   CREATE INDEX ix_response_owners_team_id ON response_owners (team_id); \
+                   CREATE INDEX ix_response_owners_expires_at ON response_owners (expires_at)",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]

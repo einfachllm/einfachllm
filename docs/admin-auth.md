@@ -89,12 +89,23 @@ mint (422), and a third is narrowed:
 | --- | --- | --- |
 | `keys:write` | refused | mint an API key for an admin user and use their whole reach on `/v1` (budgets, models, teams); the same escalation is closed for every principal by the key ceiling below |
 | `tenancy:write` | refused | create a user with role `admin` (or reset one) via `POST /admin/users/{id}/password`, then log in |
-| `config:write` | the `access` and `governance` sections are read-only for operator tokens, no `${...}` reference may be copied out of them, and `transport: stdio` MCP servers cannot be added, changed or removed | `access.custom_roles` / `access.login.master_key` are the authorization model — editing them is granting yourself a role; a protected reference (the SCIM token, the SSO client secret) copied into a provider's `api_key` is sent to whatever that provider's `base_url` names; a stdio server runs a command on the gateway host |
+| `config:write` | the `access` and `governance` sections are read-only for operator tokens, no `${...}` reference may be copied out of them, a stored credential may not be sent to a host it was not used with, and `transport: stdio` MCP servers cannot be added, changed or removed | `access.custom_roles` / `access.login.master_key` are the authorization model — editing them is granting yourself a role; a protected reference (the SCIM token, the SSO client secret) copied into a provider's `api_key` is sent to whatever that provider's `base_url` names, and so is a provider's own key once its `base_url` moves; a stdio server runs a command on the gateway host |
 
 Automation that genuinely must rotate API keys or author tenancy keeps using
 the master key; that surface is unchanged. `config:write` still writes every
 non-protected section — `routing`, `upstreams`, `runtime` and `observability` —
 which is what a deploy token needs.
+
+The host rule works on references, since the document never shows a value. A
+reference that the draft or any published version already holds stays with the
+hosts (scheme, name and port) it was used with there; anything else is a 403. To
+move an entry to another host, send its credential again in the same request
+(`api_key`, `google_service_account_json` or `azure_client_secret` next to
+`entry`), or use the master key or a full admin. A reference to an environment
+variable or secret-manager entry that no version has used yet may go to any
+host, so keep credentials the gateway does not need out of its environment and
+its secret-manager role. The same rules hold for a user whose role has
+`config:write` but not every permission.
 
 The same escalation exists for humans: a key acts on `/v1` as its user with
 everything that user reaches, so `POST /admin/keys` and `POST /admin/keys/{id}/rotate`
@@ -177,6 +188,10 @@ replay protection as the per-user path). Notes:
   hold capitals: `Carol` signs in as `Carol`), then lowercased (`DAVE` signs
   in as `dave`). Password and passkey login resolve it the same way, and the
   login throttle counts `Carol` and `carol` as one account.
+- A new password ends the user's sign-ins: every console session (but the one
+  that changed it) and every OAuth token of their coding agents, which then sign
+  in again. This holds for the user's own change, an admin's reset and an invite
+  link. API keys stay valid; revoke them on the Keys page.
 - Login failures are a uniform 401 (no username oracle) and audited
   (`auth.login_invalid`); an unknown username costs the same scrypt
   verification as a wrong password, so the response time is no oracle either.
