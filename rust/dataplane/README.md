@@ -51,6 +51,7 @@ GOLDEN_RECORD=1 cargo test --test golden
 | `DP_DB_MAX_CONNECTIONS` | `8` | Max DB pool connections |
 | `DP_DB_ACQUIRE_TIMEOUT_SECS` | `3` | Longest a request waits for a Postgres connection before it fails |
 | `DP_MAX_RESPONSE_BYTES` | `67108864` | Max buffered non-streaming upstream response bytes |
+| `DP_DRAIN_TIMEOUT_SECS` | `15` | Seconds open requests may finish after SIGTERM before they are ended and their usage recorded |
 | `DP_HEADER_READ_TIMEOUT_SECS` | `75` | Seconds an inbound connection may take to send a complete request head; also how long an idle keep-alive connection is held. Keep it above your reverse proxy's upstream keep-alive idle timeout |
 | `DP_LISTEN` | `127.0.0.1:18100` | Listen address for bare `einfachllm` invocation |
 
