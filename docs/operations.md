@@ -128,7 +128,8 @@ process itself reads only these:
 | `EINFACHLLM_ENABLE_MCP_STDIO` | unset | `1` allows MCP servers that run as child processes ([configuration.md](configuration.md#the-stdio-transport)). |
 | `FORWARDED_ALLOW_IPS` | loopback only | Proxies whose `X-Forwarded-*` headers `serve` and `gateway` trust ([configuration.md](configuration.md#source-ip--the-ip-allowlist)). |
 | `DP_DB_MAX_CONNECTIONS` | `8` | Database connections per pod. |
-| `DP_DB_METERING_CONNECTIONS` | `2` | Extra Postgres connections per pod for the usage writer; `0` shares the main pool. |
+| `DP_DB_ACQUIRE_TIMEOUT_SECS` | `3` | Longest a request waits for a Postgres connection. While the database is down, `/v1` requests fail after this with a 503 and `Retry-After`, and `/health/ready` reports `unavailable`. |
+| `DP_DB_METERING_CONNECTIONS` | `2` | Extra Postgres connections per pod for the background writers (usage, audit). They wait up to 30 seconds for a connection, three times, before they drop rows. `0` shares the main pool and its shorter wait. |
 | `DP_DB_STATEMENT_CACHE_CAPACITY` | driver default | Set `0` behind PgBouncer before 1.21 in transaction pooling mode. |
 | `DP_HEADER_READ_TIMEOUT_SECS` | `75` | Closes a client connection that sends no complete request head ([deploy-kubernetes.md](deploy-kubernetes.md#production-hardening)). |
 | `DP_MAX_RESPONSE_BYTES` | `67108864` | Largest buffered (non-streaming) upstream answer. |

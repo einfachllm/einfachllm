@@ -139,7 +139,8 @@ Three surfaces use the format their clients expect:
 | 429 | `insufficient_quota` | a budget is used up; no `Retry-After` |
 | 4xx, 5xx | `upstream_error` | the provider refused (terminal 4xx, no fallback), or every target failed; the status is the last target's |
 | 500 | `server_error` | the key's allowlist could not be read |
-| 502 | `api_error` | a guardrail or the credential check could not run |
+| 502 | `api_error` | a guardrail could not run |
+| 503 | `api_error` | the database could not be reached to check the credential; carries `Retry-After` |
 | 503 | `service_unavailable` | a needed part is missing or down, e.g. a deleted guardrail policy |
 | 400, 409, 422, 429, 500, 502 | `error` | any other refusal of the admin API |
 

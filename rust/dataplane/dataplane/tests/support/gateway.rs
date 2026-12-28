@@ -58,6 +58,7 @@ pub fn boot(name: &str, config: &str, master_key: &str, env: &[(&str, String)]) 
         ),
         ("EINFACHLLM_MASTER_KEY".into(), master_key.to_owned()),
     ];
+    // Later entries win, so `env` may name another database.
     vars.extend(env.iter().map(|(k, v)| ((*k).to_owned(), v.clone())));
     let migrate = Command::new(binary())
         .arg("migrate")

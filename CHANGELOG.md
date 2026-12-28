@@ -46,6 +46,14 @@ under **Changed** with a migration note.
   its own conversations, and reordering targets moves none. While a target
   cannot serve, its conversations spread over all the others. Many running
   conversations on such aliases move once with this upgrade.
+- **A request the database cannot authenticate is a 503, not a 502.** It carries
+  `Retry-After: 5`. The error type and message are unchanged.
+
+### Fixed
+- **Requests fail fast while Postgres is down.** Each one waited 30 seconds for a
+  connection, as did `/health/ready`, so requests piled up. They now fail after
+  `DP_DB_ACQUIRE_TIMEOUT_SECS` (default 3). Startup still waits 30 seconds for
+  the database.
 
 ### Removed
 - **The routing strategies `round_robin`, `least_busy`, `latency` and `cost`**;
