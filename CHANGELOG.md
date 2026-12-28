@@ -75,6 +75,9 @@ backup. Read the **Migration** notes below first.
   content export on, a generation was sent without its prompt and answer when the
   captured row took longer than a second to be written, for example after one
   failed write. The exporter now waits up to five seconds.
+- **A cancelled request is recorded and billed.** A request that ends before the
+  provider has answered now counts with the estimate used when a provider reports
+  no usage, as status `error` with code `499`. Set a completion limit on requests to keep the estimate close.
 - **A restart no longer loses the usage of open streams.** After SIGTERM the
   gateway waited for open requests without a limit, so Kubernetes killed it
   before it had recorded them. Open requests now get `DP_DRAIN_TIMEOUT_SECS`

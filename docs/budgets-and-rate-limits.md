@@ -226,7 +226,10 @@ bills and settles using the prompt estimate plus the completion ceiling
 (client `max_*_tokens` capped at `1,048,576`, target override, or
 `governance.tpm_default_max_completion_tokens`, default `1024`; embeddings and
 rerank estimate input only) and flags the usage row with `estimated: true`.
-Unserved requests bill nothing.
+A request cancelled while a provider is working on it (the client disconnects,
+or a shutdown ends it) is billed the same estimate, because the provider bills
+it: its row has status `error` and code `499`. Other unserved requests bill
+nothing.
 
 ### MCP tool calls
 
