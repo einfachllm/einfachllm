@@ -11,10 +11,19 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Changed
+- **Clearer colors in the admin UI**: in Broadsheet, the default theme, cards are
+  now white on the paper-colored page. Gray text and the accent are darker,
+  so text, links and buttons reach a contrast of at least 4.5:1 in every theme.
+  Green marks what is healthy or active, and the accent marks only what can be
+  pressed. The selected tab and the open page are shown quietly instead of in the accent
+  color. More requests, tokens or cost is no longer colored as good.
 - **Contributing: issue first, for every change.** Anyone may open an issue; a
   pull request, for a bug fix or a feature, is welcome only after the maintainer
   has accepted its issue. The README, `CONTRIBUTING.md`, the docs and the GitHub
   templates now all say so.
+
+### Fixed
+- The dashboard no longer shows a colored arrow for a change that rounds to 0%.
 
 ## [0.6.0] - 2026-12-28
 
