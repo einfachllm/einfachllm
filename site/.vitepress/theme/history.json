@@ -107,10 +107,10 @@
   {
     "version": "0.6.0",
     "date": "2026-12-28",
-    "title": "Security review and simpler routing",
+    "title": "Simpler routing",
     "features": {
       "apis": ["Four routing strategies instead of seven", "Streamed answers fill the response cache"],
-      "sec": ["Personal MCP connections bound to their user", "Trusted callback hosts for OAuth clients"],
+      "sec": ["Security fixes"],
       "ops": ["Bundled database on the official PostgreSQL image"]
     }
   }
