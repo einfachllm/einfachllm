@@ -651,6 +651,12 @@ pub async fn verify_id_token(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MappedIdentity {
     pub user_id: String,
+    /// `<client id>@<issuer>`: a provider may name the same person
+    /// differently to each client, so a subject only means something here.
+    pub provider: String,
+    /// The ID token's `sub`, the account at the provider. The username can
+    /// move to another person, this cannot.
+    pub subject: String,
     pub email: Option<String>,
     pub org_id: String,
     pub teams: Vec<String>,
@@ -715,6 +721,12 @@ pub fn map_identity(
         ));
     }
 
+    let subject = claims
+        .get("sub")
+        .and_then(serde_json::Value::as_str)
+        .filter(|sub| !sub.is_empty())
+        .ok_or_else(|| OidcError::new("claims_invalid", "missing sub claim"))?;
+
     // Some IdPs emit a single group as a string; absent or an unexpected
     // type means no groups.
     let groups: std::collections::HashSet<&str> = match claims.get(&sso.groups_claim) {
@@ -774,6 +786,8 @@ pub fn map_identity(
         .map(str::to_owned);
     Ok(MappedIdentity {
         user_id,
+        provider: format!("{}@{}", sso.client_id, sso.issuer),
+        subject: subject.to_owned(),
         email,
         org_id: orgs.into_iter().next().expect("one org").to_owned(),
         teams: ordered_teams,
@@ -834,6 +848,7 @@ mod tests {
             "iss": "https://idp.test",
             "aud": "gateway-client",
             "nonce": "test-nonce-1",
+            "sub": "idp-bob",
             "upn": "Bob@ACME.example",
             "email": "bob@acme.example",
             "groups": ["LLM-Platform"],

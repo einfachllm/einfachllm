@@ -188,6 +188,7 @@ export const zh: Record<MessageKey, string> = {
   "login.sso.no_mapped_group": "您的账号不属于任何映射到网关团队的组。请联系管理员。",
   "login.sso.org_conflict": "您的组映射到了不同组织的团队。请联系管理员。",
   "login.sso.user_conflict": "此用户名由配置的 tenancy 部分管理，请使用您的 API 密钥登录。",
+  "login.sso.identity_mismatch": "此用户名属于身份提供商中的另一个账号。请联系管理员。",
   "login.orLocal": "或使用本地账号登录",
   "login.backdrop.guardrails": "护栏",
   "login.backdrop.guard.pii": "PII 脱敏",

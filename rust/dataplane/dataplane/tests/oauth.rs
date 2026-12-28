@@ -894,3 +894,40 @@ async fn a_new_password_ends_the_users_device_logins() {
         cookie = gateway::sign_in(&client, &gw.base, MASTER_KEY, "alice", &passwords[n]).await;
     }
 }
+
+/// Both endpoints write a row for anyone who asks, so each client address gets
+/// a bounded number a minute.
+#[tokio::test]
+async fn anonymous_registrations_and_device_requests_are_limited() {
+    let gw = gateway::boot("oauth-limits", CONFIG_ENABLED, MASTER_KEY, &[]);
+    let client = gateway::client();
+    gateway::wait_health(&client, &gw.base).await;
+    for (path, limit) in [("register", 20), ("device/authorize", 60)] {
+        let ask = || async {
+            let request = client.post(format!("{}/oauth/{path}", gw.base));
+            let request = match path {
+                "register" => {
+                    request.json(&json!({"redirect_uris": ["http://127.0.0.1:43210/callback"]}))
+                }
+                _ => request.form(&[("client_id", "claude-code")]),
+            };
+            request.send().await.unwrap()
+        };
+        for n in 0..limit {
+            let status = ask().await.status();
+            assert!(status.is_success(), "{path} request {n}: {status}");
+        }
+        // The bucket refills while it is emptied: a few more may pass.
+        let mut refused = ask().await;
+        for _ in 0..limit {
+            if refused.status() == 429 {
+                break;
+            }
+            refused = ask().await;
+        }
+        assert_eq!(refused.status(), 429, "{path}");
+        assert!(refused.headers().contains_key("retry-after"), "{path}");
+        let body: Value = refused.json().await.unwrap();
+        assert_eq!(body["error"], "temporarily_unavailable", "{path}");
+    }
+}

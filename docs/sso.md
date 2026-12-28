@@ -50,7 +50,7 @@ access:
 | `client_secret` | `null` | `${…}` secret ref recommended. `null` = public client; PKCE (S256) is always used either way. |
 | `redirect_url` | `null` | The exact callback URL registered at the IdP. Required for login: with no value the routes fail closed (500 `sso.redirect_url must be set`) because deriving it from the request `Host`/`X-Forwarded-Proto` would let a spoofed header redirect the authorization response. Also supplies the origin for RP-initiated logout. |
 | `scopes` | `openid profile email` | Add `allatclaims` for ADFS. |
-| `username_claim` | `upn` | Becomes the gateway user id, normalized to lowercase. A token without a non-empty string under this claim is rejected (`claims_invalid`). |
+| `username_claim` | `upn` | Becomes the gateway user id, normalized to lowercase. The account behind it is recognized by `sub`, see below. A token without a non-empty string under this claim is rejected (`claims_invalid`). |
 | `groups_claim` | `groups` | The claim carrying the group list: a JSON array or a single string; any other type means "no groups". |
 | `email_claim` | `email` | Claim read into the user's `users.email`; absent or non-string = no email. |
 | `require_email_verified` | `true` | When `username_claim` is `email` (case-insensitive), the ID token must assert `email_verified: true` or the login is refused (`claims_invalid`). On by default: the address becomes the gateway user id, so an unverified one would let another account at the IdP claim a known user's id. Only an explicit `false` takes the claim as asserted. Irrelevant for any other username claim. |
@@ -123,6 +123,15 @@ mapping must never provision a role that no longer resolves.
   the `tenancy` seed, i.e. any row whose `source` is neither `sso` nor `scim` —
   cannot be taken over by SSO (`user_conflict`). SSO never edits
   operator-managed tenancy; config reloads never delete SSO users.
+- **A username belongs to one account at the IdP.** The first single sign-on
+  binds the user to the ID token's `sub`; a later one under the same username
+  with another `sub` is refused (`identity_mismatch`), so a name the IdP gives
+  to somebody new does not open the old account. For a new person, delete the
+  old user (disable first) and let them sign in. For the same person with a
+  recreated IdP account, `DELETE /admin/api/users/{id}/sso-identity`
+  (`tenancy:write`) releases the binding: it ends the user's sign-ins, and the
+  next single sign-on under the username binds again. Another `issuer` or
+  `client_id` in the configuration binds everyone anew at their next login.
 - **Group loss revokes keys**: at re-login, the user's API keys in
   every team they no longer map to are revoked automatically (audit event
   `key.revoke.group_loss`), with the same immediate cache invalidation as a

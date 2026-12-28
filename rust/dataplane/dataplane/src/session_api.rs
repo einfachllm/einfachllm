@@ -26,6 +26,8 @@ use serde::Deserialize;
 
 use einfachllm_core::adminauth::{self, AdminConfig};
 use einfachllm_core::audit::AuditEvent;
+use einfachllm_core::auth::Db;
+use einfachllm_core::config::encrypted_secrets;
 use einfachllm_core::config::DpConfig;
 use einfachllm_core::dbx::{self, Val};
 use einfachllm_core::errors::{detail_response, request_id};
@@ -160,8 +162,13 @@ impl Admission<'_> {
     fn succeed(&mut self, account: &str) {
         let now = Instant::now();
         self.throttle.settle(&self.ip, Outcome::Released, now);
-        self.throttle
-            .settle(&account_key(account), Outcome::Succeeded, now);
+        let account = account_key(account);
+        // From a known address the account key was not admitted: its failures
+        // are somebody else's and stay.
+        if !self.throttle.knows(&account, &self.ip, now) {
+            self.throttle.settle(&account, Outcome::Succeeded, now);
+        }
+        self.throttle.remember(&account, &self.ip, now);
         self.settled = true;
     }
 }
@@ -191,7 +198,12 @@ fn throttle_admit<'a>(
     let now = Instant::now();
     let ip_k = ip_key(ip);
     let ip_block = state.login_throttle.admit(&ip_k, now);
-    let acct_k = account.map(account_key);
+    // Somebody else's failures never keep an account out of an address it
+    // signed in from before; the IP key alone limits guessing from there.
+    let named = account.map(account_key);
+    let acct_k = named
+        .clone()
+        .filter(|key| !state.login_throttle.knows(key, &ip_k, now));
     let acct_block = acct_k
         .as_deref()
         .and_then(|key| state.login_throttle.admit(key, now));
@@ -218,7 +230,7 @@ fn throttle_admit<'a>(
             acct_r
         }
     };
-    Err(throttled(state, acct_k, path, request_id, remaining))
+    Err(throttled(state, named, path, request_id, remaining))
 }
 
 /// The 429 a blocked login gets, audited under the account's throttle key.
@@ -374,6 +386,7 @@ async fn login_master(
     let Some((secret, last)) = enrolled else {
         return Ok((MASTER_SUBJECT.to_owned(), initial_revoked));
     };
+    let secret = open_totp(state, MASTER_SUBJECT, &secret, request_id)?;
     let Some(counter) = verify_code(
         &secret,
         login.totp_code.as_deref().unwrap_or(""),
@@ -701,13 +714,18 @@ async fn require_totp(
     state: &Arc<AppState>,
     login: &LoginRequest,
     username: &str,
-    secret: &str,
+    stored_secret: &str,
     last: i64,
     request_id: &str,
 ) -> Result<(), Response> {
     let subject = format!("u:{username}");
-    let Some(counter) = verify_code(secret, login.totp_code.as_deref().unwrap_or(""), last, None)
-    else {
+    let secret = open_totp(state, &subject, stored_secret, request_id)?;
+    let Some(counter) = verify_code(
+        &secret,
+        login.totp_code.as_deref().unwrap_or(""),
+        last,
+        None,
+    ) else {
         audit(state, &subject, "auth.login_invalid", "totp", request_id);
         // The SPA switches to the code prompt on this exact detail.
         return Err(detail_response(
@@ -747,6 +765,91 @@ async fn require_totp(
         return Err(db_unavailable(request_id));
     }
     Ok(())
+}
+
+/// The TOTP secret of `subject` as it is stored: encrypted under the master key.
+#[allow(clippy::result_large_err)]
+fn seal_totp(
+    state: &AppState,
+    subject: &str,
+    secret: &str,
+    request_id: &str,
+) -> Result<String, Response> {
+    encrypted_secrets::seal_totp_secret(&state.master_key, subject, secret).map_err(|err| {
+        eprintln!("{err}");
+        detail_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "the two-factor secret could not be encrypted",
+            request_id,
+        )
+    })
+}
+
+/// The TOTP secret behind a stored value. One that does not open (the master
+/// key was changed) refuses the sign-in: the second factor is never skipped.
+#[allow(clippy::result_large_err)]
+fn open_totp(
+    state: &AppState,
+    subject: &str,
+    stored: &str,
+    request_id: &str,
+) -> Result<String, Response> {
+    encrypted_secrets::open_totp_secret(&state.master_key, subject, stored).map_err(|err| {
+        eprintln!("request {request_id}: stored two-factor secret unreadable: {err}");
+        detail_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the stored two-factor secret cannot be read, probably because the master key \
+             changed: an administrator has to reset this sign-in",
+            request_id,
+        )
+    })
+}
+
+/// Encrypt the TOTP secrets an earlier release stored in plain text.
+pub async fn seal_stored_totp(db: &Db, master_key: &str) -> Result<(), String> {
+    if master_key.is_empty() {
+        return Ok(());
+    }
+    let failed = |err: sqlx::Error| format!("cannot encrypt the stored TOTP secrets: {err}");
+    let mut tx = dbx::begin(db).await.map_err(failed)?;
+    let users = tx
+        .fetch_all(
+            "SELECT user_id, totp_secret FROM admin_credentials \
+             WHERE totp_secret IS NOT NULL AND totp_secret NOT LIKE 'enc:%'",
+            &[],
+        )
+        .await
+        .map_err(failed)?;
+    for row in users {
+        let (user_id, secret) = (row.string_("user_id"), row.string_("totp_secret"));
+        let subject = format!("u:{user_id}");
+        let sealed = encrypted_secrets::seal_totp_secret(master_key, &subject, &secret)?;
+        tx.execute(
+            "UPDATE admin_credentials SET totp_secret = ? WHERE user_id = ? AND totp_secret = ?",
+            &[Val::str(sealed), Val::str(user_id), Val::str(secret)],
+        )
+        .await
+        .map_err(failed)?;
+    }
+    let master = tx
+        .fetch_optional(
+            "SELECT totp_secret FROM master_credential \
+             WHERE id = 1 AND totp_secret IS NOT NULL AND totp_secret NOT LIKE 'enc:%'",
+            &[],
+        )
+        .await
+        .map_err(failed)?;
+    if let Some(row) = master {
+        let secret = row.string_("totp_secret");
+        let sealed = encrypted_secrets::seal_totp_secret(master_key, MASTER_SUBJECT, &secret)?;
+        tx.execute(
+            "UPDATE master_credential SET totp_secret = ? WHERE id = 1 AND totp_secret = ?",
+            &[Val::str(sealed), Val::str(secret)],
+        )
+        .await
+        .map_err(failed)?;
+    }
+    tx.commit().await.map_err(failed)
 }
 
 /// Mint the timing hash before the first login is served: minted lazily, the
@@ -2035,7 +2138,7 @@ pub async fn set_user_password(
     }
     let credential = match tx
         .fetch_optional(
-            "SELECT password_hash FROM admin_credentials WHERE user_id = ?",
+            "SELECT password_hash, totp_secret FROM admin_credentials WHERE user_id = ?",
             &[Val::str(&user_id)],
         )
         .await
@@ -2046,6 +2149,28 @@ pub async fn set_user_password(
             return db_unavailable(&request_id);
         }
     };
+    // A second factor encrypted under a former master key can never verify
+    // again. The reset ends it, or the user could not get in with any password.
+    let unreadable = credential
+        .as_ref()
+        .and_then(|row| row.opt_string("totp_secret"))
+        .is_some_and(|stored| {
+            let subject = format!("u:{user_id}");
+            encrypted_secrets::open_totp_secret(&state.master_key, &subject, &stored).is_err()
+        });
+    if unreadable
+        && tx
+            .execute(
+                "UPDATE admin_credentials SET totp_secret = NULL, totp_confirmed = ? \
+                 WHERE user_id = ?",
+                &[Val::Bool(false), Val::str(&user_id)],
+            )
+            .await
+            .is_err()
+    {
+        tx.rollback().await;
+        return db_unavailable(&request_id);
+    }
     if store_password(&mut tx, &user_id, &hashed, credential.is_some())
         .await
         .is_err()
@@ -2200,6 +2325,13 @@ pub async fn totp_setup(
             );
         }
         let secret = generate_secret();
+        let sealed = match seal_totp(&state, MASTER_SUBJECT, &secret, &request_id) {
+            Ok(sealed) => sealed,
+            Err(resp) => {
+                tx.rollback().await;
+                return resp;
+            }
+        };
         let ts = tx.ts_placeholder();
         let now = tx.ts_value(chrono::Utc::now());
         let wrote = if row.is_some() {
@@ -2209,7 +2341,7 @@ pub async fn totp_setup(
                      totp_last_counter = ?, updated_at = {ts} WHERE id = 1"
                 ),
                 &[
-                    Val::str(&secret),
+                    Val::str(&sealed),
                     Val::Bool(false),
                     Val::OptI32(Some(0)),
                     now,
@@ -2224,7 +2356,7 @@ pub async fn totp_setup(
                 ),
                 &[
                     Val::OptI32(Some(1)),
-                    Val::str(&secret),
+                    Val::str(&sealed),
                     Val::Bool(false),
                     Val::OptI32(Some(0)),
                     now,
@@ -2314,6 +2446,13 @@ pub async fn totp_setup(
         );
     }
     let secret = generate_secret();
+    let sealed = match seal_totp(&state, &format!("u:{user_id}"), &secret, &request_id) {
+        Ok(sealed) => sealed,
+        Err(resp) => {
+            tx.rollback().await;
+            return resp;
+        }
+    };
     let ts = tx.ts_placeholder();
     let now = tx.ts_value(chrono::Utc::now());
     let wrote = if credential.is_some() {
@@ -2323,7 +2462,7 @@ pub async fn totp_setup(
                  totp_last_counter = ?, updated_at = {ts} WHERE user_id = ?"
             ),
             &[
-                Val::str(&secret),
+                Val::str(&sealed),
                 Val::Bool(false),
                 Val::OptI32(Some(0)),
                 now,
@@ -2342,7 +2481,7 @@ pub async fn totp_setup(
             ),
             &[
                 Val::str(&user_id),
-                Val::str(&secret),
+                Val::str(&sealed),
                 Val::Bool(false),
                 Val::OptI32(Some(0)),
                 now,
@@ -2485,6 +2624,18 @@ pub async fn totp_confirm(
         .as_ref()
         .and_then(|row| row.opt_i64("totp_last_counter"))
         .unwrap_or(0);
+    let subject = if is_master {
+        MASTER_SUBJECT.to_owned()
+    } else {
+        format!("u:{target}")
+    };
+    let secret = match open_totp(&state, &subject, &secret, &request_id) {
+        Ok(secret) => secret,
+        Err(resp) => {
+            tx.rollback().await;
+            return resp;
+        }
+    };
     let Some(counter) = verify_code(&secret, &payload.code, last, None) else {
         tx.rollback().await;
         return detail_response(StatusCode::BAD_REQUEST, "invalid code", &request_id);
@@ -3045,6 +3196,7 @@ async fn passkey_reauth(
         _ => None,
     };
     if let Some((secret, last)) = enrolled {
+        let secret = open_totp(state, &subject, &secret, request_id)?;
         let totp_refused = |admission: &mut Admission<'_>| {
             audit(state, &subject, "auth.reauth_invalid", "totp", request_id);
             admission.fail();

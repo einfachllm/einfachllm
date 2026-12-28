@@ -14313,8 +14313,8 @@
       "db_ok": true,
       "db_dialect": "sqlite",
       "schema_status": "ok",
-      "db_revision": "e41b7c95d3a8",
-      "head_revision": "e41b7c95d3a8",
+      "db_revision": "b3f8d25c7a61",
+      "head_revision": "b3f8d25c7a61",
       "config_ok": true,
       "config_error": null,
       "master_key_configured": true,
@@ -51572,9 +51572,43 @@
     },
     "body": {
       "error": {
-        "message": "this change would send a stored credential to a host it was not used with — enter the credential again, or make the change with full admin rights or the master key",
+        "message": "this change would send a credential to a host it was not used with — enter the credential itself in this change, or use full admin rights or the master key",
         "type": "permission_error",
         "request_id": "golden-p0-items-stored-credential-redirect-denied"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "p0-items-unused-reference-denied": {
+    "status": 403,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-p0-items-unused-reference-denied",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "this change would send a credential to a host it was not used with — enter the credential itself in this change, or use full admin rights or the master key",
+        "type": "permission_error",
+        "request_id": "golden-p0-items-unused-reference-denied"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "p0-key-expired-rotate-denied": {
+    "status": 409,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-p0-key-expired-rotate-denied",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "key is expired — mint a new one instead",
+        "type": "error",
+        "request_id": "golden-p0-key-expired-rotate-denied"
       }
     },
     "upstream_calls": 0
@@ -51627,6 +51661,20 @@
         "type": "permission_error",
         "request_id": "golden-p0-team-patch-sso-group-escalation-denied"
       }
+    },
+    "upstream_calls": 0
+  },
+  "p0-user-release-sso-identity": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-p0-user-release-sso-identity",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "status": "released",
+      "id": "mirror-user"
     },
     "upstream_calls": 0
   },

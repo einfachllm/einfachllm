@@ -156,6 +156,8 @@ pub struct AppState {
     /// (`einfachllm_core::login_throttle`), shared by every login the pod
     /// serves. A shared store across pods is a follow-up, not this field.
     pub login_throttle: einfachllm_core::login_throttle::LoginThrottle,
+    /// Per-pod request ceilings of the anonymous OAuth endpoints.
+    pub oauth_throttle: einfachllm_core::limits::buckets::BucketStore,
     /// Per-pod TTL cache for the OIDC discovery document and JWKS: the SSO
     /// flow's `OidcCache`, shared by every login the pod serves.
     pub oidc: einfachllm_core::oidc::OidcCache,

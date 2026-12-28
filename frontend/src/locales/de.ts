@@ -206,6 +206,8 @@ export const de: Record<MessageKey, string> = {
     "Deine Gruppen bilden auf Teams in verschiedenen Organisationen ab. Wende dich an deinen Admin.",
   "login.sso.user_conflict":
     "Dieser Benutzername wird im tenancy-Abschnitt der Config verwaltet — melde dich mit deinem API-Schlüssel an.",
+  "login.sso.identity_mismatch":
+    "Dieser Benutzername gehört zu einem anderen Konto bei deinem Identity-Provider. Wende dich an deinen Admin.",
   "login.orLocal": "oder lokal anmelden",
   "login.backdrop.guardrails": "Guardrails",
   "login.backdrop.guard.pii": "PII-Maskierung",
