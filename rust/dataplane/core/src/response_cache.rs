@@ -203,8 +203,8 @@ pub fn answer_text(parsed: &Value) -> &str {
 }
 
 /// The delta of a streamed cache replay: the stored message's `content` and
-/// any side channels it carried (`reasoning_content`, `refusal`,
-/// `annotations`) so a streamed hit matches the buffered answer instead of
+/// any side channels it carried (`reasoning_content`, `reasoning`,
+/// `refusal`, `annotations`) so a streamed hit matches the buffered answer instead of
 /// silently dropping them.
 pub fn stream_delta(parsed: &Value) -> Value {
     let message = parsed
@@ -223,7 +223,7 @@ pub fn stream_delta(parsed: &Value) -> Value {
         ),
     );
     if let Some(message) = message {
-        for key in ["reasoning_content", "refusal", "annotations"] {
+        for key in ["reasoning_content", "reasoning", "refusal", "annotations"] {
             if let Some(value) = message.get(key).filter(|value| !value.is_null()) {
                 delta.insert(key.into(), value.clone());
             }

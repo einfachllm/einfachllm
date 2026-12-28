@@ -4023,6 +4023,10 @@ async fn observe_response_cache(
     streamed.body = Some(json!({"model": "bench-model", "stream": true,
                "stream_options": {"include_usage": true},
                "messages": [{"role": "user", "content": question}]}));
+    let other_question = "How do I change my email address?";
+    let mut streamed_first = ask("cache-chat-stream-miss", &app_key, other_question);
+    streamed_first.body = Some(json!({"model": "bench-model", "stream": true,
+               "messages": [{"role": "user", "content": other_question}]}));
     let mut bypass = ask("cache-chat-no-cache", &app_key, question);
     bypass.headers = vec![("Cache-Control", "no-cache")];
     let trips = vec![
@@ -4151,6 +4155,10 @@ async fn observe_response_cache(
             None,
         ),
         ask("cache-chat-after-purge", &app_key, question),
+        // A streamed answer that ended normally is stored too: the same
+        // question without `stream` is answered from it.
+        streamed_first,
+        ask("cache-chat-stream-stored-hit", &app_key, other_question),
         // The team switches caching on; the key opts out with `off`.
         attach_team("cache-attach-team", json!("golden-cache")),
         attach_key("cache-attach-key-off", json!("off")),
@@ -4194,6 +4202,11 @@ async fn observe_response_cache(
     assert_eq!(observed["cache-chat-other-key-hit"]["upstream_calls"], 0);
     assert_eq!(observed["cache-chat-audited-hit"]["upstream_calls"], 0);
     assert_eq!(observed["cache-chat-after-purge"]["upstream_calls"], 1);
+    assert_eq!(observed["cache-chat-stream-miss"]["upstream_calls"], 1);
+    assert_eq!(
+        observed["cache-chat-stream-stored-hit"]["upstream_calls"],
+        0
+    );
     assert_eq!(observed["cache-chat-key-off-again"]["upstream_calls"], 1);
     assert_eq!(observed["cache-policy-delete-in-use"]["status"], 409);
 

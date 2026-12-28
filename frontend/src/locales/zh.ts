@@ -1801,7 +1801,7 @@ export const zh: Record<MessageKey, string> = {
   "policies.budgetCustomBadge": "自定义金额",
   "policies.toolDefaultBadge": "工具访问默认值",
   "policies.cacheIntroShort": "当团队或密钥再次发送完全相同的聊天请求时，重放已存储的回答，而不调用提供商。在将策略关联到团队或密钥之前，不会缓存任何内容。",
-  "policies.cacheIntro": "仅存储正常结束（无工具调用）的非流式单个回答，并在数据库中加密保存。缓存键涵盖模型、消息（忽略用户文本的空白和大小写）以及生成设置。回答按密钥保留或在团队的密钥之间共享，绝不跨团队共享。发送 Cache-Control: no-cache 可跳过查找，发送 no-store 还会跳过存储。设为“关闭”的密钥不使用其团队的策略。",
+  "policies.cacheIntro": "仅存储正常结束（无工具调用）的单个回答（无论是否流式），并在数据库中加密保存。缓存键涵盖模型、消息（精确比较，包括空白和大小写）以及生成设置。回答按密钥保留或在团队的密钥之间共享，绝不跨团队共享。发送 Cache-Control: no-cache 可跳过查找，发送 no-store 还会跳过存储。设为“关闭”的密钥不使用其团队的策略。",
   // cache
   "cache.label": "响应缓存",
   "cache.none": "— 不缓存 —",

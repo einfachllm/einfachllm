@@ -11,6 +11,11 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- **Streamed answers fill the response cache** (#58): with a cache policy
+  attached, a streamed `/v1/chat/completions` answer is now stored like a
+  buffered one, once its stream reached its normal end. Broken, aborted,
+  cut-off, tool-calling and oversized answers are relayed but never stored. See
+  `docs/response-cache.md`.
 - **Session affinity for `routing: decision`** (`policy.session_affinity`, off
   by default): a conversation stays on the first target the decision model
   picked for it, so the provider's prompt cache keeps hitting and later turns
