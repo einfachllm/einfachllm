@@ -16540,6 +16540,29 @@ async fn golden(postgres: bool) {
             master.clone(),
             None,
         ),
+        // Only the rows whose action says the event was refused, and only
+        // those that say it failed; any other word is a 422.
+        case(
+            "audit-list-refused",
+            "GET",
+            "/admin/api/audit?limit=200&outcome=refused",
+            master.clone(),
+            None,
+        ),
+        case(
+            "audit-list-failed",
+            "GET",
+            "/admin/api/audit?limit=200&outcome=failed",
+            master.clone(),
+            None,
+        ),
+        case(
+            "audit-list-bad-outcome",
+            "GET",
+            "/admin/api/audit?outcome=ok",
+            master.clone(),
+            None,
+        ),
         case(
             "audit-list-bad-since",
             "GET",

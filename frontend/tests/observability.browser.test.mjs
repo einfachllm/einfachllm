@@ -56,6 +56,11 @@ async function fixture(t, scope = "all", permissions) {
         return json(state.verification);
       }
       if (path === "/admin/api/audit/deleted") return json({ total: 0, items: [] });
+      if (path === "/admin/api/audit" && state.audit) {
+        const outcome = url.searchParams.get("outcome");
+        const items = state.audit.filter((row) => !outcome || row.outcome === outcome);
+        return json({ total: items.length, items });
+      }
       if (path === "/admin/api/audit") return json({ total: 75, items: Array.from({ length: Number(url.searchParams.get("offset")) ? 25 : 50 }, (_, i) => ({ ...auditRow, id: i + 1 })) });
       if (path === "/admin/api/usage/logs") return json({ scope, total: 75, items: Array.from({ length: Number(url.searchParams.get("offset")) ? 25 : 50 }, (_, i) => ({ ...requestRow, id: i + 1, cost: state.cost })) });
       if (path === "/admin/api/usage/logs/req-failed") return json({ request_id: "req-failed", requests: [requestRow], audit_events: [], content_state: "none", content: null });
@@ -203,6 +208,34 @@ test("audit failures stay visible and recover; verification shows its limits", a
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await screenshot(page, "audit-mobile");
+});
+
+test("the audit log reads in words; a saved view asks the server and survives a reload", { skip: baseline }, async (t) => {
+  const { state, page, goto } = await fixture(t);
+  state.audit = [
+    { ...auditRow, id: 1, action: "key.mint", outcome: null, target: "k_0123", target_label: "Report pipeline" },
+    { ...auditRow, id: 2, action: "ratelimit.rpm.team", outcome: "refused", target: "model-a", target_label: null },
+    { ...auditRow, id: 3, action: "made.up", outcome: null, target: "x", target_label: null },
+  ];
+  await goto("audit?offset=50");
+  await page.getByText("Key created", { exact: true }).waitFor();
+  await page.getByText("Report pipeline", { exact: true }).waitFor();
+  // The code stays readable: the filter and SIEM rules are written in codes.
+  await page.getByText("ratelimit.rpm.team", { exact: true }).waitFor();
+  await page.getByText("made.up", { exact: true }).waitFor();
+  await screenshot(page, "audit-words");
+  await page.getByRole("button", { name: "Refused", exact: true }).click();
+  await page.getByText("Key created", { exact: true }).waitFor({ state: "detached" });
+  await page.getByText("Rate limit reached", { exact: true }).waitFor();
+  const asked = state.seen.filter((url) => url.pathname === "/admin/api/audit").at(-1);
+  assert.equal(asked.searchParams.get("outcome"), "refused");
+  assert.equal(asked.searchParams.get("offset") ?? "0", "0");
+  await page.reload();
+  await page.getByText("Rate limit reached", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Refused", exact: true }).getAttribute("aria-pressed"), "true");
+  await page.getByRole("button", { name: "Failed", exact: true }).click();
+  await page.getByText("No audit events match.", { exact: true }).waitFor();
+  await page.getByText("Tool and agent calls look the same", { exact: false }).waitFor();
 });
 
 test("team auditors cannot request global verification; paging waits for data", { skip: baseline }, async (t) => {

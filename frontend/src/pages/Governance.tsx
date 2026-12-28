@@ -10,6 +10,7 @@ import {
   type Team,
   type User,
 } from "../api";
+import { AuditAction } from "../components/AuditAction";
 import { fullestShare } from "../lib/budget";
 import { Card, Empty, rowCls, Th, THead } from "../components/ui";
 import { useMoney } from "../lib/format";
@@ -465,8 +466,8 @@ export function Governance() {
                       <tr key={r.id} className={rowCls}>
                         <td className="whitespace-nowrap py-1.5 text-slate-500">{new Date(r.ts).toLocaleString()}</td>
                         <td className="py-1.5">{r.actor}</td>
-                        <td className="py-1.5 font-mono text-xs">{r.action}</td>
-                        <td className="py-1.5 text-slate-600">{r.target}</td>
+                        <td className="py-1.5"><AuditAction row={r} /></td>
+                        <td className="py-1.5 text-slate-600" title={r.target}>{r.target_label ?? r.target}</td>
                       </tr>
                     ))}
                   </tbody>

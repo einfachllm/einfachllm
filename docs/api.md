@@ -1138,9 +1138,14 @@ Auth: `audit:read`. An `all`-scoped grant (`auditor`, `admin`, master key) sees
 every row; a `team`-scoped one (`team_admin`) sees only rows carrying one of its
 teams, and never the org-level rows whose `team_id` is null. Newest-first page of
 audit rows for the SPA's Audit page: `limit` (≤ 200) / `offset` plus a filtered
-`total`; `actor` and `action` filter by case-insensitive substring;
-`since`/`until` bound the window (`until` exclusive; an unparsable bound is a
-422). → `{total, items: [{id, ts, actor, action, target, team_id}]}`.
+`total`; `actor`, `action` and `target` filter by case-insensitive substring;
+`outcome=refused` or `outcome=failed` keeps only the events whose action says
+so (any other value is a 422); `since`/`until` bound the window (`until`
+exclusive; an unparsable bound is a 422). → `{total, items: [{id, ts, actor,
+actor_kind, actor_label, outcome, action, target, target_label, team_id,
+request_id}]}`. `outcome` is `refused`, `failed` or null; see
+[compliance.md](compliance.md#refused-and-failed-events). `target_label` names
+the key of a `key.*` event when the key is within the caller's reach, else null.
 
 ### `GET /admin/api/audit/deleted` — deleted keys and teams
 

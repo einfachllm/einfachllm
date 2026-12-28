@@ -52,6 +52,22 @@ Filter the Audit page or your SIEM on these slugs:
 | Configuration | `config.edit`, `config.reload`, `policy.*`, `upstream.model_mismatch` |
 | Exports, reads and purges | `audit.export`, `audit.verify`, `audit.archive`, `audit.purge`, `audit.events_lost`, `inference_audit.export`, `inference_audit.view`, `inference_audit.purge`, `usage.export`, `usage.purge`, `tool_calls.purge`, `tool_results.purge`, `tool_results.clear_commands`, `a2a_chains.purge`, `a2a_tasks.pseudonymize`, `response_cache.purge` |
 
+#### Refused and failed events
+
+The Audit page shows each action in words with its slug beneath, and has a view
+for refused and one for failed events. `GET /admin/api/audit?outcome=refused`
+and `einfachllm admin audit --outcome refused` return the same rows.
+
+- **Refused**: the gateway turned the caller away, because of a credential, a
+  permission, an allowlist, a guardrail, a rate limit or a budget.
+- **Failed**: something broke, for example a guardrail that could not be
+  reached (`guardrail.error`), a failed SSO or MCP sign-in, or lost audit
+  events.
+
+The audit log stores no status, so both are read from the slug. `mcp.call` and
+`a2a.call` are written whether or not the call worked. A failed tool or agent
+call is therefore in neither view.
+
 ## Retention (`observability.audit.retention_days`)
 
 ```yaml

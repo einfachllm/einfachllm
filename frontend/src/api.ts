@@ -1409,6 +1409,8 @@ interface ToolStatsResponse {
   items: ToolStatRow[];
 }
 
+export type AuditOutcome = "refused" | "failed";
+
 // Audit-log viewer. Rows are content-free by construction.
 export interface AuditRow {
   id: number;
@@ -1423,7 +1425,12 @@ export interface AuditRow {
   // named (the raw id is all there is).
   actor_label: string | null;
   action: string;
+  // How the event ended, when its action says so; null when it does not (a
+  // tool call is recorded the same way whether or not it worked).
+  outcome: AuditOutcome | null;
   target: string;
+  // The name behind a key.* event's target, under the same rule as actor_label.
+  target_label: string | null;
   // The team the event is about; null for an org-level event (a config reload,
   // a failed login). Only an org-wide viewer ever sees those.
   team_id: string | null;
@@ -1468,6 +1475,7 @@ interface DeletedListResponse {
 interface AuditListParams {
   actor?: string;
   action?: string;
+  outcome?: AuditOutcome;
   // Case-insensitive substring match on the target column.
   target?: string;
   // RFC3339 instants (the SPA anchors its local-time pickers to the viewer's
@@ -2286,6 +2294,7 @@ export const api = {
     const q = new URLSearchParams();
     if (params.actor) q.set("actor", params.actor);
     if (params.action) q.set("action", params.action);
+    if (params.outcome) q.set("outcome", params.outcome);
     if (params.target) q.set("target", params.target);
     if (params.since) q.set("since", params.since);
     if (params.until) q.set("until", params.until);
