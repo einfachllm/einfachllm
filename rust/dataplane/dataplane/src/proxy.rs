@@ -2539,8 +2539,7 @@ fn settle_slot(slot: SlotGuard, attempt: &Attempt<'_>) {
 /// A provider call whose answer has not come back yet. Dropped in that state,
 /// because the client went away or the shutdown drain ended the request, it
 /// records what the call is taken to have cost: the provider was asked and
-/// bills it, and nobody will ever see the usage it reports. Without the row,
-/// closing the connection early is a way around a budget. The estimate is the
+/// bills it, and nobody will ever see the usage it reports. The estimate is the
 /// one an answer without usage gets.
 struct UnansweredCall {
     state: Arc<AppState>,

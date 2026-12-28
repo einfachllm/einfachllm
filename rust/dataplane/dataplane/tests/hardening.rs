@@ -274,8 +274,8 @@ async fn an_answer_abandoned_before_its_last_event_is_billed_an_estimate() {
     let _ = std::fs::remove_file(&db);
 }
 
-/// The provider was asked and bills the call, so hanging up before it answers
-/// must not make the request free.
+/// The provider was asked and bills the call, so it is recorded even when the
+/// client is gone before the answer.
 #[tokio::test]
 async fn a_request_cancelled_before_the_provider_answers_is_billed_an_estimate() {
     let (up, upstream) = upstream().await;
