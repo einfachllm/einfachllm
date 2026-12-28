@@ -41,6 +41,7 @@
 //! - `EINFACHLLM_DOCS_DIR`                        the documentation site build
 //!   (default `site/.vitepress/dist`, `/app/static/docs` in the image)
 //! - `DP_DB_MAX_CONNECTIONS`                      DB pool size (default 8)
+//! - `DP_DB_ACQUIRE_TIMEOUT_SECS`                 longest wait for a Postgres connection (default 3)
 //! - `DP_MAX_RESPONSE_BYTES`                      buffered non-streaming
 //!   response cap (default 67108864)
 
@@ -245,7 +246,22 @@ async fn connect_db(url: &str, create_if_missing: bool) -> Result<Db, String> {
             .map_err(|e| format!("sqlite connect failed: {e}"))?;
         Ok(Db::Sqlite(pool))
     } else if url.starts_with("postgres") {
-        Ok(Db::Postgres(connect_pg_pool(url, max_connections).await?))
+        let raw = env_or("DP_DB_ACQUIRE_TIMEOUT_SECS", "3");
+        let acquire_timeout = raw
+            .parse()
+            .ok()
+            .filter(|secs| *secs > 0)
+            .map(std::time::Duration::from_secs)
+            .ok_or_else(|| format!("bad DP_DB_ACQUIRE_TIMEOUT_SECS: {raw:?}"))?;
+        // The database may still be starting next to this process, so boot
+        // waits for it with sqlx's own 30 s; only then does a request's
+        // short limit apply.
+        connect_pg_pool(url, 1).await?.close().await;
+        Ok(Db::Postgres(request_pg_pool(
+            pg_connect_options(url)?,
+            max_connections,
+            acquire_timeout,
+        )))
     } else {
         Err(format!("unsupported database URL scheme in {url:?}"))
     }
@@ -281,8 +297,25 @@ async fn connect_pg_pool(url: &str, max_connections: u32) -> Result<sqlx::PgPool
         .map_err(|e| format!("postgres connect failed: {e}"))
 }
 
-/// Dedicated small Postgres pool for the usage flusher and spend-delta folder
-/// so request-path read spikes on the main pool cannot starve `pool.begin()`.
+/// The pool requests share. `acquire_timeout` bounds how long one waits for a
+/// connection, a new one being opened included: while the database is down
+/// every request that needs it fails after this long instead of piling up.
+fn request_pg_pool(
+    options: PgConnectOptions,
+    max_connections: u32,
+    acquire_timeout: std::time::Duration,
+) -> sqlx::PgPool {
+    PgPoolOptions::new()
+        .max_connections(max_connections)
+        .acquire_timeout(acquire_timeout)
+        .connect_lazy_with(options)
+}
+
+/// Dedicated small Postgres pool for the background writers (usage, spend
+/// deltas, audit, retained content, response owners) so request-path read
+/// spikes on the main pool cannot starve `pool.begin()`. It keeps sqlx's 30 s
+/// acquire timeout: a writer drops its batch after three failed attempts, and
+/// must outlast an outage a request should not wait for.
 /// SQLite reuses the shared pool (a second SQLite pool to the same file risks
 /// `SQLITE_BUSY` and breaks `:memory:` databases).
 async fn connect_metering_db(url: &str, shared: &Arc<Db>) -> Result<Arc<Db>, String> {
@@ -1083,12 +1116,12 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         Duration::from_secs_f64(dp_config.admin_principal_cache_ttl_secs),
     ));
     let metering_db = connect_metering_db(&db_url, &db).await?;
-    let meter = metering::start(metering_db);
-    let audit = audit::start(db.clone());
+    let meter = metering::start(metering_db.clone());
+    let audit = audit::start(metering_db.clone());
     // The redaction patterns are compiled once here, like the gateway's
     // callback, which is built in the lifespan and not rebuilt on reload.
     let inference_audit =
-        einfachllm_core::inference_audit::start(db.clone(), &dp_config.redact_patterns);
+        einfachllm_core::inference_audit::start(metering_db.clone(), &dp_config.redact_patterns);
     // Row retention. Every pod runs the purges; on Postgres the
     // advisory lock makes all but one a no-op, and a purge that deleted
     // nothing is not audited, so the overlap costs a query rather than a
@@ -1099,7 +1132,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
     // Expired gateway-held Responses transcripts (`response_state`).
     einfachllm_core::response_state::spawn_sweeper(db.clone());
     // Which team a provider-held Responses id belongs to (`response_owners`).
-    let response_owners = einfachllm_core::response_owner::start(db.clone());
+    let response_owners = einfachllm_core::response_owner::start(metering_db);
     einfachllm_core::response_owner::spawn_sweeper(db.clone());
     // The usage rollup aggregator: closed hours of usage_logs folded
     // into usage_rollup_hourly, so the dashboard aggregates read hours, not
@@ -1257,6 +1290,14 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
             .ok_or_else(|| {
                 format!("bad DP_HEADER_READ_TIMEOUT_SECS: {raw:?} (want seconds > 0)")
             })?,
+    };
+    let drain_timeout = match std::env::var("DP_DRAIN_TIMEOUT_SECS") {
+        Err(_) => serve::DRAIN_TIMEOUT,
+        Ok(raw) => raw
+            .parse::<f64>()
+            .ok()
+            .and_then(|secs| Duration::try_from_secs_f64(secs).ok())
+            .ok_or_else(|| format!("bad DP_DRAIN_TIMEOUT_SECS: {raw:?} (want seconds >= 0)"))?,
     };
     let metrics_gate = proxy::MetricsGate::from_config(&dp_config);
     let server_timing = dp_config.server_timing;
@@ -1500,7 +1541,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
     };
     // Not `axum::serve`: it leaves hyper's header-read timeout unarmed, so a
     // peer that never finishes a request head held its socket forever.
-    serve::serve(listener, app, header_read_timeout, shutdown).await;
+    serve::serve(listener, app, header_read_timeout, drain_timeout, shutdown).await;
     // Persist queued write-behind usage and audit rows before exiting, then
     // the sinks those flushes feed: an audit flush mirrors rows into the
     // SIEM forwarder and a usage flush notifies the alert evaluator, so
@@ -1546,6 +1587,25 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// sqlx keeps retrying a refused connection for the whole acquire
+    /// timeout, 30 s unless set, and every request would wait that out.
+    #[tokio::test]
+    async fn a_request_does_not_wait_out_a_database_that_is_down() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let options = pg_connect_options(&format!("postgres://u:p@127.0.0.1:{port}/db")).unwrap();
+        let pool = request_pg_pool(options, 2, std::time::Duration::from_millis(200));
+        let started = std::time::Instant::now();
+        assert!(matches!(
+            pool.acquire().await,
+            Err(sqlx::Error::PoolTimedOut)
+        ));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
 
     #[test]
     fn a_listen_host_may_be_a_name_or_an_address() {

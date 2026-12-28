@@ -17,6 +17,11 @@
 //!
 //! Neither bound touches a request once its head is in: a slow handler, a
 //! long upload or an hours-long `/mcp` SSE stream runs as before.
+//!
+//! Shutdown has a bound of its own ([`DRAIN_TIMEOUT`]): open requests get that
+//! long to finish, then they are dropped. Dropping is what settles them — a
+//! relayed stream records its usage when its body is dropped — so the process
+//! must do it itself, before the orchestrator's SIGKILL does it unrecorded.
 
 use std::{
     convert::Infallible,
@@ -28,12 +33,16 @@ use std::{
 };
 
 use axum::{extract::ConnectInfo, http::Request, Router};
+use hyper::rt::Executor;
 use hyper_util::{
-    rt::{TokioExecutor, TokioIo, TokioTimer},
+    rt::{TokioIo, TokioTimer},
     server::{conn::auto::Builder, graceful::GracefulShutdown},
     service::TowerToHyperService,
 };
-use tokio::{net::TcpListener, sync::Notify};
+use tokio::{
+    net::TcpListener,
+    sync::{mpsc, watch, Notify},
+};
 
 /// How long a connection may take to deliver a complete request head, and
 /// how long an idle keep-alive connection is held (`DP_HEADER_READ_TIMEOUT_SECS`
@@ -43,16 +52,54 @@ use tokio::{net::TcpListener, sync::Notify};
 /// request down a socket the gateway just closed and answer 502.
 pub const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(75);
 
+/// How long open requests may run on after the shutdown signal
+/// (`DP_DRAIN_TIMEOUT_SECS` overrides it). With the 10 s the sinks get to
+/// flush afterwards this stays inside Kubernetes' default 30 s grace period.
+pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Runs every task of the server: the connections, and the per-request tasks
+/// hyper spawns on an HTTP/2 connection, which outlive a dropped connection.
+/// Each one ends when `cut` fires, and holds a clone of `alive`, so the
+/// channel closing means all of them are gone.
+#[derive(Clone)]
+struct Tasks {
+    cut: watch::Receiver<bool>,
+    alive: mpsc::Sender<()>,
+}
+
+impl<F> Executor<F> for Tasks
+where
+    F: Future + Send + 'static,
+    F::Output: Send,
+{
+    fn execute(&self, task: F) {
+        let Tasks { mut cut, alive } = self.clone();
+        tokio::spawn(async move {
+            // Declared before the task is polled, so it is dropped after it.
+            let _alive = alive;
+            tokio::select! {
+                _ = task => {}
+                _ = cut.wait_for(|cut| *cut) => {}
+            }
+        });
+    }
+}
+
 /// Serve `app` on `listener` until `shutdown` resolves, then stop accepting
-/// and wait for the open connections to finish, as `axum::serve`'s graceful
-/// shutdown does. Each request carries `ConnectInfo<SocketAddr>`.
+/// and give the open connections `drain_timeout` to finish. What still runs
+/// then is dropped, and every request has settled once this returns. Each
+/// request carries `ConnectInfo<SocketAddr>`.
 pub async fn serve(
     listener: TcpListener,
     app: Router,
     header_timeout: Duration,
+    drain_timeout: Duration,
     shutdown: impl Future<Output = ()>,
 ) {
-    let mut builder = Builder::new(TokioExecutor::new());
+    let (cut, cut_rx) = watch::channel(false);
+    let (alive, mut all_done) = mpsc::channel(1);
+    let tasks = Tasks { cut: cut_rx, alive };
+    let mut builder = Builder::new(tasks.clone());
     builder
         .http1()
         .timer(TokioTimer::new())
@@ -82,7 +129,7 @@ pub async fn serve(
                 .serve_connection_with_upgrades(TokioIo::new(stream), service)
                 .into_owned(),
         );
-        tokio::spawn(async move {
+        tasks.execute(async move {
             tokio::pin!(conn);
             tokio::select! {
                 _ = &mut conn => return,
@@ -98,7 +145,21 @@ pub async fn serve(
         });
     }
     drop(listener);
-    graceful.shutdown().await;
+    // The builder holds a handle too; only the running tasks may keep one.
+    drop((builder, tasks));
+    let drained = tokio::time::timeout(drain_timeout, async {
+        graceful.shutdown().await;
+        // Nothing is ever sent: this resolves when the last task is gone.
+        all_done.recv().await;
+    });
+    if drained.await.is_err() {
+        eprintln!(
+            "shutdown: ending the requests still open after {}s",
+            drain_timeout.as_secs_f64()
+        );
+        let _ = cut.send(true);
+        all_done.recv().await;
+    }
 }
 
 /// `axum::serve`'s accept-error handling: a peer that reset before accept is
@@ -149,6 +210,7 @@ where
 mod tests {
     use super::*;
     use axum::routing::get;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Instant;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;
@@ -172,13 +234,20 @@ mod tests {
                 }),
             )
             .route(
+                "/brief",
+                get(|| async {
+                    tokio::time::sleep(TIMEOUT / 2).await;
+                    "brief"
+                }),
+            )
+            .route(
                 "/peer",
                 get(|ConnectInfo(peer): ConnectInfo<SocketAddr>| async move { peer.to_string() }),
             );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-        let done = tokio::spawn(serve(listener, app, TIMEOUT, async {
+        let done = tokio::spawn(serve(listener, app, TIMEOUT, TIMEOUT, async {
             let _ = stopped.await;
         }));
         Server {
@@ -332,6 +401,93 @@ mod tests {
         let local = stream.local_addr().unwrap().to_string();
         stream.write_all(get_req("/peer").as_bytes()).await.unwrap();
         read_response(&mut stream, &local).await;
+    }
+
+    /// A router whose `/stream` sends one chunk and then never ends, with the
+    /// flag its body raises when it is dropped (what settles a real stream).
+    fn endless() -> (Router, Arc<AtomicBool>) {
+        struct Settle(Arc<AtomicBool>);
+        impl Drop for Settle {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+        let settled = Arc::new(AtomicBool::new(false));
+        let flag = settled.clone();
+        let app = Router::new().route(
+            "/stream",
+            get(move || async move {
+                let settle = Settle(flag);
+                axum::body::Body::from_stream(async_stream::stream! {
+                    let _settle = settle;
+                    yield Ok::<_, Infallible>("chunk");
+                    std::future::pending::<()>().await;
+                })
+            }),
+        );
+        (app, settled)
+    }
+
+    #[tokio::test]
+    async fn a_stream_open_past_the_drain_is_settled_before_serve_returns() {
+        for http2 in [false, true] {
+            let (app, settled) = endless();
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+            let done = tokio::spawn(serve(listener, app, TIMEOUT, TIMEOUT, async {
+                let _ = stopped.await;
+            }));
+            let mut stream = TcpStream::connect(addr).await.unwrap();
+            // Whatever keeps the client side open until the server is done.
+            let client: Box<dyn std::any::Any> = if http2 {
+                let (mut send, conn) = h2::client::handshake(stream).await.unwrap();
+                tokio::spawn(conn);
+                let request = Request::get(format!("http://{addr}/stream"))
+                    .body(())
+                    .unwrap();
+                let (reply, _) = send.send_request(request, true).unwrap();
+                let mut body = reply.await.unwrap().into_body();
+                assert_eq!(&body.data().await.unwrap().unwrap()[..], b"chunk");
+                Box::new((send, body))
+            } else {
+                stream
+                    .write_all(get_req("/stream").as_bytes())
+                    .await
+                    .unwrap();
+                let mut buf = [0u8; 4096];
+                let mut out = String::new();
+                while !out.contains("chunk\r\n") {
+                    let n = stream.read(&mut buf).await.unwrap();
+                    assert!(n > 0, "closed early: {out}");
+                    out.push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+                Box::new(stream)
+            };
+            let started = Instant::now();
+            stop.send(()).unwrap();
+            tokio::time::timeout(TIMEOUT * 10, done)
+                .await
+                .expect("serve returned")
+                .unwrap();
+            assert!(started.elapsed() >= TIMEOUT, "http2={http2}: cut early");
+            assert!(settled.load(Ordering::SeqCst), "http2={http2}: unsettled");
+            drop(client);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_request_that_finishes_within_the_drain_is_answered() {
+        let mut server = start().await;
+        let mut stream = TcpStream::connect(server.addr).await.unwrap();
+        stream
+            .write_all(get_req("/brief").as_bytes())
+            .await
+            .unwrap();
+        tokio::time::sleep(TIMEOUT / 6).await;
+        server.stop.take().unwrap().send(()).unwrap();
+        let reply = read_response(&mut stream, "brief").await;
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
     }
 
     #[tokio::test]

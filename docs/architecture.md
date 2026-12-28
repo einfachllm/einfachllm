@@ -57,8 +57,10 @@ everything once, in order (conditionals in parentheses):
    `config.reload` events); bind the port.
 
 The built admin SPA, when present, is served at `/admin/app`. On SIGTERM (or
-Ctrl-C) the listener stops accepting, open MCP SSE and stdio streams are
-closed, and the queued usage, audit and inference-audit rows plus the sinks
+Ctrl-C) the listener stops accepting and open MCP SSE and stdio streams are
+closed. Other open requests get `DP_DRAIN_TIMEOUT_SECS` (15 s) to finish; a
+stream that runs longer is ended like one its client left, and its usage is
+recorded. Then the queued usage, audit and inference-audit rows plus the sinks
 they feed are drained within a 10-second bound before the process exits.
 
 ## Request lifecycle — `POST /v1/chat/completions`

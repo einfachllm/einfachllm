@@ -54,6 +54,8 @@ under **Changed** with a migration note.
   before changing anything while the old volume is there; ArgoCD and
   `helm template` cannot check that, so dump first. Remove `postgresql.image` and
   `global.security` from your values.
+- **A request the database cannot authenticate is a 503, not a 502.** It carries
+  `Retry-After: 5`. The error type and message are unchanged.
 - **A throttled or failing model no longer takes its provider's other models
   out.** `429` parks, circuit breakers and the latency estimate now apply to one
   model at a provider. Only connections that cannot be made count against the
@@ -69,6 +71,21 @@ under **Changed** with a migration note.
   content export on, a generation was sent without its prompt and answer when the
   captured row took longer than a second to be written, for example after one
   failed write. The exporter now waits up to five seconds.
+- **A restart no longer loses the usage of open streams.** After SIGTERM the
+  gateway waited for open requests without a limit, so Kubernetes killed it
+  before it had recorded them. Open requests now get `DP_DRAIN_TIMEOUT_SECS`
+  (default 15) to finish; what still runs is ended and its usage recorded. The
+  Helm chart allows 120 seconds and keeps a terminating pod serving for 5
+  seconds while load balancers let go of it (`shutdown.*`); the Compose files
+  set a matching stop timeout.
+- **Requests fail fast while Postgres is down.** Each one waited 30 seconds for a
+  connection, as did `/health/ready`, so requests piled up. They now fail after
+  `DP_DB_ACQUIRE_TIMEOUT_SECS` (default 3). Startup still waits 30 seconds for
+  the database.
+- **A cancelled request is recorded and billed.** A request that ends before the
+  provider has answered now counts with the estimate used when a provider reports
+  no usage, as status `error` with code `499`. Set a completion limit on requests
+  to keep the estimate close.
 
 ### Security
 - **A personal MCP connection serves only credentials its user holds alone.** A
