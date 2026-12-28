@@ -40,6 +40,12 @@ under **Changed** with a migration note.
   every target, backups included. Under `weighted` it now splits them by weight,
   and under `priority` it has no effect, so conversations stay on the first
   target. Running conversations on such aliases can move once.
+- **Changing an alias's targets moves few conversations.** With session affinity
+  under `balanced` or `weighted`, adding a fourth equal target moved about 75% of
+  the running conversations and now moves about 25%. Removing a target moves only
+  its own conversations, and reordering targets moves none. While a target
+  cannot serve, its conversations spread over all the others. Many running
+  conversations on such aliases move once with this upgrade.
 
 ### Removed
 - **The routing strategies `round_robin`, `least_busy`, `latency` and `cost`**;

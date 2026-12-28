@@ -556,7 +556,7 @@ aliases:
     policy:
       fallback: true
       local_first: true
-  # BLAKE2b("conv-a") lands on index 0, BLAKE2b("conv-b") on index 1.
+  # "conv-c" scores best on alt-model, "conv-a" on bench-model.
   - name: affinity-alias
     routing: balanced
     targets: [alt-model, bench-model]
@@ -569,8 +569,8 @@ aliases:
     policy:
       fallback: true
       session_affinity: true
-  # Affinity follows the weights: "conv-b" hashes to an odd number, which an
-  # even split pins to bench-model and 99 / 1 keeps on alt-model.
+  # Affinity follows the weights: "conv-a", which an even split pins to
+  # bench-model, stays on alt-model at 99 / 1.
   - name: affinity-weighted-alias
     routing: weighted
     targets:

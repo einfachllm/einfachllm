@@ -42,24 +42,46 @@ pub fn session_pin<'s>(model: &ModelCfg, session_id: Option<&'s str>) -> Option<
     session_id.filter(|_| model.session_affinity && spreads(model.strategy))
 }
 
-/// Session affinity: BLAKE2b (digest 8) of the session id, big-endian, mod
-/// the tier's total weight, so sessions split over the targets by `weight`
-/// (evenly under `balanced`, where every weight is 1). Nothing pod-local goes
-/// in, so every pod running the same config pins a session to the same target.
-fn affinity_index(session: &str, tier: &[&Target]) -> usize {
-    let mut hasher = Blake2b::<U8>::new();
-    hasher.update(session.as_bytes());
-    let digest: [u8; 8] = hasher.finalize().into();
-    let total: u64 = tier.iter().map(|t| u64::from(t.weight)).sum();
-    let mut spot = u64::from_be_bytes(digest) % total.max(1);
-    for (i, t) in tier.iter().enumerate() {
-        let weight = u64::from(t.weight);
-        if spot < weight {
-            return i;
-        }
-        spot -= weight;
+/// Session affinity: weighted rendezvous hashing. Every target gets a score
+/// from the session id, its own identity and its `weight`, and the lowest
+/// leads, so sessions split over the targets by `weight` (evenly under
+/// `balanced`, where every weight is 1). A score depends on no other target:
+/// adding one only takes over the sessions it wins, removing one only moves
+/// the sessions it led, and the order of the targets means nothing. The next
+/// lowest follows, so the sessions of a target that cannot serve spread over
+/// the others. Nothing pod-local goes in: every pod running the same config
+/// pins a session to the same target.
+fn affinity_order<'a>(session: &str, tier: Vec<&'a Target>) -> Vec<&'a Target> {
+    let mut scored: Vec<(f64, &Target)> = Vec::with_capacity(tier.len());
+    for target in tier {
+        // Two entries can name the same upstream model (with other
+        // parameters, say); counting them gives each its own share.
+        let twins = scored
+            .iter()
+            .filter(|(_, t)| {
+                t.provider_id == target.provider_id && t.upstream_model == target.upstream_model
+            })
+            .count();
+        let hash = affinity_hash(session, target, twins as u64);
+        // In (0, 1), so the logarithm is finite and negative.
+        let fraction = ((hash >> 12) as f64 + 0.5) / (1u64 << 52) as f64;
+        scored.push((-fraction.ln() / f64::from(target.weight), target));
     }
-    0
+    scored.sort_by(|a, b| a.0.total_cmp(&b.0));
+    scored.into_iter().map(|(_, t)| t).collect()
+}
+
+/// BLAKE2b (digest 8, big-endian) of the session id and the provider and
+/// upstream model that hold its prompt cache, each behind its length.
+fn affinity_hash(session: &str, target: &Target, twin: u64) -> u64 {
+    let mut hasher = Blake2b::<U8>::new();
+    for part in [session, &target.provider_id, &target.upstream_model] {
+        hasher.update((part.len() as u64).to_be_bytes());
+        hasher.update(part.as_bytes());
+    }
+    hasher.update(twin.to_be_bytes());
+    let digest: [u8; 8] = hasher.finalize().into();
+    u64::from_be_bytes(digest)
 }
 
 fn weighted_order(pairs: Vec<&Target>) -> Vec<&Target> {
@@ -83,7 +105,7 @@ fn weighted_order(pairs: Vec<&Target>) -> Vec<&Target> {
 }
 
 /// One tier, by strategy. `rotate` lets `balanced` rotate among equally busy
-/// targets, `pin` is the session id that picks the leader.
+/// targets, `pin` is the session id that orders the tier instead.
 fn order_tier<'a>(
     tier: Vec<&'a Target>,
     strategy: Strategy,
@@ -93,12 +115,7 @@ fn order_tier<'a>(
     cursor: &mut u64,
 ) -> Vec<&'a Target> {
     if let Some(pin) = pin {
-        if tier.len() > 1 {
-            let mut routes = tier;
-            let idx = affinity_index(pin, &routes);
-            routes.rotate_left(idx);
-            return routes;
-        }
+        return affinity_order(pin, tier);
     }
     match strategy {
         Strategy::Weighted => weighted_order(tier),
@@ -882,28 +899,88 @@ mod tests {
         ));
         assert_eq!(first, again, "a session pins the same leader every time");
         assert_eq!(cursor, 0, "affinity supersedes rotation");
-        // The pinned leader is followed by the rest in config order.
-        let idx = ["a", "b", "c"].iter().position(|x| *x == first[0]).unwrap();
-        let expected: Vec<String> = ["a", "b", "c"]
-            .iter()
-            .cycle()
-            .skip(idx)
-            .take(3)
-            .map(|s| s.to_string())
-            .collect();
-        assert_eq!(first, expected);
-        // The router's own hash: blake2b(b"session-1", digest_size=8) big-endian mod 3.
-        assert_eq!(
-            affinity_index("session-1", &[&a, &b, &c]),
-            reference_affinity("session-1", 3)
-        );
+        // Listing the targets in another order moves nothing.
+        let relisted = ids(&order_candidates(
+            &pinned,
+            vec![&c, &a, &b],
+            Some("session-1"),
+            &quiet(&inflight),
+            &mut cursor,
+        ));
+        assert_eq!(first, relisted);
     }
 
-    /// Reference value from an independent BLAKE2b (digest size 8) for
-    /// "session-1": 0xae49bd2cd463e7ac.
-    fn reference_affinity(session: &str, len: usize) -> usize {
-        assert_eq!(session, "session-1");
-        (0xae49bd2cd463e7acu64 % len as u64) as usize
+    /// The leader of each of 4000 sessions over `targets`.
+    fn session_leaders(targets: &[&Target]) -> Vec<String> {
+        (0..4000)
+            .map(|i| {
+                affinity_order(&format!("session-{i}"), targets.to_vec())[0]
+                    .provider_id
+                    .clone()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn changing_the_targets_moves_only_the_sessions_it_must() {
+        let (a, b, c, d) = (
+            target("a", "cloud"),
+            target("b", "cloud"),
+            target("c", "cloud"),
+            target("d", "cloud"),
+        );
+        let three = session_leaders(&[&a, &b, &c]);
+        let four = session_leaders(&[&a, &b, &c, &d]);
+        for id in ["a", "b", "c", "d"] {
+            let led = four.iter().filter(|l| *l == id).count();
+            assert!((850..=1150).contains(&led), "{id} led {led}/4000");
+        }
+        // Adding d moves the quarter it now leads and nobody else; read the
+        // other way round, removing d moves only the sessions it led.
+        for (before, after) in three.iter().zip(&four) {
+            assert!(before == after || after == "d", "{before} -> {after}");
+        }
+        // The sessions of a removed target spread over all the others.
+        for id in ["a", "b", "c"] {
+            let taken = three
+                .iter()
+                .zip(&four)
+                .filter(|(before, after)| *before == id && *after == "d")
+                .count();
+            assert!((250..=420).contains(&taken), "{id} takes {taken} of d's");
+        }
+        // Raising a weight only pulls sessions towards that target.
+        let mut heavy = target("a", "cloud");
+        heavy.weight = 2;
+        let raised = session_leaders(&[&heavy, &b, &c]);
+        for (before, after) in three.iter().zip(&raised) {
+            assert!(before == after || after == "a", "{before} -> {after}");
+        }
+        let led = raised.iter().filter(|l| *l == "a").count();
+        assert!((1850..=2150).contains(&led), "a led {led}/4000 at 2:1:1");
+    }
+
+    #[test]
+    fn entries_for_the_same_upstream_model_each_get_their_share() {
+        let (a, twin, b) = (
+            target("a", "cloud"),
+            target("a", "cloud"),
+            target("b", "cloud"),
+        );
+        let led = session_leaders(&[&a, &twin, &b])
+            .iter()
+            .filter(|l| *l == "b")
+            .count();
+        assert!((1180..=1490).contains(&led), "b led {led}/4000");
+    }
+
+    /// Every pod, whatever its version, must agree on the hash. Reference
+    /// value from an independent BLAKE2b (Python's hashlib, digest size 8).
+    #[test]
+    fn the_affinity_hash_is_pinned() {
+        let mut a = target("a", "cloud");
+        a.upstream_model = "m".into();
+        assert_eq!(affinity_hash("session-1", &a, 0), 0x7c4d7d5d4058ea4a);
     }
 
     #[test]

@@ -10988,7 +10988,7 @@ async fn golden(postgres: bool) {
         ),
         with_header(
             "X-EinfachLLM-Session",
-            "conv-a",
+            "conv-c",
             case(
                 "chat-affinity-alias-first",
                 "POST",
@@ -10999,7 +10999,7 @@ async fn golden(postgres: bool) {
         ),
         with_header(
             "X-EinfachLLM-Session",
-            "conv-b",
+            "conv-a",
             case(
                 "chat-affinity-alias-second",
                 "POST",
@@ -11010,7 +11010,7 @@ async fn golden(postgres: bool) {
         ),
         with_header(
             "X-EinfachLLM-Session",
-            "conv-b",
+            "conv-a",
             case(
                 "chat-affinity-priority-alias",
                 "POST",
@@ -11021,7 +11021,7 @@ async fn golden(postgres: bool) {
         ),
         with_header(
             "X-EinfachLLM-Session",
-            "conv-b",
+            "conv-a",
             case(
                 "chat-affinity-weighted-alias",
                 "POST",
