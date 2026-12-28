@@ -365,7 +365,7 @@ function PrefsPicker() {
             className={
               (i > 0 ? "border-l border-line " : "") +
               "px-1.5 py-[3px] " +
-              (lang === id ? "bg-accent text-slate-50" : "text-slate-600 hover:bg-hover")
+              (lang === id ? "bg-selected font-semibold text-on-selected" : "text-slate-600 hover:bg-hover")
             }
           >
             {LANG_NAMES[id].short}
@@ -530,7 +530,7 @@ function Sidebar({
       .toUpperCase() || "?";
 
   return (
-    <aside className="rail flex w-[214px] shrink-0 flex-col overflow-hidden bg-white max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 lg:sticky lg:top-0 lg:h-screen">
+    <aside className="rail flex w-[214px] shrink-0 flex-col overflow-hidden bg-rail max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 lg:sticky lg:top-0 lg:h-screen">
       <div className="flex items-center gap-2 px-3 pb-2.5 pt-4">
         <BrandMark size={20} />
         <span className="text-[19px] font-semibold tracking-tight [font-family:var(--font-display)]">
@@ -636,7 +636,7 @@ function Sidebar({
                         className={
                           "nav-link flex h-7 scroll-my-8 items-center gap-2 rounded-sm px-2 text-[13.5px] " +
                           (active
-                            ? "bg-accent-100 font-semibold text-accent-800"
+                            ? "bg-selected font-semibold text-on-selected"
                             : "hover:bg-hover")
                         }
                       >
@@ -657,7 +657,7 @@ function Sidebar({
             );
           })}
         </nav>
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-white to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-rail to-transparent" />
       </div>
       <div className="shrink-0 border-t border-line-soft px-3 pb-2 pt-2.5">
         <div className="flex items-center gap-2 px-0.5">
