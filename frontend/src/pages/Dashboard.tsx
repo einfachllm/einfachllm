@@ -57,6 +57,8 @@ function Delta({
   if (prev === 0)
     return cur > 0 ? <span className={tone(!invert)}>{t("dashboard.deltaNew")}</span> : null;
   const pct = ((cur - prev) / prev) * 100;
+  // Rounds to 0%: nothing changed, so there is no arrow to color.
+  if (Math.abs(pct) < 0.5) return null;
   const up = pct >= 0;
   const good = invert ? !up : up;
   return (

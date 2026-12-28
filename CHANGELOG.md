@@ -18,6 +18,9 @@ under **Changed** with a migration note.
   pressed. The selected tab and the open page are shown quietly instead of in the accent
   color. More requests, tokens or cost is no longer colored as good.
 
+### Fixed
+- The dashboard no longer shows a colored arrow for a change that rounds to 0%.
+
 ## [0.6.0] - 2026-12-28
 
 Security fixes, four routing strategies instead of seven, and response caching
