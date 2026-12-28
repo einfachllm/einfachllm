@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, type User } from "../api";
-import { Button, Card, CopyButton, Field, Input, Kpi, rowCls, rowStaticCls, Seg, Select, Tag, Th, THead, ToggleChip } from "../components/ui";
+import { Button, Card, CopyButton, Empty, Field, Input, Kpi, rowCls, rowStaticCls, Seg, Select, Tag, Th, THead, ToggleChip } from "../components/ui";
 import { Form, FormActions, FormHeader, RevealOnSubmit, useUnsavedGuard } from "../components/form";
 import { QueryStatus } from "../components/QueryStatus";
 import { ToolPolicySelect, useToolPolicyNames } from "../components/ToolPolicySelect";
@@ -611,6 +611,12 @@ export function Users() {
   const canDisable = !!writeReach?.everything;
   const canAct = canWrite || canLifecycle;
   const [showCreate, setShowCreate] = useState(false);
+  const noUsers = users.isSuccess && allUsers.length === 0;
+  const addUser = canLifecycle && !showCreate && (
+    <Button size="sm" onClick={() => setShowCreate(true)}>
+      {t("users.newUserBtn")}
+    </Button>
+  );
   // Which user's team-membership editor row is open, and the last mutation
   // error — rendered inline next to the header instead of a browser alert().
   const [editingTeams, setEditingTeams] = useState<string | null>(null);
@@ -681,13 +687,7 @@ export function Users() {
             {actionError && <span className="text-xs text-danger">{actionError}</span>}
           </div>
           <div className="flex items-center gap-2">
-            {canLifecycle && (
-              !showCreate && (
-                <Button size="sm" onClick={() => setShowCreate(true)}>
-                  {t("users.newUserBtn")}
-                </Button>
-              )
-            )}
+            {!noUsers && addUser}
             <div className="w-56">
               <Input
                 placeholder={t("users.filterPlaceholder")}
@@ -940,15 +940,14 @@ export function Users() {
         </table>
         </div>
         {users.isError && <p role="alert" className="text-sm text-danger">{users.error.message}</p>}
-        {!users.isError && shown.length === 0 && (
-          <p className="text-sm text-slate-500">
-            {users.isLoading
-              ? t("common.loading")
-              : users.data?.length
-                ? t("users.noMatch")
-                : t("users.none")}
-          </p>
-        )}
+        {!users.isError && shown.length === 0 &&
+          (users.isLoading ? (
+            <p className="text-sm text-slate-500">{t("common.loading")}</p>
+          ) : noUsers ? (
+            <Empty title={t("users.none")} hint={t("users.noneHint")} action={addUser} />
+          ) : (
+            <Empty title={t("users.noMatch")} />
+          ))}
       </Card>
     </>
   );

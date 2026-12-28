@@ -4,7 +4,6 @@
 export const en = {
   // Shared
   "common.loading": "Loading…",
-  "ui.empty": "Nothing here yet.",
   "ui.emptyFiltered": "No rows match the filter.",
   "common.copy": "Copy",
   "common.copied": "Copied ✓",
@@ -431,6 +430,7 @@ export const en = {
   "keys.rotateFailed": "Rotate failed",
   "keys.noMatch": "No keys match the filter.",
   "keys.none": "No keys yet.",
+  "keys.noneHint": "An app sends its requests to the gateway with a key.",
 
   // Key detail
   "keyDetail.notFound": "Key not found, or outside your scope.",
@@ -688,6 +688,7 @@ export const en = {
   "models.filterPlaceholder": "filter by model / provider…",
   "models.noMatch": "No models match.",
   "models.none": "No models configured.",
+  "models.noneHint": "A model is a name that apps can ask for. It needs a provider that serves it.",
   "models.try": "Try",
   "models.th.model": "model",
   "models.th.region": "region",
@@ -746,6 +747,7 @@ export const en = {
   "hardware.aliases": "aliases: {names}",
   "hardware.noCap": "{count} (no cap)",
   "hardware.noDeployments": "No provider placed on a server yet.",
+  "hardware.noDeploymentsHint": "Say which GPUs a local provider runs on to see how full a server is.",
   "hardware.limitHint": "At the max_concurrency limit right now: {names}.",
   "hardware.freeGpus": "Free GPUs: {list}.",
   "hardware.unplacedTitle": "Local providers without a server",
@@ -1048,6 +1050,8 @@ export const en = {
   "settings.navigationLocked": "Always shown",
   "providers.add": "Add provider",
   "providers.edit": "Edit",
+  "providers.none": "No providers yet.",
+  "providers.noneHint": "A provider is where models run: a cloud service or your own server.",
   "providers.delete": "Remove",
   "providers.deleteConfirmBtn": "Remove provider",
   "providers.confirmDelete":
@@ -1157,8 +1161,8 @@ export const en = {
   "mcp.quick.not_connected": "Not connected ({n})",
   "mcp.probing": "Probing…",
   "mcp.reprobe": "Re-probe",
-  "mcp.none":
-    'No MCP servers configured — the /mcp gateway is off. Add one with "Add MCP server" (applied without a restart).',
+  "mcp.none": "No MCP servers yet.",
+  "mcp.noneHint": "An MCP server gives apps tools to use. The /mcp gateway is off until you add one.",
   "mcp.th.id": "id",
   "mcp.th.region": "region",
   "mcp.th.baseUrl": "base URL",
@@ -1389,7 +1393,8 @@ export const en = {
   "stop.confirmBody":
     "New requests are refused at once. Answers already being streamed run to their end. The admin UI keeps working.",
   "orgs.deleteConfirm": "Delete organization {id}? It must have no teams and no users left.",
-  "orgs.none": "No organizations yet. Create the first one — every team and user needs one.",
+  "orgs.none": "No organizations yet.",
+  "orgs.noneHint": "Every team and user needs one.",
   "orgs.noMatch": "No organizations match the filter.",
   "orgs.filterPlaceholder": "Filter organizations…",
   "orgs.openTitle": "Open organization {name}",
@@ -1541,6 +1546,7 @@ export const en = {
   "teams.deleteBtn": "Delete",
   "teams.noMatch": "No teams match the filter.",
   "teams.none": "No teams yet.",
+  "teams.noneHint": "A team brings together people, their keys, the models they may use and a budget.",
   "teams.th.team": "team",
   "teams.th.owner": "owner",
   "teams.th.contact": "contact",
@@ -1707,6 +1713,7 @@ export const en = {
   "users.invite.expires": "Valid until {at}.",
   "users.noMatch": "No users match the filter.",
   "users.none": "No users yet.",
+  "users.noneHint": "A user is a person who signs in, or a service that owns keys.",
   "users.agentCheckbox": "This service user is an agent",
   "users.fieldOwner": "Owner (answers for the agent)",
   "users.selectOwner": "— select owner —",
@@ -1933,6 +1940,7 @@ export const en = {
   "policies.allKinds": "All types",
   "policies.th.kind": "type",
   "policies.noPolicies": "No policies of this type yet.",
+  "policies.noPoliciesHint": "A policy is a set of rules that you attach to teams, users or other places.",
   "policies.kind.rate": "Limits",
   "policies.kind.budget": "Budget",
   "policies.kind.tool_access": "Tool access",

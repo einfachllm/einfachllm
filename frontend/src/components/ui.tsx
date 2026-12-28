@@ -582,12 +582,16 @@ export function Th({
 export const rowCls = "border-b border-line-soft hover:bg-hover-soft";
 export const rowStaticCls = "border-b border-line-soft";
 
-/** Quiet centered empty state for lists and tables. */
-export function Empty({ title, hint }: { title: string; hint?: string }) {
+/** Quiet centered empty state for lists and tables. `action` is the button that
+ *  adds the first entry: pass it only to a reader who may add one, and only
+ *  when the list itself is empty rather than filtered down to nothing. The
+ *  page then leaves its own Add button out, so there is one place to press. */
+export function Empty({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
   return (
     <div className="py-8 text-center">
       <p className="text-sm text-slate-500">{title}</p>
-      {hint && <p className="mt-1 text-xs text-slate-400">{hint}</p>}
+      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+      {action && <div className="mt-3">{action}</div>}
     </div>
   );
 }

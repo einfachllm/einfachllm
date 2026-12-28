@@ -16,6 +16,11 @@ under **Changed** with a migration note.
   models and budget.
 
 ### Changed
+- **Empty lists explain themselves**: organizations, teams, users, providers,
+  models, hardware, MCP servers and policies say in one sentence what belongs
+  there and show the Add button in the list, to anyone who may add an entry.
+  When the list of providers, models or MCP servers cannot be read, the page
+  shows the error and no longer calls the list empty.
 - **Clearer colors in the admin UI**: in Broadsheet, the default theme, cards are
   now white on the paper-colored page. Gray text and the accent are darker,
   so text, links and buttons reach a contrast of at least 4.5:1 in every theme.
