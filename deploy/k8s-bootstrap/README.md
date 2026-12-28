@@ -85,10 +85,10 @@ kubectl -n einfachllm get secret einfachllm-secrets \
 
 ## Notes
 
-- **In-cluster data services:** the vendored Bitnami Postgres subchart image is
-  unavailable on Docker Hub, so the bootstrap disables `postgresql.enabled` and
-  runs plain in-cluster manifests (`stack/data-services.yaml`) instead — no host
-  Docker containers required.
+- **In-cluster data services:** the bootstrap disables the chart's bundled
+  PostgreSQL (`postgresql.enabled`) and runs Postgres, Redis and MinIO from plain
+  in-cluster manifests (`stack/data-services.yaml`) — no host Docker containers
+  required.
 - **Single gateway config source:** `stack/config.yaml` is mounted via
   `--set-file 'config.einfachllm\.yaml=deploy/k8s-bootstrap/stack/config.yaml'`,
   so the Helm values carry deployment settings and Secret entries only. See

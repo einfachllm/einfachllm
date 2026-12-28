@@ -37,7 +37,7 @@ spec:
         - protocol: TCP
           port: 53
     {{- if .Values.postgresql.enabled }}
-    # In-cluster Postgres (bitnami subchart).
+    # The bundled Postgres.
     - to:
         - podSelector:
             matchLabels:

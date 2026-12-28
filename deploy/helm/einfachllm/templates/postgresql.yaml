@@ -1,0 +1,149 @@
+{{- if .Values.postgresql.enabled }}
+{{- $pg := .Values.postgresql }}
+{{- $name := include "einfachllm.postgresql.statefulSetName" . }}
+{{- $service := include "einfachllm.postgresql.serviceName" . }}
+{{- /* Chart versions before 0.3.0 kept the bundled database on the Bitnami
+     chart's volume, which this StatefulSet cannot use. Without this check an
+     upgrade would come up with an empty database and look like data loss. */ -}}
+{{- $oldClaim := printf "data-%s-postgresql-0" .Release.Name }}
+{{- if and (not $pg.acceptNewDatabase) (lookup "v1" "PersistentVolumeClaim" .Release.Namespace $oldClaim) (not (lookup "apps/v1" "StatefulSet" .Release.Namespace $name)) }}
+{{- fail (printf "the bundled PostgreSQL of this chart version starts with a new, empty volume, and this namespace still holds the previous one (PersistentVolumeClaim %s). Nothing was changed. Move the data as docs/deploy-kubernetes.md describes under \"Upgrading from the Bitnami PostgreSQL\", or set postgresql.acceptNewDatabase=true to start empty." $oldClaim) }}
+{{- end }}
+{{- /* Left over from an older release's values, e.g. by --reuse-values. */ -}}
+{{- if contains "bitnami" $pg.image.repository }}
+{{- fail (printf "postgresql.image.repository is %q, but this chart version runs the official postgres image. Drop the setting; with helm upgrade, use --reset-then-reuse-values instead of --reuse-values." $pg.image.repository) }}
+{{- end }}
+{{- if not $pg.auth.existingSecret }}
+{{- include "einfachllm.postgresql.checkPassword" . }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $service }}
+  labels:
+    {{- include "einfachllm.postgresql.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  password: {{ $pg.auth.password | toString | quote }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $service }}
+  labels:
+    {{- include "einfachllm.postgresql.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "einfachllm.postgresql.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: tcp-postgresql
+      port: 5432
+      targetPort: tcp-postgresql
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "einfachllm.postgresql.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  serviceName: {{ $service }}
+  selector:
+    matchLabels:
+      {{- include "einfachllm.postgresql.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "einfachllm.postgresql.selectorLabels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $pg.primary.podSecurityContext | nindent 8 }}
+      containers:
+        - name: postgresql
+          image: "{{ $pg.image.repository }}:{{ $pg.image.tag }}"
+          imagePullPolicy: {{ $pg.image.pullPolicy }}
+          env:
+            - name: POSTGRES_USER
+              value: {{ $pg.auth.username | quote }}
+            - name: POSTGRES_DB
+              value: {{ $pg.auth.database | quote }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $pg.auth.existingSecret | default $service }}
+                  key: password
+            # A subdirectory: initdb refuses a volume root that holds lost+found.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: tcp-postgresql
+              containerPort: 5432
+          # Over TCP: the server that initializes a new volume listens on the
+          # socket only, and must not count as ready.
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", {{ $pg.auth.username | quote }}, "-d", {{ $pg.auth.database | quote }}]
+            periodSeconds: 5
+            timeoutSeconds: 5
+          # Until this succeeds the liveness probe does not run, so crash
+          # recovery gets ten minutes.
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", {{ $pg.auth.username | quote }}, "-d", {{ $pg.auth.database | quote }}]
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 120
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", {{ $pg.auth.username | quote }}, "-d", {{ $pg.auth.database | quote }}]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          {{- with $pg.primary.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml $pg.primary.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: tmp
+              mountPath: /tmp
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: shm
+          emptyDir:
+            medium: Memory
+        {{- if not $pg.primary.persistence.enabled }}
+        - name: data
+          emptyDir: {}
+        {{- end }}
+  {{- if $pg.primary.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with $pg.primary.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $pg.primary.persistence.size | quote }}
+  {{- end }}
+{{- end }}

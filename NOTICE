@@ -37,8 +37,3 @@ from those projects is included.
 LiteLLM is a trademark of its respective owner. This project is not affiliated
 with, endorsed by, or sponsored by it. No source code from that project is
 included or redistributed.
-
-Third-party components redistributed with this project:
-- The vendored Helm subchart deploy/helm/einfachllm/charts/postgresql-*.tgz is
-  the Bitnami PostgreSQL chart, Copyright Broadcom, Inc., licensed under the
-  Apache License, Version 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>).

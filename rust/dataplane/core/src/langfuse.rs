@@ -27,6 +27,10 @@ use crate::metering::UsageEvent;
 
 const BATCH_SIZE: usize = 50;
 const QUEUE_CAPACITY: usize = 10_000;
+/// How long one batch waits for the capture sink to write its rows. Longer than
+/// a write that fails twice and is retried (0.5 s + 1 s + 2 s): giving up
+/// earlier posts the generation without its content, and nothing sends it later.
+const CAPTURE_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, serde::Deserialize)]
 pub struct LangfuseConfig {
@@ -152,8 +156,8 @@ pub fn start(
             // per batch, not once at start: a reload flips it immediately.
             let include_content = live_include_content(&live_config);
             // One shared flush deadline for the whole batch: a batch whose
-            // capture rows never land costs ~1s total, not ~1s per event.
-            let flush_deadline = Instant::now() + Duration::from_millis(1_000);
+            // capture rows never land costs one wait, not one per event.
+            let flush_deadline = Instant::now() + CAPTURE_WAIT;
             let mut bodies = Vec::new();
             // Which queued payload each posted event came from: a 207 names
             // rejected *events*, but the drop count is in payloads.
@@ -245,7 +249,7 @@ fn live_include_content(live_config: &std::sync::RwLock<Arc<crate::config::DpCon
 /// switch check comes first so an off deployment performs no lookup at all;
 /// every lookup failure fails closed (no content) rather than dropping the
 /// generation. `flush_deadline` is shared by the whole batch, so the bounded
-/// wait for the capture sink costs ~1s per batch, not per event.
+/// wait for the capture sink costs [`CAPTURE_WAIT`] per batch, not per event.
 async fn content_for_export(
     db: &Db,
     event: &UsageEvent,
@@ -925,6 +929,29 @@ mod tests {
             elapsed < Duration::from_millis(1_000),
             "the wait stays bounded: {elapsed:?}"
         );
+    }
+
+    /// The capture sink retries a failed write after a second, so a row can land
+    /// later than its usual half second: its content is still exported.
+    #[tokio::test]
+    async fn a_row_written_on_the_sinks_second_attempt_is_exported() {
+        let db = Arc::new(memory().await);
+        seed_team(&db, "t", true).await;
+        seed_key(&db, "k", "t", true).await;
+        let writer = db.clone();
+        let late = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(1_600)).await;
+            seed_content(&writer, "k", "t", "req-late", "prompt", "response").await;
+        });
+        let content = content_for_export(
+            &db,
+            &event_with_request("req-late"),
+            true,
+            Instant::now() + CAPTURE_WAIT,
+        )
+        .await;
+        late.await.expect("writer");
+        assert!(content.is_some(), "the late row must be exported");
     }
 
     /// include_content is read from the live snapshot per batch: swapping

@@ -46,10 +46,24 @@ under **Changed** with a migration note.
   its own conversations, and reordering targets moves none. While a target
   cannot serve, its conversations spread over all the others. Many running
   conversations on such aliases move once with this upgrade.
+- **The Helm chart's bundled PostgreSQL runs the official `postgres:17` image**
+  instead of Bitnami's, which has had no security updates since August 2025. The
+  chart (0.3.0) has no dependency any more. **Migration:** only for installs with
+  `postgresql.enabled=true`: the new database starts on a new volume, so dump and
+  restore once as `docs/deploy-kubernetes.md` describes. `helm upgrade` stops
+  before changing anything while the old volume is there; ArgoCD and
+  `helm template` cannot check that, so dump first. Remove `postgresql.image` and
+  `global.security` from your values.
 
 ### Removed
 - **The routing strategies `round_robin`, `least_busy`, `latency` and `cost`**;
   see above.
+
+### Fixed
+- **Langfuse content is no longer lost when the database is slow.** With the
+  content export on, a generation was sent without its prompt and answer when the
+  captured row took longer than a second to be written, for example after one
+  failed write. The exporter now waits up to five seconds.
 
 ### Security
 - **A personal MCP connection serves only credentials its user holds alone.** A
