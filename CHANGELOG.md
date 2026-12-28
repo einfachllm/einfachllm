@@ -77,6 +77,10 @@ under **Changed** with a migration note.
   connection, as did `/health/ready`, so requests piled up. They now fail after
   `DP_DB_ACQUIRE_TIMEOUT_SECS` (default 3). Startup still waits 30 seconds for
   the database.
+- **A cancelled request is recorded and billed.** A request that ends before the
+  provider has answered now counts with the estimate used when a provider reports
+  no usage, as status `error` with code `499`. Set a completion limit on requests
+  to keep the estimate close.
 
 ### Security
 - **A personal MCP connection serves only credentials its user holds alone.** A
