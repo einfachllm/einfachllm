@@ -38,6 +38,32 @@ impl Drop for Gateway {
     }
 }
 
+#[cfg(unix)]
+impl Gateway {
+    /// Stop it the way Kubernetes does, and wait for the process to end.
+    pub fn terminate(&mut self) -> Duration {
+        let started = Instant::now();
+        // SAFETY: plain kill(2) on the child this struct still owns.
+        unsafe { libc::kill(self.child.id() as i32, libc::SIGTERM) };
+        while self.child.try_wait().expect("wait").is_none() {
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "still running 30s after SIGTERM"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        started.elapsed()
+    }
+
+    /// The gateway's SQLite database, for reading what it left behind.
+    pub async fn database(&self) -> sqlx::SqlitePool {
+        let path = self.work.join("gateway.db");
+        sqlx::SqlitePool::connect(&format!("sqlite://{}", path.display()))
+            .await
+            .expect("open the database")
+    }
+}
+
 /// Migrate a fresh database and start the binary against `config` (the
 /// single-file `einfachllm.yaml`), with `env` on top of the database URL,
 /// the config directory and `master_key`. `name` keeps concurrent tests'

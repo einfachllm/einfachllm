@@ -617,6 +617,15 @@ resources:
   limits:
     memory: 512Mi
 
+# Shutdown of a pod (rollout, drain, scale-down). The pod first waits
+# preStopSeconds, so load balancers stop sending it new requests; then open
+# requests get drainSeconds to finish (DP_DRAIN_TIMEOUT_SECS). Whatever still
+# runs is ended and its usage recorded. The chart sets the pod's
+# terminationGracePeriodSeconds to the sum plus 15 s for the final flush.
+shutdown:
+  preStopSeconds: 5
+  drainSeconds: 120
+
 probes:
   liveness:
     path: /health

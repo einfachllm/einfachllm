@@ -204,6 +204,16 @@ Keeps the gateway up through node drains and cluster upgrades. Only enable with
 more than one replica — at `replicaCount: 1` with `minAvailable: 1`, drains
 block forever.
 
+### Pod shutdown
+
+On a rollout, node drain or scale-down a pod keeps serving for
+`shutdown.preStopSeconds` (5) while load balancers take it out of rotation.
+Open requests then get `shutdown.drainSeconds` (120) to finish. A stream that
+runs longer is cut off, and its usage is still recorded. The chart derives
+`terminationGracePeriodSeconds` from both values. Raise `drainSeconds` if your
+generations run longer than two minutes; a pod without open requests exits at
+once either way.
+
 ### Migrations as a Job (`replicaCount > 1`)
 
 The default runs `einfachllm migrate` as an init container in **every**

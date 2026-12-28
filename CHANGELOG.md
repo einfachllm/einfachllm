@@ -47,6 +47,15 @@ under **Changed** with a migration note.
   cannot serve, its conversations spread over all the others. Many running
   conversations on such aliases move once with this upgrade.
 
+### Fixed
+- **A restart no longer loses the usage of open streams.** After SIGTERM the
+  gateway waited for open requests without a limit, so Kubernetes killed it
+  before it had recorded them. Open requests now get `DP_DRAIN_TIMEOUT_SECS`
+  (default 15) to finish; what still runs is ended and its usage recorded. The
+  Helm chart allows 120 seconds and keeps a terminating pod serving for 5
+  seconds while load balancers let go of it (`shutdown.*`); the Compose files
+  set a matching stop timeout.
+
 ### Removed
 - **The routing strategies `round_robin`, `least_busy`, `latency` and `cost`**;
   see above.

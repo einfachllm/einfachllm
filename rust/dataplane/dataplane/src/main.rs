@@ -1257,6 +1257,14 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
                 format!("bad DP_HEADER_READ_TIMEOUT_SECS: {raw:?} (want seconds > 0)")
             })?,
     };
+    let drain_timeout = match std::env::var("DP_DRAIN_TIMEOUT_SECS") {
+        Err(_) => serve::DRAIN_TIMEOUT,
+        Ok(raw) => raw
+            .parse::<f64>()
+            .ok()
+            .and_then(|secs| Duration::try_from_secs_f64(secs).ok())
+            .ok_or_else(|| format!("bad DP_DRAIN_TIMEOUT_SECS: {raw:?} (want seconds >= 0)"))?,
+    };
     let metrics_gate = proxy::MetricsGate::from_config(&dp_config);
     let server_timing = dp_config.server_timing;
     // One scrypt at boot, so a login miss never pays for two.
@@ -1499,7 +1507,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
     };
     // Not `axum::serve`: it leaves hyper's header-read timeout unarmed, so a
     // peer that never finishes a request head held its socket forever.
-    serve::serve(listener, app, header_read_timeout, shutdown).await;
+    serve::serve(listener, app, header_read_timeout, drain_timeout, shutdown).await;
     // Persist queued write-behind usage and audit rows before exiting, then
     // the sinks those flushes feed: an audit flush mirrors rows into the
     // SIEM forwarder and a usage flush notifies the alert evaluator, so
