@@ -1240,6 +1240,16 @@ WHERE attributes::jsonb ->> 'routing' = 'cost'"#,
                    CREATE INDEX ix_response_owners_team_id ON response_owners (team_id); \
                    CREATE INDEX ix_response_owners_expires_at ON response_owners (expires_at)",
     },
+    Migration {
+        // Which account at which identity provider a user signs in with
+        // (`<client id>@<issuer>` and the ID token's `sub`), so a username
+        // the provider gives to somebody else does not open the old account.
+        id: "b3f8d25c7a61",
+        sqlite: "ALTER TABLE users ADD COLUMN sso_provider VARCHAR; \
+                 ALTER TABLE users ADD COLUMN sso_subject VARCHAR",
+        postgres: "ALTER TABLE users ADD COLUMN sso_provider character varying; \
+                   ALTER TABLE users ADD COLUMN sso_subject character varying",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]

@@ -7746,6 +7746,23 @@ async fn observe_p0_hardening(
         );
         assert_eq!(observed[name]["status"], expected, "{name}");
     }
+    // Nor may the editor read the gateway's environment by naming a variable
+    // no configuration has used.
+    let trip = case(
+        "p0-items-unused-reference-denied",
+        "POST",
+        "/admin/api/config/items/providers",
+        editor(),
+        Some(json!({"entry": {
+            "id": "p0-reader", "type": "cloud", "region": "eu",
+            "base_url": "https://elsewhere.example", "api_key": "${PATH}"
+        }})),
+    );
+    observed.insert(
+        trip.name.into(),
+        observe(client, base, upstream, config_dir, &trip).await,
+    );
+    assert_eq!(observed["p0-items-unused-reference-denied"]["status"], 403);
     let restored = client
         .patch(format!(
             "{base}/admin/api/config/items/providers/fake-anthropic"
@@ -7756,6 +7773,40 @@ async fn observe_p0_hardening(
         .await
         .expect("restore fake-anthropic");
     assert_eq!(restored.status(), 200, "restore fake-anthropic");
+
+    // An expired key is not rotated into one that lives on.
+    let expired: Value = client
+        .post(format!("{base}/admin/keys"))
+        .bearer_auth(MASTER_KEY)
+        .json(&json!({"name": "p0-expired", "team_id": "mirror-team",
+                      "user_id": "mirror-user", "expires_at": "2026-01-01T00:00:00Z"}))
+        .send()
+        .await
+        .expect("mint p0-expired")
+        .json()
+        .await
+        .expect("minted key");
+    let expired = expired["id"].as_str().expect("key id");
+    for (name, method, path) in [
+        (
+            "p0-key-expired-rotate-denied",
+            "POST",
+            format!("/admin/keys/{expired}/rotate"),
+        ),
+        (
+            "p0-user-release-sso-identity",
+            "DELETE",
+            "/admin/api/users/mirror-user/sso-identity".to_owned(),
+        ),
+    ] {
+        let trip = case(name, method, &path, master(), None);
+        observed.insert(
+            name.into(),
+            observe(client, base, upstream, config_dir, &trip).await,
+        );
+    }
+    assert_eq!(observed["p0-key-expired-rotate-denied"]["status"], 409);
+    assert_eq!(observed["p0-user-release-sso-identity"]["status"], 200);
 
     // Every team shares the provider's account, so another team's response id
     // is refused here: `golden-team` was handed `resp_bench` long ago.

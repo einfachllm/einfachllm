@@ -81,7 +81,7 @@ them.
 | --- | --- | --- |
 | `GET` | `/.well-known/oauth-protected-resource` | resource metadata (RFC 9728) |
 | `GET` | `/.well-known/oauth-authorization-server` | server metadata (RFC 8414) |
-| `POST` | `/oauth/register` | dynamic client registration; 403 `registration_not_supported` when switched off, 400 `invalid_redirect_uri` for a website not in `access.oauth.trusted_redirect_hosts` |
+| `POST` | `/oauth/register` | dynamic client registration; 403 `registration_not_supported` when switched off, 400 `invalid_redirect_uri` for a website not in `access.oauth.trusted_redirect_hosts`. A client nobody signed in through within 7 days is removed |
 | `POST` | `/oauth/device/authorize` | start a device login |
 | `GET` | `/oauth/device` · `/oauth/authorize` | browser pages; they hand over to `/admin/oauth/*`, where the user signs in and approves |
 | `POST` | `/oauth/token` | exchange a device code, authorization code or refresh token |
@@ -95,6 +95,9 @@ them.
   device flow defaults to `llm mcp`, the authorization flow to `mcp`. The wrong
   scope is a 403 `insufficient_scope`.
 - Only a human user in a team can approve; the master key cannot.
+- `/oauth/register` takes 20 and `/oauth/device/authorize` 60 requests a minute
+  per client address and pod; more is a 429 with `Retry-After`.
+- An authorization code presented a second time ends every token issued from it.
 - Errors are OAuth's own `{"error", "error_description"}`.
 - `/claude_code_gateway` is a second base path with the same metadata document
   and the same `/v1/models`, `/v1/messages` and `/v1/messages/count_tokens`.
@@ -758,7 +761,11 @@ every permission, or by a session principal with the matching RBAC grant. The
 permission is named on each endpoint below.
 
 ### `POST /admin/keys` — mint a key
-Auth: `keys:write`. Body (`CreateKeyRequest`):
+Auth: `keys:write`. The model list, IP allowlist, expiry and other limits of a
+key bind that key, not its user: a member who may mint keys can mint another one
+without them. What must hold for a person or a team belongs in the team's
+policies, budgets and model access, and `access.max_key_lifetime_days` bounds
+every key's life. Body (`CreateKeyRequest`):
 
 | Field | Type | Default |
 | --- | --- | --- |
@@ -848,14 +855,14 @@ and cache policy, delegation binding, content-audit flag, AI Act classification 
 accumulated spend**, and joins its rotation chain (`lineage_id`). A key carries
 no limits of its own (they belong to the team member), so a rotation hands back
 no fresh allowance. Its expiry is the old key's, bounded by the
-lifetime cap; an absent or already-elapsed one falls back to
-`access.max_key_lifetime_days` (an unset cap leaves it unbounded).
+lifetime cap; an absent one falls back to `access.max_key_lifetime_days` (an
+unset cap leaves it unbounded).
 
 The old key is revoked immediately, or with `grace_seconds` (max 7 days) stays
 valid for that overlap so the new secret can be rolled out first —
 `previous_valid_until` says until when, and is `null` when it was revoked
 outright. The grace window can only shorten an existing expiry, never extend it.
-409 if the key is already revoked, and for a workload key, which has no secret
+409 if the key is already revoked or expired (mint a new one), and for a workload key, which has no secret
 (its issuer rotates the token). Same RBAC scoping as revoke; emits a
 `key.rotate` audit event.
 
@@ -1244,6 +1251,7 @@ an id cannot be patched — renaming means recreating.
 | `PUT` | `/admin/api/agents/{id}` | provision an agent, its team and first key in one re-runnable call ([details](#provisioning-an-agent-in-one-call)) |
 | `PATCH` | `/admin/api/users/{id}` | `role`, `email`, `clear_email`, `agent`, `owner`, `a2a_agent`, `clear_a2a_agent`, `agent_description`, `clear_agent_description`, `delegation_teams`, `chain_only` — `type` and `org` are immutable |
 | `DELETE` | `/admin/api/users/{id}?cascade=` | requires `disabled: true` first; without `cascade=true` a user with unrevoked keys is a 409; a user who owns agents is a 409; never yourself. Deletes the user's login credentials, invite, agent record and delegated MCP OAuth tokens; a user created later under the same id starts with `session_revoked_at` at its creation, so an old session cookie for the id never signs in as them |
+| `DELETE` | `/admin/api/users/{id}/sso-identity` | forget which IdP account the user signs in with and end their sign-ins; the next single sign-on under the username binds again ([sso.md](sso.md)) |
 | `POST` | `/admin/api/users/{id}/invite` | invite link for a local, enabled human (201 → `{user_id, url, expires_at, email_sent}`); `{"send_email": true}` also mails it. 409 without `access.invites.base_url` (or `runtime.smtp` to mail), 422 to mail a user without an email, 502 when the relay refuses |
 | `PUT` | `/admin/api/users/{id}/teams` | replace all memberships (`{"teams": {team: role\|null}}`) |
 | `POST` · `PATCH` · `DELETE` | `/admin/api/users/{id}/teams/{team_id}` | add / re-role / remove one membership |

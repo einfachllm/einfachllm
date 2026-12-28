@@ -209,7 +209,9 @@ resolved, the gateway then refuses to start and names the cause. Before
 changing the master key, switch those providers to an `${ENV}` or
 secret-manager reference (or note which keys to re-enter); to recover after
 the fact, start with the previous master key. Back up the master key with the
-database.
+database. Enrolled TOTP secrets are encrypted the same way; see
+[admin-auth.md](admin-auth.md#totp-second-factor) for what a changed key means
+for them.
 
 This protects the key at rest in the database and its backups; anyone holding
 both the database and the master key can decrypt it. For production fleets a
