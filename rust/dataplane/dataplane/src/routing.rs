@@ -16,9 +16,9 @@ use einfachllm_core::config::{ModelCfg, Strategy, Target};
 pub struct Signals<'a> {
     /// In-flight requests per provider (this process).
     pub inflight: &'a HashMap<String, u32>,
-    /// The estimate when the provider is over its `degraded_after_secs`,
+    /// The estimate when the target is over its `degraded_after_secs`,
     /// else 0.0.
-    pub degraded: &'a dyn Fn(&str, Option<f64>) -> f64,
+    pub degraded: &'a dyn Fn(&Target) -> f64,
 }
 
 /// A random fraction in `[0, 1)` from UUIDv4 bytes — the weighted draw and
@@ -205,7 +205,7 @@ pub fn targets_of<'a>(model: &ModelCfg, eligible: Vec<&'a Target>) -> Vec<&'a Ta
     eligible
 }
 
-/// `order_by_health`: providers over their `degraded_after_secs` move to the
+/// `order_by_health`: targets over their `degraded_after_secs` move to the
 /// back, least slow first. A demotion, never a filter. With `pinned`, the
 /// leader is a session's affinity target and stays put: a slow provider is
 /// still the one holding the conversation's prompt cache, and moving the
@@ -221,7 +221,7 @@ pub fn order_by_health<'a>(
     let mut healthy = Vec::new();
     let mut slow: Vec<(f64, &Target)> = Vec::new();
     for (i, t) in routes.into_iter().enumerate() {
-        let latency = (signals.degraded)(&t.provider_id, t.degraded_after_secs);
+        let latency = (signals.degraded)(t);
         if latency > 0.0 && !(pinned && i == 0) {
             slow.push((latency, t));
         } else {
@@ -735,7 +735,7 @@ mod tests {
     fn quiet<'a>(inflight: &'a HashMap<String, u32>) -> Signals<'a> {
         Signals {
             inflight,
-            degraded: &|_, _| 0.0,
+            degraded: &|_| 0.0,
         }
     }
 
@@ -991,8 +991,8 @@ mod tests {
         let fast = target("fast", "cloud");
         let signals = Signals {
             inflight: &inflight,
-            degraded: &|id, threshold| {
-                if id == "slow" && threshold.is_some() {
+            degraded: &|t| {
+                if t.provider_id == "slow" && t.degraded_after_secs.is_some() {
                     4.0
                 } else {
                     0.0

@@ -421,10 +421,32 @@ struct Breaker {
     window: VecDeque<(u64, f64, f64)>,
 }
 
-/// Per-target delivery health: 429 parks, a
+/// What one model at one provider is known by in [`Health`] and in the shared
+/// cooldown store.
+fn health_key(target: &Target) -> String {
+    format!("{}|{}", target.provider_id, target.upstream_model)
+}
+
+/// Every id a peer may have shared a cooldown for: the configured providers
+/// and each of their models.
+pub fn shared_cooldown_ids(config: &DpConfig) -> Vec<String> {
+    let mut ids: Vec<String> = config.providers.iter().map(|p| p.id.clone()).collect();
+    let targets = config.models.values().flat_map(|m| &m.targets);
+    ids.extend(targets.map(health_key));
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// Delivery health: 429 parks, a
 /// consecutive-failure / error-ratio breaker with a half-open trial, fail-fast
 /// concurrency caps, and the time-to-first-byte estimate the health
-/// demotion reads. Per process; with a shared store
+/// demotion reads.
+///
+/// Kept per model at a provider ([`health_key`]), so one throttled or broken
+/// model does not take the provider's others out. Two things are the
+/// provider's own and kept under its id: `max_concurrency`, and a breaker for
+/// connections that could not be made. Per process; with a shared store
 /// configured, parks and breaker opens found elsewhere arrive as parks
 /// through `apply_shared_cooldown`, nothing else is shared.
 pub struct Health {
@@ -439,8 +461,9 @@ pub struct Health {
     pub inflight: HashMap<String, u32>,
 }
 
+/// The half-open trials a slot took, by breaker id.
 struct Acquisition {
-    trial_generation: Option<u64>,
+    trials: Vec<(String, u64)>,
 }
 
 /// A held provider slot. Released when dropped, so a handler future that is
@@ -450,24 +473,23 @@ struct Acquisition {
 struct SlotGuard<'a> {
     health: &'a Mutex<Health>,
     provider_id: String,
+    key: String,
     acquisition: Option<Acquisition>,
 }
 
 impl<'a> SlotGuard<'a> {
-    fn acquire(
-        health: &'a Mutex<Health>,
-        provider_id: &str,
-        limit: Option<u32>,
-        cooldown: Duration,
-    ) -> Option<Self> {
-        let acquisition =
-            health
-                .lock()
-                .expect("health lock")
-                .acquire_slot(provider_id, limit, cooldown)?;
+    fn acquire(health: &'a Mutex<Health>, target: &Target, cooldown: Duration) -> Option<Self> {
+        let key = health_key(target);
+        let acquisition = health.lock().expect("health lock").acquire_slot(
+            &target.provider_id,
+            &key,
+            target.max_concurrency,
+            cooldown,
+        )?;
         Some(SlotGuard {
             health,
-            provider_id: provider_id.to_owned(),
+            provider_id: target.provider_id.clone(),
+            key,
             acquisition: Some(acquisition),
         })
     }
@@ -478,7 +500,7 @@ impl<'a> SlotGuard<'a> {
             self.health
                 .lock()
                 .expect("health lock")
-                .release(&self.provider_id);
+                .release(&self.provider_id, &self.key);
         }
     }
 
@@ -496,10 +518,11 @@ impl<'a> SlotGuard<'a> {
 
     fn cancel_now(&mut self) {
         if let Some(acquisition) = self.acquisition.take() {
-            self.health
-                .lock()
-                .expect("health lock")
-                .cancel_acquire(&self.provider_id, acquisition);
+            self.health.lock().expect("health lock").cancel_acquire(
+                &self.provider_id,
+                &self.key,
+                acquisition,
+            );
         }
     }
 }
@@ -528,71 +551,74 @@ impl Health {
         Instant::now().duration_since(self.started).as_secs()
     }
 
-    /// Reserve a slot: `false` = skip this candidate. A parked target is
-    /// refused before the breaker is consulted (an upstream throttle is not
-    /// a failure); the capacity check comes before the half-open trial is
-    /// committed, so a full provider cannot consume the trial without
-    /// dispatching; on `true` the caller owns one slot and releases it once.
-    #[cfg(test)]
-    fn acquire(&mut self, id: &str, limit: Option<u32>, cooldown: Duration) -> bool {
-        self.acquire_slot(id, limit, cooldown).is_some()
-    }
-
+    /// Reserve a slot for the model `key` at `provider`: `None` = skip this
+    /// candidate. A parked target is refused before the breakers are
+    /// consulted (an upstream throttle is not a failure); the capacity check
+    /// comes before a half-open trial is committed, so a full provider cannot
+    /// consume the trial without dispatching; on `Some` the caller owns one
+    /// slot and releases it once.
     fn acquire_slot(
         &mut self,
-        id: &str,
+        provider: &str,
+        key: &str,
         limit: Option<u32>,
         cooldown: Duration,
     ) -> Option<Acquisition> {
         let now = Instant::now();
-        if self.probe_down.contains(id) {
+        if self.probe_down.contains(provider) {
             return None; // the health check found it down; wait for the next one
         }
-        if self.parked.get(id).is_some_and(|until| *until > now) {
+        if self.parked_remaining(provider, key).is_some() {
             return None;
         }
-        let breaker = self.breakers.entry(id.to_owned()).or_default();
-        let mut half_open = false;
-        if let Some(until) = breaker.open_until {
+        let mut half_open = Vec::new();
+        for id in [provider, key] {
+            let Some(until) = self.breakers.get(id).and_then(|b| b.open_until) else {
+                continue;
+            };
             if until > now {
                 return None; // circuit open
             }
-            half_open = true;
+            if self.inflight.get(id).copied().unwrap_or(0) > 0 {
+                return None; // wait until pre-breaker requests have drained
+            }
+            half_open.push(id);
         }
-        let inflight = self.inflight.get(id).copied().unwrap_or(0);
-        if half_open && inflight > 0 {
-            return None; // wait until pre-breaker requests have drained
-        }
+        let inflight = self.inflight.get(provider).copied().unwrap_or(0);
         if limit.is_some_and(|l| inflight >= l) {
             return None; // at capacity: fail fast
         }
-        let trial_generation = if half_open {
+        let mut trials = Vec::new();
+        for id in half_open {
             // Re-arm so concurrent requests stay blocked until this single
             // trial reports its outcome.
+            let breaker = self.breakers.get_mut(id).expect("found above");
             breaker.open_until = now.checked_add(cooldown);
             breaker.trial = true;
             breaker.trial_generation = breaker.trial_generation.wrapping_add(1);
-            Some(breaker.trial_generation)
-        } else {
-            None
-        };
-        *self.inflight.entry(id.to_owned()).or_default() += 1;
-        Some(Acquisition { trial_generation })
+            trials.push((id.to_owned(), breaker.trial_generation));
+        }
+        for id in [provider, key] {
+            *self.inflight.entry(id.to_owned()).or_default() += 1;
+        }
+        Some(Acquisition { trials })
     }
 
-    fn release(&mut self, id: &str) {
-        if let Some(count) = self.inflight.get_mut(id) {
-            *count = count.saturating_sub(1);
+    fn release(&mut self, provider: &str, key: &str) {
+        for id in [provider, key] {
+            if let Some(count) = self.inflight.get_mut(id) {
+                *count = count.saturating_sub(1);
+            }
         }
     }
 
     /// Undo an acquired slot when a local provider policy refuses before any
     /// upstream dispatch. A half-open breaker trial must remain available for
     /// the next request rather than being consumed by a policy decision.
-    fn cancel_acquire(&mut self, id: &str, acquisition: Acquisition) {
-        self.release(id);
-        if let Some(generation) = acquisition.trial_generation {
-            if let Some(breaker) = self.breakers.get_mut(id) {
+    fn cancel_acquire(&mut self, provider: &str, key: &str, acquisition: Acquisition) {
+        self.release(provider, key);
+        for (id, generation) in acquisition.trials {
+            if let Some(breaker) = self.breakers.get_mut(&id) {
                 if breaker.trial && breaker.trial_generation == generation {
                     breaker.trial = false;
                     breaker.open_until = Some(Instant::now());
@@ -653,7 +679,7 @@ impl Health {
         Some((entry.ewma * 1000.0).round().max(1.0) as u64)
     }
 
-    /// The estimate when the provider is over `threshold`, else 0.0.
+    /// The estimate when it is over `threshold`, else 0.0.
     fn degraded_for(&self, id: &str, threshold: Option<f64>) -> f64 {
         let Some(threshold) = threshold else {
             return 0.0;
@@ -794,10 +820,15 @@ impl Health {
         }
     }
 
-    fn parked_remaining(&self, id: &str) -> Option<Duration> {
-        let until = *self.parked.get(id)?;
-        let now = Instant::now();
-        (until > now).then(|| until - now)
+    /// How long `key` is still parked. A park under the provider's id covers
+    /// all its models: a peer shares one when it cannot connect.
+    fn parked_remaining(&self, provider: &str, key: &str) -> Option<Duration> {
+        let until = [provider, key]
+            .iter()
+            .filter_map(|id| self.parked.get(*id))
+            .max()?;
+        let left = until.saturating_duration_since(Instant::now());
+        (!left.is_zero()).then_some(left)
     }
 
     /// The background health check's verdict on a provider. Independent of
@@ -1979,6 +2010,10 @@ async fn dispatch_target<'a>(
         )
     };
     let mut last = unreachable();
+    // Whether the last attempt could not even connect: the provider's fault,
+    // whichever model was asked for.
+    let mut no_connection = false;
+    let key = health_key(target);
     // A Messages request bound for an OpenAI-protocol target, and a
     // Responses request bound for any target that does not serve Responses
     // natively, are translated into the chat shape *before* the route
@@ -2300,11 +2335,12 @@ async fn dispatch_target<'a>(
             || matches!((first_byte, remaining), (None, Some(_)));
         let outcome = match wait {
             Some(limit) => match tokio::time::timeout(limit, request.send()).await {
-                Ok(result) => result.map_err(|_| ()),
-                Err(_) => Err(()), // first-byte timeout: a transport failure
+                Ok(result) => result.map_err(|err| err.is_connect()),
+                Err(_) => Err(false), // first-byte timeout: a transport failure
             },
-            None => request.send().await.map_err(|_| ()),
+            None => request.send().await.map_err(|err| err.is_connect()),
         };
+        no_connection = matches!(outcome, Err(true));
         let attributes = match attempt_span {
             Some(_) => vec![
                 ("provider", target.provider_id.clone()),
@@ -2320,7 +2356,7 @@ async fn dispatch_target<'a>(
             outcome.as_ref().ok().map(|resp| resp.status().as_u16()),
         );
         let resp = match outcome {
-            Err(()) => {
+            Err(_) => {
                 if out_of_time(started, deadline) {
                     if attempt == 0 && deadline_bound {
                         // The first attempt never got its provider timeout:
@@ -2339,12 +2375,16 @@ async fn dispatch_target<'a>(
             }
             Ok(resp) => resp,
         };
-        // Time to first byte, on every headers arrival (`guard.record_latency`).
-        state
-            .health
-            .lock()
-            .expect("health lock")
-            .record_latency(&target.provider_id, sent.elapsed().as_secs_f64());
+        // Time to first byte, on every headers arrival (`guard.record_latency`):
+        // the model's for the demotion, the provider's for display. Any answer
+        // proves the provider can be reached.
+        {
+            let seconds = sent.elapsed().as_secs_f64();
+            let mut health = state.health.lock().expect("health lock");
+            health.record_latency(&key, seconds);
+            health.record_latency(&target.provider_id, seconds);
+            health.record_success(&target.provider_id, breaker);
+        }
         let code = resp.status().as_u16();
         if code == 401 && target.protocol == Protocol::Azure {
             // A revoked or rotated principal: the next request mints anew
@@ -2369,15 +2409,11 @@ async fn dispatch_target<'a>(
                 Err(()) => upstream_error_detail(&target.provider_id, &[]),
             };
             let delay = hint.map_or(park_ceiling, |d| d.min(park_ceiling));
-            state
-                .health
-                .lock()
-                .expect("health lock")
-                .park(&target.provider_id, delay);
+            state.health.lock().expect("health lock").park(&key, delay);
             // Tell the peers: one pod discovering a throttled provider should
             // spare the others their own 429 (write-through, never awaited).
             if let Some(sync) = &state.cooldowns {
-                sync.publish(&target.provider_id, delay.as_secs_f64());
+                sync.publish(&key, delay.as_secs_f64());
             }
             return Attempt::Transient {
                 status: 429,
@@ -2460,7 +2496,7 @@ async fn dispatch_target<'a>(
                         .health
                         .lock()
                         .expect("health lock")
-                        .record_success(&target.provider_id, breaker);
+                        .record_success(&key, breaker);
                     return Attempt::Picked(Picked::Buffered(target, status, content_type, bytes));
                 }
                 // Terminal upstream error (the request itself is bad): the
@@ -2497,12 +2533,7 @@ async fn dispatch_target<'a>(
             }
         }
     }
-    let opened = state
-        .health
-        .lock()
-        .expect("health lock")
-        .record_failure(&target.provider_id, breaker);
-    share_cooldown(state, &target.provider_id, opened);
+    settle_failure(state, target, breaker, no_connection);
     Attempt::Transient {
         status: last.0,
         detail: last.1,
@@ -2612,13 +2643,34 @@ pub(crate) fn policy_catalog(config: &DpConfig) -> PolicyCatalog {
     }
 }
 
+/// Count one failed dispatch against the model that was asked for and, when no
+/// connection could be made, against its provider as well, and tell the peers
+/// what that opened.
+fn settle_failure(
+    state: &Arc<AppState>,
+    target: &Target,
+    breaker: BreakerSettings,
+    no_connection: bool,
+) {
+    let key = health_key(target);
+    let ids = [Some(&key), no_connection.then_some(&target.provider_id)];
+    for id in ids.into_iter().flatten() {
+        let opened = state
+            .health
+            .lock()
+            .expect("health lock")
+            .record_failure(id, breaker);
+        share_cooldown(state, id, opened);
+    }
+}
+
 /// Share a cooldown this pod just opened with its peers, when a shared store
 /// is configured. A breaker open is replicated as a *park* on the receiving
 /// side, so it expires on its own without touching that pod's half-open
 /// trial state.
-fn share_cooldown(state: &Arc<AppState>, provider_id: &str, opened: Option<Duration>) {
+fn share_cooldown(state: &Arc<AppState>, id: &str, opened: Option<Duration>) {
     if let (Some(sync), Some(cooldown)) = (&state.cooldowns, opened) {
-        sync.publish(provider_id, cooldown.as_secs_f64());
+        sync.publish(id, cooldown.as_secs_f64());
     }
 }
 
@@ -2712,12 +2764,7 @@ async fn decide(
         return None;
     };
     let breaker = BreakerSettings::from_config(config);
-    let Some(slot) = SlotGuard::acquire(
-        &state.health,
-        &decider.provider_id,
-        decider.max_concurrency,
-        breaker.cooldown,
-    ) else {
+    let Some(slot) = SlotGuard::acquire(&state.health, decider, breaker.cooldown) else {
         record("", "skipped");
         return None;
     };
@@ -2728,8 +2775,20 @@ async fn decide(
     if let Some(key) = &decider.api_key {
         request = request.bearer_auth(key);
     }
+    let no_connection = AtomicBool::new(false);
     let call = async {
-        let response = request.send().await.map_err(|_| (true, "unreachable"))?;
+        let response = match request.send().await {
+            Ok(response) => response,
+            Err(err) => {
+                no_connection.store(err.is_connect(), Ordering::Relaxed);
+                return Err((true, "unreachable"));
+            }
+        };
+        state
+            .health
+            .lock()
+            .expect("health lock")
+            .record_success(&decider.provider_id, breaker);
         let status = response.status().as_u16();
         if !(200..300).contains(&status) {
             return Err((transient_status(status), "answered with an error status"));
@@ -2747,7 +2806,7 @@ async fn decide(
                 .health
                 .lock()
                 .expect("health lock")
-                .record_success(&decider.provider_id, breaker);
+                .record_success(&health_key(decider), breaker);
             slot.release();
             serde_json::from_slice(&bytes)
                 .ok()
@@ -2757,12 +2816,8 @@ async fn decide(
                 .ok_or("named none of the targets")
         }
         Err((true, reason)) => {
-            let opened = state
-                .health
-                .lock()
-                .expect("health lock")
-                .record_failure(&decider.provider_id, breaker);
-            share_cooldown(state, &decider.provider_id, opened);
+            let no_connection = no_connection.load(Ordering::Relaxed);
+            settle_failure(state, decider, breaker, no_connection);
             slot.release();
             Err(reason)
         }
@@ -3866,7 +3921,7 @@ async fn precheck(
     };
     let narrowed: Vec<&Target> = {
         let health = state.health.lock().expect("health lock");
-        let degraded = |id: &str, threshold: Option<f64>| health.degraded_for(id, threshold);
+        let degraded = |t: &Target| health.degraded_for(&health_key(t), t.degraded_after_secs);
         let signals = Signals {
             inflight: &health.inflight,
             degraded: &degraded,
@@ -4248,7 +4303,7 @@ async fn precheck(
     let route = Instant::now();
     let ordered: Vec<&Target> = {
         let health = state.health.lock().expect("health lock");
-        let degraded = |id: &str, threshold: Option<f64>| health.degraded_for(id, threshold);
+        let degraded = |t: &Target| health.degraded_for(&health_key(t), t.degraded_after_secs);
         let signals = Signals {
             inflight: &health.inflight,
             degraded: &degraded,
@@ -4656,16 +4711,14 @@ async fn walk_candidates<'a>(
             );
             break;
         }
-        let Some(slot) = SlotGuard::acquire(
-            &state.health,
-            &target.provider_id,
-            target.max_concurrency,
-            breaker.cooldown,
-        ) else {
+        let Some(slot) = SlotGuard::acquire(&state.health, target, breaker.cooldown) else {
             // A parked target yields 429 rather than a bare 503, so a request
             // that finds every target throttled is reported as such.
             let health = state.health.lock().expect("health lock");
-            last = if health.parked_remaining(&target.provider_id).is_some() {
+            last = if health
+                .parked_remaining(&target.provider_id, &health_key(target))
+                .is_some()
+            {
                 ctx.note_tried(target, 429);
                 (
                     429,
@@ -4783,7 +4836,7 @@ async fn walk_candidates<'a>(
             let health = state.health.lock().expect("health lock");
             candidates
                 .iter()
-                .filter_map(|t| health.parked_remaining(&t.provider_id))
+                .filter_map(|t| health.parked_remaining(&t.provider_id, &health_key(t)))
                 .min()
         };
         let mut resp = error_response(
@@ -6632,7 +6685,7 @@ impl ResponsesFinalizer {
             settle.2,
             Some(self.target.provider_id.clone()),
         );
-        settle_stream(&self.state, &self.target.provider_id, status, relayed);
+        settle_stream(&self.state, &self.target, status, relayed);
         self.state.metrics.record_call(
             &call_labels(&self.ctx, Some(&self.target)),
             status,
@@ -6841,22 +6894,17 @@ fn dropped_status(upstream_errored: &AtomicBool) -> &'static str {
 /// mid-stream learned nothing about the provider, so its slot is freed and
 /// the breaker left as it was (a half-open trial then re-runs after the
 /// cooldown rather than closing on an answer nobody saw through).
-fn settle_stream(state: &Arc<AppState>, provider_id: &str, status: &str, relayed: bool) {
+fn settle_stream(state: &Arc<AppState>, target: &Target, status: &str, relayed: bool) {
     let breaker = BreakerSettings::from_config(&state.config.read().expect("config lock"));
-    let opened = {
-        let mut health = state.health.lock().expect("health lock");
-        let opened = if status != "success" {
-            health.record_failure(provider_id, breaker)
-        } else {
-            if relayed {
-                health.record_success(provider_id, breaker);
-            }
-            None
-        };
-        health.release(provider_id);
-        opened
-    };
-    share_cooldown(state, provider_id, opened);
+    let key = health_key(target);
+    if status != "success" {
+        settle_failure(state, target, breaker, false);
+    }
+    let mut health = state.health.lock().expect("health lock");
+    if status == "success" && relayed {
+        health.record_success(&key, breaker);
+    }
+    health.release(&target.provider_id, &key);
 }
 
 /// Streaming passthrough through an `SseTee`: forwards events as they
@@ -6961,7 +7009,7 @@ impl StreamFinalizer {
             settle.2,
             Some(self.target.provider_id.clone()),
         );
-        settle_stream(&self.state, &self.target.provider_id, status, relayed);
+        settle_stream(&self.state, &self.target, status, relayed);
         self.state.metrics.record_call(
             &call_labels(&self.ctx, Some(&self.target)),
             status,
@@ -7289,7 +7337,7 @@ impl AnthropicFinalizer {
             settle.2,
             Some(self.target.provider_id.clone()),
         );
-        settle_stream(&self.state, &self.target.provider_id, status, relayed);
+        settle_stream(&self.state, &self.target, status, relayed);
         self.state.metrics.record_call(
             &call_labels(&self.ctx, Some(&self.target)),
             status,
@@ -7863,17 +7911,12 @@ pub(crate) async fn native_token_count(
         ));
     }
     let breaker = BreakerSettings::from_config(config);
-    let Some(slot) = SlotGuard::acquire(
-        &state.health,
-        &target.provider_id,
-        target.max_concurrency,
-        breaker.cooldown,
-    ) else {
+    let Some(slot) = SlotGuard::acquire(&state.health, target, breaker.cooldown) else {
         let parked = state
             .health
             .lock()
             .expect("health lock")
-            .parked_remaining(&target.provider_id)
+            .parked_remaining(&target.provider_id, &health_key(target))
             .is_some();
         let (status, kind, message) = if parked {
             (
@@ -8558,6 +8601,20 @@ pub(crate) mod tests {
         DpConfig::from_json(&json).unwrap()
     }
 
+    /// The model the health tests ask for, unless they compare two.
+    const KEY: &str = "p|model";
+
+    fn capped_target(provider: &str, limit: Option<u32>) -> Target {
+        let json = einfachllm_core::config::testutil::target(provider, "local", "");
+        let mut target: Target = serde_json::from_str(&json).unwrap();
+        target.max_concurrency = limit;
+        target
+    }
+
+    fn acquire(health: &mut Health, id: &str, limit: Option<u32>, cooldown: Duration) -> bool {
+        health.acquire_slot(id, KEY, limit, cooldown).is_some()
+    }
+
     fn settings(threshold: u32, ratio: f64) -> BreakerSettings {
         BreakerSettings {
             threshold,
@@ -8985,52 +9042,75 @@ pub(crate) mod tests {
         for _ in 0..4 {
             health.record_failure("p", s);
             assert!(
-                health.acquire("p", None, cooldown),
+                acquire(&mut health, "p", None, cooldown),
                 "still closed after 4 failures"
             );
-            health.release("p");
+            health.release("p", KEY);
         }
         health.record_failure("p", s);
         assert!(
-            !health.acquire("p", None, cooldown),
+            !acquire(&mut health, "p", None, cooldown),
             "open after the 5th failure"
         );
         // Elapsed cooldown: the next dispatch is the half-open trial, and it
         // re-arms the cooldown so concurrent requests stay out.
         health.breakers.get_mut("p").unwrap().open_until =
             Some(Instant::now() - Duration::from_secs(1));
-        assert!(health.acquire("p", None, cooldown));
+        assert!(acquire(&mut health, "p", None, cooldown));
         assert!(health.breakers["p"].trial);
         assert!(
-            !health.acquire("p", None, cooldown),
+            !acquire(&mut health, "p", None, cooldown),
             "re-armed during the trial"
         );
-        health.release("p");
+        health.release("p", KEY);
         // A failed trial re-opens; a success closes and resets the count.
         health.record_failure("p", s);
-        assert!(!health.acquire("p", None, cooldown));
+        assert!(!acquire(&mut health, "p", None, cooldown));
         health.breakers.get_mut("p").unwrap().open_until =
             Some(Instant::now() - Duration::from_secs(1));
-        assert!(health.acquire("p", None, cooldown));
+        assert!(acquire(&mut health, "p", None, cooldown));
         health.record_success("p", s);
-        health.release("p");
-        assert!(health.acquire("p", None, cooldown));
-        health.release("p");
+        health.release("p", KEY);
+        assert!(acquire(&mut health, "p", None, cooldown));
+        health.release("p", KEY);
         assert!(health.breakers["p"].open_until.is_none());
         // A success from a dispatch that started before the breaker opened
         // does not cut the cooldown short.
         for _ in 0..5 {
             health.record_failure("p", s);
         }
-        assert!(!health.acquire("p", None, cooldown)); // open
+        assert!(!acquire(&mut health, "p", None, cooldown)); // open
         health.record_success("p", s); // not the trial: ignored
-        assert!(!health.acquire("p", None, cooldown));
+        assert!(!acquire(&mut health, "p", None, cooldown));
         // Threshold 0 disables the breaker entirely.
         let mut off = Health::default();
         for _ in 0..10 {
             off.record_failure("p", settings(0, 0.0));
         }
-        assert!(off.acquire("p", None, cooldown));
+        assert!(acquire(&mut off, "p", None, cooldown));
+    }
+
+    #[test]
+    fn one_models_trouble_leaves_the_providers_others_in_rotation() {
+        let s = settings(1, 0.0);
+        let mut health = Health::default();
+        health.park("p|a", Duration::from_secs(10));
+        assert!(health.acquire_slot("p", "p|a", None, s.cooldown).is_none());
+        assert!(health.acquire_slot("p", "p|b", None, s.cooldown).is_some());
+        // A breaker, too; and its trial does not wait for the other model's
+        // requests to drain.
+        health.record_failure("p|c", s);
+        assert!(health.acquire_slot("p", "p|c", None, s.cooldown).is_none());
+        health.breakers.get_mut("p|c").unwrap().open_until = Some(Instant::now());
+        assert_eq!(health.inflight["p"], 1);
+        assert!(health.acquire_slot("p", "p|c", None, s.cooldown).is_some());
+        // The concurrency cap counts the provider's models together.
+        assert!(health
+            .acquire_slot("p", "p|b", Some(2), s.cooldown)
+            .is_none());
+        // A provider nobody can connect to is out for every model.
+        health.record_failure("p", s);
+        assert!(health.acquire_slot("p", "p|b", None, s.cooldown).is_none());
     }
 
     #[test]
@@ -9050,9 +9130,9 @@ pub(crate) mod tests {
         // A successful trial clears the window so one hiccup cannot re-trip.
         health.breakers.get_mut("p").unwrap().open_until =
             Some(Instant::now() - Duration::from_secs(1));
-        assert!(health.acquire("p", None, s.cooldown));
+        assert!(acquire(&mut health, "p", None, s.cooldown));
         health.record_success("p", s);
-        health.release("p");
+        health.release("p", KEY);
         assert!(health.breakers["p"].window.iter().map(|b| b.1).sum::<f64>() == 0.0);
         // Ratio off: no bookkeeping, no ratio trip.
         let mut plain = Health::default();
@@ -9069,18 +9149,21 @@ pub(crate) mod tests {
     fn concurrency_caps_fail_fast_and_count_in_flight() {
         let mut health = Health::default();
         let cooldown = Duration::from_secs(30);
-        assert!(health.acquire("p", Some(2), cooldown));
-        assert!(health.acquire("p", Some(2), cooldown));
-        assert!(!health.acquire("p", Some(2), cooldown), "at capacity");
+        assert!(acquire(&mut health, "p", Some(2), cooldown));
+        assert!(acquire(&mut health, "p", Some(2), cooldown));
+        assert!(!acquire(&mut health, "p", Some(2), cooldown), "at capacity");
         assert_eq!(health.inflight["p"], 2);
-        health.release("p");
-        assert!(health.acquire("p", Some(2), cooldown));
-        assert!(health.acquire("p", None, cooldown), "no cap: unbounded");
-        health.release("p");
-        health.release("p");
-        health.release("p");
+        health.release("p", KEY);
+        assert!(acquire(&mut health, "p", Some(2), cooldown));
+        assert!(
+            acquire(&mut health, "p", None, cooldown),
+            "no cap: unbounded"
+        );
+        health.release("p", KEY);
+        health.release("p", KEY);
+        health.release("p", KEY);
         assert_eq!(health.inflight["p"], 0);
-        health.release("p");
+        health.release("p", KEY);
         assert_eq!(health.inflight["p"], 0, "never negative");
     }
 
@@ -9091,13 +9174,13 @@ pub(crate) mod tests {
         health.record_failure("p", s);
         health.breakers.get_mut("p").unwrap().open_until = Some(Instant::now());
 
-        let trial = health.acquire_slot("p", None, s.cooldown).unwrap();
+        let trial = health.acquire_slot("p", KEY, None, s.cooldown).unwrap();
         assert!(health.breakers["p"].trial);
-        health.cancel_acquire("p", trial);
+        health.cancel_acquire("p", KEY, trial);
 
         assert_eq!(health.inflight["p"], 0);
         assert!(!health.breakers["p"].trial);
-        assert!(health.acquire("p", None, s.cooldown));
+        assert!(acquire(&mut health, "p", None, s.cooldown));
     }
 
     #[test]
@@ -9105,24 +9188,26 @@ pub(crate) mod tests {
         let mut health = Health::default();
         let s = settings(5, 0.0);
         health.set_probe_down("p", true);
-        assert!(!health.acquire("p", None, s.cooldown));
+        assert!(!acquire(&mut health, "p", None, s.cooldown));
         // Independent of the breaker: nothing on the request path can lift
         // it, and a passing check restores the provider without touching
         // whatever breaker state its own traffic earned.
         health.record_success("p", s);
-        assert!(!health.acquire("p", None, s.cooldown));
+        assert!(!acquire(&mut health, "p", None, s.cooldown));
         health.set_probe_down("p", false);
-        assert!(health.acquire("p", None, s.cooldown));
+        assert!(acquire(&mut health, "p", None, s.cooldown));
     }
 
     #[test]
     fn a_dropped_slot_guard_frees_the_slot_and_hands_back_the_trial() {
         let health = Mutex::new(Health::default());
         let s = settings(1, 0.0);
+        let (capped, open) = (capped_target("p", Some(1)), capped_target("p", None));
+        let other = capped_target("q", None);
         // A handler future dropped mid-dispatch: the guard goes with it.
         {
-            let _slot = SlotGuard::acquire(&health, "p", Some(1), s.cooldown).expect("slot");
-            assert!(SlotGuard::acquire(&health, "p", Some(1), s.cooldown).is_none());
+            let _slot = SlotGuard::acquire(&health, &capped, s.cooldown).expect("slot");
+            assert!(SlotGuard::acquire(&health, &capped, s.cooldown).is_none());
         }
         assert_eq!(health.lock().unwrap().inflight["p"], 0);
         // The same drop during a half-open trial hands the trial back.
@@ -9131,14 +9216,14 @@ pub(crate) mod tests {
             h.record_failure("p", s);
             h.breakers.get_mut("p").unwrap().open_until = Some(Instant::now());
         }
-        drop(SlotGuard::acquire(&health, "p", None, s.cooldown).expect("trial"));
+        drop(SlotGuard::acquire(&health, &open, s.cooldown).expect("trial"));
         let h = health.lock().unwrap();
         assert_eq!(h.inflight["p"], 0);
         assert!(!h.breakers["p"].trial);
         drop(h);
-        assert!(SlotGuard::acquire(&health, "p", None, s.cooldown).is_some());
+        assert!(SlotGuard::acquire(&health, &open, s.cooldown).is_some());
         // A handoff leaves the slot to the finalizer.
-        SlotGuard::acquire(&health, "q", None, s.cooldown)
+        SlotGuard::acquire(&health, &other, s.cooldown)
             .expect("slot")
             .handoff();
         assert_eq!(health.lock().unwrap().inflight["q"], 1);
@@ -9197,13 +9282,13 @@ pub(crate) mod tests {
     fn half_open_waits_for_pre_breaker_requests_to_drain() {
         let mut health = Health::default();
         let s = settings(1, 0.0);
-        assert!(health.acquire("p", None, s.cooldown));
+        assert!(acquire(&mut health, "p", None, s.cooldown));
         health.record_failure("p", s);
         health.breakers.get_mut("p").unwrap().open_until = Some(Instant::now());
 
-        assert!(!health.acquire("p", None, s.cooldown));
-        health.release("p");
-        assert!(health.acquire("p", None, s.cooldown));
+        assert!(!acquire(&mut health, "p", None, s.cooldown));
+        health.release("p", KEY);
+        assert!(acquire(&mut health, "p", None, s.cooldown));
         assert!(health.breakers["p"].trial);
     }
 
@@ -9239,13 +9324,13 @@ pub(crate) mod tests {
     fn parks_are_refused_and_report_remaining() {
         let mut health = Health::default();
         health.park("p", Duration::from_secs(10));
-        assert!(!health.acquire("p", None, Duration::from_secs(30)));
-        let remaining = health.parked_remaining("p").unwrap();
+        assert!(!acquire(&mut health, "p", None, Duration::from_secs(30)));
+        let remaining = health.parked_remaining("p", KEY).unwrap();
         assert!(remaining <= Duration::from_secs(10) && remaining > Duration::ZERO);
         // A zero-length park parks nothing.
         health.park("q", Duration::ZERO);
-        assert!(health.acquire("q", None, Duration::from_secs(30)));
-        assert!(health.parked_remaining("q").is_none());
+        assert!(acquire(&mut health, "q", None, Duration::from_secs(30)));
+        assert!(health.parked_remaining("q", KEY).is_none());
     }
 
     #[test]
@@ -9254,18 +9339,18 @@ pub(crate) mod tests {
         // A hostile or foreign value: no `Duration` holds it, and the poll
         // loop must survive reading it.
         health.apply_shared_cooldown("p", f64::INFINITY, 60.0);
-        let remaining = health.parked_remaining("p").unwrap();
+        let remaining = health.parked_remaining("p", KEY).unwrap();
         assert!(remaining <= Duration::from_secs(60) && remaining > Duration::from_secs(59));
         // A peer with a larger setting parks no longer than this pod would.
         health.apply_shared_cooldown("q", 3600.0, 30.0);
-        assert!(health.parked_remaining("q").unwrap() <= Duration::from_secs(30));
+        assert!(health.parked_remaining("q", KEY).unwrap() <= Duration::from_secs(30));
         // Never shortening: a shorter peer value leaves a longer local park.
         health.park("r", Duration::from_secs(20));
         health.apply_shared_cooldown("r", 5.0, 60.0);
-        assert!(health.parked_remaining("r").unwrap() > Duration::from_secs(19));
+        assert!(health.parked_remaining("r", KEY).unwrap() > Duration::from_secs(19));
         // NaN parks nothing.
         health.apply_shared_cooldown("s", f64::NAN, 60.0);
-        assert!(health.parked_remaining("s").is_none());
+        assert!(health.parked_remaining("s", KEY).is_none());
     }
 
     #[test]
@@ -9300,7 +9385,8 @@ pub(crate) mod tests {
             .get_mut("p")
             .unwrap()
             .open_until = Some(Instant::now() - Duration::from_secs(1));
-        let slot = SlotGuard::acquire(&health, "p", None, s.cooldown).expect("the trial");
+        let slot =
+            SlotGuard::acquire(&health, &capped_target("p", None), s.cooldown).expect("the trial");
         // The attempt never got its provider timeout: nothing learned.
         settle_slot(
             slot,
@@ -9312,7 +9398,7 @@ pub(crate) mod tests {
         let mut guard = health.lock().unwrap();
         assert!(!guard.breakers["p"].trial);
         assert!(
-            guard.acquire("p", None, s.cooldown),
+            acquire(&mut guard, "p", None, s.cooldown),
             "the next request gets the trial"
         );
     }

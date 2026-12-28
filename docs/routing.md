@@ -209,22 +209,23 @@ previous one left.
    With `decision`, the model is asked after the guardrails have run, unless
    session affinity already remembers a target for the session.
 4. **Fallback off?** The list is cut to its leader.
-5. **Demotions.** Targets move to the back, never out: a provider that is
+5. **Demotions.** Targets move to the back, never out: a model that is
    currently slow (`degraded_after_seconds`), a target whose `context_length`
    cannot hold the request, a target that declares capabilities and lacks one
    the request needs (images, tools, …). The last of these weighs most.
-6. **Walk.** Targets are tried in order. A provider with an open circuit
-   breaker, a `429` park, a failed health check or a full `max_concurrency` is
-   skipped without a call.
+6. **Walk.** Targets are tried in order. A target with an open circuit breaker
+   or a `429` park is skipped without a call, and so is every target of a
+   provider with a failed health check or a full `max_concurrency`.
 
 Because step 4 comes before step 5, a no-fallback alias serves exactly one
 target per request; a demotion cannot hand that request to another target.
 
 ## What falls back
 
-| Upstream outcome | With fallback | Effect on the provider |
+| Upstream outcome | With fallback | Effect on that model at the provider |
 | --- | --- | --- |
-| Transport error, `5xx` | Retried per `retries.per_target`, then next target | Counts toward the circuit breaker |
+| `5xx`, broken connection | Retried per `retries.per_target`, then next target | Counts toward the model's circuit breaker |
+| No connection | Same | Counts toward the model's and the provider's circuit breaker |
 | `408`, `409` | Retried in place, then next target | One breaker failure once retries are spent |
 | `429` | Next target at once, no retry in place | Parked for the cooldown (or its shorter `Retry-After`); not a breaker failure |
 | No first byte within `first_byte_timeout_seconds` | Next target | Counts as a failure |

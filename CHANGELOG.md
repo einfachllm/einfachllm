@@ -46,6 +46,11 @@ under **Changed** with a migration note.
   its own conversations, and reordering targets moves none. While a target
   cannot serve, its conversations spread over all the others. Many running
   conversations on such aliases move once with this upgrade.
+- **A throttled or failing model no longer takes its provider's other models
+  out.** `429` parks, circuit breakers and the latency estimate now apply to one
+  model at a provider. Only connections that cannot be made count against the
+  whole provider, and `max_concurrency` stays per provider. While pods of two
+  versions share cooldowns through Redis, older pods ignore the per-model ones.
 
 ### Removed
 - **The routing strategies `round_robin`, `least_busy`, `latency` and `cost`**;

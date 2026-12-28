@@ -27552,23 +27552,6 @@
     },
     "upstream_calls": 1
   },
-  "chat-breaker-closed": {
-    "status": 500,
-    "headers": {
-      "content-type": "application/json",
-      "x-request-id": "golden-chat-breaker-closed",
-      "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
-    },
-    "body": {
-      "error": {
-        "message": "upstream error from provider 'fake-broken': upstream down",
-        "type": "upstream_error",
-        "request_id": "golden-chat-breaker-closed"
-      }
-    },
-    "upstream_calls": 1
-  },
   "chat-breaker-failure-first": {
     "status": 500,
     "headers": {
@@ -27653,27 +27636,10 @@
     "upstream_calls": 1
   },
   "chat-breaker-open-sibling": {
-    "status": 503,
-    "headers": {
-      "content-type": "application/json",
-      "x-request-id": "golden-chat-breaker-open-sibling",
-      "x-content-type-options": "nosniff",
-      "strict-transport-security": "max-age=31536000"
-    },
-    "body": {
-      "error": {
-        "message": "provider 'fake-broken' unavailable",
-        "type": "upstream_error",
-        "request_id": "golden-chat-breaker-open-sibling"
-      }
-    },
-    "upstream_calls": 0
-  },
-  "chat-breaker-trial": {
     "status": 200,
     "headers": {
       "content-type": "application/json",
-      "x-request-id": "golden-chat-breaker-trial",
+      "x-request-id": "golden-chat-breaker-open-sibling",
       "server-timing": "gateway;dur=<ms>, upstream;dur=<ms>",
       "x-content-type-options": "nosniff",
       "strict-transport-security": "max-age=31536000"
@@ -27697,6 +27663,40 @@
         "prompt_tokens": 64,
         "completion_tokens": 128,
         "total_tokens": 192
+      }
+    },
+    "upstream_calls": 1
+  },
+  "chat-breaker-reopened": {
+    "status": 503,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-chat-breaker-reopened",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "provider 'fake-broken' unavailable",
+        "type": "upstream_error",
+        "request_id": "golden-chat-breaker-reopened"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "chat-breaker-trial": {
+    "status": 500,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-chat-breaker-trial",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "upstream error from provider 'fake-broken': upstream down",
+        "type": "upstream_error",
+        "request_id": "golden-chat-breaker-trial"
       }
     },
     "upstream_calls": 1
@@ -80989,7 +80989,61 @@
         {
           "id": 154,
           "ts": "<instant>",
-          "request_id": "golden-chat-breaker-closed",
+          "request_id": "golden-chat-breaker-reopened",
+          "api_key_id": "<hex32>",
+          "team_id": "golden-team",
+          "org_id": "golden",
+          "user_id": "golden-user",
+          "model": "broken-model",
+          "provider_id": null,
+          "upstream_model": null,
+          "protocol": null,
+          "provider_type": null,
+          "status": "error",
+          "status_code": 503,
+          "stream": false,
+          "tokens_in": 0,
+          "tokens_out": 0,
+          "cached_tokens": 0,
+          "cache_write_tokens": 0,
+          "reasoning_tokens": 0,
+          "cost": 0.0,
+          "estimated": false,
+          "price_input": null,
+          "price_output": null,
+          "price_cache_ratio": null,
+          "price_cached_input": null,
+          "price_cache_write": null,
+          "price_reasoning_output": null,
+          "currency": "EUR",
+          "config_hash": "<hex64>",
+          "tried_targets": [
+            {
+              "provider_id": "fake-broken",
+              "upstream_model": "failing-model",
+              "status": 503
+            }
+          ],
+          "latency_ms": "<volatile>",
+          "ttft_ms": "<volatile>",
+          "gateway_overhead_ms": null,
+          "upstream_ttfb_ms": null,
+          "finish_reason": null,
+          "tool_call_count": 0,
+          "end_user": null,
+          "delegator": null,
+          "agent": null,
+          "session_id": null,
+          "chain_id": null,
+          "chain_depth": null,
+          "response_cache_hit": false,
+          "response_cache_saved_tokens": 0,
+          "response_cache_saved_cost": 0.0
+        },
+        {
+          "id": 153,
+          "ts": "<instant>",
+          "request_id": "golden-chat-breaker-trial",
           "api_key_id": "<hex32>",
           "team_id": "golden-team",
           "org_id": "golden",
@@ -81029,54 +81083,6 @@
           "gateway_overhead_ms": "<measured>",
           "upstream_ttfb_ms": null,
           "finish_reason": null,
-          "tool_call_count": 0,
-          "end_user": null,
-          "delegator": null,
-          "agent": null,
-          "session_id": null,
-          "chain_id": null,
-          "chain_depth": null,
-          "response_cache_hit": false,
-          "response_cache_saved_tokens": 0,
-          "response_cache_saved_cost": 0.0
-        },
-        {
-          "id": 153,
-          "ts": "<instant>",
-          "request_id": "golden-chat-breaker-trial",
-          "api_key_id": "<hex32>",
-          "team_id": "golden-team",
-          "org_id": "golden",
-          "user_id": "golden-user",
-          "model": "broken-provider-ok-model",
-          "provider_id": "fake-broken",
-          "upstream_model": "bench-model",
-          "protocol": "openai",
-          "provider_type": "cloud",
-          "status": "success",
-          "status_code": null,
-          "stream": false,
-          "tokens_in": 64,
-          "tokens_out": 128,
-          "cached_tokens": 0,
-          "cache_write_tokens": 0,
-          "reasoning_tokens": 0,
-          "cost": 0.0,
-          "estimated": false,
-          "price_input": null,
-          "price_output": null,
-          "price_cache_ratio": 1.0,
-          "price_cached_input": null,
-          "price_cache_write": null,
-          "price_reasoning_output": null,
-          "currency": "EUR",
-          "config_hash": "<hex64>",
-          "tried_targets": null,
-          "latency_ms": "<volatile>",
-          "ttft_ms": "<volatile>",
-          "gateway_overhead_ms": "<measured>",
-          "upstream_ttfb_ms": "<measured>",
-          "finish_reason": "stop",
           "tool_call_count": 0,
           "end_user": null,
           "delegator": null,
@@ -81151,15 +81157,15 @@
           "org_id": "golden",
           "user_id": "golden-user",
           "model": "broken-provider-ok-model",
-          "provider_id": null,
-          "upstream_model": null,
-          "protocol": null,
-          "provider_type": null,
-          "status": "error",
-          "status_code": 503,
+          "provider_id": "fake-broken",
+          "upstream_model": "bench-model",
+          "protocol": "openai",
+          "provider_type": "cloud",
+          "status": "success",
+          "status_code": null,
           "stream": false,
-          "tokens_in": 0,
-          "tokens_out": 0,
+          "tokens_in": 64,
+          "tokens_out": 128,
           "cached_tokens": 0,
           "cache_write_tokens": 0,
           "reasoning_tokens": 0,
@@ -81167,24 +81173,18 @@
           "estimated": false,
           "price_input": null,
           "price_output": null,
-          "price_cache_ratio": null,
+          "price_cache_ratio": 1.0,
           "price_cached_input": null,
           "price_cache_write": null,
           "price_reasoning_output": null,
           "currency": "EUR",
           "config_hash": "<hex64>",
-          "tried_targets": [
-            {
-              "provider_id": "fake-broken",
-              "upstream_model": "bench-model",
-              "status": 503
-            }
-          ],
+          "tried_targets": null,
           "latency_ms": "<volatile>",
           "ttft_ms": "<volatile>",
-          "gateway_overhead_ms": null,
-          "upstream_ttfb_ms": null,
-          "finish_reason": null,
+          "gateway_overhead_ms": "<measured>",
+          "upstream_ttfb_ms": "<measured>",
+          "finish_reason": "stop",
           "tool_call_count": 0,
           "end_user": null,
           "delegator": null,
