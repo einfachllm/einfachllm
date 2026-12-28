@@ -21,11 +21,12 @@
 //!   rate limits, tool policies, guardrails, and region ceilings).
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::{Path, Query, Request, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, LOCATION, PRAGMA};
+use axum::extract::{ConnectInfo, Path, Query, Request, State};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, LOCATION, PRAGMA, RETRY_AFTER};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -35,6 +36,8 @@ use einfachllm_core::adminauth::{self, AdminConfig};
 use einfachllm_core::audit::AuditEvent;
 use einfachllm_core::config::snapshot::OAuthSnapshot;
 use einfachllm_core::errors::{detail_response, request_id, with_request_id};
+use einfachllm_core::limits::store::Check;
+use einfachllm_core::login_throttle::ip_key;
 use einfachllm_core::oauth::{self, DevicePollOutcome, IssuedToken, TokenExchangeError};
 use einfachllm_core::rbac::{Permission, PrincipalKind};
 
@@ -535,9 +538,41 @@ struct RegisterRequest {
     grant_types: Option<Vec<String>>,
 }
 
+/// Per-minute ceilings of the two anonymous endpoints that write a row, per
+/// client address. An office behind one address stays below them.
+const REGISTRATIONS_PER_MINUTE: i64 = 20;
+const DEVICE_REQUESTS_PER_MINUTE: i64 = 60;
+
+/// Admit one anonymous request of `kind`, or answer the 429.
+#[allow(clippy::result_large_err)]
+fn admit_anonymous(
+    state: &AppState,
+    peer: SocketAddr,
+    headers: &HeaderMap,
+    (kind, limit): (&str, i64),
+    request_id: &str,
+) -> Result<(), Response> {
+    let ip = ip_key(&crate::proxy::client_host(state, peer, headers));
+    let check = Check::hard(format!("{kind}:{ip}"), limit, kind);
+    let Some(denial) = state.oauth_throttle.admit_batch(&[check]) else {
+        return Ok(());
+    };
+    let mut resp = oauth_error(
+        StatusCode::TOO_MANY_REQUESTS,
+        "temporarily_unavailable",
+        "too many requests from this address — try again later",
+        request_id,
+    );
+    let seconds = denial.retry_after.ceil().max(1.0) as u64;
+    resp.headers_mut()
+        .insert(RETRY_AFTER, HeaderValue::from(seconds));
+    Err(resp)
+}
+
 /// `POST /oauth/register`
 pub async fn register_client(
     State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     body: axum::body::Body,
 ) -> Response {
@@ -553,6 +588,15 @@ pub async fn register_client(
             "dynamic client registration is disabled",
             &req_id,
         );
+    }
+    if let Err(resp) = admit_anonymous(
+        &state,
+        peer,
+        &headers,
+        ("register", REGISTRATIONS_PER_MINUTE),
+        &req_id,
+    ) {
+        return resp;
     }
     let bytes = match read_body(body).await {
         Ok(b) => b,
@@ -652,6 +696,7 @@ pub async fn register_client(
 /// `POST /oauth/device/authorize`
 pub async fn device_authorize(
     State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     body: axum::body::Body,
 ) -> Response {
@@ -660,6 +705,15 @@ pub async fn device_authorize(
         Ok(pair) => pair,
         Err(resp) => return resp,
     };
+    if let Err(resp) = admit_anonymous(
+        &state,
+        peer,
+        &headers,
+        ("device", DEVICE_REQUESTS_PER_MINUTE),
+        &req_id,
+    ) {
+        return resp;
+    }
     let bytes = match read_body(body).await {
         Ok(b) => b,
         Err(msg) => return oauth_error(StatusCode::BAD_REQUEST, "invalid_request", msg, &req_id),

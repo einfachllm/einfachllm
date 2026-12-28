@@ -205,6 +205,8 @@ export const en = {
     "Your groups map to teams in different organizations. Ask your admin.",
   "login.sso.user_conflict":
     "This username is managed in the config's tenancy section — sign in with your API key.",
+  "login.sso.identity_mismatch":
+    "This username belongs to another account at your identity provider. Ask your admin.",
   "login.orLocal": "or sign in locally",
   "login.backdrop.guardrails": "Guardrails",
   "login.backdrop.guard.pii": "PII masking",

@@ -151,6 +151,8 @@ configs:
             proxy_set_header Connection "";
             proxy_set_header Host $$host;
             proxy_set_header X-Real-IP $$remote_addr;
+            # Replaced, not appended to: what a client sent here is a claim.
+            proxy_set_header X-Forwarded-For $$remote_addr;
             # Match routing.resilience.request_deadline_seconds (600 by default);
             # a shorter read timeout would cut long generations off at the proxy.
             proxy_read_timeout 600s;

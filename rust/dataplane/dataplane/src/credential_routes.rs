@@ -4,9 +4,10 @@
 //! `${...}` references. But the gateway sends the resolved value to whatever
 //! host stands next to the reference, so an editor who can move that host can
 //! read the credential. A principal without full admin rights may therefore
-//! send a credential the document already knows only to a host it was already
-//! used with. One pasted in the same request is theirs to place, and so is an
-//! environment or secret-manager reference no version of the document has used.
+//! send a credential only to a host some version of the document already used it
+//! with, or one pasted in the same request, which is theirs to place. A
+//! reference no version has used yet is refused too: it would read anything in
+//! the gateway's environment or secret manager.
 
 use std::collections::BTreeSet;
 
@@ -143,25 +144,18 @@ fn unknown_routes(incoming: Vec<Route>, known: &[Route], staged: &[String]) -> V
             if to.is_empty() || staged.contains(reference) {
                 return false;
             }
-            let mut seen = false;
-            let mut allowed = BTreeSet::new();
-            for (other, hosts) in known {
-                if secrets::refs_overlap(reference, other) {
-                    seen = true;
-                    allowed.extend(hosts);
-                }
-            }
-            // A credential the gateway stores itself always comes from an
-            // earlier paste, even when the entry that held it is gone.
-            let stored_here = matches!(reference.0.as_str(), "enc" | "local");
-            (seen || stored_here) && !to.iter().all(|host| allowed.contains(host))
+            let allowed: BTreeSet<&String> = known
+                .iter()
+                .filter(|(other, _)| secrets::refs_overlap(reference, other))
+                .flat_map(|(_, hosts)| hosts)
+                .collect();
+            !to.iter().all(|host| allowed.contains(host))
         })
         .collect()
 }
 
-/// Whether saving `incoming` over `current` would send a credential the
-/// document already knows, in the draft or in any published version, to a host
-/// it was not used with.
+/// Whether saving `incoming` over `current` would send a credential to a host
+/// that neither the draft nor any published version used it with.
 pub(crate) async fn redirects_a_credential(
     db: &Db,
     current: &Json,
@@ -229,10 +223,16 @@ mod tests {
     }
 
     #[test]
-    fn a_new_credential_may_go_anywhere() {
+    fn only_a_pasted_credential_may_go_to_a_new_host() {
         let current = provider("https://api.example.com", "${enc:v2.old}");
         let moved = "https://other.example";
-        assert!(!redirected(&current, &provider(moved, "${FRESH}"), &[]));
+        // Anything in the gateway's environment or secret manager.
+        assert!(redirected(&current, &provider(moved, "${FRESH}"), &[]));
+        assert!(redirected(
+            &current,
+            &provider(moved, "${vault:kv/other#key}"),
+            &[]
+        ));
         assert!(!redirected(
             &current,
             &provider(moved, "${enc:v2.new}"),
@@ -253,7 +253,7 @@ mod tests {
         ));
         assert!(!redirected(
             &current,
-            &provider("https://other.example", "${vault:kv/llm#other}"),
+            &provider("https://api.example.com/v2", "${vault:kv/llm}"),
             &[]
         ));
     }

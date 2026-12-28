@@ -22,7 +22,7 @@ use serde_json::{json, Value as Json};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-const REDIRECTED_CREDENTIAL: &str = "this change would send a stored credential to a host it was not used with — enter the credential again, or make the change with full admin rights or the master key";
+const REDIRECTED_CREDENTIAL: &str = "this change would send a credential to a host it was not used with — enter the credential itself in this change, or use full admin rights or the master key";
 const DOCUMENT_NAME: &str = "metadata.json";
 const EDITABLE_VALUES: &[&str] = &[
     "runtime.currency",

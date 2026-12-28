@@ -31,6 +31,7 @@ const SSO_ERROR_CODES = [
   "no_mapped_group",
   "org_conflict",
   "user_conflict",
+  "identity_mismatch",
 ] as const;
 
 // The gateway answers a missing or wrong TOTP code with 401 `totp_required`.

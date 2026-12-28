@@ -265,6 +265,15 @@ fn key_text_mode(key: &str, path: &[&str], object: &serde_json::Map<String, Valu
                 TextMode::Structure
             }
         }
+        // The reasoning of an earlier turn, replayed by clients of open
+        // models: conversation text like `content`.
+        "reasoning_content" | "reasoning" => {
+            if path == ["messages"] {
+                TextMode::LeafOrParts
+            } else {
+                TextMode::Structure
+            }
+        }
         "arguments" => {
             if path == ["messages", "tool_calls", "function"]
                 || path == ["messages", "function_call"]
@@ -1545,6 +1554,22 @@ mod tests {
             "metadata": {"type": "thinking", "thinking": "a@b.c"}
         }))
         .is_empty());
+    }
+
+    #[test]
+    fn replayed_reasoning_text_is_scanned() {
+        let body = json!({
+            "reasoning": {"effort": "high"},
+            "messages": [
+                {"role": "assistant", "content": "hi", "reasoning_content": "think a@b.c"},
+                {"role": "assistant", "content": "ho", "reasoning": "think x@y.z"}
+            ]
+        });
+        assert_eq!(collect(&body), ["hi", "think a@b.c", "ho", "think x@y.z"]);
+        let mapped = map(&body, &["1", "2", "3", "4"].map(str::to_owned));
+        assert_eq!(mapped["messages"][0]["reasoning_content"], "2");
+        assert_eq!(mapped["messages"][1]["reasoning"], "4");
+        assert_eq!(mapped["reasoning"]["effort"], "high");
     }
 
     #[test]

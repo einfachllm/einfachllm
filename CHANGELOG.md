@@ -83,6 +83,39 @@ under **Changed** with a migration note.
   `previous_response_id` or item id could continue its conversation. The gateway
   now refuses it (403). Ids handed out before this upgrade are not known and are
   relayed as before. See `docs/stateful-responses.md`.
+- **`config:write` alone can no longer point an unused reference at a host.** Its
+  holder could read any variable of the gateway's environment, or any entry its
+  secret manager lets it read, by naming it in a new provider. **Migration:**
+  automation that adds a provider sends the key itself, or a full admin or the
+  master key adds the entry with its reference.
+- **Single sign-on is bound to the account at the identity provider** (`sub`), not
+  only to the username. A name given to somebody new opened the old account; it
+  is now refused (`identity_mismatch`). **Migration:** existing users are bound at
+  their next sign-in. The ID token must carry `sub`, as OpenID Connect requires.
+  An account recreated at the provider is released once with
+  `DELETE /admin/api/users/{id}/sso-identity`. See `docs/sso.md`.
+- **Failed logins from elsewhere no longer lock an account's owner out** where
+  they signed in during the last 30 days. Anyone who knew a username could keep
+  its owner out.
+- **TOTP secrets are encrypted in the database**, bound to their account.
+  **Migration:** stored secrets are encrypted at the first start. During a rolling
+  upgrade, replicas of the old version refuse TOTP sign-ins until they are
+  replaced. After a change of `EINFACHLLM_MASTER_KEY` users with TOTP need a
+  password reset by an admin and enrol again.
+- **An authorization code used twice ends the tokens issued from it.** The second
+  use was refused, but whoever had used the code first kept access.
+- **Anonymous OAuth endpoints are limited** per client address: 20 registrations
+  and 60 device requests a minute. Registered apps nobody signed in through
+  within 7 days are removed.
+- **An expired key can no longer be rotated** (409). Without
+  `access.max_key_lifetime_days` its successor never expired. **Migration:** mint a
+  new key instead.
+- **Guardrails inspect replayed reasoning** (`reasoning_content` and `reasoning` on
+  chat messages). `docs/guardrails.md` now lists what is not inspected.
+- **Lost audit events leave a trace**: an `audit.events_lost` row says how many
+  events never reached the audit log.
+- **The compose quickstart's nginx replaces `X-Forwarded-For`** instead of passing
+  on what the client sent.
 
 ## [0.5.3] - 2026-12-27
 
