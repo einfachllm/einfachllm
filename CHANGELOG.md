@@ -10,6 +10,15 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
+Security fixes, four routing strategies instead of seven, and response caching
+for streamed answers. Upgrading is recommended for everyone.
+
+**Back up the database before upgrading.** The first start rewrites stored
+aliases, and there is no downgrade: going back to 0.5.x means restoring that
+backup. Read the **Migration** notes below first.
+
 ### Added
 - **Streamed answers fill the response cache** (#58): with a cache policy
   attached, a streamed `/v1/chat/completions` answer is now stored like a
@@ -54,13 +63,13 @@ under **Changed** with a migration note.
   before changing anything while the old volume is there; ArgoCD and
   `helm template` cannot check that, so dump first. Remove `postgresql.image` and
   `global.security` from your values.
-- **A request the database cannot authenticate is a 503, not a 502.** It carries
-  `Retry-After: 5`. The error type and message are unchanged.
 - **A throttled or failing model no longer takes its provider's other models
   out.** `429` parks, circuit breakers and the latency estimate now apply to one
   model at a provider. Only connections that cannot be made count against the
   whole provider, and `max_concurrency` stays per provider. While pods of two
   versions share cooldowns through Redis, older pods ignore the per-model ones.
+- **A request the database cannot authenticate is a 503, not a 502.** It carries
+  `Retry-After: 5`. The error type and message are unchanged.
 
 ### Removed
 - **The routing strategies `round_robin`, `least_busy`, `latency` and `cost`**;
@@ -71,6 +80,10 @@ under **Changed** with a migration note.
   content export on, a generation was sent without its prompt and answer when the
   captured row took longer than a second to be written, for example after one
   failed write. The exporter now waits up to five seconds.
+- **A cancelled request is recorded and billed.** A request that ends before the
+  provider has answered now counts with the estimate used when a provider reports
+  no usage, as status `error` with code `499`. Set a completion limit on requests
+  to keep the estimate close.
 - **A restart no longer loses the usage of open streams.** After SIGTERM the
   gateway waited for open requests without a limit, so Kubernetes killed it
   before it had recorded them. Open requests now get `DP_DRAIN_TIMEOUT_SECS`
@@ -82,76 +95,33 @@ under **Changed** with a migration note.
   connection, as did `/health/ready`, so requests piled up. They now fail after
   `DP_DB_ACQUIRE_TIMEOUT_SECS` (default 3). Startup still waits 30 seconds for
   the database.
-- **A cancelled request is recorded and billed.** A request that ends before the
-  provider has answered now counts with the estimate used when a provider reports
-  no usage, as status `error` with code `499`. Set a completion limit on requests
-  to keep the estimate close.
 
 ### Security
-- **A personal MCP connection serves only credentials its user holds alone.** A
-  `team_admin` could mint or rotate a key for a member and call MCP servers
-  through the account that member had connected. Such a key now uses the
-  deployment-wide connection. **Migration:** keys their user minted keep working
-  as before where the audit log still shows it; for any other key, including
-  every key rotated before this release, the user rotates it once to use their
-  own account again.
-- **Self-registered OAuth clients can no longer send access to any website.**
-  Anyone could register a client under a trusted name with their own callback
-  and gain a user's access with one approval. The approval page now names the
-  recipient and says the app is unverified. **Migration:** with `access.oauth`
-  on, list the callback host of every hosted client (for example `claude.ai`)
-  in `access.oauth.trusted_redirect_hosts`; loopback and app-scheme callbacks
-  need no entry.
-- **A new password ends the user's coding-agent sign-ins.** Changing or
-  resetting a password, or setting one through an invite link, signed the user
-  out of the console but left every OAuth access and refresh token valid. They
-  are now revoked as well; API keys stay.
-- **The device approval page says what is being approved.** It names the app
-  that asks, its scope and the code, and warns that the app chose its own name.
-  Without a valid code it only asks for one.
-- **`config:write` alone can no longer send a stored credential to another
-  host.** The holder of such an operator token or role could move a provider's
-  `base_url` and receive its key. **Migration:** automation that moves the host
-  of an entry with a stored credential sends the credential again in the same
-  request, or uses the master key.
-- **A response id stays with its team on native Responses models.** All teams
-  share the provider's account, so a team that learned another team's
-  `previous_response_id` or item id could continue its conversation. The gateway
-  now refuses it (403). Ids handed out before this upgrade are not known and are
-  relayed as before. See `docs/stateful-responses.md`.
-- **`config:write` alone can no longer point an unused reference at a host.** Its
-  holder could read any variable of the gateway's environment, or any entry its
-  secret manager lets it read, by naming it in a new provider. **Migration:**
-  automation that adds a provider sends the key itself, or a full admin or the
-  master key adds the entry with its reference.
-- **Single sign-on is bound to the account at the identity provider** (`sub`), not
-  only to the username. A name given to somebody new opened the old account; it
-  is now refused (`identity_mismatch`). **Migration:** existing users are bound at
-  their next sign-in. The ID token must carry `sub`, as OpenID Connect requires.
-  An account recreated at the provider is released once with
-  `DELETE /admin/api/users/{id}/sso-identity`. See `docs/sso.md`.
-- **Failed logins from elsewhere no longer lock an account's owner out** where
-  they signed in during the last 30 days. Anyone who knew a username could keep
-  its owner out.
-- **TOTP secrets are encrypted in the database**, bound to their account.
-  **Migration:** stored secrets are encrypted at the first start. During a rolling
-  upgrade, replicas of the old version refuse TOTP sign-ins until they are
-  replaced. After a change of `EINFACHLLM_MASTER_KEY` users with TOTP need a
-  password reset by an admin and enrol again.
-- **An authorization code used twice ends the tokens issued from it.** The second
-  use was refused, but whoever had used the code first kept access.
-- **Anonymous OAuth endpoints are limited** per client address: 20 registrations
-  and 60 device requests a minute. Registered apps nobody signed in through
-  within 7 days are removed.
-- **An expired key can no longer be rotated** (409). Without
-  `access.max_key_lifetime_days` its successor never expired. **Migration:** mint a
-  new key instead.
-- **Guardrails inspect replayed reasoning** (`reasoning_content` and `reasoning` on
-  chat messages). `docs/guardrails.md` now lists what is not inspected.
-- **Lost audit events leave a trace**: an `audit.events_lost` row says how many
-  events never reached the audit log.
-- **The compose quickstart's nginx replaces `X-Forwarded-For`** instead of passing
-  on what the client sent.
+This release contains security fixes. **Migration:**
+
+- With `access.oauth` on, list the callback host of every hosted client (for
+  example `claude.ai`) in `access.oauth.trusted_redirect_hosts`; loopback and
+  app-scheme callbacks need no entry.
+- If a key no longer uses its user's own connected accounts, that user rotates
+  it once.
+- An expired key can no longer be rotated (409); mint a new one.
+- Automation that uses `config:write` sends the credential itself when it adds a
+  provider or moves the host of an entry with a stored credential, or uses the
+  master key.
+- Response ids are kept per team on native Responses models. See
+  `docs/stateful-responses.md`.
+- The ID token of a single sign-on provider must carry `sub`. Existing users are
+  bound to it at their next sign-in; an account recreated at the provider is
+  released once with `DELETE /admin/api/users/{id}/sso-identity`. See
+  `docs/sso.md`.
+- Changing a password also ends the user's coding-agent sign-ins; API keys stay.
+- Stored TOTP secrets are encrypted at the first start. During a rolling upgrade,
+  replicas of the old version refuse TOTP sign-ins until they are replaced. After
+  a change of `EINFACHLLM_MASTER_KEY` users with TOTP need a password reset by an
+  admin and enrol again.
+- OAuth client registration is limited to 20 and device requests to 60 a minute
+  per client address. Registered apps nobody signed in through within 7 days are
+  removed.
 
 ## [0.5.3] - 2026-12-27
 

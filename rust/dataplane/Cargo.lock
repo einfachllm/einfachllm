@@ -1106,7 +1106,7 @@ dependencies = [
 
 [[package]]
 name = "einfachllm"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "async-stream",
  "aws-config",
@@ -1149,7 +1149,7 @@ dependencies = [
 
 [[package]]
 name = "einfachllm-core"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "aws-lc-rs",
  "axum",
