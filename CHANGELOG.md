@@ -59,6 +59,12 @@ under **Changed** with a migration note.
 - **The routing strategies `round_robin`, `least_busy`, `latency` and `cost`**;
   see above.
 
+### Fixed
+- **Langfuse content is no longer lost when the database is slow.** With the
+  content export on, a generation was sent without its prompt and answer when the
+  captured row took longer than a second to be written, for example after one
+  failed write. The exporter now waits up to five seconds.
+
 ### Security
 - **A personal MCP connection serves only credentials its user holds alone.** A
   `team_admin` could mint or rotate a key for a member and call MCP servers
