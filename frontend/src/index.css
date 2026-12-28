@@ -13,8 +13,15 @@
     ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas,
     "Liberation Mono", monospace;
 
-  /* Newsprint has no pure white: `white` is the surface tone (cards, rail). */
-  --color-white: #eae9e9;
+  /* Surfaces go from dark to light: the rail, the page (slate-50), then the
+     card, so a card always stands out from what it sits on. `white` is the card. */
+  --color-white: #ffffff;
+  --color-rail: #e8e6e6;
+  /* What is selected: a light tab on a darker track, or the open page in the
+     rail. The accent stays free for what can be pressed. */
+  --color-track: #e8e6e6;
+  --color-selected: #ffffff;
+  --color-on-selected: var(--color-slate-900);
 
   /* slate → Broadsheet neutral ramp, so every existing slate-* utility
      renders in ink-tinted newsprint tones. 50 is the paper ground. */
@@ -22,8 +29,8 @@
   --color-slate-100: #eae7e7;
   --color-slate-200: #d7d3d3;
   --color-slate-300: #bab6b6;
-  --color-slate-400: #9b9797;
-  --color-slate-500: #7d7979;
+  --color-slate-400: #696565;
+  --color-slate-500: #646060;
   --color-slate-600: #605d5d;
   --color-slate-700: #444141;
   --color-slate-800: #2d2b2b;
@@ -36,11 +43,11 @@
   --color-accent-300: #99e0ff;
   --color-accent-400: #62c5ee;
   --color-accent-500: #38a6cf;
-  --color-accent-600: #1186ac;
-  --color-accent-700: #006786;
+  --color-accent-600: #006483;
+  --color-accent-700: #005a75;
   --color-accent-800: #004961;
   --color-accent-900: #0a303e;
-  --color-accent: #0088b0;
+  --color-accent: #006f90;
 
   /* Magenta — the rare second spot (local savings, alarms, the chart peak). */
   --color-accent2-100: #fff1f4;
@@ -54,21 +61,22 @@
   --color-accent2-900: #4b1528;
   --color-accent2: #d6006c;
 
-  /* Semantic ramps remapped into the press-ink register so existing
-     green/red/amber/sky utilities recolor without per-page edits:
-     good → cyan, bad → magenta, warn → process yellow, info → neutral. */
-  --color-green-100: #e9f8ff;
-  --color-green-500: #38a6cf;
-  --color-green-600: #1186ac;
-  --color-green-700: #006786;
+  /* Semantic ramps, so the green/red/amber/sky utilities recolor without
+     per-page edits. Each color means one thing: good is green (never the
+     accent, which means "press here"), bad is magenta, warn is process yellow,
+     info is neutral. tests/themes.test.mjs holds their contrast. */
+  --color-green-100: #e2f3e9;
+  --color-green-500: #3a9d68;
+  --color-green-600: #1b7a4b;
+  --color-green-700: #14603a;
   --color-red-100: #fff1f4;
   --color-red-500: #ff458e;
-  --color-red-600: #d82071;
+  --color-red-600: #c41a65;
   --color-red-700: #aa0b56;
   --color-amber-100: #fdf3d0;
   --color-amber-500: #edbb00;
   --color-amber-600: #c79d00;
-  --color-amber-700: #9a7a00;
+  --color-amber-700: #7a5f00;
   --color-sky-500: #9b9797;
   /* Shades the pages use that no scheme defines on its own. Without these
      aliases they kept Tailwind's stock light-theme values in every scheme:
@@ -98,9 +106,9 @@
   --color-line-strong: #201e1d73;
   --color-hover: #201e1d12;
   --color-hover-soft: #201e1d0a;
-  --color-ink-60: #201e1d99;
-  --color-ink-65: #201e1da6;
-  --color-ink-70: #201e1db3;
+  --color-ink-60: #201e1db0;
+  --color-ink-65: #201e1db8;
+  --color-ink-70: #201e1dc4;
   --color-ink-faint: #201e1d0d;
 
   /* Role tokens. Components name the role, not a hue, so a scheme retints a
@@ -245,12 +253,16 @@ h1 {
 /* Dark — the broadsheet after sundown: same newsprint character, dark ink. */
 html[data-theme="dark"] {
   --color-white: #262322;
+  --color-rail: #151312;
+  --color-track: #151312;
+  --color-selected: #3d3937;
+  --color-on-selected: #ece8e2;
   --color-slate-50: #1c1a19;
   --color-slate-100: #262322;
   --color-slate-200: #363231;
   --color-slate-300: #4c4846;
-  --color-slate-400: #6b6663;
-  --color-slate-500: #8f8a86;
+  --color-slate-400: #938e8a;
+  --color-slate-500: #9f9a96;
   --color-slate-600: #aca7a2;
   --color-slate-700: #c8c3bd;
   --color-slate-800: #ddd8d2;
@@ -276,10 +288,10 @@ html[data-theme="dark"] {
   --color-accent2-800: #ffcede;
   --color-accent2-900: #ffe6ee;
   --color-accent2: #ff5c9d;
-  --color-green-100: #10303c;
-  --color-green-500: #3fb4dc;
-  --color-green-600: #66c6e6;
-  --color-green-700: #8fd7ef;
+  --color-green-100: #15321f;
+  --color-green-500: #4cb97f;
+  --color-green-600: #6fce9b;
+  --color-green-700: #97dfb8;
   --color-red-100: #3c1424;
   --color-red-500: #ff5c9d;
   --color-red-600: #ff85b4;
@@ -324,7 +336,7 @@ html[data-theme="porcelain"] {
   --color-slate-100: #ebeff6;
   --color-slate-200: #dce1ea;
   --color-slate-300: #c5cbd5;
-  --color-slate-400: #959ca7;
+  --color-slate-400: #68707d;
   --color-slate-500: #5f6673;
   --color-slate-600: #535b69;
   --color-slate-700: #3d4554;
@@ -332,6 +344,10 @@ html[data-theme="porcelain"] {
   --color-slate-900: #192231;
   --color-slate-950: #0d1626;
   --color-white: #ffffff;
+  --color-rail: #ffffff;
+  --color-track: #ebeff6;
+  --color-selected: #e6efff;
+  --color-on-selected: #183f8c;
   --color-accent-100: #e6efff;
   --color-accent-200: #d0e0fe;
   --color-accent-300: #afcbfe;
@@ -397,7 +413,7 @@ html[data-theme="blossom"] {
   --color-slate-100: #f6ebef;
   --color-slate-200: #eadde2;
   --color-slate-300: #d5c6cb;
-  --color-slate-400: #a7969c;
+  --color-slate-400: #7a696f;
   --color-slate-500: #726167;
   --color-slate-600: #68555b;
   --color-slate-700: #533e46;
@@ -405,6 +421,10 @@ html[data-theme="blossom"] {
   --color-slate-900: #301a22;
   --color-slate-950: #240e17;
   --color-white: #ffffff;
+  --color-rail: #ffffff;
+  --color-track: #f6ebef;
+  --color-selected: #fce8f2;
+  --color-on-selected: #712054;
   --color-accent-100: #fce8f2;
   --color-accent-200: #fad3e7;
   --color-accent-300: #f5b4d8;

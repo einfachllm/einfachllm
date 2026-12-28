@@ -27,6 +27,7 @@ function Delta({
   prev,
   invert = false,
   points = false,
+  neutral,
 }: {
   cur: number;
   prev: number | undefined;
@@ -37,26 +38,31 @@ function Delta({
   // "+40%" is ambiguous and a prior period of 0 would print "NEW" for what is
   // really a move from 0 pp — the points form says what actually changed.
   points?: boolean;
+  // More requests, tokens or cost is neither good nor bad: no color.
+  neutral?: boolean;
 }) {
   const t = useT();
+  const tone = (good: boolean) => (neutral ? "text-slate-500" : good ? "text-green-600" : "text-danger");
   if (prev === undefined) return null;
   if (points) {
     const diff = (cur - prev) * 100;
     if (Math.abs(diff) < 0.05) return null;
     const up = diff > 0;
     return (
-      <span className={(invert ? !up : up) ? "text-green-600" : "text-danger"}>
+      <span className={tone(invert ? !up : up)}>
         {up ? "▲" : "▼"} {Math.abs(diff).toFixed(1)} pp
       </span>
     );
   }
   if (prev === 0)
-    return cur > 0 ? <span className="text-green-600">{t("dashboard.deltaNew")}</span> : null;
+    return cur > 0 ? <span className={tone(!invert)}>{t("dashboard.deltaNew")}</span> : null;
   const pct = ((cur - prev) / prev) * 100;
+  // Rounds to 0%: nothing changed, so there is no arrow to color.
+  if (Math.abs(pct) < 0.5) return null;
   const up = pct >= 0;
   const good = invert ? !up : up;
   return (
-    <span className={good ? "text-green-600" : "text-danger"}>
+    <span className={tone(good)}>
       {up ? "▲" : "▼"} {Math.abs(pct).toFixed(0)}%
     </span>
   );
@@ -495,12 +501,12 @@ function TokenSplit({ local = 0, cloud = 0 }: { local?: number; cloud?: number }
     <Card>
       <h2 className="mb-3 text-sm font-semibold">{t("dashboard.tokenSplit")}</h2>
       <div className="flex h-3 overflow-hidden rounded bg-slate-100">
-        <div className="bg-green-500" style={{ width: localPct + "%" }} />
+        <div className="bg-accent-500" style={{ width: localPct + "%" }} />
         <div className="bg-slate-300" style={{ width: 100 - localPct + "%" }} />
       </div>
       <div className="mt-2 flex justify-between text-xs text-slate-500">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-green-500" />
+          <span className="h-2 w-2 rounded-full bg-accent-500" />
           {t("dashboard.localShare", { n: num.format(local), pct: localPct.toFixed(0) })}
         </span>
         <span className="inline-flex items-center gap-1.5">
@@ -708,12 +714,12 @@ export function Dashboard() {
         <Kpi
           label={t("dashboard.kpiRequests")}
           value={s ? num.format(s.requests) : "—"}
-          delta={s && <Delta cur={s.requests} prev={p?.requests} />}
+          delta={s && <Delta cur={s.requests} prev={p?.requests} neutral />}
         />
         <Kpi
           label={t("dashboard.kpiCost")}
           value={s ? money(s.cost) : "—"}
-          delta={s && <Delta cur={s.cost} prev={p?.cost} />}
+          delta={s && <Delta cur={s.cost} prev={p?.cost} neutral />}
         />
         <Kpi
           label={t("dashboard.kpiAvgLatency")}
@@ -736,7 +742,7 @@ export function Dashboard() {
           label={t("dashboard.kpiTokens")}
           value={s ? compactNum.format(s.tokens) : "—"}
           title={s ? num.format(s.tokens) : undefined}
-          delta={s && <Delta cur={s.tokens} prev={p?.tokens} />}
+          delta={s && <Delta cur={s.tokens} prev={p?.tokens} neutral />}
         />
       </div>
 

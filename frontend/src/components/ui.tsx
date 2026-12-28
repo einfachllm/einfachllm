@@ -841,7 +841,7 @@ export function Kpi({
       <div
         className={
           "kpi-label text-[10px] uppercase tracking-[0.1em] " +
-          (accent2 ? "text-accent2-700" : "text-accent")
+          (accent2 ? "text-accent2-700" : "text-slate-500")
         }
       >
         {label}
@@ -886,7 +886,7 @@ export function StatusCard({
 }) {
   return (
     <Card className="@container">
-      <div className="kpi-label text-[10px] uppercase tracking-[0.1em] text-accent">{label}</div>
+      <div className="kpi-label text-[10px] uppercase tracking-[0.1em] text-slate-500">{label}</div>
       <div className="mt-1 flex items-baseline gap-2">
         <span
           title={title}
@@ -897,7 +897,7 @@ export function StatusCard({
         {/* A chip rather than a value colour: it survives every theme, and
             keeps the figure itself in the standard ink. */}
         {tone !== "neutral" && (
-          <Tag color={tone === "good" ? "accent" : "neutral"}>
+          <Tag color={tone === "good" ? "good" : "neutral"}>
             {tone === "good" ? okLabel : attentionLabel}
           </Tag>
         )}
@@ -907,14 +907,14 @@ export function StatusCard({
   );
 }
 
-/** Press-ink label chip (broadsheet `.tag`): accent = cyan, accent2 = magenta,
- * neutral = ink-on-newsprint. */
+/** Label chip: `good` = healthy or working, accent2 = failed or refused,
+ * accent = a mark that is neither, neutral = everything else. */
 export function Tag({
   color = "neutral",
   hue,
   children,
 }: {
-  color?: "accent" | "accent2" | "neutral";
+  color?: "accent" | "accent2" | "good" | "neutral";
   /** A stable category index (0–5) a scheme may tint a neutral chip by; none
    * does today. */
   hue?: number;
@@ -923,6 +923,7 @@ export function Tag({
   const palette = {
     accent: "bg-accent-100 text-accent-800",
     accent2: "bg-accent2-100 text-accent2-800",
+    good: "bg-green-100 text-green-700",
     neutral: "bg-slate-100 text-slate-700",
   }[color];
   return (
@@ -933,7 +934,7 @@ export function Tag({
   );
 }
 
-/** Segmented control (broadsheet `.seg`): the checked option prints in cyan. */
+/** Segmented control: the checked option is a light tab on a darker track. */
 export function Seg<T extends string>({
   options,
   value,
@@ -951,18 +952,17 @@ export function Seg<T extends string>({
     <span
       role="group"
       aria-label={label}
-      className="seg inline-flex overflow-hidden rounded-md border border-line text-[13px]"
+      className="seg inline-flex overflow-hidden rounded-md bg-track p-0.5 text-[13px]"
     >
-      {options.map((o, i) => (
+      {options.map((o) => (
         <button
           type="button"
           key={o.id}
           aria-pressed={o.id === value}
           onClick={() => onChange(o.id)}
           className={
-            (i > 0 ? "border-l border-line " : "") +
-            "px-3 py-[7px] " +
-            (o.id === value ? "bg-accent text-slate-50" : "hover:bg-hover")
+            "rounded-sm px-3 py-1.5 " +
+            (o.id === value ? "bg-selected font-semibold text-on-selected shadow-xs" : "hover:bg-hover")
           }
         >
           {o.label}

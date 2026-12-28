@@ -1,7 +1,6 @@
 /** Faceted umbrella brand mark with symmetrical rain droplets.
  * Colors read the active SPA theme variables so the mark adapts to every
- * scheme (`broadsheet` resolves to `#0088b0`, `#006786`, `#38a6cf`, `#62c5ee`),
- * paired with a warm gold finial and handle. */
+ * scheme, paired with a warm gold finial and handle. */
 export function BrandMark({
   size = 22,
   rain = true,
@@ -40,7 +39,7 @@ export function BrandMark({
         />
         <path
           d="M24 14 C20 18 17.6 23.4 16.7 30 C21 27.8 27 27.8 31.3 30 C30.4 23.4 28 18 24 14 Z"
-          fill="var(--color-accent, #0088b0)"
+          fill="var(--color-accent, #006f90)"
         />
         <path
           d="M42 30 C40 20.5 33.5 15 25.8 14.2 C29.8 18.2 32.2 23.5 33.2 30 C36.2 28.3 39.2 28.3 42 30 Z"
@@ -104,7 +103,7 @@ export function LoginUmbrellaCanopy({ className = "" }: { className?: string }) 
       <g>
         <path
           d="M230 64 C188 94 162 134 152 183 C196 166 264 166 308 183 C298 134 272 94 230 64 Z"
-          fill="var(--color-accent, #0088b0)"
+          fill="var(--color-accent, #006f90)"
         />
         <polygon points="230,64 184,120 230,132" fill="var(--color-accent-600, #1186ac)" opacity="0.65" />
         <polygon points="230,64 276,120 230,132" fill="var(--color-accent-500, #38a6cf)" opacity="0.45" />
@@ -116,7 +115,7 @@ export function LoginUmbrellaCanopy({ className = "" }: { className?: string }) 
       <g>
         <path
           d="M424 184 C408 116 340 70 246 65 C286 96 312 136 322 183 C354 170 392 170 424 184 Z"
-          fill="var(--color-accent, #0088b0)"
+          fill="var(--color-accent, #006f90)"
         />
         <path
           d="M424 184 C408 116 340 70 246 65 L320 132 Z"
