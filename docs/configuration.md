@@ -1128,7 +1128,7 @@ by it ([budgets-and-rate-limits.md](budgets-and-rate-limits.md#session-budgets))
 | `access.admin_ui.hidden_pages` | list of page ids | `[]` | Admin-UI pages left out of the navigation for **everyone** on this instance, e.g. `[orgs, teams, compliance, mcp, hardware]` for a single-user install. Ids: `dashboard`, `performance`, `usage`, `requests`, `sessions`, `hardware`, `mcp`, `playground`, `governance`, `orgs`, `users`, `teams`, `policies`, `audit`, `compliance`, `setup`, `skills`, `config`. `models`, `providers`, `keys` and `settings` cannot be hidden (validation error). **Display only**: a hidden page's URL redirects to the first visible page, but its API keeps its own permission check, and permissions still hide what a role may not use — to take a capability away, change the role. A user whose permitted pages would all be hidden sees them anyway, so hiding never locks anyone out. Applies on reload; also a checklist on the Settings page. |
 | `access.sso` | block \| absent | absent | OIDC single sign-on (ADFS 2016+, Keycloak, Okta, …): group→team mappings, JIT user provisioning. See [sso.md](sso.md). |
 | `access.scim` | block \| absent | absent | SCIM 2.0 provisioning server (`/scim/v2`): the IdP pushes user create/deactivate; deactivation revokes all the user's keys immediately. Active only with `enabled: true` (default `false`); `token` is a dedicated bearer secret (`${…}` ref, ≥ 16 chars); requires the `access.sso` block. See [scim.md](scim.md). |
-| `access.oauth` | block \| absent | absent | The gateway as OAuth server for coding agents (`einfachllm login`): `enabled` (`false`), `issuer` (https, or http on loopback), `access_token_ttl_seconds` (`86400`; 60–604800), `refresh_token_ttl_seconds` (`2592000`; 300–7776000), `device_code_ttl_seconds` (`600`; 60–3600), `allow_dynamic_registration` (`true`). See [sso.md](sso.md). |
+| `access.oauth` | block \| absent | absent | The gateway as OAuth server for coding agents (`einfachllm login`): `enabled` (`false`), `issuer` (https, or http on loopback), `access_token_ttl_seconds` (`86400`; 60–604800), `refresh_token_ttl_seconds` (`2592000`; 300–7776000), `device_code_ttl_seconds` (`600`; 60–3600), `allow_dynamic_registration` (`true`), `trusted_redirect_hosts` (`[]`; websites a self-registered client may send its users back to, by exact host). See [sso.md](sso.md). |
 | `access.webauthn.rp_id` / `access.webauthn.origin` | str | unset | Passkey relying-party identity; both set = passkey endpoints on. Explicit operator config — never derived from request headers. |
 | `access.invites.base_url` | str \| absent | absent | Public origin of this gateway (`https://llm.example.com`, optionally with a path prefix; no query or fragment) that invite links point at — explicit operator config, never derived from request headers. Absent = `POST /admin/api/users/{id}/invite` answers 409. See [admin-auth.md](admin-auth.md#invite-links). |
 | `access.invites.ttl_hours` | int 1–720 | `24` | How long a new invite link stays valid. Applies on reload to links minted afterwards. |
@@ -1367,9 +1367,14 @@ shared upstream identity. A user who wants the tools to act as *themselves*
 connects **their own** account: `GET /admin/mcp/{id}/oauth/user/authorize`
 (or **connect own account** on the *MCP servers* page) runs the same flow
 from any signed-in user session — no `config:write` — and stores the tokens
-per user (`mcp_user_oauth_tokens`). At call time the requesting key's owner
-row wins: a user who has connected uses their own credential, everyone else
-keeps the deployment-wide one. The connect and refresh discipline is
+per user (`mcp_user_oauth_tokens`). At call time a
+user who has connected uses their own credential, everyone else keeps the
+deployment-wide one. That takes a credential only the user was given: an OAuth
+login, or a key they minted or last rotated themselves. A key that an
+administrator minted or rotated for them uses the deployment-wide credential,
+because the administrator has seen its secret; the user rotates the key to use
+their own account with it. A call an agent makes for a person with that person's
+own token ([delegation.md](delegation.md)) uses the person's connection. The connect and refresh discipline is
 identical (lazy refresh grant, rotation persisted per user row);
 `DELETE /admin/mcp/{id}/oauth/user/token` (**disconnect own account**)
 removes a user's row and falls them back to the shared credential. The IdP's

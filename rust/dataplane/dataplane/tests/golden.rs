@@ -8819,6 +8819,16 @@ async fn observe_medium_risk_audit(
             })),
         ),
         case(
+            "oauth-register-untrusted-website-refused",
+            "POST",
+            "/oauth/register",
+            Auth::None,
+            Some(json!({
+                "client_name": "Claude Code",
+                "redirect_uris": ["https://evil.example/cb"],
+            })),
+        ),
+        case(
             "oauth-device-authorize-unknown-scope",
             "POST",
             "/oauth/device/authorize",
@@ -10114,6 +10124,17 @@ async fn golden(postgres: bool) {
     )
     .await;
     let plain_key = plain["key"].as_str().expect("key").to_owned();
+    // The master key minted it; the `mcp-oauth-user-*` cases below call as a
+    // user who holds their key alone (`tests/personal_mcp_connection.rs` has
+    // the keys that do not).
+    let holder = db.pool().await;
+    holder
+        .exec(
+            "UPDATE api_keys SET secret_holder = user_id WHERE id = ?",
+            &[plain["id"].as_str().expect("id")],
+        )
+        .await;
+    holder.close().await;
     let plain_id = plain["id"].as_str().expect("id").to_owned();
     let narrow = mint(
         &client,

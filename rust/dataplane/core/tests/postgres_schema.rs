@@ -765,7 +765,43 @@ async fn response_state_stores_serialize_with_purges_on_postgres() {
     drop_database(&name).await;
 }
 
-/// The one migration that computes something: the same stored aliases as the
+/// The same keys and audit rows as the SQLite unit test, same outcome.
+#[tokio::test]
+#[ignore = "needs POSTGRES_URL"]
+async fn the_secret_holder_is_backfilled_from_the_users_own_mints() {
+    let (pool, name) = fresh().await;
+    let db = Db::Postgres(pool.clone());
+    schema::migrate(&db).await.expect("migrate");
+    sqlx::raw_sql(
+        "ALTER TABLE api_keys DROP COLUMN secret_holder; \
+         UPDATE schema_version SET version = 'c61e0d9a7f38'",
+    )
+    .execute(&pool)
+    .await
+    .expect("step back");
+    sqlx::raw_sql(include_str!("support/secret_holder.sql"))
+        .execute(&pool)
+        .await
+        .expect("seed");
+    schema::migrate(&db).await.expect("replay");
+    let held: Vec<(String, Option<String>)> =
+        sqlx::query_as("SELECT id, secret_holder FROM api_keys ORDER BY id COLLATE \"C\"")
+            .fetch_all(&pool)
+            .await
+            .expect("keys");
+    let expected = [
+        ("by-lead", None),
+        ("by-master", None),
+        ("by-self", Some("alice")),
+        ("unaudited", None),
+    ]
+    .map(|(id, holder)| (id.to_owned(), holder.map(str::to_owned)));
+    assert_eq!(held, expected);
+    pool.close().await;
+    drop_database(&name).await;
+}
+
+/// A migration that computes something: the same stored aliases as the
 /// SQLite unit test, with the same outcome.
 #[tokio::test]
 #[ignore = "needs POSTGRES_URL"]
@@ -774,11 +810,15 @@ async fn stored_routing_strategies_become_the_four_that_remain() {
     let db = Db::Postgres(pool.clone());
     schema::migrate(&db).await.expect("migrate");
     // The migration changes records only, so stepping the stamp back to its
-    // predecessor replays it on the rows below.
-    sqlx::query("UPDATE schema_version SET version = 'a7d3f0b85c19'")
-        .execute(&pool)
-        .await
-        .expect("step back");
+    // predecessor replays it on the rows below; the one column a later
+    // migration adds goes first.
+    sqlx::raw_sql(
+        "ALTER TABLE api_keys DROP COLUMN secret_holder; \
+         UPDATE schema_version SET version = 'a7d3f0b85c19'",
+    )
+    .execute(&pool)
+    .await
+    .expect("step back");
     sqlx::raw_sql(include_str!("support/routing_strategies.sql"))
         .execute(&pool)
         .await

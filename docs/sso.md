@@ -288,7 +288,17 @@ access:
     refresh_token_ttl_seconds: 86400
     device_code_ttl_seconds: 300
     allow_dynamic_registration: true
+    trusted_redirect_hosts: [claude.ai]   # default: none
 ```
+
+Anyone who reaches the gateway can register a client, under any name. The
+approval page therefore says that the app is unverified and names who receives
+the access. A registered client may send its users back to a program on their own
+device (a loopback address such as `http://127.0.0.1:8765/callback`, or an app
+scheme such as `cursor://…`). To let a hosted client in, list the exact host of
+its callback URL under `trusted_redirect_hosts`; subdomains are not included.
+Clients that registered earlier are held to the same list. Removing a host stops
+new approvals; sign-ins already approved stay valid until they are revoked.
 
 ### CLI login (`einfachllm login` / `token` / `logout`)
 

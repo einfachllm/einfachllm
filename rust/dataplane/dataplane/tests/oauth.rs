@@ -37,6 +37,7 @@ access:
     refresh_token_ttl_seconds: 86400
     device_code_ttl_seconds: 300
     allow_dynamic_registration: true
+    trusted_redirect_hosts: [Trusted.example]
 tenancy:
   organizations:
     - id: acme
@@ -463,6 +464,52 @@ async fn device_flow_and_mcp_oauth_pkce_end_to_end() {
         .await
         .unwrap();
     assert_eq!(bad_reg.status(), 400);
+    // Anyone can register under any name, so a website receives codes only
+    // when an administrator listed its host, matched exactly.
+    for uri in [
+        "https://evil.example/cb",
+        "https://trusted.example.evil.example/cb",
+        "https://sub.trusted.example/cb",
+        "https://trusted.example@evil.example/cb",
+    ] {
+        let refused = client
+            .post(format!("{}/oauth/register", gw.base))
+            .json(&json!({"client_name": "Claude Code", "redirect_uris": [uri]}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(refused.status(), 400, "{uri}");
+        let body: Value = refused.json().await.unwrap();
+        assert_eq!(body["error"], "invalid_redirect_uri", "{uri}");
+    }
+    let web_reg = client
+        .post(format!("{}/oauth/register", gw.base))
+        .json(&json!({
+            "client_name": "Web Client",
+            "redirect_uris": ["https://trusted.example/cb"]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(web_reg.status(), 201);
+    let web_reg: Value = web_reg.json().await.unwrap();
+    // A client registered before the list existed is held to it as well.
+    let db = std::env::temp_dir().join(format!(
+        "einfachllm-oauth-on-{}/gateway.db",
+        std::process::id()
+    ));
+    let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db.display()))
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO oauth_clients (client_id, client_name, redirect_uris, grant_types, \
+         token_endpoint_auth_method, created_at) VALUES ('oac_old', 'Claude Code', \
+         '[\"https://evil.example/cb\"]', '[\"authorization_code\"]', 'none', '2026-01-01 00:00:00')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
 
     let reg = client
         .post(format!("{}/oauth/register", gw.base))
@@ -508,6 +555,43 @@ async fn device_flow_and_mcp_oauth_pkce_end_to_end() {
         csp.contains("form-action 'self' http://127.0.0.1:43210"),
         "{csp}"
     );
+    let page = consent.text().await.unwrap();
+    assert!(page.contains("Unverified app."), "{page}");
+    assert!(page.contains("a program running on <strong>this device</strong>"));
+
+    let approval = |client_id: String, redirect_uri: &'static str| {
+        let params = [
+            ("response_type", "code".to_owned()),
+            ("client_id", client_id),
+            ("redirect_uri", redirect_uri.to_owned()),
+            ("code_challenge", challenge.clone()),
+            ("code_challenge_method", "S256".to_owned()),
+            ("scope", "mcp".to_owned()),
+            ("team_id", "eng".to_owned()),
+            ("decision", "approve".to_owned()),
+        ];
+        let url = format!("{}/admin/oauth/authorize", gw.base);
+        let page = client.get(&url).query(&params);
+        let submit = client
+            .post(&url)
+            .header("X-Requested-With", "einfachllm")
+            .form(&params);
+        [page, submit].map(|req| req.header(reqwest::header::COOKIE, &alice_cookie).send())
+    };
+    let web_id = web_reg["client_id"].as_str().unwrap().to_owned();
+    let [page, _] = approval(web_id, "https://trusted.example/cb");
+    let page = page.await.unwrap();
+    assert_eq!(page.status(), 200);
+    let page = page.text().await.unwrap();
+    assert!(
+        page.contains("the website <strong>trusted.example</strong>"),
+        "{page}"
+    );
+    for refused in approval("oac_old".to_owned(), "https://evil.example/cb") {
+        let refused = refused.await.unwrap();
+        assert_eq!(refused.status(), 400);
+        assert!(refused.headers().get(reqwest::header::LOCATION).is_none());
+    }
 
     // Once client and callback are verified, request errors go to the
     // callback with the client's state.

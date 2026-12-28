@@ -81,7 +81,7 @@ them.
 | --- | --- | --- |
 | `GET` | `/.well-known/oauth-protected-resource` | resource metadata (RFC 9728) |
 | `GET` | `/.well-known/oauth-authorization-server` | server metadata (RFC 8414) |
-| `POST` | `/oauth/register` | dynamic client registration; 403 `registration_not_supported` when switched off |
+| `POST` | `/oauth/register` | dynamic client registration; 403 `registration_not_supported` when switched off, 400 `invalid_redirect_uri` for a website not in `access.oauth.trusted_redirect_hosts` |
 | `POST` | `/oauth/device/authorize` | start a device login |
 | `GET` | `/oauth/device` · `/oauth/authorize` | browser pages; they hand over to `/admin/oauth/*`, where the user signs in and approves |
 | `POST` | `/oauth/token` | exchange a device code, authorization code or refresh token |

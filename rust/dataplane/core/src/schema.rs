@@ -1205,6 +1205,25 @@ UPDATE model_aliases SET attributes = (attributes::jsonb || jsonb_build_object('
     LEFT JOIN providers p ON p.version = m.version AND p.id = m.provider_id)))::text
 WHERE attributes::jsonb ->> 'routing' = 'cost'"#,
     },
+    Migration {
+        // The user who was shown the key's secret, when it was the key's own
+        // user or another one; NULL when it was no user (the master key) or
+        // is unknown. A key whose secret somebody else has seen must not use
+        // its user's personal MCP connections.
+        //
+        // Backfilled from the audit log for keys their user minted; a rotated
+        // key's row names only its predecessor, so it stays NULL and its user
+        // rotates it once more to use their connection again.
+        id: "7d2f94b8e0a6",
+        sqlite: "ALTER TABLE api_keys ADD COLUMN secret_holder VARCHAR; \
+                 UPDATE api_keys SET secret_holder = user_id \
+                 WHERE (id, 'user:' || user_id) IN (SELECT target, actor FROM audit_logs \
+                 WHERE action = 'key.mint')",
+        postgres: "ALTER TABLE api_keys ADD COLUMN secret_holder character varying; \
+                   UPDATE api_keys SET secret_holder = user_id \
+                   WHERE (id, 'user:' || user_id) IN (SELECT target, actor FROM audit_logs \
+                   WHERE action = 'key.mint')",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -1670,6 +1689,38 @@ mod tests {
             assert_eq!(stored["routing"].as_str(), *routing, "{version}/{name}");
             assert_eq!(stored["targets"], targets, "{version}/{name}");
         }
+    }
+
+    /// Only a key whose user minted it is known to be held by that user.
+    #[tokio::test]
+    async fn the_secret_holder_is_backfilled_from_the_users_own_mints() {
+        let db = memory().await;
+        create_baseline(&db).await.unwrap();
+        let Db::Sqlite(pool) = &db else {
+            unreachable!()
+        };
+        for (index, migration) in MIGRATIONS.iter().enumerate() {
+            if migration.id == "7d2f94b8e0a6" {
+                sqlx::raw_sql(include_str!("../tests/support/secret_holder.sql"))
+                    .execute(pool)
+                    .await
+                    .unwrap();
+            }
+            assert!(apply_one(&db, migration, index).await.unwrap());
+        }
+        let held: Vec<(String, Option<String>)> =
+            sqlx::query_as("SELECT id, secret_holder FROM api_keys ORDER BY id")
+                .fetch_all(pool)
+                .await
+                .unwrap();
+        let expected = [
+            ("by-lead", None),
+            ("by-master", None),
+            ("by-self", Some("alice")),
+            ("unaudited", None),
+        ]
+        .map(|(id, holder)| (id.to_owned(), holder.map(str::to_owned)));
+        assert_eq!(held, expected);
     }
 
     /// Phase 1d: every agent marked on `users` moves into `agents` with its

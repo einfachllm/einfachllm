@@ -101,7 +101,9 @@ everything that user reaches, so `POST /admin/keys` and `POST /admin/keys/{id}/r
 also refuse (403) a key for a user who reaches anything the caller does not,
 team by team — a `team_admin` cannot mint a key for an `admin` who happens to
 be in their team, nor for a member who leads another team — and for a
-disabled user, whose key would work again the day they are enabled. API
+disabled user, whose key would work again the day they are enabled. A key
+minted or rotated by somebody else never uses its user's personal MCP
+connections ([configuration.md](configuration.md#per-user-connections-oauthuser)). API
 keys do not open an admin session: `POST /admin/login {"api_key": …}` is
 answered 400.
 

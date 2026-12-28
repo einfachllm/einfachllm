@@ -14313,8 +14313,8 @@
       "db_ok": true,
       "db_dialect": "sqlite",
       "schema_status": "ok",
-      "db_revision": "c61e0d9a7f38",
-      "head_revision": "c61e0d9a7f38",
+      "db_revision": "7d2f94b8e0a6",
+      "head_revision": "7d2f94b8e0a6",
       "config_ok": true,
       "config_error": null,
       "master_key_configured": true,
@@ -51311,6 +51311,20 @@
     "body": {
       "error": "invalid_client_metadata",
       "error_description": "grant_types may contain only authorization_code and refresh_token"
+    },
+    "upstream_calls": 0
+  },
+  "oauth-register-untrusted-website-refused": {
+    "status": 400,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-oauth-register-untrusted-website-refused",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": "invalid_redirect_uri",
+      "error_description": "redirect_uri must be a loopback or app-scheme address, or its host must be listed in access.oauth.trusted_redirect_hosts"
     },
     "upstream_calls": 0
   },

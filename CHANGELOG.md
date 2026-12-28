@@ -51,6 +51,22 @@ under **Changed** with a migration note.
 - **The routing strategies `round_robin`, `least_busy`, `latency` and `cost`**;
   see above.
 
+### Security
+- **A personal MCP connection serves only credentials its user holds alone.** A
+  `team_admin` could mint or rotate a key for a member and call MCP servers
+  through the account that member had connected. Such a key now uses the
+  deployment-wide connection. **Migration:** keys their user minted keep working
+  as before where the audit log still shows it; for any other key, including
+  every key rotated before this release, the user rotates it once to use their
+  own account again.
+- **Self-registered OAuth clients can no longer send access to any website.**
+  Anyone could register a client under a trusted name with their own callback
+  and gain a user's access with one approval. The approval page now names the
+  recipient and says the app is unverified. **Migration:** with `access.oauth`
+  on, list the callback host of every hosted client (for example `claude.ai`)
+  in `access.oauth.trusted_redirect_hosts`; loopback and app-scheme callbacks
+  need no entry.
+
 ## [0.5.3] - 2026-12-27
 
 Prompt-based routing with a decision model, the admin UI in Chinese, and two

@@ -4958,6 +4958,9 @@ pub struct OAuthConfig {
     pub refresh_token_ttl_seconds: i64,
     pub device_code_ttl_seconds: i64,
     pub allow_dynamic_registration: bool,
+    /// Websites a self-registered client may send authorization codes to,
+    /// by exact host; loopback and app-scheme callbacks need no entry.
+    pub trusted_redirect_hosts: Vec<String>,
 }
 
 const OAUTH_FIELDS: &[&str] = &[
@@ -4967,6 +4970,7 @@ const OAUTH_FIELDS: &[&str] = &[
     "refresh_token_ttl_seconds",
     "device_code_ttl_seconds",
     "allow_dynamic_registration",
+    "trusted_redirect_hosts",
 ];
 
 fn validate_oauth(input: &Value) -> Result<OAuthConfig, VErrs> {
@@ -5007,6 +5011,24 @@ fn validate_oauth(input: &Value) -> Result<OAuthConfig, VErrs> {
     .unwrap_or(DEFAULT_OAUTH_DEVICE_CODE_TTL_SECONDS);
     let allow_dynamic_registration =
         f_opt_bool(&mut errs, entries, "allow_dynamic_registration").unwrap_or(true);
+    let trusted_redirect_hosts: Vec<String> =
+        f_opt_str_list(&mut errs, entries, "trusted_redirect_hosts")
+            .unwrap_or_default()
+            .iter()
+            .map(|host| host.trim().to_ascii_lowercase())
+            .collect();
+    for host in &trusted_redirect_hosts {
+        // A URL, a port or a wildcard would never match and read as trusted.
+        let exact = url::Url::parse(&format!("https://{host}/"))
+            .is_ok_and(|url| url.host_str() == Some(host.as_str()));
+        if !exact || host.contains('*') {
+            errs.push(VErr::value_error(
+                "oauth.trusted_redirect_hosts entries must be exact host names \
+                 (no scheme, port, path or wildcard)",
+                input.clone(),
+            ));
+        }
+    }
     extras(&mut errs, entries, OAUTH_FIELDS);
     if let Some(url) = issuer.as_deref() {
         check_http_url(&mut errs, "issuer", url, input);
@@ -5033,6 +5055,7 @@ fn validate_oauth(input: &Value) -> Result<OAuthConfig, VErrs> {
         refresh_token_ttl_seconds,
         device_code_ttl_seconds,
         allow_dynamic_registration,
+        trusted_redirect_hosts,
     })
 }
 

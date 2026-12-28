@@ -738,6 +738,7 @@ pub fn build_snapshot(config: &Config, database_url: &str) -> Json {
                 "refresh_token_ttl_seconds": oauth.refresh_token_ttl_seconds,
                 "device_code_ttl_seconds": oauth.device_code_ttl_seconds,
                 "allow_dynamic_registration": oauth.allow_dynamic_registration,
+                "trusted_redirect_hosts": oauth.trusted_redirect_hosts,
             })),
         }),
     );
