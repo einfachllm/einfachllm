@@ -269,6 +269,8 @@ export function Orgs() {
   const money = useMoney();
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const noOrgs = orgs.isSuccess && orgs.data.length === 0;
+
   // One hierarchy pass feeds every count, so the list and the detail agree.
   const tree = buildOrgTree(
     orgs.data ?? [],
@@ -354,7 +356,7 @@ export function Orgs() {
           title={<h2 className="text-sm font-semibold">{t("orgs.title")}</h2>}
           toolbar={
             <>
-              {canWrite && (
+              {canWrite && !noOrgs && (
                 <Button
                   size="sm"
                   disabled={orgs.isPending || orgs.isError}
@@ -405,7 +407,21 @@ export function Orgs() {
           (orgs.isLoading ? (
             <p className="text-sm text-slate-500">{t("common.loading")}</p>
           ) : (
-            <Empty title={orgs.data?.length ? t("orgs.noMatch") : t("orgs.none")} />
+            noOrgs ? (
+              <Empty
+                title={t("orgs.none")}
+                hint={t("orgs.noneHint")}
+                action={
+                  canWrite && !showCreate && (
+                    <Button size="sm" onClick={() => setShowCreate(true)}>
+                      {t("orgs.newBtn")}
+                    </Button>
+                  )
+                }
+              />
+            ) : (
+              <Empty title={t("orgs.noMatch")} />
+            )
           ))}
       </Card>
     </>

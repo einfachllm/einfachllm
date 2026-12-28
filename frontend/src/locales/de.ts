@@ -6,7 +6,6 @@ import type { MessageKey } from "./en";
 export const de: Record<MessageKey, string> = {
   // Shared
   "common.loading": "Lädt…",
-  "ui.empty": "Noch nichts vorhanden.",
   "ui.emptyFiltered": "Keine Treffer für den Filter.",
   "common.copy": "Kopieren",
   "common.copied": "Kopiert ✓",
@@ -436,6 +435,7 @@ export const de: Record<MessageKey, string> = {
   "keys.rotateFailed": "Rotation fehlgeschlagen",
   "keys.noMatch": "Keine Schlüssel entsprechen dem Filter.",
   "keys.none": "Noch keine Schlüssel.",
+  "keys.noneHint": "Mit einem Schlüssel schickt eine App ihre Anfragen an das Gateway.",
 
   // Key detail
   "keyDetail.notFound":
@@ -696,6 +696,7 @@ export const de: Record<MessageKey, string> = {
   "models.filterPlaceholder": "nach Modell / Provider filtern…",
   "models.noMatch": "Keine Modelle passen zum Filter.",
   "models.none": "Keine Modelle konfiguriert.",
+  "models.noneHint": "Ein Modell ist ein Name, den Apps anfragen können. Es braucht einen Provider, der es ausführt.",
   "models.try": "Testen",
   "models.th.model": "Modell",
   "models.th.region": "Region",
@@ -754,6 +755,7 @@ export const de: Record<MessageKey, string> = {
   "hardware.aliases": "Aliase: {names}",
   "hardware.noCap": "{count} (ohne Limit)",
   "hardware.noDeployments": "Noch kein Provider einem Server zugeordnet.",
+  "hardware.noDeploymentsHint": "Gib an, auf welchen GPUs ein lokaler Provider läuft, um die Auslastung eines Servers zu sehen.",
   "hardware.limitHint": "Gerade am max_concurrency-Limit: {names}.",
   "hardware.freeGpus": "Freie GPUs: {list}.",
   "hardware.unplacedTitle": "Lokale Provider ohne Server",
@@ -1057,6 +1059,8 @@ export const de: Record<MessageKey, string> = {
   "settings.navigationLocked": "Immer sichtbar",
   "providers.add": "Provider hinzufügen",
   "providers.edit": "Bearbeiten",
+  "providers.none": "Noch keine Provider.",
+  "providers.noneHint": "Bei einem Provider laufen Modelle: ein Cloud-Dienst oder dein eigener Server.",
   "providers.delete": "Entfernen",
   "providers.deleteConfirmBtn": "Provider entfernen",
   "providers.confirmDelete":
@@ -1167,8 +1171,8 @@ export const de: Record<MessageKey, string> = {
   "mcp.quick.not_connected": "Nicht verbunden ({n})",
   "mcp.probing": "Prüft …",
   "mcp.reprobe": "Erneut prüfen",
-  "mcp.none":
-    "Keine MCP-Server konfiguriert — das /mcp-Gateway ist aus. Lege einen über „MCP-Server hinzufügen“ an (wird ohne Neustart übernommen).",
+  "mcp.none": "Noch keine MCP-Server.",
+  "mcp.noneHint": "Ein MCP-Server stellt Apps Tools bereit. Das /mcp-Gateway ist aus, bis du einen hinzufügst.",
   "mcp.th.id": "ID",
   "mcp.th.region": "Region",
   "mcp.th.baseUrl": "Basis-URL",
@@ -1399,7 +1403,8 @@ export const de: Record<MessageKey, string> = {
   "stop.confirmBody":
     "Neue Anfragen werden sofort abgelehnt. Antworten, die bereits gestreamt werden, laufen zu Ende. Die Verwaltung funktioniert weiter.",
   "orgs.deleteConfirm": "Organisation {id} löschen? Sie darf keine Teams und keine Benutzer mehr enthalten.",
-  "orgs.none": "Noch keine Organisationen. Lege die erste an — jedes Team und jeder Benutzer braucht eine.",
+  "orgs.none": "Noch keine Organisationen.",
+  "orgs.noneHint": "Jedes Team und jeder Benutzer braucht eine.",
   "orgs.noMatch": "Keine Organisationen entsprechen dem Filter.",
   "orgs.filterPlaceholder": "Organisationen filtern…",
   "orgs.openTitle": "Organisation {name} öffnen",
@@ -1552,6 +1557,7 @@ export const de: Record<MessageKey, string> = {
   "teams.deleteBtn": "Löschen",
   "teams.noMatch": "Keine Teams entsprechen dem Filter.",
   "teams.none": "Noch keine Teams.",
+  "teams.noneHint": "Ein Team fasst Menschen, ihre Schlüssel, ihre erlaubten Modelle und ein Budget zusammen.",
   "teams.th.team": "Team",
   "teams.th.owner": "Verantwortlich",
   "teams.th.contact": "Kontakt",
@@ -1722,6 +1728,7 @@ export const de: Record<MessageKey, string> = {
   "users.invite.expires": "Gültig bis {at}.",
   "users.noMatch": "Keine Benutzer entsprechen dem Filter.",
   "users.none": "Noch keine Benutzer.",
+  "users.noneHint": "Ein Benutzer ist eine Person, die sich anmeldet, oder ein Dienst, dem Schlüssel gehören.",
   "users.agentCheckbox": "Dieser Service-User ist ein Agent",
   "users.fieldOwner": "Owner (verantwortlich für den Agenten)",
   "users.selectOwner": "— Owner wählen —",
@@ -1951,6 +1958,7 @@ export const de: Record<MessageKey, string> = {
   "policies.allKinds": "Alle Arten",
   "policies.th.kind": "Art",
   "policies.noPolicies": "Noch keine Richtlinien dieser Art.",
+  "policies.noPoliciesHint": "Eine Richtlinie ist ein Satz Regeln, den du zum Beispiel Teams oder Benutzern zuweist.",
   "policies.kind.rate": "Limits",
   "policies.kind.budget": "Budget",
   "policies.kind.tool_access": "Tool-Zugriff",

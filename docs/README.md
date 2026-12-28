@@ -43,6 +43,7 @@ one front door, on your own server, for all of your organization's AI traffic.
 | [delegation.md](delegation.md) | Agent acting on behalf of a human (Entra OBO / Keycloak token exchange) |
 | [agent-chains.md](agent-chains.md) | Agent-to-agent calls via `/a2a`, chain attribution, and chain-only attenuation |
 | [workload-identity.md](workload-identity.md) | Authenticating Kubernetes agent pods with projected ServiceAccount tokens instead of static keys |
+| [openbot.md](openbot.md) | Running CopilotKit's OpenBot through the gateway, with one shared identity or one per agent |
 
 ## Operate & observe
 

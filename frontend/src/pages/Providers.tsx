@@ -250,6 +250,13 @@ export function Providers() {
     ? all.reduce((sum, p) => sum + (usage.get(p.id)?.cost ?? 0), 0)
     : null;
 
+  const noProviders = providers.isSuccess && all.length === 0;
+  const addProvider = canEdit && entries.data?.writable !== false && editing === undefined && (
+    <Button size="sm" onClick={() => setEditing(null)}>
+      {t("providers.add")}
+    </Button>
+  );
+
   return (
     <div className="space-y-6">
       {canEdit && editing !== undefined && (
@@ -315,11 +322,7 @@ export function Providers() {
           title={<h2 className="text-sm font-semibold">{t("providers.title")}</h2>}
           toolbar={
             <>
-              {canEdit && entries.data?.writable !== false && editing === undefined && (
-                <Button size="sm" onClick={() => setEditing(null)}>
-                  {t("providers.add")}
-                </Button>
-              )}
+              {!noProviders && addProvider}
               {canAnalytics && (
                 <Seg
                   options={USAGE_WINDOWS.map((w) => ({ id: w, label: w }))}
@@ -373,8 +376,11 @@ export function Providers() {
           empty={
             providers.isLoading ? (
               <p className="text-sm text-slate-500">{t("common.loading")}</p>
+            ) : noProviders ? (
+              <Empty title={t("providers.none")} hint={t("providers.noneHint")} action={addProvider} />
             ) : (
-              <Empty title={filter ? t("ui.emptyFiltered") : t("ui.empty")} />
+              // A failed read says so below; the list is not known to be empty.
+              providers.isSuccess && <Empty title={t("ui.emptyFiltered")} />
             )
           }
         />

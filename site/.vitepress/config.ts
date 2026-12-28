@@ -67,6 +67,7 @@ const referenceSidebar = [
       { text: "Delegation", link: "/reference/delegation" },
       { text: "Agent chains", link: "/reference/agent-chains" },
       { text: "Workload identity", link: "/reference/workload-identity" },
+      { text: "OpenBot", link: "/reference/openbot" },
     ],
   },
   {
