@@ -22,6 +22,6 @@ Ingress is disabled (ingress.enabled=false) — use the port-forward above.
 {{- end }}
 {{- if .Values.postgresql.enabled }}
 
-NOTE: in-cluster Postgres (bitnami subchart) is enabled. For production, set
+NOTE: the bundled PostgreSQL is enabled: one pod, no backups. For production, set
 postgresql.enabled=false and supply externalDatabase.url pointing at managed Postgres.
 {{- end }}

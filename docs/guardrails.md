@@ -22,6 +22,15 @@ except ids, names, tool declarations, encrypted content, screenshots and
 generated images: shell and patch calls with their output, hosted-tool
 results, and item types newer than this gateway. The `variables` of a stored
 `prompt` are inspected too; the stored prompt itself is not visible here.
+Replayed reasoning counts as message text (Anthropic `thinking` blocks,
+`reasoning_content` and `reasoning` on a chat message).
+
+**What is not inspected.** Tool definitions (names, descriptions, schemas) and
+`response_format` schemas: the application wrote them, not its user, and a
+redacted schema would break the call. Object keys, numbers and booleans in tool
+arguments and results, so a card number sent as a JSON number passes. Ids and
+names, encrypted content, images and audio. Restrict who may send tools with a
+[tool policy](api.md#tool-access-policies) where that matters.
 
 **Model tool calls on `/v1` responses.** In addition to scanning replayed
 conversation history on the next request, the caller's policy also inspects

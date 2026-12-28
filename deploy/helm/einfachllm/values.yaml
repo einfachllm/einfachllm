@@ -479,30 +479,58 @@ config:
             - platform
 
 # --- Database ---
-# In-cluster Postgres via the bitnami subchart. Good for kind/minikube.
-# For production, set postgresql.enabled=false and supply externalDatabase.url.
+# Bundled PostgreSQL: one pod on the official image, no replica and no backups.
+# Good for kind/minikube and trials. For production, set postgresql.enabled=false
+# and supply externalDatabase.url.
 postgresql:
   enabled: true
-  # The image the subchart pins moved to Bitnami's legacy namespace, which gets
-  # no updates: fine for a trial, not for production. Any other image than the
-  # pinned one needs global.security.allowInsecureImages, set below.
   image:
-    repository: bitnamilegacy/postgresql
+    repository: postgres
+    # A major version. Another one cannot open an existing volume: dump and
+    # restore instead of changing it. Name a minor version (17.x) to pin it.
+    tag: "17"
+    # Always fetches the newest 17.x whenever the pod restarts.
+    pullPolicy: IfNotPresent
   auth:
     username: einfachllm
-    # Required with postgresql.enabled unless secrets.existingSecret is set;
-    # the chart refuses to render with it empty or "einfachllm".
+    # Required with postgresql.enabled unless auth.existingSecret is set; the
+    # chart refuses to render with it empty or "einfachllm". Setting another one
+    # later does not change the password of an existing database.
     password: ""
+    # Take the password from this Secret (key `password`) instead. Only together
+    # with secrets.existingSecret, whose DATABASE_URL has to carry the same one.
+    existingSecret: ""
     database: einfachllm
   primary:
     persistence:
       enabled: true
       size: 8Gi
-
-# Read by the postgresql subchart only: accept the image repository set above.
-global:
-  security:
-    allowInsecureImages: true
+      # Empty: the cluster's default class.
+      storageClass: ""
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 512Mi
+    # 999 is the image's postgres user.
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 999
+      runAsGroup: 999
+      fsGroup: 999
+      fsGroupChangePolicy: OnRootMismatch
+      seccompProfile:
+        type: RuntimeDefault
+    containerSecurityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+  # Chart versions before 0.3.0 ran the Bitnami image on a volume this one cannot
+  # use. An upgrade that finds that volume stops until the data was moved
+  # (docs/deploy-kubernetes.md) or this accepts an empty database.
+  acceptNewDatabase: false
 
 externalDatabase:
   # Used only when postgresql.enabled=false. Postgres URL, e.g.

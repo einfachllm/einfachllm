@@ -1915,6 +1915,7 @@ mod tests {
             config_lock: tokio::sync::Mutex::new(()),
             admin_principals: Arc::new(einfachllm_core::adminauth::PrincipalCache::new()),
             login_throttle: einfachllm_core::login_throttle::LoginThrottle::new(),
+            oauth_throttle: einfachllm_core::limits::buckets::BucketStore::new(),
             oidc: einfachllm_core::oidc::OidcCache::new(),
             workload: Arc::new(einfachllm_core::workload::WorkloadStore::new(
                 client.clone(),

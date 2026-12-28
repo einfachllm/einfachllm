@@ -50,7 +50,7 @@ Filter the Audit page or your SIEM on these slugs:
 | Keys and tokens | `key.*` (`mint`, `update`, `rotate`, `revoke`, `delete`, and `revoke.*` for automatic revocation), `operator_token.*` |
 | People and teams | `team.*`, `org.*`, `user.*` (including suspend, resume, disable), `scim.*`, `agent.*` |
 | Configuration | `config.edit`, `config.reload`, `policy.*`, `upstream.model_mismatch` |
-| Exports, reads and purges | `audit.export`, `audit.verify`, `audit.archive`, `audit.purge`, `inference_audit.export`, `inference_audit.view`, `inference_audit.purge`, `usage.export`, `usage.purge`, `tool_calls.purge`, `tool_results.purge`, `tool_results.clear_commands`, `a2a_chains.purge`, `a2a_tasks.pseudonymize`, `response_cache.purge` |
+| Exports, reads and purges | `audit.export`, `audit.verify`, `audit.archive`, `audit.purge`, `audit.events_lost`, `inference_audit.export`, `inference_audit.view`, `inference_audit.purge`, `usage.export`, `usage.purge`, `tool_calls.purge`, `tool_results.purge`, `tool_results.clear_commands`, `a2a_chains.purge`, `a2a_tasks.pseudonymize`, `response_cache.purge` |
 
 ## Retention (`observability.audit.retention_days`)
 
@@ -239,13 +239,19 @@ a plain hash chain with no secret in it: it makes evident any change that did
 not also rewrite every later row's hashes — an out-of-band edit, a partial
 rewrite, a deleted row — and an adversary who recomputes the whole suffix
 from the changed row onward is not what it defends against (that is what the
-external anchors below are for). Two further limits, by construction:
+external anchors below are for). Three further limits, by construction:
 
 - **Truncation at the tail** (dropping the newest rows) is not detectable from
   inside the database — nothing links *to* the head. Operators who need this
   covered can anchor the reported `head` hash externally (ticket, printout,
   another system); each uploaded S3 archive (below) also freezes the hashes of
   its period.
+- **Events that never became a row** are not in the chain. Each pod queues up to
+  10,000 events; when the queue is full or the database stays unreachable,
+  further ones are lost. The next successful write then adds an
+  `audit.events_lost` row with `lost=<n>`. `einfachllm_sink_dropped_total`
+  counts them, and the shipped `EinfachllmSinkDroppingData` alert fires. A
+  process killed with events in its queue leaves no such row.
 - **Purging at the head is legitimate**: the retention purge (`retention_days`)
   deletes audit rows strictly as an id-prefix, so the first remaining chained
   row becomes the trust root (its stored `prev_hash` still participates in its

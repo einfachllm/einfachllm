@@ -1060,6 +1060,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
             .await
             .map_err(|err| format!("schema: {err}"))?;
     }
+    session_api::seal_stored_totp(&db, &master_key).await?;
     let (stored, source) = config_store::bootstrap(&db, config_store::bootstrap_dir()).await?;
     // `source` already carries the database policies (`store::load`); a read
     // failure there aborted the boot rather than serving without them.
@@ -1315,6 +1316,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         master_key: master_key.clone(),
         admin_principals,
         login_throttle: einfachllm_core::login_throttle::LoginThrottle::new(),
+        oauth_throttle: einfachllm_core::limits::buckets::BucketStore::new(),
         oidc: einfachllm_core::oidc::OidcCache::new(),
         workload,
         delegation,

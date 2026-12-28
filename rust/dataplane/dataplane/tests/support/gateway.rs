@@ -27,7 +27,17 @@ fn free_port() -> u16 {
 pub struct Gateway {
     child: Child,
     pub base: String,
+    vars: Vec<(String, String)>,
     work: PathBuf,
+}
+
+impl Gateway {
+    /// Stop the binary and start it again on the same database.
+    pub fn restart(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        (self.child, self.base) = spawn(&self.vars);
+    }
 }
 
 impl Drop for Gateway {
@@ -95,20 +105,26 @@ pub fn boot(name: &str, config: &str, master_key: &str, env: &[(&str, String)]) 
         "migrate failed: {}",
         String::from_utf8_lossy(&migrate.stderr)
     );
+    let (child, base) = spawn(&vars);
+    Gateway {
+        child,
+        base,
+        vars,
+        work,
+    }
+}
+
+fn spawn(vars: &[(String, String)]) -> (Child, String) {
     let port = free_port();
     let child = Command::new(binary())
         .arg("--listen")
         .arg(format!("127.0.0.1:{port}"))
-        .envs(vars)
+        .envs(vars.iter().cloned())
         .env_remove("EINFACHLLM_GATEWAY_URL")
         .stdout(Stdio::null())
         .spawn()
         .expect("start the binary");
-    Gateway {
-        child,
-        base: format!("http://127.0.0.1:{port}"),
-        work,
-    }
+    (child, format!("http://127.0.0.1:{port}"))
 }
 
 /// A client for probing: no proxy, no redirect following (a redirect is an

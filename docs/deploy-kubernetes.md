@@ -7,7 +7,7 @@ default one `einfachllm.yaml`) into a `ConfigMap` mounted at
 default runs `einfachllm migrate` as an init container before the gateway
 starts.
 
-Postgres is an **optional** bitnami subchart (`postgresql.enabled`, default
+Postgres is **optional** and bundled (`postgresql.enabled`, default
 `true`) for local clusters. For production, disable it and point
 `externalDatabase.url` at managed Postgres.
 
@@ -44,23 +44,7 @@ kind load docker-image einfachllm:dev
 minikube image load einfachllm:dev
 ```
 
-## 2. Fetch the Postgres subchart
-
-The pinned subchart is vendored in the repo
-(`deploy/helm/einfachllm/charts/postgresql-16.7.27.tgz`), so a checkout
-installs without a network fetch. Run the dependency build after bumping the
-dependency, or when `charts/` is missing:
-
-```bash
-helm repo add bitnami https://charts.bitnami.com/bitnami
-helm dependency build deploy/helm/einfachllm
-```
-
-Helm resolves the declared dependency before rendering, so the step is not
-conditional on `postgresql.enabled`: a missing subchart fails the install even
-with the bundled Postgres disabled.
-
-## 3. Install
+## 2. Install
 
 Default install (in-cluster Postgres):
 
@@ -72,22 +56,24 @@ helm install einfachllm deploy/helm/einfachllm \
   --set postgresql.auth.password="$(openssl rand -hex 24)"
 ```
 
-The bundled Postgres comes from Bitnami's `bitnamilegacy` namespace, which gets
-no updates: use it for trials, and an external database in production.
+The bundled Postgres is one pod on the official `postgres:17` image, without a
+replica or backups: use it for trials, and an external database in production.
+A cluster without access to Docker Hub sets `postgresql.image.repository` to its
+mirror.
 
 The chart ships no usable credentials: without `secrets.existingSecret` it
 refuses to render while `secrets.masterKey` is empty, `change-me` or shorter
 than 32 characters, or (with
 the bundled Postgres) while `postgresql.auth.password` is empty or
 `einfachllm`. Keep the Postgres password for later upgrades, e.g. in a values
-file; bitnami does not change the password of an existing database.
+file; a new value does not change the password of an existing database.
 
 The default `routing.providers` references `${OPENAI_API_KEY}`, and the chart's
 Secret already carries `OPENAI_API_KEY: unused`. Replace that placeholder with a
 real key. The gateway refuses to start while a referenced `${VAR}` is unset, so
 add a `secrets.providerKeys` entry for every `${VAR}` in your `config` value.
 
-## 4. Smoke test
+## 3. Smoke test
 
 ```bash
 kubectl rollout status deploy/einfachllm
@@ -228,7 +214,7 @@ rollout migrates exactly once:
 ```
 
 Caveat: on a **first install** the hook runs before any other resource, so it
-cannot wait for the in-cluster `postgresql` subchart — the chart rejects
+cannot wait for the bundled PostgreSQL — the chart rejects
 `mode=job` + `postgresql.enabled=true` at install time (upgrades are fine, and
 `externalDatabase.url` works for both). The Job inlines `DATABASE_URL` (or uses
 `secrets.existingSecret`), is bounded by `migrations.job.activeDeadlineSeconds`,
@@ -384,19 +370,63 @@ The master key travels the same way it already does for the migrate
 init-container: from the chart-managed (or `secrets.existingSecret`) Secret,
 via `envFrom`, never written to a ConfigMap or logged.
 
+## Upgrading from the Bitnami PostgreSQL
+
+Before chart 0.3.0 the bundled database ran Bitnami's image, which gets no
+updates any more. The official image cannot use its volume, so the data moves
+once with a dump. An upgrade that still finds the old volume
+(`data-<release>-postgresql-0`) and no new database stops before it changes
+anything. Installs with `postgresql.enabled=false` are not affected.
+
+```bash
+# 1. Stop the gateway (delete its HorizontalPodAutoscaler first, if you use
+#    one) and dump the database.
+kubectl scale deploy/einfachllm --replicas=0
+kubectl exec einfachllm-postgresql-0 -- env PGPASSWORD="$PG_PASSWORD" \
+  pg_dump --format=custom -U einfachllm einfachllm > einfachllm.dump
+pg_restore --list einfachllm.dump | head     # readable, not empty
+
+# 2. Upgrade to the new, empty database, still without a gateway.
+helm upgrade einfachllm deploy/helm/einfachllm -f my-values.yaml \
+  --set postgresql.acceptNewDatabase=true \
+  --set replicaCount=0 --set autoscaling.enabled=false \
+  --set migrations.enabled=false --set tenancySync.enabled=false
+kubectl rollout status statefulset/einfachllm-postgres
+
+# 3. Restore, then upgrade with your own values.
+kubectl exec -i einfachllm-postgres-0 -- \
+  pg_restore --exit-on-error -U einfachllm -d einfachllm < einfachllm.dump
+helm upgrade einfachllm deploy/helm/einfachllm -f my-values.yaml
+```
+
+`my-values.yaml` holds the values of your release (`helm get values einfachllm`);
+remove `global.security` and `postgresql.image` from it. With `--set` alone, use
+`--reset-then-reuse-values`, not `--reuse-values`, which would bring the old
+image back. Other settings of the Bitnami chart under `postgresql` have no effect
+any more; [`values.yaml`](../deploy/helm/einfachllm/values.yaml) lists what
+there is. The Service keeps its name, so a `DATABASE_URL` in your own Secret
+stays valid, but the password now has to be in `postgresql.auth.password` or in
+the Secret `postgresql.auth.existingSecret` names.
+
+The old volume stays until you delete it
+(`kubectl delete pvc data-einfachllm-postgresql-0`). Until then the way back is
+`helm rollback` to the previous revision.
+
+**ArgoCD and `helm template | kubectl apply`** render without looking at the
+cluster, so the check cannot stop them: dump the database before you sync.
+
 ## Teardown
 
 ```bash
 helm uninstall einfachllm
-# The bitnami PVC persists by design; remove it explicitly if desired
-# (release name `einfachllm`, one primary replica):
-kubectl delete pvc data-einfachllm-postgresql-0
+# The database volume persists by design; remove it explicitly if desired
+# (release name `einfachllm`):
+kubectl delete pvc data-einfachllm-postgres-0
 ```
 
 ## Verification (chart authoring)
 
 ```bash
-helm dependency build deploy/helm/einfachllm
 S='--set secrets.masterKey=helm-render-check-master-key-0123456789 --set postgresql.auth.password=p'    # required credentials
 helm lint deploy/helm/einfachllm $S
 helm template einfachllm deploy/helm/einfachllm $S              # in-cluster Postgres

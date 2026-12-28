@@ -1,8 +1,8 @@
 # In-cluster data services for the einfachllm Helm chart on k3d.
 #
 # Postgres, Redis and MinIO (S3) run as plain Deployments in the einfachllm
-# namespace so the gateway does not depend on host docker containers or the
-# removed bitnami Postgres image. Credentials come from pre-created Secrets
+# namespace so the gateway does not depend on host docker containers.
+# Credentials come from pre-created Secrets
 # (created automatically by bootstrap.sh, or manually per stack/README.md):
 #   einfachllm-postgres   POSTGRES_PASSWORD
 #   einfachllm-redis      REDIS_PASSWORD

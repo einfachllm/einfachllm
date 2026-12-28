@@ -12,6 +12,11 @@
 //! never the shared IP key, or any valid credential would reset the spray
 //! protection for every other account behind the same address.
 //!
+//! An account's block would let anyone who knows a username keep its owner out
+//! from any address. So an address the account signed in from before
+//! ([`LoginThrottle::knows`]) skips the account key and is held by its IP key
+//! alone, which has the same limits.
+//!
 //! In-memory per pod (`RwLock` map, bounded with a sweep). A shared Redis
 //! store across pods is a follow-up, not this module.
 //!
@@ -35,6 +40,8 @@ pub const BASE_BLOCK: Duration = Duration::from_secs(60);
 pub const MAX_BLOCK: Duration = Duration::from_secs(60 * 60);
 /// Bound so distinct keys cannot grow the map without bound.
 const MAX_ENTRIES: usize = 10_000;
+/// How long an address stays known to an account it signed in to.
+const KNOWN_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 struct Entry {
     failures: u32,
@@ -117,13 +124,43 @@ pub enum Outcome {
 
 pub struct LoginThrottle {
     entries: RwLock<HashMap<String, Entry>>,
+    /// `(account key, IP key)` of successful sign-ins, with their time.
+    known: RwLock<HashMap<(String, String), Instant>>,
 }
 
 impl LoginThrottle {
     pub fn new() -> Self {
         LoginThrottle {
             entries: RwLock::new(HashMap::new()),
+            known: RwLock::new(HashMap::new()),
         }
+    }
+
+    /// Whether `account` signed in from `ip` recently (both as throttle keys).
+    pub fn knows(&self, account: &str, ip: &str, now: Instant) -> bool {
+        let known = self.known.read().expect("throttle lock");
+        known
+            .get(&(account.to_owned(), ip.to_owned()))
+            .is_some_and(|at| now.duration_since(*at) < KNOWN_FOR)
+    }
+
+    /// Remember that `account` signed in from `ip`. Only a sign-in adds an
+    /// entry, so nobody without a credential can push another one out.
+    pub fn remember(&self, account: &str, ip: &str, now: Instant) {
+        let mut known = self.known.write().expect("throttle lock");
+        if known.len() >= MAX_ENTRIES {
+            known.retain(|_, at| now.duration_since(*at) < KNOWN_FOR);
+            if known.len() >= MAX_ENTRIES {
+                if let Some(oldest) = known
+                    .iter()
+                    .min_by_key(|(_, at)| **at)
+                    .map(|(key, _)| key.clone())
+                {
+                    known.remove(&oldest);
+                }
+            }
+        }
+        known.insert((account.to_owned(), ip.to_owned()), now);
     }
 
     /// The block remaining on `key`, if any. An expired block reads as
@@ -330,6 +367,22 @@ mod tests {
         );
         assert_eq!(throttle.check("ip:1.2.3.4", start), Some(BASE_BLOCK));
         assert_eq!(throttle.check("unknown", start), None);
+    }
+
+    #[test]
+    fn an_account_knows_only_the_addresses_it_signed_in_from() {
+        let throttle = LoginThrottle::new();
+        let start = now();
+        throttle.remember("account:ada", "ip:1.2.3.4", start);
+        assert!(throttle.knows("account:ada", "ip:1.2.3.4", start));
+        assert!(!throttle.knows("account:ada", "ip:5.6.7.8", start));
+        assert!(!throttle.knows("account:grace", "ip:1.2.3.4", start));
+        assert!(!throttle.knows("account:ada", "ip:1.2.3.4", start + KNOWN_FOR));
+        for i in 0..MAX_ENTRIES {
+            throttle.remember("account:grace", &format!("ip:{i}"), start + BASE_BLOCK);
+        }
+        assert!(!throttle.knows("account:ada", "ip:1.2.3.4", start));
+        assert_eq!(throttle.known.read().expect("lock").len(), MAX_ENTRIES);
     }
 
     #[test]
