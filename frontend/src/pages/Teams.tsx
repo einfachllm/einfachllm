@@ -1115,6 +1115,13 @@ export function Teams() {
   const totalSpend = allTeams.reduce((sum, tm) => sum + tm.spend, 0);
   const unclassified = allTeams.filter(QUICK_FILTERS.unclassified).length;
 
+  const noTeams = teams.isSuccess && allTeams.length === 0;
+  const addTeam = canWrite && !showCreate && (
+    <Button size="sm" disabled={orgsQ.isPending || orgsQ.isError} onClick={() => setShowCreate(true)}>
+      {t("teams.newTeamBtn")}
+    </Button>
+  );
+
   return (
     <>
       {teams.isSuccess && allTeams.length > 0 && (
@@ -1169,11 +1176,7 @@ export function Teams() {
           }
           toolbar={
             <>
-              {canWrite && !showCreate && (
-                <Button size="sm" disabled={orgsQ.isPending || orgsQ.isError} onClick={() => setShowCreate(true)}>
-                  {t("teams.newTeamBtn")}
-                </Button>
-              )}
+              {!noTeams && addTeam}
               <div className="w-56">
                 <Input
                   placeholder={t("teams.filterPlaceholder")}
@@ -1207,7 +1210,11 @@ export function Teams() {
           (teams.isLoading ? (
             <p className="text-sm text-slate-500">{t("common.loading")}</p>
           ) : (
-            <Empty title={teams.data?.length ? t("teams.noMatch") : t("teams.none")} />
+            noTeams ? (
+              <Empty title={t("teams.none")} hint={t("teams.noneHint")} action={addTeam} />
+            ) : (
+              <Empty title={t("teams.noMatch")} />
+            )
           ))}
       </Card>
     </>

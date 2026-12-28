@@ -10,6 +10,13 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+### Changed
+- **Empty lists explain themselves**: organizations, teams, users, providers,
+  models, hardware, MCP servers and policies say in one sentence what belongs
+  there and show the Add button in the list, to anyone who may add an entry.
+  When the list of providers, models or MCP servers cannot be read, the page
+  shows the error and no longer calls the list empty.
+
 ## [0.6.0] - 2026-12-28
 
 Security fixes, four routing strategies instead of seven, and response caching

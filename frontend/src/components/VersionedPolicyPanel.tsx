@@ -13,7 +13,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { DeletePolicyButton } from "./DeletePolicyButton";
-import { Button, Card, Field, Input, rowCls, Select, Th, THead } from "./ui";
+import { Button, Card, Empty, Field, Input, rowCls, Select, Th, THead } from "./ui";
 import { Form, FormActions, FormHeader } from "./form";
 import type { PolicyAttachment, PolicyImpact } from "../api";
 import { caseTwin } from "../lib/policyNames";
@@ -339,21 +339,23 @@ export function VersionedPolicyPanel({
   const isSelected = (kind: string, id: string) =>
     selected?.kind === kind && selected.id === id;
 
+  const newPolicy = canWrite && (
+    <Button
+      type="button"
+      onClick={() => {
+        if (!creating && filter) chooseNewKind(filter);
+        setCreating((v) => !v);
+      }}
+    >
+      {creating ? t("policies.cancel") : t("policies.newPolicy")}
+    </Button>
+  );
+
   return (
     <Card>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div className="max-w-3xl text-xs text-slate-500">{intro}</div>
-        {canWrite && (
-          <Button
-            type="button"
-            onClick={() => {
-              if (!creating && filter) chooseNewKind(filter);
-              setCreating((v) => !v);
-            }}
-          >
-            {creating ? t("policies.cancel") : t("policies.newPolicy")}
-          </Button>
-        )}
+        {(creating || shown.length > 0) && newPolicy}
       </div>
       {creating && newSpec && (
         <Form
@@ -429,7 +431,7 @@ export function VersionedPolicyPanel({
       <div className="grid gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)]">
         <div className="min-w-0">
           {shown.length === 0 ? (
-            <p className="text-sm text-slate-500">{t("policies.noPolicies")}</p>
+            <Empty title={t("policies.noPolicies")} hint={t("policies.noPoliciesHint")} action={!creating && newPolicy} />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">

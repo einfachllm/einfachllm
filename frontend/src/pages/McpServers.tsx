@@ -17,7 +17,7 @@ import {
   ReachableBadge,
   UserConnectionBadge,
 } from "../components/mcpUi";
-import { Button, Card, Input, Kpi, rowCls, Seg, Th, THead } from "../components/ui";
+import { Button, Card, Empty, Input, Kpi, rowCls, Seg, Th, THead } from "../components/ui";
 import { RegionBadge } from "../components/RegionPicker";
 import { QuickFilters, useQuickFilter } from "../components/QuickFilters";
 import { useUrlParam, useUrlText } from "../lib/urlState";
@@ -108,6 +108,18 @@ export function McpServers() {
   const reachable = probed.filter((s) => s.reachable).length;
   const unconnected = all.filter(needsConnect).length;
   const writable = canEdit && entries.data?.writable !== false;
+  const noServers = servers.isSuccess && all.length === 0;
+  const addServer = writable && editing === undefined && (
+    <Button
+      size="sm"
+      onClick={() => {
+        setTemplate(null);
+        setEditing(null);
+      }}
+    >
+      {t("mcp.add")}
+    </Button>
+  );
 
   return (
     <div className="space-y-6">
@@ -157,17 +169,7 @@ export function McpServers() {
             >
               {servers.isFetching ? t("mcp.probing") : t("mcp.reprobe")}
             </Button>
-            {writable && editing === undefined && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  setTemplate(null);
-                  setEditing(null);
-                }}
-              >
-                {t("mcp.add")}
-              </Button>
-            )}
+            {!noServers && addServer}
             <div className="w-56">
               <Input
                 placeholder={t("mcp.filterPlaceholder")}
@@ -205,7 +207,12 @@ export function McpServers() {
         )}
         {rows.length === 0 && !servers.isLoading ? (
           <div className="space-y-4">
-            <p className="text-sm text-slate-500">{all.length ? t("mcp.noMatch") : t("mcp.none")}</p>
+            {noServers ? (
+              <Empty title={t("mcp.none")} hint={t("mcp.noneHint")} action={addServer} />
+            ) : (
+              // A failed read says so below; the list is not known to be empty.
+              servers.isSuccess && <Empty title={t("mcp.noMatch")} />
+            )}
             {all.length === 0 && writable && editing === undefined && (
               <div className="space-y-2 border-t border-line-soft pt-4">
                 <div>

@@ -120,6 +120,18 @@ export function Hardware() {
     .map((s) => ({ server: s, free: s.gpu_count - new Set(s.deployments.flatMap((d) => d.gpus)).size }))
     .filter((x) => x.free > 0);
 
+  const noServers = !!data && servers.length === 0;
+  const addServer = (
+    <Button size="sm" onClick={() => setServerForm("")}>
+      {t("hardware.addServer")}
+    </Button>
+  );
+  const addDeployment = (
+    <Button size="sm" onClick={() => setDeploymentForm("")}>
+      {t("hardware.addDeployment")}
+    </Button>
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -143,14 +155,8 @@ export function Hardware() {
           <RefreshAll />
           {canEdit && (
             <>
-              <Button size="sm" onClick={() => setServerForm("")}>
-                {t("hardware.addServer")}
-              </Button>
-              {servers.length > 0 && (
-                <Button size="sm" onClick={() => setDeploymentForm("")}>
-                  {t("hardware.addDeployment")}
-                </Button>
-              )}
+              {!noServers && addServer}
+              {deployments.length > 0 && addDeployment}
             </>
           )}
         </div>
@@ -217,7 +223,11 @@ export function Hardware() {
         <h2 className="mb-2 text-sm font-semibold">{t("hardware.serversTitle")}</h2>
         {data && servers.length === 0 && (
           <Card>
-            <Empty title={t("hardware.noServers")} hint={canEdit ? t("hardware.noServersHint") : undefined} />
+            <Empty
+              title={t("hardware.noServers")}
+              hint={canEdit ? t("hardware.noServersHint") : undefined}
+              action={canEdit && serverForm === null && addServer}
+            />
           </Card>
         )}
         <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
@@ -350,7 +360,13 @@ export function Hardware() {
                 ))}
               </tbody>
             </table>
-            {deployments.length === 0 && <Empty title={t("hardware.noDeployments")} />}
+            {deployments.length === 0 && (
+              <Empty
+                title={t("hardware.noDeployments")}
+                hint={t("hardware.noDeploymentsHint")}
+                action={canEdit && deploymentForm === null && addDeployment}
+              />
+            )}
           </div>
           {atLimit.length > 0 && (
             <div className="mt-3 rounded-sm bg-red-100 px-3 py-2.5 text-xs text-red-700">

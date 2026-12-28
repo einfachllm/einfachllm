@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { type ConfigItem, type HealthMap, type ModelCatalogEntry, api } from "../api";
 import { DataTable, type Column } from "../components/DataTable";
-import { Button, Card, CopyButton, Input, Kpi, Seg, Tag, Th, THead } from "../components/ui";
+import { Button, Card, CopyButton, Empty, Input, Kpi, Seg, Tag, Th, THead } from "../components/ui";
 import { chipCls, QuickFilters, useQuickFilter } from "../components/QuickFilters";
 import { ConfigWriteNotice } from "../components/ConfigWriteNotice";
 import { CatalogEntryForm } from "../components/ModelForms";
@@ -377,6 +377,12 @@ export function Models() {
     entry: ConfigItem | null;
   } | null>(null);
   const [choose, setChoose] = useState(false);
+  const noModels = catalog.isSuccess && catalog.data.length === 0;
+  const addModel = (
+    <Button size="sm" onClick={() => setForm({ kind: "model", entry: null })}>
+      {t("models.addModel")}
+    </Button>
+  );
   const qc = useQueryClient();
   const { rawByName, revisionOf, writable } = useRawCatalog(canEdit);
 
@@ -502,9 +508,7 @@ export function Models() {
             <>
               {canEdit && !form && (
                 <>
-                  <Button size="sm" onClick={() => setForm({ kind: "model", entry: null })}>
-                    {t("models.addModel")}
-                  </Button>
+                  {!noModels && addModel}
                   <Button variant="secondary" size="sm" onClick={() => setForm({ kind: "alias", entry: null })}>
                     {t("models.addAlias")}
                   </Button>
@@ -575,10 +579,11 @@ export function Models() {
           empty={
             catalog.isLoading ? (
               <p className="text-sm text-slate-500">{t("common.loading")}</p>
+            ) : noModels ? (
+              <Empty title={t("models.none")} hint={t("models.noneHint")} action={canEdit && !form && addModel} />
             ) : (
-              <p className="text-sm text-slate-500">
-                {catalog.data?.length ? t("models.noMatch") : t("models.none")}
-              </p>
+              // A failed read says so below; the list is not known to be empty.
+              catalog.isSuccess && <Empty title={t("models.noMatch")} />
             )
           }
         />

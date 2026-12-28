@@ -925,7 +925,12 @@ export function Keys() {
           (keys.isLoading ? (
             <p className="text-sm text-slate-500">{t("common.loading")}</p>
           ) : (
-            <Empty title={keys.data?.length ? t("keys.noMatch") : t("keys.none")} />
+            keys.data?.length ? (
+              <Empty title={t("keys.noMatch")} />
+            ) : (
+              // No Add button: with no key at all the form above is open already.
+              <Empty title={t("keys.none")} hint={t("keys.noneHint")} />
+            )
           ))}
       </Card>
     </div>
