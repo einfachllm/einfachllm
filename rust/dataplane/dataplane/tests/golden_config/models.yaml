@@ -270,8 +270,8 @@ models:
     provider: fake-redirect
     upstream_model: bench-model
   # The fake answers 500 for this upstream model: the breaker cases fail
-  # it until the provider opens. The healthy sibling on the same provider
-  # is the half-open trial.
+  # it until its breaker opens, while the healthy sibling on the same
+  # provider keeps serving.
   - name: broken-model
     provider: fake-broken
     upstream_model: failing-model

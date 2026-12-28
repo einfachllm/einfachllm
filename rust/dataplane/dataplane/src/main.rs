@@ -1444,26 +1444,25 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
                 // Sleep first, like the gateway's loop: a pod has nothing to
                 // adopt at boot.
                 tokio::time::sleep(interval).await;
-                let (providers, ceiling) = {
+                let (ids, ceiling) = {
                     let config = poll_state.config.read().expect("config lock");
-                    let providers: Vec<String> =
-                        config.providers.iter().map(|p| p.id.clone()).collect();
+                    let ids = proxy::shared_cooldown_ids(&config);
                     // The longest park or breaker open this pod would open
                     // itself; a peer's finding is adopted up to that.
                     let ceiling = config
                         .provider_cooldown_secs
                         .max(config.circuit_breaker_cooldown_secs);
-                    (providers, ceiling)
+                    (ids, ceiling)
                 };
-                let Some(found) = sync.poll(&providers).await else {
+                let Some(found) = sync.poll(&ids).await else {
                     continue; // fail-open: keep the local cooldowns
                 };
                 if found.is_empty() {
                     continue;
                 }
                 let mut health = poll_state.health.lock().expect("health lock");
-                for (provider_id, seconds) in found {
-                    health.apply_shared_cooldown(&provider_id, seconds, ceiling);
+                for (id, seconds) in found {
+                    health.apply_shared_cooldown(&id, seconds, ceiling);
                 }
             }
         });

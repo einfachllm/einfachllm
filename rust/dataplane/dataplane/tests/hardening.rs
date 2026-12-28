@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
@@ -35,11 +36,15 @@ impl Upstream {
     }
 }
 
-async fn chat(State(up): State<Arc<Upstream>>, Json(body): Json<Value>) -> Json<Value> {
+async fn chat(State(up): State<Arc<Upstream>>, Json(body): Json<Value>) -> Response {
     let hangs = body["user"] == "hang";
+    let throttled = body["model"] == "throttled";
     up.bodies.lock().unwrap().push(body);
     if hangs {
         std::future::pending::<()>().await;
+    }
+    if throttled {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
     }
     Json(json!({
         "id": "c", "object": "chat.completion", "created": 1, "model": "up",
@@ -47,6 +52,7 @@ async fn chat(State(up): State<Arc<Upstream>>, Json(body): Json<Value>) -> Json<
                      "message": {"role": "assistant", "content": "ok"}}],
         "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
     }))
+    .into_response()
 }
 
 /// Anthropic: a plain answer, or a stream that delivers its text and then
@@ -334,6 +340,37 @@ async fn a_request_cancelled_before_the_provider_answers_is_billed_an_estimate()
         assert_eq!(row.get::<String, _>("status"), "error");
         assert_eq!(row.get::<i64, _>("status_code"), 499);
     }
+    drop(gw);
+    let _ = std::fs::remove_file(&db);
+}
+
+/// Providers set most quotas per model, so a 429 for one says nothing about
+/// the next.
+#[tokio::test]
+async fn a_throttled_model_leaves_the_providers_others_in_rotation() {
+    let (up, upstream) = upstream().await;
+    let model = "    - {name: oai, provider: oai, upstream_model: up,";
+    let config = config(&upstream);
+    assert!(config.contains(model));
+    let both = format!("    - {{name: busy, provider: oai, upstream_model: throttled}}\n{model}");
+    let db = sqlite_file("hardening-throttled");
+    let gw = gateway::boot(
+        "hardening-throttled",
+        &config.replace(model, &both),
+        MASTER_KEY,
+        &[sqlite_url(&db), upstream_key()],
+    );
+    let http = gateway::client();
+    gateway::wait_health(&http, &gw.base).await;
+    let key = key(&http, &gw.base, "one", "alice").await;
+    let ask = |model: &str| {
+        let body = json!({"model": model, "messages": [{"role": "user", "content": "hi"}]});
+        send(&http, &gw.base, "/v1/chat/completions", &key, body)
+    };
+    assert_eq!(ask("busy").await.0, 429);
+    assert_eq!(ask("busy").await.0, 429);
+    assert_eq!(up.bodies.lock().unwrap().len(), 1, "parked after the first");
+    assert_eq!(ask("oai").await.0, 200);
     drop(gw);
     let _ = std::fs::remove_file(&db);
 }

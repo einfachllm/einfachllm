@@ -47,7 +47,7 @@ everything once, in order (conditionals in parentheses):
    connects on first use, so unreachable at boot ⇒ per-pod limits until it
    answers, never a refused start (provider-cooldown sharing is the exception:
    it binds here). Build the rate limiters, the scoped limiter (named
-   policies) and the provider guard (per-target health, parks and breakers);
+   policies) and the provider guard (health, parks and breakers per model at a provider);
    the guardrail pipeline is compiled from the snapshot on first use after a
    reload, not at boot.
 7. Create the shared upstream HTTP client (long read timeout for generation;
@@ -136,7 +136,7 @@ responses:
     lock, which is why a refusal here is the same answer, status and audit
     action as step 8.
 12. **Dispatch loop** — for each candidate: reserve a concurrency slot; skip
-    if the provider is rate-limit-parked, the circuit breaker is open, or the
+    if the target is rate-limit-parked, the circuit breaker is open, or the
     slot cap is hit (fail-fast → next target); check provider-scoped policy
     limits; dispatch through the adapter for the provider's `protocol`
     (`openai`, `azure`, `vertex`, `anthropic`, `bedrock` or
