@@ -13068,14 +13068,12 @@ async fn golden(postgres: bool) {
             Some(chat("policy-model", "hello")),
         )),
         // --- the circuit breaker --------------------------------------------
-        // Two upstream 500s open `fake-broken`; the next request is refused
-        // locally (a different body from the relayed failure), and so is the
-        // provider's healthy model (the breaker is per provider, not per
-        // model), while an alias with a healthy target skips the open
-        // provider. Past the cooldown
-        // the first request is the half-open trial: served, it closes the
-        // breaker, and the failing model is dispatched again rather than
-        // refused.
+        // Two upstream 500s open the breaker of the failing model; the next
+        // request is refused locally (a different body from the relayed
+        // failure). The provider's healthy model keeps serving (the breaker is
+        // per model), and an alias with a healthy target skips the open one.
+        // Past the cooldown the first request is the half-open trial: it is
+        // dispatched, fails, and the breaker refuses the next one again.
         case(
             "chat-breaker-failure-first",
             "POST",
@@ -13118,11 +13116,11 @@ async fn golden(postgres: bool) {
                 "POST",
                 "/v1/chat/completions",
                 key.clone(),
-                Some(chat("broken-provider-ok-model", "hello")),
+                Some(chat("broken-model", "hello")),
             ),
         ),
         case(
-            "chat-breaker-closed",
+            "chat-breaker-reopened",
             "POST",
             "/v1/chat/completions",
             key.clone(),

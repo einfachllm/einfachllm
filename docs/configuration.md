@@ -462,16 +462,17 @@ to be open to the caller's organization.
 
 ### Upstream rate limits (429)
 
-A `429` from a provider means *that provider* is over its own quota — the
+A `429` from a provider means *its* quota for that model is used up — the
 request itself is fine. So it is never returned to the client while another
 target could serve it:
 
 - the request advances to the next eligible target, exactly like a `5xx`;
-- the 429'd provider is **parked** out of rotation for
+- that **model at the provider** is parked out of rotation for
   `routing.resilience.provider_cooldown.seconds`, or for its `Retry-After` hint
   when that is shorter (a longer hint is clamped to the setting, so a buggy
-  upstream cannot take a provider out for an hour);
-- parking is *not* a circuit-breaker failure. A throttled provider is healthy,
+  upstream cannot take a model out for an hour). The provider's other models
+  stay in use, because providers set most quotas per model;
+- parking is *not* a circuit-breaker failure. A throttled model is healthy,
   and returns as soon as its park expires rather than serving a breaker
   cooldown it never earned;
 - the same target is not retried in place, whatever
@@ -610,8 +611,11 @@ Pointing a target at another provider or upstream model counts as replacing it.
 
 ### Provider health
 
-A provider is skipped when any of these holds; the router moves to the next
-candidate rather than failing the request:
+A target is skipped when any of these holds; the router moves to the next
+candidate rather than failing the request. Breakers, parks and the latency
+estimate are kept per model at a provider, so one broken model does not take the
+provider's others out. A connection that cannot be made also counts against a
+breaker for the whole provider:
 
 - **Consecutive failures.** `routing.resilience.circuit_breaker.failures` transport errors, 5xx and
   the retryable `408`/`409` in a row open the breaker for
@@ -637,7 +641,7 @@ candidate rather than failing the request:
   judge (Bedrock has no list endpoint on the runtime host) is left to the
   breaker.
 
-Separately, `degraded_after_seconds` **demotes** (rather than skips) a provider
+Separately, `degraded_after_seconds` **demotes** (rather than skips) a model
 whose recent time-to-first-byte is over the bound. `max_concurrency` answers
 "how many at once" but not "how long will this take", and a saturated GPU serves
 each of its concurrent requests proportionally slower — so a free slot is no
@@ -1092,11 +1096,11 @@ by it ([budgets-and-rate-limits.md](budgets-and-rate-limits.md#session-budgets))
 | `routing.resilience.request_deadline_seconds` | float > 0, ≤ `31536000` \| null | `null` | Wall-clock ceiling on one request's walk through the candidate list. `null` = unbounded. |
 | `routing.resilience.retries.per_target` | int ≥ 0 | `0` | Extra attempts per target on a transient failure before falling back. |
 | `routing.resilience.retries.backoff_base_seconds` | float ≥ 0 | `0.0` | Base for exponential backoff between retries. |
-| `routing.resilience.circuit_breaker.failures` | int ≥ 0 | `5` | Consecutive failures before a provider is skipped; `0` disables the breaker. |
-| `routing.resilience.circuit_breaker.cooldown_seconds` | float `0..=31536000` | `30.0` | How long a tripped breaker skips a provider before a half-open trial. |
+| `routing.resilience.circuit_breaker.failures` | int ≥ 0 | `5` | Consecutive failures before a model at a provider, or a provider that refuses connections, is skipped; `0` disables the breaker. |
+| `routing.resilience.circuit_breaker.cooldown_seconds` | float `0..=31536000` | `30.0` | How long a tripped breaker skips a model or provider before a half-open trial. |
 | `routing.resilience.circuit_breaker.error_ratio` | 0 ≤ float ≤ 1 | `0.0` | Second breaker trigger: failure share over the window. `0.0` = off (consecutive failures only). See [Provider health](#provider-health). |
 | `routing.resilience.circuit_breaker.window_seconds` | float > 0, ≤ `31536000` | `60.0` | Window the error ratio is measured over. |
-| `routing.resilience.provider_cooldown.seconds` | float `0..=31536000` | `60.0` | How long a provider that answered `429` is skipped, and the ceiling for its `Retry-After` hint (see [Upstream rate limits](#upstream-rate-limits-429)). `0` disables parking. |
+| `routing.resilience.provider_cooldown.seconds` | float `0..=31536000` | `60.0` | How long a model whose provider answered `429` is skipped, and the ceiling for its `Retry-After` hint (see [Upstream rate limits](#upstream-rate-limits-429)). `0` disables parking. |
 | `routing.resilience.provider_cooldown.sync_seconds` | float > 0, ≤ `31536000` | `1.0` | How often each pod pulls peer-discovered provider cooldowns from Redis. Only active with `routing.resilience.redis.url` set. Restart-only. |
 | `routing.resilience.health_check.interval_seconds` | float > 0, ≤ `31536000` \| null | `null` | Active provider health: every pod probes each provider's `/v1/models` with its credential on this interval and skips a provider that fails until a probe passes (see [Provider health](#provider-health)). `null` = off. Restart-only. |
 | `routing.resilience.redis.url` | str \| absent | absent | Optional Redis URL for exact cross-pod rate limits. Fail-open to per-pod on outage. Restart-only. See [budgets-and-rate-limits.md](budgets-and-rate-limits.md#exact-cross-pod-limits-with-redis-optional). |

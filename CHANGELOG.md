@@ -63,6 +63,11 @@ backup. Read the **Migration** notes below first.
   before changing anything while the old volume is there; ArgoCD and
   `helm template` cannot check that, so dump first. Remove `postgresql.image` and
   `global.security` from your values.
+- **A throttled or failing model no longer takes its provider's other models
+  out.** `429` parks, circuit breakers and the latency estimate now apply to one
+  model at a provider. Only connections that cannot be made count against the
+  whole provider, and `max_concurrency` stays per provider. While pods of two
+  versions share cooldowns through Redis, older pods ignore the per-model ones.
 - **A request the database cannot authenticate is a 503, not a 502.** It carries
   `Retry-After: 5`. The error type and message are unchanged.
 
@@ -77,7 +82,8 @@ backup. Read the **Migration** notes below first.
   failed write. The exporter now waits up to five seconds.
 - **A cancelled request is recorded and billed.** A request that ends before the
   provider has answered now counts with the estimate used when a provider reports
-  no usage, as status `error` with code `499`. Set a completion limit on requests to keep the estimate close.
+  no usage, as status `error` with code `499`. Set a completion limit on requests
+  to keep the estimate close.
 - **A restart no longer loses the usage of open streams.** After SIGTERM the
   gateway waited for open requests without a limit, so Kubernetes killed it
   before it had recorded them. Open requests now get `DP_DRAIN_TIMEOUT_SECS`
