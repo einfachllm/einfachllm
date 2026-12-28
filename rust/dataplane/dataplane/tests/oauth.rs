@@ -828,8 +828,10 @@ async fn a_new_password_ends_the_users_device_logins() {
     let gw = gateway::boot("oauth-password", &config, MASTER_KEY, &[]);
     let client = gateway::client();
     gateway::wait_health(&client, &gw.base).await;
-    let password = |n: u8| format!("OAuth-Test-Password-{n}!2026");
-    let mut cookie = gateway::sign_in(&client, &gw.base, MASTER_KEY, "alice", &password(0)).await;
+    let passwords: Vec<String> = (0..4)
+        .map(|_| format!("OAuth-Test-{}!2026", uuid::Uuid::new_v4()))
+        .collect();
+    let mut cookie = gateway::sign_in(&client, &gw.base, MASTER_KEY, "alice", &passwords[0]).await;
 
     for (n, how) in [(1, "own"), (2, "admin"), (3, "invite")] {
         let (access, refresh) = device_login(&client, &gw.base, &cookie).await;
@@ -848,11 +850,11 @@ async fn a_new_password_ends_the_users_device_logins() {
                 .post(format!("{}/admin/security/password", gw.base))
                 .header(reqwest::header::COOKIE, &cookie)
                 .header("X-Requested-With", "einfachllm")
-                .json(&json!({"current_password": password(0), "new_password": password(n)})),
+                .json(&json!({"current_password": passwords[0], "new_password": passwords[n]})),
             "admin" => client
                 .post(format!("{}/admin/users/alice/password", gw.base))
                 .bearer_auth(MASTER_KEY)
-                .json(&json!({"new_password": password(n)})),
+                .json(&json!({"new_password": passwords[n]})),
             _ => {
                 let invite: Value = client
                     .post(format!("{}/admin/api/users/alice/invite", gw.base))
@@ -870,7 +872,7 @@ async fn a_new_password_ends_the_users_device_logins() {
                 let token = url.split_once('#').expect("token").1;
                 client
                     .post(format!("{}/admin/invite/accept", gw.base))
-                    .json(&json!({"token": token, "new_password": password(n)}))
+                    .json(&json!({"token": token, "new_password": passwords[n]}))
             }
         }
         .send()
@@ -889,6 +891,6 @@ async fn a_new_password_ends_the_users_device_logins() {
             .await
             .unwrap();
         assert_eq!(refreshed.status(), 400, "{how}: refresh token");
-        cookie = gateway::sign_in(&client, &gw.base, MASTER_KEY, "alice", &password(n)).await;
+        cookie = gateway::sign_in(&client, &gw.base, MASTER_KEY, "alice", &passwords[n]).await;
     }
 }
