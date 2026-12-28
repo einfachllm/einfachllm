@@ -1946,7 +1946,8 @@ fn truncate_upstream_model(got: &str) -> String {
 /// said "later", not "broken"), and rewrapping terminal 4xx bodies. Health is
 /// settled here for buffered outcomes; streaming settles in the finalizers
 /// (a 2xx status line is not yet a delivered response). The caller owns the
-/// provider slot.
+/// provider slot. `asked` is true while the provider may be working on an
+/// attempt it will bill (see [`UnansweredCall`]).
 #[allow(clippy::too_many_arguments)]
 async fn dispatch_target<'a>(
     state: &Arc<AppState>,
@@ -1963,6 +1964,7 @@ async fn dispatch_target<'a>(
     propagate: bool,
     session: Option<&str>,
     request_id: &str,
+    asked: &AtomicBool,
 ) -> Attempt<'a> {
     let retries = config.retries_per_target;
     let backoff = config.retry_backoff_base_secs;
@@ -2298,6 +2300,7 @@ async fn dispatch_target<'a>(
         let deadline_bound = matches!((first_byte, remaining),
             (Some(limit), Some(left)) if left < limit)
             || matches!((first_byte, remaining), (None, Some(_)));
+        asked.store(true, Ordering::Relaxed);
         let outcome = match wait {
             Some(limit) => match tokio::time::timeout(limit, request.send()).await {
                 Ok(result) => result.map_err(|_| ()),
@@ -2313,6 +2316,10 @@ async fn dispatch_target<'a>(
             ],
             None => Vec::new(),
         };
+        // Only a 2xx is billed; its body is still to be read.
+        if !matches!(&outcome, Ok(resp) if resp.status().is_success()) {
+            asked.store(false, Ordering::Relaxed);
+        }
         timeline.upstream_answered(
             sent,
             attempt_span,
@@ -2481,6 +2488,7 @@ async fn dispatch_target<'a>(
                     502,
                     format!("provider '{}' broke the response body", target.provider_id),
                 );
+                asked.store(false, Ordering::Relaxed);
                 continue_or_backoff(attempt, retries, backoff, started, deadline).await;
                 continue;
             }
@@ -2523,6 +2531,108 @@ fn settle_slot(slot: SlotGuard, attempt: &Attempt<'_>) {
             status: 429 | 504, ..
         } => slot.cancel(),
         _ => slot.release(),
+    }
+}
+
+/// A provider call whose answer has not come back yet. Dropped in that state,
+/// because the client went away or the shutdown drain ended the request, it
+/// records what the call is taken to have cost: the provider was asked and
+/// bills it, and nobody will ever see the usage it reports. Without the row,
+/// closing the connection early is a way around a budget. The estimate is the
+/// one an answer without usage gets.
+struct UnansweredCall {
+    state: Arc<AppState>,
+    ctx: RequestCtx,
+    target: Target,
+    endpoint: Endpoint,
+    rerank_estimate: i64,
+    stream: bool,
+    hold: Option<HoldGuard>,
+    /// Whether the provider has been asked and not yet refused.
+    asked: AtomicBool,
+}
+
+impl UnansweredCall {
+    fn new(
+        state: &Arc<AppState>,
+        ctx: &RequestCtx,
+        target: &Target,
+        endpoint: Endpoint,
+        payload: &serde_json::Value,
+        stream: bool,
+        hold: Option<HoldGuard>,
+    ) -> Self {
+        let rerank_estimate = match endpoint {
+            Endpoint::Rerank => estimate_rerank_tokens(payload),
+            _ => 0,
+        };
+        Self {
+            state: Arc::clone(state),
+            ctx: ctx.clone(),
+            target: target.clone(),
+            endpoint,
+            rerank_estimate,
+            stream,
+            hold,
+            asked: AtomicBool::new(false),
+        }
+    }
+
+    /// The dispatch came back, so the caller settles the request.
+    fn answered(mut self) -> Option<HoldGuard> {
+        self.asked.store(false, Ordering::Relaxed);
+        self.hold.take()
+    }
+}
+
+impl Drop for UnansweredCall {
+    fn drop(&mut self) {
+        if !self.asked.load(Ordering::Relaxed) {
+            return;
+        }
+        let (ctx, target) = (&self.ctx, &self.target);
+        // 499, "client closed request": an error, because nothing was served.
+        let mut event = ctx.event(Some(target), "error", Some(499), self.stream);
+        match self.endpoint {
+            Endpoint::Chat | Endpoint::Messages | Endpoint::Responses => {
+                meter_usage(&mut event, ctx, target, None, true);
+            }
+            endpoint => {
+                meter_feature_usage(
+                    &mut event,
+                    target,
+                    endpoint,
+                    &[],
+                    self.rerank_estimate,
+                    ctx.tpm_reserve,
+                );
+            }
+        }
+        event.latency_ms = ctx.started.elapsed().as_millis() as i64;
+        let (tokens_in, tokens_out) = (event.tokens_in, event.tokens_out);
+        let cost = event.cost;
+        self.state.meter.record_settling(event, self.hold.take());
+        settle_rate_limits(
+            &self.state,
+            ctx,
+            tokens_in,
+            tokens_out,
+            true,
+            false,
+            false,
+            Some(target.provider_id.clone()),
+        );
+        self.state.metrics.record_call(
+            &call_labels(ctx, Some(target)),
+            "error",
+            tokens_in,
+            tokens_out,
+            0,
+            cost,
+            ctx.started.elapsed().as_secs_f64(),
+            None,
+            ctx.call_timing(Some(target)),
+        );
     }
 }
 
@@ -4635,7 +4745,7 @@ async fn walk_candidates<'a>(
     model: &str,
     stream: bool,
     beta: Option<&HeaderValue>,
-    hold: Option<HoldGuard>,
+    mut hold: Option<HoldGuard>,
 ) -> Result<(Picked<'a>, Option<HoldGuard>), Response> {
     let started = ctx.started;
     let deadline = config.request_deadline_secs.map(Duration::from_secs_f64);
@@ -4698,6 +4808,7 @@ async fn walk_candidates<'a>(
             continue;
         }
         payload["model"] = serde_json::Value::String(target.upstream_model.clone());
+        let call = UnansweredCall::new(state, ctx, target, endpoint, payload, stream, hold);
         let attempt = dispatch_target(
             state,
             payload,
@@ -4713,8 +4824,10 @@ async fn walk_candidates<'a>(
             state.trace_propagate,
             ctx.session_id.as_deref(),
             &ctx.request_id,
+            &call.asked,
         )
         .await;
+        hold = call.answered();
         // The slot is held for the whole response: a committed stream keeps
         // it until its finalizer runs, everything else frees it here.
         settle_slot(slot, &attempt);

@@ -47,6 +47,13 @@ under **Changed** with a migration note.
   cannot serve, its conversations spread over all the others. Many running
   conversations on such aliases move once with this upgrade.
 
+### Fixed
+- **A cancelled request is recorded and billed.** A client that disconnected
+  before the provider answered left no usage row, although the provider bills
+  the call, so budgets and limits could be bypassed. Such a request now counts
+  with the estimate used when a provider reports no usage, as status `error`
+  with code `499`. Set a completion limit on requests to keep the estimate close.
+
 ### Removed
 - **The routing strategies `round_robin`, `least_busy`, `latency` and `cost`**;
   see above.

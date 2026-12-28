@@ -36,7 +36,11 @@ impl Upstream {
 }
 
 async fn chat(State(up): State<Arc<Upstream>>, Json(body): Json<Value>) -> Json<Value> {
+    let hangs = body["user"] == "hang";
     up.bodies.lock().unwrap().push(body);
+    if hangs {
+        std::future::pending::<()>().await;
+    }
     Json(json!({
         "id": "c", "object": "chat.completion", "created": 1, "model": "up",
         "choices": [{"index": 0, "finish_reason": "stop",
@@ -265,6 +269,70 @@ async fn an_answer_abandoned_before_its_last_event_is_billed_an_estimate() {
         assert_eq!(row.get::<i64, _>("tokens_in"), 1000, "the reported prompt");
         assert_eq!(row.get::<i64, _>("tokens_out"), 300, "the ceiling");
         assert!(row.get::<bool, _>("estimated"));
+    }
+    drop(gw);
+    let _ = std::fs::remove_file(&db);
+}
+
+/// The provider was asked and bills the call, so hanging up before it answers
+/// must not make the request free.
+#[tokio::test]
+async fn a_request_cancelled_before_the_provider_answers_is_billed_an_estimate() {
+    let (up, upstream) = upstream().await;
+    let db = sqlite_file("hardening-cancelled");
+    let gw = gateway::boot(
+        "hardening-cancelled",
+        &config(&upstream),
+        MASTER_KEY,
+        &[sqlite_url(&db), upstream_key()],
+    );
+    let http = gateway::client();
+    gateway::wait_health(&http, &gw.base).await;
+    let key = key(&http, &gw.base, "one", "alice").await;
+    for (asked, stream) in [(1, false), (2, true)] {
+        let request = http
+            .post(format!("{}/v1/chat/completions", gw.base))
+            .bearer_auth(&key)
+            .json(
+                &json!({"model": "oai", "max_tokens": 300, "stream": stream, "user": "hang",
+                          "messages": [{"role": "user", "content": "a question"}]}),
+            )
+            .send();
+        let provider_asked = async {
+            while up.bodies.lock().unwrap().len() < asked {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::select! {
+            answer = request => panic!("answered: {answer:?}"),
+            _ = provider_asked => {}
+            _ = tokio::time::sleep(Duration::from_secs(10)) => panic!("provider not asked"),
+        }
+    }
+    let pool = sqlx::SqlitePool::connect(&format!("sqlite://{}", db.display()))
+        .await
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let rows = loop {
+        let rows = sqlx::query(
+            "SELECT tokens_in, tokens_out, cost, estimated, status, status_code FROM usage_logs",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        if rows.len() == 2 {
+            break rows;
+        }
+        assert!(Instant::now() < deadline, "{} usage rows", rows.len());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    for row in rows {
+        assert!(row.get::<i64, _>("tokens_in") > 0);
+        assert_eq!(row.get::<i64, _>("tokens_out"), 300, "the ceiling");
+        assert!(row.get::<f64, _>("cost") > 0.0);
+        assert!(row.get::<bool, _>("estimated"));
+        assert_eq!(row.get::<String, _>("status"), "error");
+        assert_eq!(row.get::<i64, _>("status_code"), 499);
     }
     drop(gw);
     let _ = std::fs::remove_file(&db);
