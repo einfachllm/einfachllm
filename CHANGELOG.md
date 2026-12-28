@@ -55,13 +55,6 @@ under **Changed** with a migration note.
   `helm template` cannot check that, so dump first. Remove `postgresql.image` and
   `global.security` from your values.
 
-### Fixed
-- **A cancelled request is recorded and billed.** A client that disconnected
-  before the provider answered left no usage row, although the provider bills
-  the call, so budgets and limits could be bypassed. Such a request now counts
-  with the estimate used when a provider reports no usage, as status `error`
-  with code `499`. Set a completion limit on requests to keep the estimate close.
-
 ### Removed
 - **The routing strategies `round_robin`, `least_busy`, `latency` and `cost`**;
   see above.
@@ -71,6 +64,11 @@ under **Changed** with a migration note.
   content export on, a generation was sent without its prompt and answer when the
   captured row took longer than a second to be written, for example after one
   failed write. The exporter now waits up to five seconds.
+- **A cancelled request is recorded and billed.** A client that disconnected
+  before the provider answered left no usage row, although the provider bills
+  the call, so budgets and limits could be bypassed. Such a request now counts
+  with the estimate used when a provider reports no usage, as status `error`
+  with code `499`. Set a completion limit on requests to keep the estimate close.
 
 ### Security
 - **A personal MCP connection serves only credentials its user holds alone.** A
