@@ -31,6 +31,7 @@ pub const LLMS_TXT: &str = r#"# einfachllm
 - [Delegation](https://github.com/einfachllm/einfachllm/blob/main/docs/delegation.md): agent acting on behalf of a human (Entra OBO / Keycloak token exchange)
 - [Agent chains](https://github.com/einfachllm/einfachllm/blob/main/docs/agent-chains.md): agent-to-agent `/a2a` chain attribution and chain-only attenuation
 - [Workload identity](https://github.com/einfachllm/einfachllm/blob/main/docs/workload-identity.md): Kubernetes ServiceAccount tokens instead of static agent keys
+- [OpenBot](https://github.com/einfachllm/einfachllm/blob/main/docs/openbot.md): run CopilotKit's OpenBot through the gateway, with one shared identity or one per agent
 - [Operations](https://github.com/einfachllm/einfachllm/blob/main/docs/operations.md): CLI commands, Compose overlays, backups, upgrades, key lifecycle
 - [Migrations](https://github.com/einfachllm/einfachllm/blob/main/docs/migrations.md): schema ledger (`einfachllm migrate`) and migration workflow
 - [Observability](https://github.com/einfachllm/einfachllm/blob/main/docs/observability.md): OTLP/Langfuse/Prometheus export, rollups, S3 usage export

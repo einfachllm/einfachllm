@@ -10,6 +10,11 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+### Added
+- **Guide for OpenBot** (`docs/openbot.md`): run the Bots of CopilotKit's OpenBot
+  through the gateway, and give agents that run separately their own identity,
+  models and budget.
+
 ### Changed
 - **Clearer colors in the admin UI**: in Broadsheet, the default theme, cards are
   now white on the paper-colored page. Gray text and the accent are darker,
