@@ -795,9 +795,15 @@ pub async fn device_verify_page(
             &req_id,
         );
     }
-    let code_val = html_escape(&oauth::normalize_user_code(
-        q.user_code.as_deref().unwrap_or(""),
-    ));
+    // Nothing to approve before the page can say what is being approved: a
+    // missing or dead code gets the form that asks for one.
+    let typed = q.user_code.as_deref().unwrap_or("");
+    let (client_id, scope) = match oauth::pending_device_request(&state.db, typed).await {
+        Ok(Some(request)) => request,
+        Ok(None) => return device_code_form(!typed.trim().is_empty(), &req_id),
+        Err(_) => return db_unavailable(&req_id),
+    };
+    let code_val = html_escape(&oauth::normalize_user_code(typed));
     let mut options = String::new();
     for (tid, tname) in &teams {
         options.push_str(&format!(
@@ -812,20 +818,49 @@ pub async fn device_verify_page(
         "<!doctype html><meta charset=\"utf-8\"><title>Authorize device — einfachllm</title>\
          <style>{OAUTH_PAGE_CSS}</style>\
          <main>\
-         <h1>Authorize CLI / Agent</h1>\
-         <p>Signed in as <strong>{}</strong>.</p>\
+         <h1>Authorize {}</h1>\
+         <p>Signed in as <strong>{}</strong>. Requested scope: <code>{}</code>.</p>\
+         <p>Approving gives access to your account to the device that shows the code <strong>{code_val}</strong>.</p>\
+         <p><strong>Unverified app.</strong> It chose the name above itself. \
+         Approve only if you started this sign-in yourself and your own terminal shows this code. \
+         If someone sent you the link or the code, deny it.</p>\
          <form method=\"POST\" action=\"/admin/oauth/device\">\
          <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
-         <label>Device code<br><input name=\"user_code\" value=\"{code_val}\" required></label>\
+         <input type=\"hidden\" name=\"user_code\" value=\"{code_val}\">\
          <label>Team<br><select name=\"team_id\">{options}</select></label>\
          <div class=\"actions\">\
          <button type=\"submit\" name=\"decision\" value=\"approve\">Approve</button>\
          <button type=\"submit\" name=\"decision\" value=\"deny\">Deny</button>\
          </div></form></main>",
+        html_escape(&client_id),
         html_escape(user_id),
+        html_escape(&scope),
         html_escape(&csrf),
     );
     html_response(StatusCode::OK, html, &req_id)
+}
+
+/// The device page before a usable code: asks for the one on the user's
+/// terminal and leads back here with it.
+fn device_code_form(rejected: bool, request_id: &str) -> Response {
+    let notice = if rejected {
+        "<p><strong>This code is not valid or has expired.</strong> Start the sign-in again to get a new one.</p>"
+    } else {
+        ""
+    };
+    html_response(
+        StatusCode::OK,
+        format!(
+            "<!doctype html><meta charset=\"utf-8\"><title>Authorize device — einfachllm</title>\
+             <style>{OAUTH_PAGE_CSS}</style>\
+             <main>\
+             <h1>Authorize a device</h1>{notice}\
+             <form method=\"GET\" action=\"/admin/oauth/device\">\
+             <label>Code shown in your terminal<br><input name=\"user_code\" required></label>\
+             <div class=\"actions\"><button type=\"submit\">Continue</button></div></form></main>"
+        ),
+        request_id,
+    )
 }
 
 /// `POST /admin/oauth/device` — approve or deny a pending device code.

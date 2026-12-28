@@ -91,10 +91,14 @@ async fn wait_health(client: &reqwest::Client, base: &str) {
 }
 
 async fn mint(client: &reqwest::Client, base: &str, name: &str) -> Value {
+    mint_for(client, base, name, "team-a").await
+}
+
+async fn mint_for(client: &reqwest::Client, base: &str, name: &str, team: &str) -> Value {
     let resp = client
         .post(format!("{base}/admin/keys"))
         .bearer_auth(MASTER_KEY)
-        .json(&json!({"team_id": "team-a", "user_id": "user-a", "name": name}))
+        .json(&json!({"team_id": team, "user_id": "user-a", "name": name}))
         .send()
         .await
         .expect("mint");
@@ -155,7 +159,7 @@ async fn start_gateway() -> (PathBuf, Server, String) {
     .unwrap();
     std::fs::write(
         dir.join("tenancy.yaml"),
-        "organizations:\n  - id: org-a\n    name: Org A\nteams:\n  - id: team-a\n    org: org-a\n    name: Team A\nusers:\n  - id: user-a\n    org: org-a\n    type: service\n    role: member\n    teams:\n      - team-a\n",
+        "organizations:\n  - id: org-a\n    name: Org A\nteams:\n  - id: team-a\n    org: org-a\n    name: Team A\n  - id: team-b\n    org: org-a\n    name: Team B\nusers:\n  - id: user-a\n    org: org-a\n    type: service\n    role: member\n    teams:\n      - team-a\n      - team-b\n",
     )
     .unwrap();
     let database_url = format!("sqlite://{}", dir.join("state.db").display());
@@ -536,5 +540,85 @@ async fn a_failed_store_is_reported_as_not_stored() {
         .await;
         assert_eq!(follow.status(), 400, "{id} was never stored");
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Every team shares the provider's account, which serves any id it knows: the
+/// gateway refuses the ids it handed to another team.
+#[tokio::test]
+async fn a_native_response_id_stays_with_the_team_it_was_handed_to() {
+    let (dir, server, database_url) = start_gateway().await;
+    let client = reqwest::Client::new();
+    wait_health(&client, &server.base).await;
+    let key = |minted: Value| minted["key"].as_str().expect("key").to_owned();
+    let a = key(mint_for(&client, &server.base, "a", "team-a").await);
+    let a2 = key(mint_for(&client, &server.base, "a2", "team-a").await);
+    let b = key(mint_for(&client, &server.base, "b", "team-b").await);
+    let pool = sqlx::SqlitePool::connect(&database_url).await.unwrap();
+    let known = || async {
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM response_owners")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+
+    for stream in [false, true] {
+        sqlx::query("DELETE FROM response_owners")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let body = json!({"model": "native-model", "input": "hello", "stream": stream});
+        let answer = turn(&client, &server.base, &a, body).await;
+        assert_eq!(answer.status(), 200);
+        let text = answer.text().await.unwrap();
+        let response: Value = if stream {
+            sse_terminal(&text)
+        } else {
+            serde_json::from_str(&text).unwrap()
+        };
+        let id = response["id"].as_str().expect("id").to_owned();
+        let item = response["output"][0]["id"].as_str().expect("item id");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while known().await < 2 {
+            assert!(Instant::now() < deadline, "ids never recorded");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        for (what, reference) in [
+            (
+                "previous",
+                json!({"previous_response_id": id, "input": "more"}),
+            ),
+            (
+                "item",
+                json!({"input": [{"type": "item_reference", "id": item}]}),
+            ),
+        ] {
+            let mut body = reference;
+            body["model"] = json!("native-model");
+            // Refused first: an answer would hand team B the fake's fixed id.
+            let foreign = turn(&client, &server.base, &b, body.clone()).await;
+            assert_eq!(foreign.status(), 403, "{what}, stream {stream}");
+            let error: Value = foreign.json().await.unwrap();
+            assert_eq!(error["error"]["type"], "permission_error");
+            for own in [&a, &a2] {
+                let served = turn(&client, &server.base, own, body.clone()).await;
+                assert_eq!(served.status(), 200, "{what}, stream {stream}");
+            }
+        }
+    }
+
+    // An id the gateway never handed out is the provider's to judge.
+    let body = json!({"model": "native-model", "input": "hi",
+                      "previous_response_id": "resp_never_seen"});
+    assert_eq!(turn(&client, &server.base, &b, body).await.status(), 200);
+
+    // The check fails closed.
+    sqlx::query("DROP TABLE response_owners")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let body = json!({"model": "native-model", "input": "hi",
+                      "previous_response_id": "resp_never_seen"});
+    assert_eq!(turn(&client, &server.base, &b, body).await.status(), 503);
     let _ = std::fs::remove_dir_all(&dir);
 }

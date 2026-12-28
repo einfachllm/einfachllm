@@ -6,6 +6,28 @@ server-side response state, so the gateway can own it instead when
 `runtime.responses_state.enabled` is on. While it is off (the default), such a
 model refuses `previous_response_id` with a `400`.
 
+## Native targets: whose id it is
+
+The provider keeps the conversation under the one account all teams share, and
+serves any id of that account. The gateway therefore remembers which team it
+handed a response to, whether or not `runtime.responses_state.enabled` is on. A
+request on a native model that names another team's response, as
+`previous_response_id` or as an input item without its content (an
+`item_reference`, or a `reasoning` item without `encrypted_content`), gets `403
+permission_error`. All keys of one team may continue its conversations.
+
+- Table `response_owners` (migration `e41b7c95d3a8`) holds the SHA-256 of the
+  response id and of each output item id, the team, and an expiry of 35 days.
+  No content. A response with `store: false` is not recorded.
+- An id the gateway does not know is relayed: one from before the upgrade, older
+  than 35 days, or created outside the gateway with the same provider account.
+  Give a tenant that needs a hard boundary its own provider entry with its own
+  account.
+- Rows are written in the background, within about a second. If the lookup
+  fails, the request is refused with `503 service_unavailable`.
+- When a team is deleted its ids stay blocked until they expire, also for a new
+  team with the same id.
+
 ## Configuration
 
 ```yaml

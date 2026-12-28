@@ -54,6 +54,7 @@ pub mod policy;
 pub mod rbac;
 pub mod region;
 pub mod response_cache;
+pub mod response_owner;
 pub mod response_state;
 pub mod retention;
 pub mod schema;

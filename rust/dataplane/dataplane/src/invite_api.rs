@@ -41,8 +41,8 @@ use crate::admin_api::{db_unavailable, json_response};
 use crate::admin_write::{invalid_body, open, parse_stored_ts, ts_text, utc_timestamp};
 use crate::proxy::AppState;
 use crate::session_api::{
-    check_new_password, local_human_error, password_login_disabled, store_password, unhandled_500,
-    SESSION_BODY_CAP,
+    check_new_password, end_sign_ins_in_tx, forget_sign_ins, local_human_error,
+    password_login_disabled, store_password, unhandled_500, SESSION_BODY_CAP,
 };
 
 /// Bytes of CSPRNG behind one invite token (43 base64url characters).
@@ -483,6 +483,15 @@ pub async fn accept_invite(State(state): State<Arc<AppState>>, req: Request) -> 
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
     };
+    // Before any row lock: a sign-in being approved or refreshed takes this
+    // lock first and the user's row after it.
+    if einfachllm_core::oauth::lock_user_credentials(&mut tx, &invite.user_id)
+        .await
+        .is_err()
+    {
+        tx.rollback().await;
+        return db_unavailable(&request_id);
+    }
     // The user may have been disabled, deleted or handed to the IdP while
     // the KDF ran: they must still be one who may hold a local password. On
     // Postgres the row is locked, so a concurrent delete waits for this
@@ -551,17 +560,17 @@ pub async fn accept_invite(State(state): State<Arc<AppState>>, req: Request) -> 
         tx.rollback().await;
         return db_unavailable(&request_id);
     }
-    if crate::session_api::stamp_session_revoked_in_tx(&mut tx, Some(&invite.user_id))
-        .await
-        .is_err()
-    {
-        tx.rollback().await;
-        return db_unavailable(&request_id);
-    }
+    let revoked = match end_sign_ins_in_tx(&mut tx, &invite.user_id).await {
+        Ok(hashes) => hashes,
+        Err(_) => {
+            tx.rollback().await;
+            return db_unavailable(&request_id);
+        }
+    };
     if tx.commit().await.is_err() {
         return db_unavailable(&request_id);
     }
-    state.admin_principals.invalidate(&invite.user_id).await;
+    forget_sign_ins(&state, &invite.user_id, &revoked).await;
     tokio::time::sleep(std::time::Duration::from_millis(2)).await;
     // The invitee proved they hold the link; that is the actor.
     state.audit.record(AuditEvent::new(

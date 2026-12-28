@@ -66,6 +66,23 @@ under **Changed** with a migration note.
   on, list the callback host of every hosted client (for example `claude.ai`)
   in `access.oauth.trusted_redirect_hosts`; loopback and app-scheme callbacks
   need no entry.
+- **A new password ends the user's coding-agent sign-ins.** Changing or
+  resetting a password, or setting one through an invite link, signed the user
+  out of the console but left every OAuth access and refresh token valid. They
+  are now revoked as well; API keys stay.
+- **The device approval page says what is being approved.** It names the app
+  that asks, its scope and the code, and warns that the app chose its own name.
+  Without a valid code it only asks for one.
+- **`config:write` alone can no longer send a stored credential to another
+  host.** The holder of such an operator token or role could move a provider's
+  `base_url` and receive its key. **Migration:** automation that moves the host
+  of an entry with a stored credential sends the credential again in the same
+  request, or uses the master key.
+- **A response id stays with its team on native Responses models.** All teams
+  share the provider's account, so a team that learned another team's
+  `previous_response_id` or item id could continue its conversation. The gateway
+  now refuses it (403). Ids handed out before this upgrade are not known and are
+  relayed as before. See `docs/stateful-responses.md`.
 
 ## [0.5.3] - 2026-12-27
 

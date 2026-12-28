@@ -83,6 +83,7 @@ mod config_seed;
 mod config_store;
 mod converse;
 mod costs_api;
+mod credential_routes;
 mod decision;
 mod docs_check;
 mod docs_index;
@@ -1096,6 +1097,9 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
     einfachllm_core::response_cache::spawn_sweeper(db.clone());
     // Expired gateway-held Responses transcripts (`response_state`).
     einfachllm_core::response_state::spawn_sweeper(db.clone());
+    // Which team a provider-held Responses id belongs to (`response_owners`).
+    let response_owners = einfachllm_core::response_owner::start(db.clone());
+    einfachllm_core::response_owner::spawn_sweeper(db.clone());
     // The usage rollup aggregator: closed hours of usage_logs folded
     // into usage_rollup_hourly, so the dashboard aggregates read hours, not
     // rows.
@@ -1336,6 +1340,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         } else {
             einfachllm_core::response_cache::ResponseCacheL1::default()
         }),
+        response_owners,
         response_state: einfachllm_core::response_state::Cipher::from_env().map(Arc::new),
         siem,
         langfuse,
@@ -1504,7 +1509,8 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         tokio::join!(
             state.meter.drain(),
             state.audit.drain(),
-            state.inference_audit.drain()
+            state.inference_audit.drain(),
+            state.response_owners.drain()
         );
         tokio::join!(
             async {

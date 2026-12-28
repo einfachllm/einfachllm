@@ -239,6 +239,8 @@ pub struct AppState {
     /// then stateful translated Responses fail closed rather than storing
     /// conversation content in the clear.
     pub response_state: Option<Arc<einfachllm_core::response_state::Cipher>>,
+    /// The team each provider-held Responses id was handed to.
+    pub response_owners: Arc<einfachllm_core::response_owner::ResponseOwners>,
     /// The SIEM forwarder, when configured — owned here alongside the audit
     /// sink that feeds it, so `/metrics` and `/health/ready` can report it.
     pub siem: Option<Arc<einfachllm_core::siem::Siem>>,
@@ -6311,6 +6313,12 @@ pub async fn responses(
             // still a delivered answer, and leaving it unmetered would let it
             // through free.
             let parsed = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
+            if let Some(response) = &parsed {
+                state.response_owners.record(
+                    &ctx.principal.team_id,
+                    einfachllm_core::response_owner::ids_of(response),
+                );
+            }
             let (_, _, cost) = finish_buffered(
                 &state,
                 &config,
@@ -6422,6 +6430,10 @@ struct ResponsesTap {
     /// place; capture deliberately gives that up, exactly as the gateway
     /// parses every event once a request opts in.
     capture: Option<String>,
+    /// The ids of the response object and its output items, for
+    /// `response_owners`: the first event names the response, the terminal
+    /// one its items too.
+    ids: Vec<String>,
 }
 
 impl ResponsesTap {
@@ -6497,7 +6509,10 @@ impl ResponsesTap {
             self.failed = true;
         }
         let src = match parsed.get("response") {
-            Some(resp) if resp.is_object() => resp,
+            Some(resp) if resp.is_object() => {
+                self.ids = einfachllm_core::response_owner::ids_of(resp);
+                resp
+            }
             _ => &parsed,
         };
         if let Some(assembled) = self.capture.as_mut() {
@@ -6555,6 +6570,9 @@ impl ResponsesFinalizer {
         if tap.failed {
             status = "error";
         }
+        self.state
+            .response_owners
+            .record(&self.ctx.principal.team_id, std::mem::take(&mut tap.ids));
         let captured = tap.captured();
         warn_model_mismatch(
             &self.state,

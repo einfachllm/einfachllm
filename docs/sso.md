@@ -324,7 +324,13 @@ Tokens act as the user in the selected team, within the granted scopes: `llm`
 (`/v1`, `/v1beta`), `mcp` (`/mcp`) and `a2a` (`/a2a`). The endpoints are listed
 in [api.md](api.md#oauth-endpoints); whether a login, a key or a workload token
 fits your agent is in [api.md](api.md#which-credential-for-an-agent). Refresh tokens rotate on every use with reuse
-detection, and user/team deprovisioning revokes live OAuth grants immediately.
+detection. A new password, or user/team deprovisioning, revokes live OAuth
+grants immediately.
+
+Any program can ask for a device login under any name. The approval page
+therefore shows the name as unverified, with the requested scope and the code.
+Approve only a sign-in you started yourself, when your own terminal shows the
+same code; deny one that someone sent you.
 
 ### Stdio MCP bridge (`einfachllm mcp-bridge`)
 

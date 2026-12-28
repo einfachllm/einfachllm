@@ -149,6 +149,7 @@ The tables, in short:
 | `mcp_tools`, `mcp_catalog_state`, `skills` | the MCP tool catalog with approvals; the skill register |
 | `oauth_clients`, `oauth_auth_codes`, `oauth_device_codes`, `oauth_tokens` | sign-in of coding agents (`access.oauth`) |
 | `response_cache`, `response_state` | opt-in stored answers ([response-cache.md](response-cache.md), [stateful-responses.md](stateful-responses.md)) |
+| `response_owners` | which team a provider-held Responses id was handed to: hashes, no content ([stateful-responses.md](stateful-responses.md)) |
 | `hardware_servers`, `hardware_deployments` | the hardware inventory |
 | `admin_credentials`, `master_credential`, `webauthn_credentials`, `webauthn_consumed_challenges` | admin login: password hashes, TOTP secrets, passkeys, and single-use consumed WebAuthn challenge hashes |
 | `usage_logs`, `usage_rollup_hourly`, `rollup_watermarks` | one row per request (success or error) and the hourly rollup the aggregator folds them into |
