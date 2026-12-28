@@ -17,6 +17,17 @@ under **Changed** with a migration note.
   `GET /admin/api/audit?outcome=refused|failed` and
   `einfachllm admin audit --outcome refused`.
 
+### Changed
+- **Clearer colors in the admin UI**: in Broadsheet, the default theme, cards are
+  now white on the paper-colored page. Gray text and the accent are darker,
+  so text, links and buttons reach a contrast of at least 4.5:1 in every theme.
+  Green marks what is healthy or active, and the accent marks only what can be
+  pressed. The selected tab and the open page are shown quietly instead of in the accent
+  color. More requests, tokens or cost is no longer colored as good.
+
+### Fixed
+- The dashboard no longer shows a colored arrow for a change that rounds to 0%.
+
 ## [0.6.0] - 2026-12-28
 
 Security fixes, four routing strategies instead of seven, and response caching
