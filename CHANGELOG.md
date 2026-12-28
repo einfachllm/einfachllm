@@ -10,6 +10,12 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+### Changed
+- **Contributing: issue first, for every change.** Anyone may open an issue; a
+  pull request, for a bug fix or a feature, is welcome only after the maintainer
+  has accepted its issue. The README, `CONTRIBUTING.md`, the docs and the GitHub
+  templates now all say so.
+
 ## [0.6.0] - 2026-12-28
 
 Security fixes, four routing strategies instead of seven, and response caching

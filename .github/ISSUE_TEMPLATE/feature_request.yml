@@ -11,10 +11,10 @@ body:
         [milestones](https://github.com/einfachllm/einfachllm/milestones) and
         existing issues first.
 
-        Feature pull requests are accepted and reviewed as time allows (see
-        [CONTRIBUTING.md](https://github.com/einfachllm/einfachllm/blob/main/CONTRIBUTING.md)).
-        Open this issue first either way: describe the problem, say whether you
-        want to send a patch, and the scope is agreed here before the code.
+        Code is welcome only after the maintainer has accepted the issue for it
+        (see [CONTRIBUTING.md](https://github.com/einfachllm/einfachllm/blob/main/CONTRIBUTING.md)).
+        Describe the problem, say whether you want to send a patch, and wait
+        for the issue to be accepted before you write the code.
         Need it on a deadline? Ask about sponsored development at
         info@levchenko-it.com.
 
@@ -51,5 +51,5 @@ body:
       options:
         - label: >
             I understand the maintainer decides whether this is in scope, and
-            that a feature pull request is reviewed as time allows.
+            that a pull request is welcome only after this issue is accepted.
           required: true

@@ -1,14 +1,12 @@
 <!--
 Read this first — it decides whether your PR is reviewed at all.
 
-Feature PRs are accepted and reviewed as time allows, not right away. Open a
-feature request first and describe your situation, so the scope is agreed before
-the code: https://github.com/einfachllm/einfachllm/issues/new/choose
+A PR needs an issue that the maintainer has accepted, for a bug fix as well as a
+feature. Without one it is closed without a review. Open the issue first:
+https://github.com/einfachllm/einfachllm/issues/new/choose
 
-A bug fix is welcome too; it starts as an issue with a reproduction, and the
-problem is confirmed there first. See
-CONTRIBUTING.md for why, and for the review bar (golden case, route-access and
-tenant-scope coverage, both SQL dialects).
+See CONTRIBUTING.md for why, and for the review bar (golden case, route-access
+and tenant-scope coverage, both SQL dialects).
 
 Title convention: end with the issue reference, e.g. "Fix X when Y (#123)".
 -->
@@ -22,8 +20,8 @@ Closes #
 ## Why this PR should be reviewed
 
 <!--
-The issue where this was discussed and the problem confirmed. If you cannot
-link one, open it first — a patch that skips that step is closed unread.
+The issue where the maintainer accepted this change. If there is none, open the
+issue first and wait for that.
 -->
 
 Issue: #

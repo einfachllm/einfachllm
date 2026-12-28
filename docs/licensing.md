@@ -61,8 +61,8 @@ or imply that it is the official project.
 ## Contributions
 
 The project accepts bug reports, feature requests and security reports from
-anyone. It does **not** accept pull requests that add features; accepted code
-is limited to bug fixes and to patches the maintainer asked for in an issue.
+anyone. Code, for a bug fix or a feature, is accepted only after the maintainer
+has accepted an issue for it.
 See [`CONTRIBUTING.md`](../CONTRIBUTING.md) for the process and the reasons.
 
 Accepted contributions come in under `AGPL-3.0-only` together with the
