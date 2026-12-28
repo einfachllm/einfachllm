@@ -10,6 +10,15 @@ under **Changed** with a migration note.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
+Closes the findings of a security review, two of them high, reduces the routing
+strategies from seven to four, and caches streamed answers.
+
+**Back up the database before upgrading.** The first start rewrites stored
+aliases, and there is no downgrade: going back to 0.5.x means restoring that
+backup. Read the **Migration** notes below first.
+
 ### Added
 - **Streamed answers fill the response cache** (#58): with a cache policy
   attached, a streamed `/v1/chat/completions` answer is now stored like a

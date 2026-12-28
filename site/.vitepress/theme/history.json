@@ -103,5 +103,15 @@
       "apis": ["A decision model picks the target per prompt"],
       "ops": ["Porcelain and Blossom themes", "Admin UI in Chinese"]
     }
+  },
+  {
+    "version": "0.6.0",
+    "date": "2026-12-28",
+    "title": "Security review and simpler routing",
+    "features": {
+      "apis": ["Four routing strategies instead of seven", "Streamed answers fill the response cache"],
+      "sec": ["Personal MCP connections bound to their user", "Trusted callback hosts for OAuth clients"],
+      "ops": ["Bundled database on the official PostgreSQL image"]
+    }
   }
 ]

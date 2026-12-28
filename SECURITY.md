@@ -10,8 +10,8 @@ Pre-1.0, only the latest minor release receives security fixes.
 
 | Version | Supported |
 | --- | --- |
-| 0.4.x | yes |
-| < 0.4 | no |
+| 0.6.x | yes |
+| < 0.6 | no |
 
 ## Reporting a vulnerability
 

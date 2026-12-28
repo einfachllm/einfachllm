@@ -4,5 +4,5 @@ description: Self-hosted OpenAI-compatible LLM gateway with region control
 type: application
 # Chart version (SemVer), independent of the app version below.
 version: 0.3.0
-appVersion: "0.5.3"
+appVersion: "0.6.0"
 license: AGPL-3.0-only
