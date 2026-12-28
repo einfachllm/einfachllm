@@ -795,7 +795,7 @@ fn open_totp(
     request_id: &str,
 ) -> Result<String, Response> {
     encrypted_secrets::open_totp_secret(&state.master_key, subject, stored).map_err(|err| {
-        eprintln!("{subject}: {err}");
+        eprintln!("request {request_id}: stored two-factor secret unreadable: {err}");
         detail_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "the stored two-factor secret cannot be read, probably because the master key \
