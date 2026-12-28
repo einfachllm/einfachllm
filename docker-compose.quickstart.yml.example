@@ -19,6 +19,8 @@ services:
       # Docker preserves that ownership when initializing the named volume.
       - einfachllm-data:/home/app
     restart: unless-stopped
+    # Room for open requests to finish and their usage to be written.
+    stop_grace_period: 30s
 
 volumes:
   einfachllm-data:

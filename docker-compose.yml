@@ -63,6 +63,9 @@ services:
     # http://gateway:8000.
     expose:
       - "8000"
+    # Docker kills after 10 s by default: too early for the drain (15 s,
+    # DP_DRAIN_TIMEOUT_SECS) and the final usage flush.
+    stop_grace_period: 30s
     depends_on:
       postgres:
         condition: service_healthy

@@ -822,6 +822,26 @@ impl Health {
     }
 }
 
+/// Seconds a client is told to wait when the database cannot verify its
+/// credential.
+const AUTH_BACKEND_RETRY_AFTER: &str = "5";
+
+/// The credential could not be checked: a 503 the client may retry, never a
+/// 401 that would tell it its key is wrong.
+fn auth_backend_unavailable(request_id: &str) -> Response {
+    let mut response = error_response(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "api_error",
+        "auth backend unavailable",
+        request_id,
+    );
+    response.headers_mut().insert(
+        header::RETRY_AFTER,
+        HeaderValue::from_static(AUTH_BACKEND_RETRY_AFTER),
+    );
+    response
+}
+
 /// Auth denials with the gateway's exact messages:
 /// an expired credential must not read as a wrong one.
 pub(crate) fn auth_error_response(err: AuthError, request_id: &str) -> Response {
@@ -850,12 +870,7 @@ pub(crate) fn auth_error_response(err: AuthError, request_id: &str) -> Response 
             "delegation not permitted",
             request_id,
         ),
-        AuthError::Delegation(DelegationError::Backend, _) => error_response(
-            StatusCode::BAD_GATEWAY,
-            "api_error",
-            "auth backend unavailable",
-            request_id,
-        ),
+        AuthError::Delegation(DelegationError::Backend, _) => auth_backend_unavailable(request_id),
         // Stage C (C11): one message for every handle that does not resolve.
         AuthError::Chain(ChainError::Invalid, _) => error_response(
             StatusCode::FORBIDDEN,
@@ -875,12 +890,7 @@ pub(crate) fn auth_error_response(err: AuthError, request_id: &str) -> Response 
             "a chain handle and a delegation token cannot be combined",
             request_id,
         ),
-        AuthError::Chain(ChainError::Backend, _) => error_response(
-            StatusCode::BAD_GATEWAY,
-            "api_error",
-            "auth backend unavailable",
-            request_id,
-        ),
+        AuthError::Chain(ChainError::Backend, _) => auth_backend_unavailable(request_id),
         AuthError::Invalid | AuthError::Disabled | AuthError::Workload(_) => error_response(
             StatusCode::UNAUTHORIZED,
             "authentication_error",
@@ -905,12 +915,7 @@ pub(crate) fn auth_error_response(err: AuthError, request_id: &str) -> Response 
             "OAuth token scope does not cover this endpoint",
             request_id,
         ),
-        AuthError::Backend => error_response(
-            StatusCode::BAD_GATEWAY,
-            "api_error",
-            "auth backend unavailable",
-            request_id,
-        ),
+        AuthError::Backend => auth_backend_unavailable(request_id),
     }
 }
 
@@ -8246,6 +8251,19 @@ pub async fn health(State(state): State<Arc<AppState>>) -> impl IntoResponse {
 pub(crate) mod tests {
     use super::*;
     use einfachllm_core::auth::testutil::principal;
+
+    #[test]
+    fn an_unreachable_auth_backend_is_a_503_to_retry() {
+        for err in [
+            AuthError::Backend,
+            AuthError::Delegation(DelegationError::Backend, String::new()),
+            AuthError::Chain(ChainError::Backend, String::new()),
+        ] {
+            let response = auth_error_response(err, "req");
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(response.headers()[header::RETRY_AFTER], "5");
+        }
+    }
 
     /// The ceiling a request is billed at is the one the upstream was
     /// actually given, and a budget hold is sized from the dearest such
