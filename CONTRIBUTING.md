@@ -11,42 +11,36 @@ That shapes what this project can take from you, and what it cannot.
 - **Security reports**, privately — never as a public issue. See
   [`SECURITY.md`](SECURITY.md).
 - **Feature requests** that describe your situation.
-- **Feature pull requests**, reviewed as time allows (see below).
+- **Code, once the maintainer has accepted the issue for it** (see below).
 - **Deployment and testing reports**: platforms and architectures you ran on,
   Postgres or Redis behaviour, Helm or Compose problems, provider wire-protocol
   quirks. This is the work a single maintainer genuinely cannot do alone, and it
   feeds the golden test suite.
 
-## Feature pull requests
+## Issue first, then code
 
-**Pull requests that add features, options, or new behaviour are accepted, and
-reviewed as time allows — not right away.** Bug fixes and security fixes come
-first in the review queue, so a feature PR may wait.
+**Anyone may open an issue. Code is welcome only after the maintainer has
+accepted that issue.** This holds for bug fixes, features and every other
+change:
 
-Every feature is a permanent maintenance cost, and deciding to carry that cost
-is the maintainer's call. A feature that lands outside this project's scope is
-still declined, and finding that out after the work is done wastes your time.
-So open a
-[feature request](https://github.com/einfachllm/einfachllm/issues/new/choose)
-first, describe what you are trying to do, and say that you want to send a
-patch; reference that issue in the PR title.
+1. Open an [issue](https://github.com/einfachllm/einfachllm/issues/new/choose):
+   a bug with its reproduction, or a feature with the situation it is for. Say
+   whether you want to send a patch.
+2. Wait until the maintainer says in the issue that it is accepted.
+3. Send the pull request, with the issue in its title: `Fix X when Y (#123)`.
 
-If you need it on a deadline, ask about sponsored development at
-info@levchenko-it.com — that is the fastest route, and it pays for the
+A pull request without an accepted issue is closed without a review. That is not
+a judgement of your work: every change is a permanent maintenance cost, one
+person carries it, and agreeing on it first keeps you from writing code that
+would be declined.
+
+A security problem never starts as a public issue: report it privately, see
+[`SECURITY.md`](SECURITY.md).
+
+Accepted pull requests are reviewed as time allows, bug and security fixes
+first. If you need a feature on a deadline, ask about sponsored development at
+info@levchenko-it.com. That is the fastest route, and it pays for the
 maintenance the project would otherwise owe.
-
-## Bug fixes and invited patches
-
-Bug-fix pull requests are accepted, and so is any patch the maintainer asked for
-in an issue. Both start the same way:
-
-1. Open an issue with the reproduction. Wait for the problem to be confirmed.
-2. Say in that issue that you want to send a patch.
-3. Send it, referencing the issue in the PR title: `Fix X when Y (#123)`.
-
-A patch that skips steps 1 and 2 will probably be closed unread. That is not a
-judgement of your work — it is the only way one person keeps a review queue
-honest.
 
 ### Why the bar is high
 
@@ -92,7 +86,7 @@ real upstream. If your change alters a recorded response, re-record with
 
 ## Pull requests
 
-Branch off the latest `origin/main`, one branch per issue, named
+Branch off the latest `origin/main`, one branch per accepted issue, named
 `<prefix>/<short-kebab-summary>` with `feature/` or `bugfix/`.
 End the PR title with the issue reference, e.g. `Fix X when Y (#123)`.
 

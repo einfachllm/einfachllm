@@ -6,10 +6,10 @@ operate your own copy — AGPL users and testers need it, and no contribution is
 required to.
 
 What the project accepts from outside is narrower than what this guide covers:
-bug reports and feature requests are welcome, bug-fix pull requests are accepted
-after an issue confirms the problem, and pull requests that add features are not
-accepted at all. [`CONTRIBUTING.md`](../CONTRIBUTING.md) states the policy and the
-reasons; [`AGENTS.md`](../AGENTS.md) is the maintainer's own operating file and
+bug reports and feature requests are welcome from anyone, and pull requests only
+after the maintainer has accepted an issue for the change.
+[`CONTRIBUTING.md`](../CONTRIBUTING.md) states the policy and the reasons;
+[`AGENTS.md`](../AGENTS.md) is the maintainer's own operating file and
 documents the review bar every change is held to.
 
 ## Build from source
