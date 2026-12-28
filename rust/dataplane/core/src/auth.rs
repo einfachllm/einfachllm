@@ -127,6 +127,12 @@ pub struct Principal {
     /// the scopes and resource it was granted. Admission checks them against
     /// the surface the token is presented to (`crate::oauth::Surface`).
     pub oauth: Option<crate::oauth::OAuthGrant>,
+    /// The key's user is the one who was shown its secret
+    /// (`api_keys.secret_holder`), or signed in for this OAuth token. Only
+    /// such a credential may use the user's personal upstream connections:
+    /// an administrator who mints or rotates a member's key holds its secret
+    /// too. See [`Principal::connection_user`].
+    pub held_by_user: bool,
 }
 
 /// The human a delegated call is made for, resolved from a verified token,
@@ -173,6 +179,17 @@ impl Principal {
         self.delegation
             .as_ref()
             .map_or(self.user_id.as_str(), |d| d.user_id.as_str())
+    }
+
+    /// The user whose personal MCP connection this call may use, `None` for
+    /// the deployment's credential: the human on a delegated call (their own
+    /// token vouches for them), else the key's user, and only when that user
+    /// alone was given the secret.
+    pub fn connection_user(&self) -> Option<&str> {
+        match &self.delegation {
+            Some(d) => Some(d.user_id.as_str()),
+            None => self.held_by_user.then_some(self.user_id.as_str()),
+        }
     }
 
     /// The human a usage row names as the delegator: the delegating human
@@ -222,7 +239,7 @@ pub enum AuthError {
     OAuthScope(String),
 }
 
-const SQLITE_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.revoked, \
+const SQLITE_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.secret_holder, k.revoked, \
      (u.disabled OR COALESCE(ow.disabled, 0)) AS disabled, \
      COALESCE(k.expires_at IS NOT NULL AND julianday(k.expires_at) < julianday('now'), 1) AS expired, \
      CAST((julianday(k.expires_at) - julianday('now')) * 86400.0 AS REAL) AS expires_in, \
@@ -260,7 +277,7 @@ const SQLITE_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.r
      WHERE k.hashed_key = ?1";
 
 const SQLITE_OAUTH_QUERY: &str = "SELECT ot.id, ot.access_token_hash AS hashed_key, \
-     ot.team_id, ot.user_id, ot.revoked, \
+     ot.team_id, ot.user_id, ot.user_id AS secret_holder, ot.revoked, \
      ot.scope AS oauth_scope, ot.resource AS oauth_resource, \
      u.disabled AS disabled, \
      COALESCE(julianday(ot.expires_at) < julianday('now'), 1) AS expired, \
@@ -297,7 +314,7 @@ const SQLITE_OAUTH_QUERY: &str = "SELECT ot.id, ot.access_token_hash AS hashed_k
      WHERE ot.access_token_hash = ?1";
 
 const PG_OAUTH_QUERY: &str = "SELECT ot.id, ot.access_token_hash AS hashed_key, \
-     ot.team_id, ot.user_id, ot.revoked, \
+     ot.team_id, ot.user_id, ot.user_id AS secret_holder, ot.revoked, \
      ot.scope AS oauth_scope, ot.resource AS oauth_resource, \
      u.disabled AS disabled, \
      (ot.expires_at < now()) AS expired, \
@@ -333,7 +350,7 @@ const PG_OAUTH_QUERY: &str = "SELECT ot.id, ot.access_token_hash AS hashed_key, 
      LEFT JOIN organizations o ON o.id = t.org_id \
      WHERE ot.access_token_hash = $1";
 
-const PG_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.revoked, \
+const PG_QUERY: &str = "SELECT k.id, k.hashed_key, k.team_id, k.user_id, k.secret_holder, k.revoked, \
      (u.disabled OR COALESCE(ow.disabled, false)) AS disabled, \
      (k.expires_at IS NOT NULL AND k.expires_at < now()) AS expired, \
      EXTRACT(EPOCH FROM (k.expires_at - now()))::float8 AS expires_in, \
@@ -466,6 +483,7 @@ fn principal_from_row_with(
         chain_only: row.bool_("chain_only"),
         chain_ancestors: Vec::new(),
         oauth,
+        held_by_user: row.opt_string("secret_holder") == Some(row.string_("user_id")),
     });
     Ok((principal, row.opt_f64("expires_in")))
 }
@@ -1138,6 +1156,7 @@ pub mod testutil {
             chain_only: false,
             chain_ancestors: Vec::new(),
             oauth: None,
+            held_by_user: true,
         }
     }
 }

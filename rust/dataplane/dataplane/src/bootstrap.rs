@@ -935,9 +935,9 @@ pub async fn ensure_first_key(
         "INSERT INTO api_keys (id, team_id, user_id, hashed_key, prefix, name, \
          allowed_models, allowed_mcp_servers, allowed_mcp_tools, allowed_a2a_agents, \
          spend, lineage_id, allow_non_eu, audit_content, \
-         risk_class, use_case, ip_allowlist, expires_at, revoked, created_at) \
+         risk_class, use_case, ip_allowlist, expires_at, revoked, created_at, secret_holder) \
          VALUES (?, ?, ?, ?, ?, 'local', {json}, {json}, {json}, {json}, 0.0, NULL, \
-         ?, ?, NULL, NULL, {json}, NULL, ?, {ts})"
+         ?, ?, NULL, NULL, {json}, NULL, ?, {ts}, ?)"
     );
     let empty = dbx::json_list(&[]);
     tx.execute(
@@ -957,6 +957,8 @@ pub async fn ensure_first_key(
             Val::str(&empty),
             Val::Bool(false),
             tx.ts_value(chrono::Utc::now()),
+            // A local gateway's one person is this user, and reads the key.
+            Val::str(&user_id),
         ],
     )
     .await?;

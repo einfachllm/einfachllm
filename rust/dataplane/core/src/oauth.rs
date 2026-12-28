@@ -331,6 +331,38 @@ pub fn validate_redirect_uri(raw: &str) -> Result<(), String> {
     }
 }
 
+/// Where a registered client's callback sends the authorization code, as the
+/// approval page names it to the person who decides.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RedirectTarget {
+    /// A program listening on the person's own machine.
+    Loopback,
+    /// An app that claimed this URL scheme on the person's device.
+    App(String),
+    /// A website, by host.
+    Web(String),
+}
+
+pub fn redirect_target(raw: &str) -> Option<RedirectTarget> {
+    let url = url::Url::parse(raw).ok()?;
+    match url.scheme() {
+        "http" | "https" if is_loopback_url(&url) => Some(RedirectTarget::Loopback),
+        "http" | "https" => Some(RedirectTarget::Web(url.host_str()?.to_ascii_lowercase())),
+        scheme => Some(RedirectTarget::App(scheme.to_owned())),
+    }
+}
+
+/// Whether a self-registered client may receive codes at `raw`. Anyone can
+/// register a client under any name, so a website gets them only when an
+/// administrator listed its host (`access.oauth.trusted_redirect_hosts`).
+pub fn redirect_is_trusted(raw: &str, trusted_hosts: &[String]) -> bool {
+    match redirect_target(raw) {
+        Some(RedirectTarget::Web(host)) => trusted_hosts.contains(&host),
+        Some(RedirectTarget::Loopback | RedirectTarget::App(_)) => true,
+        None => false,
+    }
+}
+
 /// Whether a URL's host is the loopback interface (`localhost`,
 /// `127.0.0.0/8`, `[::1]`).
 pub fn is_loopback_url(url: &url::Url) -> bool {

@@ -270,6 +270,7 @@ pub async fn put_agent(
         delegation_client: delegation_client
             .as_ref()
             .map(|(issuer, client)| (issuer.as_str(), client.as_str())),
+        secret_holder: crate::admin_write::secret_holder(&ctx.principal),
     };
 
     let mut tx = match dbx::begin(&state.db).await {

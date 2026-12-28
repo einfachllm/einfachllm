@@ -1116,6 +1116,7 @@ pub async fn create_key(State(state): State<Arc<AppState>>, req: Request) -> Res
         delegation_client: delegation_client
             .as_ref()
             .map(|(issuer, client)| (issuer.as_str(), client.as_str())),
+        secret_holder: secret_holder(&ctx.principal),
     };
     let (id, secret) = match insert_key(&mut tx, &new_key, now).await {
         Ok(minted) => minted,
@@ -1135,6 +1136,15 @@ pub async fn create_key(State(state): State<Arc<AppState>>, req: Request) -> Res
         secret.as_deref(),
         &new_key,
     ))
+}
+
+/// The user who sees a secret this principal is answered; the master key and
+/// an operator token are no user.
+pub(crate) fn secret_holder(principal: &Principal) -> Option<&str> {
+    match principal.kind {
+        PrincipalKind::User => principal.user_id.as_deref(),
+        PrincipalKind::Master | PrincipalKind::Operator => None,
+    }
 }
 
 /// A key to mint: everything the row needs besides its id, secret and times.
@@ -1158,6 +1168,9 @@ pub(crate) struct NewKey<'a> {
     pub(crate) workload: Option<(&'a str, &'a str)>,
     /// `(issuer, client id)`: the key's delegation binding (Stage B).
     pub(crate) delegation_client: Option<(&'a str, &'a str)>,
+    /// The user this mint answers the secret to (or who binds the workload),
+    /// `None` when the caller is no user (`Principal::connection_user`).
+    pub(crate) secret_holder: Option<&'a str>,
 }
 
 /// Insert a fresh key row in the caller's transaction; returns `(id,
@@ -1186,9 +1199,9 @@ pub(crate) async fn insert_key(
          spend, lineage_id, allow_non_eu, audit_content, \
          risk_class, use_case, ip_allowlist, expires_at, revoked, created_at, \
          credential, workload_issuer, workload_subject, delegation_issuer, \
-         delegation_client_id) \
+         delegation_client_id, secret_holder) \
          VALUES (?, ?, ?, ?, ?, ?, {json}, {json}, {json}, {json}, 0.0, \
-         NULL, ?, ?, ?, ?, {json}, {ts}, ?, {ts}, ?, ?, ?, ?, ?)"
+         NULL, ?, ?, ?, ?, {json}, {ts}, ?, {ts}, ?, ?, ?, ?, ?, ?)"
     );
     let params = vec![
         Val::str(&id),
@@ -1222,6 +1235,7 @@ pub(crate) async fn insert_key(
         Val::opt_str(key.workload.map(|(_, subject)| subject.to_owned())),
         Val::opt_str(key.delegation_client.map(|(issuer, _)| issuer.to_owned())),
         Val::opt_str(key.delegation_client.map(|(_, client)| client.to_owned())),
+        Val::opt_str(key.secret_holder.map(str::to_owned)),
     ];
     tx.execute(&sql, &params).await?;
     Ok((id, secret))
@@ -1953,12 +1967,12 @@ pub async fn rotate_key(
          allowed_models, allowed_mcp_servers, allowed_mcp_tools, allowed_a2a_agents, \
          spend, tool_policy, cache_policy, lineage_id, allow_non_eu, audit_content, \
          risk_class, use_case, ip_allowlist, expires_at, revoked, created_at, \
-         delegation_issuer, delegation_client_id) \
+         delegation_issuer, delegation_client_id, secret_holder) \
          SELECT ?, team_id, user_id, ?, ?, name, allowed_models, allowed_mcp_servers, \
          allowed_mcp_tools, allowed_a2a_agents, spend, tool_policy, cache_policy, ?, \
          allow_non_eu, \
          audit_content, risk_class, use_case, ip_allowlist, {ts}, ?, {ts}, \
-         delegation_issuer, delegation_client_id \
+         delegation_issuer, delegation_client_id, ? \
          FROM api_keys WHERE id = ?"
     );
     let params = vec![
@@ -1972,6 +1986,8 @@ pub async fn rotate_key(
         },
         Val::Bool(false),
         tx.ts_value(now),
+        // The successor's secret is the caller's, whoever held the old one.
+        Val::opt_str(secret_holder(&ctx.principal).map(str::to_owned)),
         Val::str(&old.id),
     ];
     if tx.execute(&sql, &params).await.is_err() {

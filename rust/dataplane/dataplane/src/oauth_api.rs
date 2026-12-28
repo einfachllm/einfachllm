@@ -525,6 +525,9 @@ pub async fn authorization_server_metadata(
 // 2. Dynamic Client Registration (RFC 7591) for MCP clients
 // --------------------------------------------------------------------------- //
 
+const UNTRUSTED_REDIRECT: &str = "redirect_uri must be a loopback or app-scheme address, or its \
+     host must be listed in access.oauth.trusted_redirect_hosts";
+
 #[derive(Deserialize)]
 struct RegisterRequest {
     client_name: Option<String>,
@@ -588,6 +591,14 @@ pub async fn register_client(
                 StatusCode::BAD_REQUEST,
                 "invalid_redirect_uri",
                 &msg,
+                &req_id,
+            );
+        }
+        if !oauth::redirect_is_trusted(uri, &oauth.trusted_redirect_hosts) {
+            return oauth_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_redirect_uri",
+                UNTRUSTED_REDIRECT,
                 &req_id,
             );
         }
@@ -989,8 +1000,8 @@ pub async fn authorize_handover(State(state): State<Arc<AppState>>, req: Request
 pub async fn authorize_page(State(state): State<Arc<AppState>>, req: Request) -> Response {
     let (parts, _) = req.into_parts();
     let req_id = request_id(&parts.headers);
-    let issuer = match active_oauth(&state, &req_id) {
-        Ok((_, issuer)) => issuer,
+    let (oauth, issuer) = match active_oauth(&state, &req_id) {
+        Ok(pair) => pair,
         Err(resp) => return resp,
     };
     let raw_query = parts.uri.query().unwrap_or("");
@@ -1021,6 +1032,16 @@ pub async fn authorize_page(State(state): State<Arc<AppState>>, req: Request) ->
             StatusCode::BAD_REQUEST,
             "invalid_request",
             "redirect_uri does not match registered client",
+            &req_id,
+        );
+    }
+    // Again here: a client may have registered before its host was removed
+    // from the list, or before there was one.
+    if !oauth::redirect_is_trusted(redirect_uri, &oauth.trusted_redirect_hosts) {
+        return oauth_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            UNTRUSTED_REDIRECT,
             &req_id,
         );
     }
@@ -1123,6 +1144,19 @@ pub async fn authorize_page(State(state): State<Arc<AppState>>, req: Request) ->
             html_escape(tid),
         ));
     }
+    let recipient = match oauth::redirect_target(redirect_uri) {
+        Some(oauth::RedirectTarget::Web(host)) => {
+            format!("the website <strong>{}</strong>", html_escape(&host))
+        }
+        Some(oauth::RedirectTarget::App(scheme)) => format!(
+            "the app on this device that opens <strong>{}:</strong> links",
+            html_escape(&scheme)
+        ),
+        Some(oauth::RedirectTarget::Loopback) => {
+            "a program running on <strong>this device</strong>".to_owned()
+        }
+        None => unreachable!("an untrusted redirect_uri was refused above"),
+    };
     let csrf = make_csrf_token(&state.master_key, user_id);
     let html = format!(
         "<!doctype html><meta charset=\"utf-8\"><title>Authorize {} — einfachllm</title>\
@@ -1130,6 +1164,9 @@ pub async fn authorize_page(State(state): State<Arc<AppState>>, req: Request) ->
          <main>\
          <h1>Authorize {}</h1>\
          <p>Signed in as <strong>{}</strong>. Requested scope: <code>{}</code>.</p>\
+         <p>Approving gives access to your account to {recipient}.</p>\
+         <p><strong>Unverified app.</strong> It chose the name above itself. \
+         Approve only if you started this sign-in yourself.</p>\
          <form method=\"POST\" action=\"/admin/oauth/authorize\">\
          <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
          <input type=\"hidden\" name=\"client_id\" value=\"{}\">\
@@ -1166,8 +1203,8 @@ pub async fn authorize_submit(
     body: axum::body::Body,
 ) -> Response {
     let req_id = request_id(&headers);
-    let issuer = match active_oauth(&state, &req_id) {
-        Ok((_, issuer)) => issuer,
+    let (oauth, issuer) = match active_oauth(&state, &req_id) {
+        Ok(pair) => pair,
         Err(resp) => return resp,
     };
     let Some((principal, from_cookie)) =
@@ -1233,6 +1270,16 @@ pub async fn authorize_submit(
             StatusCode::BAD_REQUEST,
             "invalid_request",
             "redirect_uri does not match registered client",
+            &req_id,
+        );
+    }
+    // Again here: a client may have registered before its host was removed
+    // from the list, or before there was one.
+    if !oauth::redirect_is_trusted(redirect_uri, &oauth.trusted_redirect_hosts) {
+        return oauth_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            UNTRUSTED_REDIRECT,
             &req_id,
         );
     }

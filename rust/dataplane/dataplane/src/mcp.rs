@@ -2771,7 +2771,7 @@ pub async fn endpoint(
             // Concurrently, so the answer takes as long as the slowest
             // upstream rather than the sum — a dead server costs its
             // timeout once, not once per server after it.
-            let user = Some(principal.upstream_user());
+            let user = principal.connection_user();
             let fetches: Vec<_> = servers
                 .iter()
                 .map(|server| async {
@@ -2825,7 +2825,7 @@ pub async fn endpoint(
                 method,
                 "resources",
                 "uri",
-                Some(principal.upstream_user()),
+                principal.connection_user(),
             )
             .await
         }
@@ -2838,7 +2838,7 @@ pub async fn endpoint(
                 method,
                 "resourceTemplates",
                 "uriTemplate",
-                Some(principal.upstream_user()),
+                principal.connection_user(),
             )
             .await
         }
@@ -2851,7 +2851,7 @@ pub async fn endpoint(
                 method,
                 "prompts",
                 "name",
-                Some(principal.upstream_user()),
+                principal.connection_user(),
             )
             .await
         }
@@ -3472,20 +3472,14 @@ async fn proxy_call(
             server,
             method,
             Some(forward),
-            Some(p.upstream_user()),
+            p.connection_user(),
             traceparent.as_deref(),
         )
         .await
     } else {
-        call_buffered(
-            state,
-            server,
-            method,
-            Some(forward),
-            Some(p.upstream_user()),
-        )
-        .await
-        .map(Outcome::Json)
+        call_buffered(state, server, method, Some(forward), p.connection_user())
+            .await
+            .map(Outcome::Json)
     };
     meta.timeline.upstream_answered(
         started,

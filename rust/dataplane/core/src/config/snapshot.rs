@@ -517,6 +517,8 @@ pub struct OAuthSnapshot {
     pub device_code_ttl_seconds: i64,
     #[serde(default = "std_true")]
     pub allow_dynamic_registration: bool,
+    #[serde(default)]
+    pub trusted_redirect_hosts: Vec<String>,
 }
 
 impl OAuthSnapshot {
