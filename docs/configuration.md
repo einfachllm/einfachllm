@@ -592,16 +592,21 @@ last request, and later turns skip the decision model. With
 `einfachllm:st:*`, holding a hash and a model name); otherwise, or while Redis
 is down, each pod keeps its own. See [routing.md](routing.md#session-affinity).
 
-Only the leader is pinned: the tier is rotated so the hashed target leads and
-the rest keep their relative order, so a pinned provider that is full, broken or
-parked still fails over and the session simply lands elsewhere. A pinned
+Only the leader is pinned: a pinned provider that is full, broken or parked
+still fails over, and the session lands on the target it would have if the
+pinned one were removed, so a failed target's sessions spread over all the
+others. A pinned
 provider that is merely slow (over its `degraded_after_seconds`) keeps the
 session: it still holds the conversation's cache, and the demotion applies to
 the rest of the list only (a pinned target that cannot hold the request's
 context or lacks a capability it needs is still demoted). Requests with no
 session id fall back to the alias's routing strategy. The hash (BLAKE2b of
-the session id, nothing pod-local) is stable across processes and restarts, so
-every pod pins a given session to the same target.
+the session id with each target's provider and upstream model, nothing
+pod-local) is stable across processes and restarts, so every pod pins a given
+session to the same target. Each target is scored on its own (weighted
+rendezvous hashing): adding one, removing one or changing a weight moves only
+the sessions that must move, and the order of the targets does not matter.
+Pointing a target at another provider or upstream model counts as replacing it.
 
 ### Provider health
 

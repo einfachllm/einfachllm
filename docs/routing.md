@@ -248,6 +248,11 @@ hashing the session id, so a conversation stays on one target across turns, pods
 and restarts. Conversations split over the targets evenly under `balanced`, and
 by `weight` under `weighted`: a 95 / 5 canary gets about 5% of the conversations.
 
+Changing the targets moves as few conversations as possible. A fourth target
+next to three equal ones takes over about a quarter of them, and the rest stay
+where they are. Removing a target moves only its own conversations, spread over
+the others, and changing the order of the targets moves none.
+
 Under `priority` the flag changes nothing: every conversation already stays on
 the first target while it can serve.
 
@@ -332,4 +337,6 @@ an old name is refused with the replacement to use.
 
 `session_affinity` used to spread conversations evenly over every target,
 whatever the strategy. It now follows the weights under `weighted`, which can
-move running conversations once, and has no effect under `priority`.
+move running conversations once, and has no effect under `priority`. The way a
+session is matched to a target changed too, so under `balanced` and `weighted`
+many running conversations move once after the upgrade.
