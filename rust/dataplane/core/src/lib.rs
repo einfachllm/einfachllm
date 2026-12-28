@@ -22,6 +22,7 @@
 pub mod adminauth;
 pub mod alerts;
 pub mod audit;
+pub mod audit_outcome;
 pub mod auth;
 pub mod chain;
 pub mod clientip;

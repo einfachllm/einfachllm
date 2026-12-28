@@ -24,6 +24,7 @@ use crate::admin_api::{
 };
 use crate::proxy::AppState;
 use einfachllm_core::audit::AuditEvent;
+use einfachllm_core::audit_outcome::{outcome_of, AuditOutcome};
 use einfachllm_core::auth::{Db, RowLike};
 use einfachllm_core::dbx::{all_rows_with, Val};
 
@@ -299,6 +300,19 @@ pub async fn list_audit(
         let (fragment, param) = icontains("target", target);
         filters.push(fragment, vec![param]);
     }
+    if let Some(raw) = params.get("outcome").filter(|v| !v.is_empty()) {
+        let Some(outcome) = AuditOutcome::parse(raw) else {
+            return detail_response(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                &format!(
+                    "outcome must be one of 'refused', 'failed', not {}",
+                    einfachllm_core::textfmt::quote(raw)
+                ),
+                &ctx.request_id,
+            );
+        };
+        filters.fragments.push(outcome.sql());
+    }
     match ts_filters(&state.db, &params, &ctx.request_id) {
         Ok(bounds) => {
             // The bound is parsed above and rendered by `sql_instant`, which
@@ -332,9 +346,19 @@ pub async fn list_audit(
     };
     // Resolve the actors of this page only — never the whole table, and never
     // an identity the viewer's reach would not list.
-    let actors: Vec<String> = rows.iter().map(|row| row.string_("actor")).collect();
-    let actor_refs: Vec<&str> = actors.iter().map(String::as_str).collect();
-    let resolved = match resolve_actors(&state.db, &reach, &actor_refs).await {
+    // A `key.*` event's target is a key id, named under the same rule.
+    let named: Vec<String> = rows
+        .iter()
+        .flat_map(|row| {
+            let target = row
+                .string_("action")
+                .starts_with("key.")
+                .then(|| row.string_("target"));
+            std::iter::once(row.string_("actor")).chain(target)
+        })
+        .collect();
+    let named_refs: Vec<&str> = named.iter().map(String::as_str).collect();
+    let resolved = match resolve_actors(&state.db, &reach, &named_refs).await {
         Ok(resolved) => resolved,
         Err(_) => return db_unavailable(&ctx.request_id),
     };
@@ -346,14 +370,24 @@ pub async fn list_audit(
                 .get(&actor)
                 .map(|resolved| (resolved.kind, resolved.label.clone()))
                 .unwrap_or(("unknown", None));
+            let action = row.string_("action");
+            let target = row.string_("target");
+            let target_label = action
+                .starts_with("key.")
+                .then(|| resolved.get(&target)?.label.clone())
+                .flatten();
             serde_json::json!({
                 "id": row.opt_i64("id"),
                 "ts": opt_datetime(row.opt_string("ts")),
                 "actor": actor,
                 "actor_kind": actor_kind,
                 "actor_label": actor_label,
-                "action": row.string_("action"),
-                "target": row.string_("target"),
+                // What the action name says about the end of the event; null
+                // when it says nothing.
+                "outcome": outcome_of(&action).map(AuditOutcome::as_str),
+                "action": action,
+                "target": target,
+                "target_label": target_label,
                 "team_id": row.opt_string("team_id"),
                 // The correlation id of the request that produced the event:
                 // joins an audit row to the request log / SIEM record.

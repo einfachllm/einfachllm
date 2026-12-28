@@ -1,8 +1,10 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { api, type AuditRow } from "../api";
+import { api, type AuditOutcome, type AuditRow } from "../api";
+import { AuditAction } from "../components/AuditAction";
 import { Button, Card, CopyButton, Empty, Input, rowCls, Seg, Tag, Th, THead } from "../components/ui";
+import { chipCls } from "../components/QuickFilters";
 import { QueryStatus } from "../components/QueryStatus";
 import { RefreshAll } from "../components/RefreshAll";
 import { useMoney } from "../lib/format";
@@ -11,10 +13,9 @@ import { useUrlOffset, useUrlParam, useUrlText } from "../lib/urlState";
 
 const PAGE_SIZE = 50;
 
-// Failures print in magenta so denials/auth errors stand out when scanning.
-function actionColor(action: string): "accent2" | "neutral" {
-  return /denied|invalid|expired|fail/.test(action) ? "accent2" : "neutral";
-}
+// The saved views: every event, or only those whose action says how it ended.
+const VIEWS = ["all", "refused", "failed"] as const satisfies readonly ("all" | AuditOutcome)[];
+type AuditView = (typeof VIEWS)[number];
 
 // The resolved actor kinds that earn a tag next to the name: the name alone
 // does not say whether it is a key, a person or the master key. "unknown"
@@ -126,6 +127,8 @@ function AuditEvents() {
   // drops the param (empty bounds are ignored server-side anyway).
   const [sinceInput, setSinceInput, since] = useUrlText("since", { reset: ["offset"] });
   const [untilInput, setUntilInput, until] = useUrlText("until", { reset: ["offset"] });
+  const [view, setView] = useUrlParam<AuditView>("outcome", "all", { allowed: VIEWS, reset: ["offset"] });
+  const outcome = view === "all" ? undefined : view;
   const [offset, setOffset] = useUrlOffset();
   // Rows toggled open; keyed by event id so paging or a refetch keeps the
   // rows the operator opened.
@@ -139,9 +142,9 @@ function AuditEvents() {
     });
 
   const audit = useQuery({
-    queryKey: ["audit", actor, action, target, since, until, offset],
+    queryKey: ["audit", actor, action, outcome, target, since, until, offset],
     queryFn: () =>
-      api.audit({ actor, action, target, since: toRfc3339(since), until: toRfc3339(until), limit: PAGE_SIZE, offset }),
+      api.audit({ actor, action, outcome, target, since: toRfc3339(since), until: toRfc3339(until), limit: PAGE_SIZE, offset }),
     placeholderData: keepPreviousData,
   });
 
@@ -229,6 +232,14 @@ function AuditEvents() {
           <RefreshAll />
         </div>
       </div>
+      <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label={t("audit.view")}>
+        {VIEWS.map((id) => (
+          <button key={id} type="button" aria-pressed={view === id} className={chipCls(view === id)} onClick={() => setView(id)}>
+            {t(`audit.view.${id}`)}
+          </button>
+        ))}
+      </div>
+      {view === "failed" && <p className="mb-3 text-xs text-slate-500">{t("audit.view.hint")}</p>}
       <p className="mb-3 text-xs text-slate-500">{t("audit.exportScope")}</p>
       <QueryStatus query={audit} quiet />
       <div className="overflow-x-auto">
@@ -256,12 +267,14 @@ function AuditEvents() {
                 <ActorCell row={r} />
               </td>
               <td className="py-1.5">
-                <Tag color={actionColor(r.action)}>{r.action}</Tag>
+                <AuditAction row={r} />
               </td>
               {/* Blank for an org-level event — it is about the deployment,
                   not about a tenant. */}
               <td className="py-1.5 text-slate-500">{r.team_id ?? "—"}</td>
-              <td className="break-all py-1.5 text-slate-600">{r.target || "—"}</td>
+              <td className="break-all py-1.5 text-slate-600" title={r.target}>
+                {r.target_label ?? (r.target || "—")}
+              </td>
               <td className="py-1.5 text-right">
                 <button
                   type="button"
@@ -427,7 +440,7 @@ export function Audit() {
   const t = useT();
   const [tab, setTab] = useUrlParam<AuditTab>("tab", "events", {
     allowed: ["events", "keys", "teams"],
-    reset: ["offset", "actor", "action", "target", "since", "until"],
+    reset: ["offset", "actor", "action", "outcome", "target", "since", "until"],
   });
   const tabs: { id: AuditTab; label: string }[] = [
     { id: "events", label: t("audit.tab.events") },

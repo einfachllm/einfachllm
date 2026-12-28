@@ -185,6 +185,9 @@ pub enum AdminCommand {
         /// case-insensitive substring
         #[arg(long)]
         action: Option<String>,
+        /// only events whose action says so
+        #[arg(long, value_parser = ["refused", "failed"])]
+        outcome: Option<String>,
         /// ISO 8601 timestamp
         #[arg(long)]
         since: Option<String>,
@@ -924,6 +927,7 @@ pub fn run(command: AdminCommand, req: &mut dyn Requester, out: &mut dyn Write) 
         AdminCommand::Audit {
             actor,
             action,
+            outcome,
             since,
             until,
             limit,
@@ -934,6 +938,7 @@ pub fn run(command: AdminCommand, req: &mut dyn Requester, out: &mut dyn Write) 
                 &[
                     ("actor", actor),
                     ("action", action),
+                    ("outcome", outcome),
                     ("since", since),
                     ("until", until),
                     ("limit", limit.map(|v| v.to_string())),
@@ -2174,6 +2179,7 @@ mod tests {
             AdminCommand::Audit {
                 actor: Some("alice".into()),
                 action: None,
+                outcome: Some("refused".into()),
                 since: None,
                 until: None,
                 limit: Some(10),
@@ -2182,7 +2188,10 @@ mod tests {
             &mut fake,
         )
         .unwrap();
-        assert_eq!(fake.calls[0].1, "/admin/api/audit?actor=alice&limit=10");
+        assert_eq!(
+            fake.calls[0].1,
+            "/admin/api/audit?actor=alice&outcome=refused&limit=10"
+        );
         let mut fake = Fake::new(|_, _| json!({"ok": false, "first_break": 7}));
         let err = run_out(AdminCommand::AuditVerify, &mut fake).unwrap_err();
         assert!(err.0.contains("verification FAILED"));

@@ -11,6 +11,11 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- **Readable audit log**: the Audit page shows each event in words with its code
+  beneath, names the key an event is about, and has a view for refused and one
+  for failed events. The API and the CLI have the same filter:
+  `GET /admin/api/audit?outcome=refused|failed` and
+  `einfachllm admin audit --outcome refused`.
 - **Guide for OpenBot** (`docs/openbot.md`): run the Bots of CopilotKit's OpenBot
   through the gateway, and give agents that run separately their own identity,
   models and budget.

@@ -428,7 +428,7 @@
       }],
       [/^\/admin\/api\/audit$/, (_, q) => {
         const since = q.get("since") ? Date.parse(q.get("since")) : -Infinity, until = q.get("until") ? Date.parse(q.get("until")) : Infinity;
-        return page(state.audit.filter((a) => ["actor", "action", "target"].every((f) => !q.get(f) || a[f] === q.get(f)) && Date.parse(a.ts) >= since && Date.parse(a.ts) < until), q, 50);
+        return page(state.audit.filter((a) => ["actor", "action", "outcome", "target"].every((f) => !q.get(f) || a[f] === q.get(f)) && Date.parse(a.ts) >= since && Date.parse(a.ts) < until), q, 50);
       }],
       [/^\/v1\/models$/, () => load("/v1/models")],
     ];
