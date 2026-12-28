@@ -221,6 +221,7 @@ pub fn start(db: std::sync::Arc<Db>) -> std::sync::Arc<Audit> {
     let flusher = audit.clone();
     tokio::spawn(async move {
         let mut batch: Vec<AuditEvent> = Vec::new();
+        let mut reported = 0;
         let mut tick = tokio::time::interval(FLUSH_INTERVAL);
         loop {
             tokio::select! {
@@ -228,19 +229,17 @@ pub fn start(db: std::sync::Arc<Db>) -> std::sync::Arc<Audit> {
                     Some(AuditMsg::Event(event)) => {
                         batch.push(*event);
                         if batch.len() >= BATCH_SIZE {
-                            flush(&db, &flusher, &mut batch).await;
+                            flush(&db, &flusher, &mut batch, &mut reported).await;
                         }
                     }
                     Some(AuditMsg::Drain(ack)) => {
-                        flush(&db, &flusher, &mut batch).await;
+                        flush(&db, &flusher, &mut batch, &mut reported).await;
                         let _ = ack.send(());
                     }
                     None => return,
                 },
                 _ = tick.tick() => {
-                    if !batch.is_empty() {
-                        flush(&db, &flusher, &mut batch).await;
-                    }
+                    flush(&db, &flusher, &mut batch, &mut reported).await;
                 }
             }
         }
@@ -248,14 +247,30 @@ pub fn start(db: std::sync::Arc<Db>) -> std::sync::Arc<Audit> {
     audit
 }
 
-async fn flush(db: &Db, audit: &Audit, batch: &mut Vec<AuditEvent>) {
-    let events = std::mem::take(batch);
+/// Write the batch. `reported` is how many lost events the trail already names:
+/// the hash chain only proves that no stored row changed, so events that never
+/// became a row leave a row saying how many are missing.
+async fn flush(db: &Db, audit: &Audit, batch: &mut Vec<AuditEvent>, reported: &mut u64) {
+    let mut events = std::mem::take(batch);
+    let lost = audit.dropped.load(Ordering::Relaxed);
+    let marked = lost > *reported;
+    if marked {
+        events.push(AuditEvent::new_error(
+            "system".to_owned(),
+            "audit.events_lost".to_owned(),
+            format!("lost={}", lost - *reported),
+            uuid::Uuid::new_v4().to_string(),
+        ));
+    }
     if events.is_empty() {
         return;
     }
     for attempt in 0..FLUSH_RETRIES {
         match write_batch(db, &events).await {
-            Ok(()) => return,
+            Ok(()) => {
+                *reported = lost;
+                return;
+            }
             Err(err) if attempt + 1 < FLUSH_RETRIES => {
                 eprintln!(
                     "audit flush attempt {} failed, retrying: {err}",
@@ -269,7 +284,7 @@ async fn flush(db: &Db, audit: &Audit, batch: &mut Vec<AuditEvent>) {
                 // events while the drop metric reads zero.
                 audit
                     .dropped
-                    .fetch_add(events.len() as u64, Ordering::Relaxed);
+                    .fetch_add(events.len() as u64 - u64::from(marked), Ordering::Relaxed);
                 eprintln!("audit flush failed for {} records: {err}", events.len());
             }
         }
@@ -792,6 +807,37 @@ mod tests {
             "m".to_owned(),
             "req".to_owned(),
         )
+    }
+
+    #[tokio::test]
+    async fn lost_events_leave_one_row_that_counts_them() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("sqlite");
+        let db = Db::Sqlite(pool.clone());
+        let audit = Audit {
+            tx: mpsc::channel(1).0,
+            dropped: AtomicU64::new(3),
+            siem: std::sync::OnceLock::new(),
+        };
+        let mut reported = 0;
+        // Without a table the write fails: nothing is reported yet, and the
+        // marker itself does not count as a lost event.
+        flush(&db, &audit, &mut vec![event("a")], &mut reported).await;
+        assert_eq!((audit.sink_stats().1, reported), (4, 0));
+        crate::schema::migrate(&db).await.expect("migrate");
+        flush(&db, &audit, &mut vec![event("b")], &mut reported).await;
+        flush(&db, &audit, &mut Vec::new(), &mut reported).await;
+        let written: Vec<(String, String)> = rows(&pool)
+            .await
+            .into_iter()
+            .map(|row| (row.0, row.1))
+            .collect();
+        let expected = [("b", "m"), ("audit.events_lost", "lost=4")]
+            .map(|(action, target)| (action.to_owned(), target.to_owned()));
+        assert_eq!(written, expected);
     }
 
     #[test]

@@ -860,7 +860,7 @@ export function Keys() {
                     )}
                   </td>
                   {hasWriteReach && <td className="py-1.5 text-right whitespace-nowrap">
-                    {canWrite(k) && !k.revoked && k.credential !== "workload" && (
+                    {canWrite(k) && keyState(k, now) === "active" && k.credential !== "workload" && (
                       <button
                         className="mr-3 text-xs text-accent hover:underline"
                         title={t("keys.rotateTitle")}

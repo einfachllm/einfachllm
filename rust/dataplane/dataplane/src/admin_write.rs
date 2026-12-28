@@ -1945,15 +1945,27 @@ pub async fn rotate_key(
         .await;
     }
 
-    // The new key's expiry is the old key's; an absent or already-elapsed one
-    // falls back to the server lifetime policy, and the cap always applies.
+    // An expired key is over: rotating it would hand out a live key that may
+    // never expire.
     let old_expiry = old.expires_at.map(|(at, _)| at);
+    if old_expiry.is_some_and(|at| at <= now) {
+        return abort(
+            tx,
+            ctx.detail(
+                StatusCode::CONFLICT,
+                "key is expired — mint a new one instead",
+            ),
+        )
+        .await;
+    }
+    // The new key's expiry is the old key's; without one the server lifetime
+    // policy decides, and the cap always applies.
     let expires_at = match old_expiry {
-        Some(at) if at > now => match max_days {
+        Some(at) => match max_days {
             Some(days) => Some(at.min(now + Duration::days(days))),
             None => Some(at),
         },
-        _ => max_days.map(|days| now + Duration::days(days)),
+        None => max_days.map(|days| now + Duration::days(days)),
     };
 
     let secret = keys::generate_api_key();

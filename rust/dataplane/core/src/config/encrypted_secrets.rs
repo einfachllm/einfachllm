@@ -201,9 +201,10 @@ impl SecretBackend for EncryptedBackend {
 }
 
 const MCP_OAUTH_INFO: &[u8] = b"mcp oauth token v1";
-/// The scheme of every encrypted reference, whichever version follows.
-const MCP_OAUTH_SCHEME: &str = "enc:";
-const MCP_OAUTH_PREFIX: &str = "enc:v1.";
+const TOTP_INFO: &[u8] = b"totp secret v1";
+/// The scheme of every encrypted database value, whichever version follows.
+const SEALED_SCHEME: &str = "enc:";
+const SEALED_PREFIX: &str = "enc:v1.";
 
 fn key_from_domain(master: &str, info: &[u8]) -> Option<Key> {
     if master.is_empty() {
@@ -224,27 +225,72 @@ fn key_from_domain(master: &str, info: &[u8]) -> Option<Key> {
 /// Encrypt an MCP OAuth access or refresh token for storage in the database.
 /// Uses a separate HKDF domain (`mcp oauth token v1`) from provider credentials.
 pub fn seal_mcp_token(master_key: &str, plaintext: &str) -> Result<String, String> {
+    seal_value(
+        master_key,
+        MCP_OAUTH_INFO,
+        MCP_OAUTH_INFO,
+        "mcp oauth token",
+        plaintext,
+    )
+}
+
+/// Encrypt the TOTP secret of `subject` (`master` or `u:<user id>`) for
+/// storage, bound to it: copied into another account's row it does not open.
+pub fn seal_totp_secret(master_key: &str, subject: &str, secret: &str) -> Result<String, String> {
+    seal_value(
+        master_key,
+        TOTP_INFO,
+        &totp_aad(subject),
+        "totp secret",
+        secret,
+    )
+}
+
+/// Decrypt what [`seal_totp_secret`] stored. A bare secret stored by an
+/// earlier release is returned as it is.
+pub fn open_totp_secret(master_key: &str, subject: &str, stored: &str) -> Result<String, String> {
+    open_value(
+        master_key,
+        TOTP_INFO,
+        &totp_aad(subject),
+        "totp secret",
+        stored,
+    )
+}
+
+fn totp_aad(subject: &str) -> Vec<u8> {
+    [TOTP_INFO, b":", subject.as_bytes()].concat()
+}
+
+/// `what` names the value in the error, which never carries the value itself.
+fn seal_value(
+    master_key: &str,
+    info: &[u8],
+    aad: &[u8],
+    what: &str,
+    plaintext: &str,
+) -> Result<String, String> {
     if plaintext.is_empty() || plaintext.len() > MAX_SECRET_BYTES {
-        return Err("mcp oauth token length out of bounds".to_string());
+        return Err(format!("{what} length out of bounds"));
     }
-    let key = key_from_domain(master_key, MCP_OAUTH_INFO)
-        .ok_or_else(|| "mcp oauth token encryption requires EINFACHLLM_MASTER_KEY".to_string())?;
+    let key = key_from_domain(master_key, info)
+        .ok_or_else(|| format!("{what} encryption requires EINFACHLLM_MASTER_KEY"))?;
     let mut nonce = [0u8; NONCE_LEN];
     SystemRandom::new()
         .fill(&mut nonce)
-        .map_err(|_| "mcp oauth token could not be encrypted".to_string())?;
+        .map_err(|_| format!("{what} could not be encrypted"))?;
     let mut sealed = plaintext.as_bytes().to_vec();
     key.aead
         .seal_in_place_append_tag(
             Nonce::assume_unique_for_key(nonce),
-            Aad::from(MCP_OAUTH_INFO),
+            Aad::from(aad),
             &mut sealed,
         )
-        .map_err(|_| "mcp oauth token could not be encrypted".to_string())?;
+        .map_err(|_| format!("{what} could not be encrypted"))?;
     let mut blob = nonce.to_vec();
     blob.extend_from_slice(&sealed);
     Ok(format!(
-        "{MCP_OAUTH_PREFIX}{}.{}",
+        "{SEALED_PREFIX}{}.{}",
         key.id,
         URL_SAFE_NO_PAD.encode(blob)
     ))
@@ -262,41 +308,51 @@ pub fn seal_mcp_token(master_key: &str, plaintext: &str) -> Result<String, Strin
 /// read as plaintext would send garbage to the IdP, and a future version's
 /// ciphertext must not be mistaken for a token.
 pub fn open_mcp_token(master_key: &str, stored: &str) -> Result<String, String> {
-    let Some(rest) = stored.strip_prefix(MCP_OAUTH_PREFIX) else {
+    open_value(
+        master_key,
+        MCP_OAUTH_INFO,
+        MCP_OAUTH_INFO,
+        "mcp oauth token",
+        stored,
+    )
+}
+
+fn open_value(
+    master_key: &str,
+    info: &[u8],
+    aad: &[u8],
+    what: &str,
+    stored: &str,
+) -> Result<String, String> {
+    let malformed = || format!("stored {what} is malformed");
+    let Some(rest) = stored.strip_prefix(SEALED_PREFIX) else {
         // `enc:` but not `enc:v1.`: a version this build cannot read, or a
-        // reference whose prefix was damaged. Never a plaintext token.
-        if stored.starts_with(MCP_OAUTH_SCHEME) {
-            return Err("stored mcp oauth token is malformed".to_string());
+        // reference whose prefix was damaged. Never a plaintext value.
+        if stored.starts_with(SEALED_SCHEME) {
+            return Err(malformed());
         }
         return Ok(stored.to_owned());
     };
-    let key = key_from_domain(master_key, MCP_OAUTH_INFO)
-        .ok_or_else(|| "mcp oauth token decryption requires EINFACHLLM_MASTER_KEY".to_string())?;
-    let (id, data) = rest
-        .split_once('.')
-        .ok_or_else(|| "stored mcp oauth token is malformed".to_string())?;
+    let key = key_from_domain(master_key, info)
+        .ok_or_else(|| format!("{what} decryption requires EINFACHLLM_MASTER_KEY"))?;
+    let (id, data) = rest.split_once('.').ok_or_else(malformed)?;
     if id != key.id {
-        return Err(
-            "stored mcp oauth token was encrypted with a different EINFACHLLM_MASTER_KEY"
-                .to_string(),
-        );
+        return Err(format!(
+            "stored {what} was encrypted with a different EINFACHLLM_MASTER_KEY"
+        ));
     }
-    let blob = URL_SAFE_NO_PAD
-        .decode(data)
-        .map_err(|_| "stored mcp oauth token is malformed".to_string())?;
+    let blob = URL_SAFE_NO_PAD.decode(data).map_err(|_| malformed())?;
     if blob.len() <= NONCE_LEN {
-        return Err("stored mcp oauth token is malformed".to_string());
+        return Err(malformed());
     }
     let (nonce, sealed) = blob.split_at(NONCE_LEN);
-    let nonce = Nonce::try_assume_unique_for_key(nonce)
-        .map_err(|_| "stored mcp oauth token is malformed".to_string())?;
+    let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| malformed())?;
     let mut buffer = sealed.to_vec();
     let plain = key
         .aead
-        .open_in_place(nonce, Aad::from(MCP_OAUTH_INFO), &mut buffer)
-        .map_err(|_| "stored mcp oauth token could not be decrypted".to_string())?;
-    String::from_utf8(plain.to_vec())
-        .map_err(|_| "stored mcp oauth token could not be decrypted".to_string())
+        .open_in_place(nonce, Aad::from(aad), &mut buffer)
+        .map_err(|_| format!("stored {what} could not be decrypted"))?;
+    String::from_utf8(plain.to_vec()).map_err(|_| format!("stored {what} could not be decrypted"))
 }
 
 #[cfg(test)]
@@ -419,10 +475,28 @@ mod tests {
     }
 
     #[test]
+    fn a_totp_secret_opens_only_for_its_own_account() {
+        let sealed = seal_totp_secret("master-one", "u:ada", "JBSWY3DPEHPK3PXP").unwrap();
+        assert!(sealed.starts_with(SEALED_PREFIX) && !sealed.contains("JBSWY3DPEHPK3PXP"));
+        assert_eq!(
+            open_totp_secret("master-one", "u:ada", &sealed).unwrap(),
+            "JBSWY3DPEHPK3PXP"
+        );
+        assert!(open_totp_secret("master-one", "u:grace", &sealed).is_err());
+        assert!(open_totp_secret("master-two", "u:ada", &sealed).is_err());
+        assert!(open_mcp_token("master-one", &sealed).is_err());
+        // Stored before encryption was introduced.
+        assert_eq!(
+            open_totp_secret("master-one", "u:ada", "JBSWY3DPEHPK3PXP").unwrap(),
+            "JBSWY3DPEHPK3PXP"
+        );
+    }
+
+    #[test]
     fn mcp_oauth_tokens_seal_open_fail_closed_and_tolerate_legacy_plaintext() {
         let a = seal_mcp_token("master-one", "oauth-access-token").unwrap();
         let b = seal_mcp_token("master-one", "oauth-access-token").unwrap();
-        assert!(a.starts_with(MCP_OAUTH_PREFIX));
+        assert!(a.starts_with(SEALED_PREFIX));
         assert!(!a.contains("oauth-access-token"));
         assert_ne!(a, b);
         assert_eq!(

@@ -2967,6 +2967,84 @@ pub async fn patch_user(
     ctx.json(serde_json::json!({"id": user_id}))
 }
 
+/// `DELETE /admin/api/users/{user_id}/sso-identity` — forget which account at
+/// the identity provider this user signs in with, so the next single sign-on
+/// under the username binds a new one. It hands the account to whoever holds
+/// the username then, hence the credential ceiling and the ended sign-ins.
+pub async fn release_sso_identity(
+    State(state): State<Arc<AppState>>,
+    Path(user_id): Path<String>,
+    req: Request,
+) -> Response {
+    let ctx = match open(&state, req, Permission::TenancyWrite).await {
+        Ok(ctx) => ctx,
+        Err(resp) => return resp,
+    };
+    let mut tx = match dbx::begin(&state.db).await {
+        Ok(tx) => tx,
+        Err(_) => return ctx.db_error(),
+    };
+    // Before any row lock, in the order a sign-in being approved takes them.
+    if einfachllm_core::oauth::lock_user_credentials(&mut tx, &user_id)
+        .await
+        .is_err()
+    {
+        tx.rollback().await;
+        return ctx.db_error();
+    }
+    match load_user(&mut tx, &user_id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            tx.rollback().await;
+            return ctx.detail(
+                StatusCode::NOT_FOUND,
+                &format!("user {} not found", quote(&user_id)),
+            );
+        }
+        Err(_) => {
+            tx.rollback().await;
+            return ctx.db_error();
+        }
+    }
+    if let Err(resp) = check_user_grant_ceiling_in_tx(
+        &mut tx,
+        &state.current_config(),
+        &ctx.principal,
+        &user_id,
+        "release the sign-in identity of",
+        TargetCeiling::Credential,
+        &ctx.request_id,
+    )
+    .await
+    {
+        tx.rollback().await;
+        return resp;
+    }
+    let released = tx
+        .execute(
+            "UPDATE users SET sso_provider = NULL, sso_subject = NULL WHERE id = ?",
+            &[Val::str(&user_id)],
+        )
+        .await;
+    let ended = match released {
+        Ok(_) => crate::session_api::end_sign_ins_in_tx(&mut tx, &user_id).await,
+        Err(err) => Err(err),
+    };
+    let ended = match ended {
+        Ok(hashes) => hashes,
+        Err(_) => {
+            tx.rollback().await;
+            return ctx.db_error();
+        }
+    };
+    if tx.commit().await.is_err() {
+        return ctx.db_error();
+    }
+    crate::session_api::forget_sign_ins(&state, &user_id, &ended).await;
+    ctx.audit(&state, "user.release_sso_identity", &user_id, None);
+    ctx.json(serde_json::json!({"status": "released", "id": user_id}))
+}
+
 /// `DELETE /admin/api/users/{user_id}` — for offboarded people, not a
 /// shortcut around disable: the user must already be disabled, and unrevoked
 /// keys need `?cascade=true`. IdP-sourced rows may be deleted (the IdP has

@@ -278,6 +278,7 @@ pub fn table() -> Vec<Route> {
         route!("/admin/api/users/{user_id}/membership-options", Access::Permission, get => tenancy_write::membership_options),
         route!("/admin/api/users/{user_id}/invite", Access::Permission, post => invite_api::create_invite),
         route!("/admin/api/users/{user_id}", Access::Permission, get => admin_api::get_user, patch => tenancy_write::patch_user, delete => tenancy_write::delete_user),
+        route!("/admin/api/users/{user_id}/sso-identity", Access::Permission, delete => tenancy_write::release_sso_identity),
         route!("/admin/api/users/{user_id}/teams", Access::Permission, put => tenancy_write::put_memberships),
         route!("/admin/api/users/{user_id}/teams/{team_id}", Access::Permission, post => tenancy_write::add_membership, patch => tenancy_write::patch_membership, delete => tenancy_write::remove_membership),
     ]

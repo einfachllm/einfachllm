@@ -38,6 +38,9 @@ const AUTH_CODE_TTL_SECS: i64 = 300;
 /// new code.
 const CODE_RETENTION_SECS: i64 = 3_600;
 const CODE_PRUNE_BATCH: i64 = 100;
+/// How long a registered client may stay without a single sign-in. Anyone can
+/// register one, so those nobody ever approved are removed again.
+const UNUSED_CLIENT_RETENTION_DAYS: i64 = 7;
 
 pub const GRANT_AUTHORIZATION_CODE: &str = "authorization_code";
 pub const GRANT_REFRESH_TOKEN: &str = "refresh_token";
@@ -466,6 +469,7 @@ pub async fn register_client(
     let uris_json = serde_json::to_string(&redirect_uris).unwrap_or_else(|_| "[]".into());
     let grants_json = serde_json::to_string(&grant_types).unwrap_or_else(|_| "[]".into());
     let mut tx = dbx::begin(db).await?;
+    prune_unused_clients(&mut tx).await?;
     let ts = tx.ts_placeholder();
     let sql = format!(
         "INSERT INTO oauth_clients \
@@ -527,6 +531,23 @@ async fn prune_expired(tx: &mut Tx, table: &str, key: &str) -> Result<(), sqlx::
     let sql = format!(
         "DELETE FROM {table} WHERE {key} IN \
          (SELECT {key} FROM {table} WHERE expires_at < {ts} ORDER BY expires_at LIMIT {CODE_PRUNE_BATCH})"
+    );
+    tx.execute(&sql, &[Val::str(&cutoff)]).await?;
+    Ok(())
+}
+
+/// Delete a bounded batch of clients that nobody signed in through within
+/// [`UNUSED_CLIENT_RETENTION_DAYS`] of their registration. Token rows are
+/// kept after they expire, so a client that was ever used stays.
+async fn prune_unused_clients(tx: &mut Tx) -> Result<(), sqlx::Error> {
+    let ts = tx.ts_placeholder();
+    let cutoff = fmt_ts(Utc::now() - Duration::days(UNUSED_CLIENT_RETENTION_DAYS));
+    let sql = format!(
+        "DELETE FROM oauth_clients WHERE client_id IN \
+         (SELECT c.client_id FROM oauth_clients c WHERE c.created_at < {ts} \
+          AND NOT EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.client_id = c.client_id) \
+          AND NOT EXISTS (SELECT 1 FROM oauth_auth_codes a WHERE a.client_id = c.client_id) \
+          ORDER BY c.created_at LIMIT {CODE_PRUNE_BATCH})"
     );
     tx.execute(&sql, &[Val::str(&cutoff)]).await?;
     Ok(())
@@ -861,6 +882,24 @@ pub async fn create_auth_code(
     Ok(raw_code)
 }
 
+/// The grant every token of an authorization code belongs to, so the code
+/// presented again finds what was issued from it.
+fn code_grant_id(code_hash: &str) -> String {
+    format!("code:{code_hash}")
+}
+
+/// An authorization code presented again: one of its two holders is not the
+/// app it was issued to, so every token issued from it is retired
+/// (OAuth 2.1 §4.1.3).
+async fn code_reused(mut tx: Tx, code_hash: &str) -> Result<IssuedToken, TokenExchangeError> {
+    let revoked = revoke_grant_in_tx(&mut tx, &code_grant_id(code_hash)).await?;
+    tx.commit().await?;
+    Err(TokenExchangeError::InvalidGrantRevoked(
+        "authorization code already used or expired",
+        revoked,
+    ))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn exchange_auth_code(
     db: &Db,
@@ -886,9 +925,7 @@ pub async fn exchange_auth_code(
         ));
     };
     if r.bool_("consumed") {
-        return Err(TokenExchangeError::InvalidGrant(
-            "authorization code already used",
-        ));
+        return code_reused(dbx::begin(db).await?, &code_hash).await;
     }
     let expires_at =
         parse_ts(&r.string_("expires_at")).unwrap_or(Utc::now() - Duration::seconds(1));
@@ -929,10 +966,7 @@ pub async fn exchange_auth_code(
         )
         .await?;
     if claimed != 1 {
-        tx.rollback().await;
-        return Err(TokenExchangeError::InvalidGrant(
-            "authorization code already used or expired",
-        ));
+        return code_reused(tx, &code_hash).await;
     }
     if !identity_active_in_tx(&mut tx, &user_id, &team_id).await? {
         tx.rollback().await;
@@ -948,7 +982,7 @@ pub async fn exchange_auth_code(
             team_id: &team_id,
             scope: &scope,
             resource: resource.as_deref(),
-            grant_id: None,
+            grant_id: Some(&code_grant_id(&code_hash)),
             with_refresh: client.allows_refresh(),
             access_ttl_secs,
             refresh_ttl_secs,
@@ -1857,7 +1891,12 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(exchange_auth_code(
+        // The code presented again also ends what a refresh made of its tokens.
+        let refresh = issued.refresh_token.as_deref().unwrap();
+        let rotated = rotate_refresh_token(&db, refresh, Some(&client.client_id), 3600, 86400)
+            .await
+            .unwrap();
+        match exchange_auth_code(
             &db,
             &code,
             &client.client_id,
@@ -1867,12 +1906,40 @@ mod tests {
             86400,
         )
         .await
-        .is_err());
-        let revoked = revoke_by_secret(&db, &issued.access_token).await.unwrap();
-        assert_eq!(revoked, vec![issued.access_token_hash.clone()]);
+        {
+            Err(TokenExchangeError::InvalidGrantRevoked(_, revoked)) => {
+                assert_eq!(revoked, vec![rotated.access_token_hash]);
+            }
+            other => panic!("expected the grant to be revoked, got {other:?}"),
+        }
+        assert!(revoke_by_secret(&db, &issued.access_token)
+            .await
+            .unwrap()
+            .is_empty());
         assert!(revoke_by_secret(&db, "eoa_unknown")
             .await
             .unwrap()
             .is_empty());
+
+        // A client nobody ever signed in through is removed a week later; one
+        // that was used stays.
+        let unused = register_client(&db, "Unused", vec!["http://127.0.0.1:1/cb".into()], vec![])
+            .await
+            .unwrap();
+        let mut tx = dbx::begin(&db).await.unwrap();
+        tx.execute(
+            "UPDATE oauth_clients SET created_at = '2000-01-01T00:00:00Z'",
+            &[],
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        let fresh = register_client(&db, "Fresh", vec!["http://127.0.0.1:1/cb".into()], vec![])
+            .await
+            .unwrap();
+        assert!(get_client(&db, &unused.client_id).await.unwrap().is_none());
+        for kept in [&client.client_id, &fresh.client_id] {
+            assert!(get_client(&db, kept).await.unwrap().is_some());
+        }
     }
 }
