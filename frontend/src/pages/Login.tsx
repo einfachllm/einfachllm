@@ -203,7 +203,7 @@ export function Login({
 
   const tabCls = (active: boolean) =>
     "flex-1 rounded-sm px-3 py-1.5 text-sm transition " +
-    (active ? "bg-accent font-semibold text-slate-50" : "text-slate-500 hover:bg-hover");
+    (active ? "bg-selected font-semibold text-on-selected" : "text-slate-500 hover:bg-hover");
 
   const switchMode = (next: Mode) => {
     setMode(next);

@@ -201,7 +201,7 @@ export function LoginMap({
     const readColors = () => {
       const cs = getComputedStyle(document.documentElement);
       const v = (name: string) => cs.getPropertyValue(name).trim();
-      color.accent = v("--color-accent") || "#0088b0";
+      color.accent = v("--color-accent") || "#006f90";
       color.accent2 = v("--color-accent2") || "#d6006c";
       color.line = v("--color-slate-300") || "#bab6b6";
       color.grid = v("--color-slate-200") || "#d7d3d3";
