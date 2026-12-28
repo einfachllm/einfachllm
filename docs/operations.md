@@ -131,6 +131,7 @@ process itself reads only these:
 | `DP_DB_METERING_CONNECTIONS` | `2` | Extra Postgres connections per pod for the usage writer; `0` shares the main pool. |
 | `DP_DB_STATEMENT_CACHE_CAPACITY` | driver default | Set `0` behind PgBouncer before 1.21 in transaction pooling mode. |
 | `DP_HEADER_READ_TIMEOUT_SECS` | `75` | Closes a client connection that sends no complete request head ([deploy-kubernetes.md](deploy-kubernetes.md#production-hardening)). |
+| `DP_DRAIN_TIMEOUT_SECS` | `15` | How long open requests may finish after SIGTERM before they are ended and their usage recorded. The process needs up to 10 more seconds to write it, so keep the orchestrator's kill timeout above the sum ([deploy-kubernetes.md](deploy-kubernetes.md#pod-shutdown)). |
 | `DP_MAX_RESPONSE_BYTES` | `67108864` | Largest buffered (non-streaming) upstream answer. |
 | `EINFACHLLM_SPA_DIR`, `EINFACHLLM_DOCS_DIR` | built-in paths | Where the admin UI and the `/docs` site are served from. |
 

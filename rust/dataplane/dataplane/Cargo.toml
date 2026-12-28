@@ -30,6 +30,8 @@ futures-util = "0.3"
 # The inbound accept loop (`serve.rs`): hyper's connection builder with a
 # timer, so the HTTP/1 header-read timeout is armed (`axum::serve` leaves it
 # off). Both crates are already in the tree through axum and reqwest.
+# `hyper` itself only for its `Executor` trait (connection tracking on shutdown).
+hyper = { version = "1", default-features = false }
 hyper-util = { version = "0.1", features = ["server-auto", "server-graceful", "service", "tokio"] }
 tower-service = "0.3"
 # Distinguishes the body-cap rejection (413) from other read errors when the
@@ -68,6 +70,8 @@ einfachllm-core = { path = "../core", features = ["test-util"] }
 # public half; `jsonwebtoken` is a normal dependency of the product (core),
 # so this adds no new crate to the tree.
 jsonwebtoken = "11"
+# An HTTP/2 client for the shutdown test (`serve.rs`); in the tree through hyper.
+h2 = "0.4"
 
 # Clippy 1.98's `result_large_err` flags every handler-style signature
 # returning `Result<_, Response>` (axum's Response is >= 128 bytes) — 18 of

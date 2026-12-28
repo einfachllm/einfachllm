@@ -64,6 +64,13 @@ under **Changed** with a migration note.
   content export on, a generation was sent without its prompt and answer when the
   captured row took longer than a second to be written, for example after one
   failed write. The exporter now waits up to five seconds.
+- **A restart no longer loses the usage of open streams.** After SIGTERM the
+  gateway waited for open requests without a limit, so Kubernetes killed it
+  before it had recorded them. Open requests now get `DP_DRAIN_TIMEOUT_SECS`
+  (default 15) to finish; what still runs is ended and its usage recorded. The
+  Helm chart allows 120 seconds and keeps a terminating pod serving for 5
+  seconds while load balancers let go of it (`shutdown.*`); the Compose files
+  set a matching stop timeout.
 
 ### Security
 - **A personal MCP connection serves only credentials its user holds alone.** A
