@@ -209,13 +209,13 @@ pg_dump --format=custom --file=einfachllm.dump "$POSTGRES_DSN"
 pg_restore --clean --if-exists --dbname="$POSTGRES_DSN" einfachllm.dump
 ```
 
-### In-cluster Postgres (bitnami subchart)
+### Bundled Postgres
 
 A PVC is not a backup — schedule off-cluster dumps (or WAL archiving via
 `wal-g`/pgBackRest), stored encrypted and in a region your data may be in:
 
 ```bash
-kubectl exec einfachllm-postgresql-0 -- env PGPASSWORD=einfachllm \
+kubectl exec einfachllm-postgres-0 -- \
   pg_dump --format=custom -U einfachllm einfachllm > einfachllm.dump
 ```
 
@@ -225,7 +225,7 @@ do not race the restore):
 ```bash
 helm install einfachllm deploy/helm/einfachllm \
   --set migrations.enabled=false --set replicaCount=0 ...
-kubectl exec -i einfachllm-postgresql-0 -- env PGPASSWORD="$PG_PASSWORD" \
+kubectl exec -i einfachllm-postgres-0 -- \
   pg_restore --clean --if-exists -U einfachllm -d einfachllm < einfachllm.dump
 helm upgrade einfachllm deploy/helm/einfachllm ...
 ```

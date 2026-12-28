@@ -357,7 +357,7 @@ async fn provision(
         .map_err(|_| ProvisionFailure::Unavailable(db_unavailable(request_id)))?;
     let user = match tx
         .fetch_optional(
-            "SELECT source, disabled FROM users WHERE id = ?",
+            "SELECT source, disabled, sso_provider, sso_subject FROM users WHERE id = ?",
             &[Val::str(&identity.user_id)],
         )
         .await
@@ -384,21 +384,39 @@ async fn provision(
                 "user is disabled",
             )));
         }
-        if tx
+        // The username alone does not prove who signs in: the provider may
+        // have given it to somebody else. The first sign-in binds the row;
+        // another provider or client names people anew, and only a full admin
+        // can configure one.
+        let updated = tx
             .execute(
-                "UPDATE users SET org_id = ?, type = ?, role = ?, email = ? WHERE id = ?",
+                "UPDATE users SET org_id = ?, type = ?, role = ?, email = ?, \
+                 sso_provider = ?, sso_subject = ? \
+                 WHERE id = ? AND (sso_subject IS NULL OR sso_provider IS NULL \
+                 OR sso_provider <> ? OR sso_subject = ?)",
                 &[
                     Val::str(&identity.org_id),
                     Val::str("human"),
                     Val::str(&identity.role),
                     Val::opt_str(identity.email.clone()),
+                    Val::str(&identity.provider),
+                    Val::str(&identity.subject),
                     Val::str(&identity.user_id),
+                    Val::str(&identity.provider),
+                    Val::str(&identity.subject),
                 ],
             )
-            .await
-            .is_err()
-        {
-            return Err(unavailable(tx).await);
+            .await;
+        match updated {
+            Ok(0) => {
+                tx.rollback().await;
+                return Err(ProvisionFailure::Denied(OidcError::new(
+                    "identity_mismatch",
+                    "user id belongs to another account at the identity provider",
+                )));
+            }
+            Ok(_) => {}
+            Err(_) => return Err(unavailable(tx).await),
         }
     } else {
         let revoked_ts = tx.ts_placeholder();
@@ -406,8 +424,9 @@ async fn provision(
         if tx
             .execute(
                 &format!(
-                    "INSERT INTO users (id, org_id, type, role, email, source, session_revoked_at) \
-                     VALUES (?, ?, ?, ?, ?, ?, {revoked_ts})"
+                    "INSERT INTO users (id, org_id, type, role, email, source, sso_provider, \
+                     sso_subject, session_revoked_at) \
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, {revoked_ts})"
                 ),
                 &[
                     Val::str(&identity.user_id),
@@ -416,6 +435,8 @@ async fn provision(
                     Val::str(&identity.role),
                     Val::opt_str(identity.email.clone()),
                     Val::str("sso"),
+                    Val::str(&identity.provider),
+                    Val::str(&identity.subject),
                     now,
                 ],
             )

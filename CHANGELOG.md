@@ -46,6 +46,14 @@ under **Changed** with a migration note.
   its own conversations, and reordering targets moves none. While a target
   cannot serve, its conversations spread over all the others. Many running
   conversations on such aliases move once with this upgrade.
+- **The Helm chart's bundled PostgreSQL runs the official `postgres:17` image**
+  instead of Bitnami's, which has had no security updates since August 2025. The
+  chart (0.3.0) has no dependency any more. **Migration:** only for installs with
+  `postgresql.enabled=true`: the new database starts on a new volume, so dump and
+  restore once as `docs/deploy-kubernetes.md` describes. `helm upgrade` stops
+  before changing anything while the old volume is there; ArgoCD and
+  `helm template` cannot check that, so dump first. Remove `postgresql.image` and
+  `global.security` from your values.
 
 ### Fixed
 - **A cancelled request is recorded and billed.** A client that disconnected
@@ -57,6 +65,12 @@ under **Changed** with a migration note.
 ### Removed
 - **The routing strategies `round_robin`, `least_busy`, `latency` and `cost`**;
   see above.
+
+### Fixed
+- **Langfuse content is no longer lost when the database is slow.** With the
+  content export on, a generation was sent without its prompt and answer when the
+  captured row took longer than a second to be written, for example after one
+  failed write. The exporter now waits up to five seconds.
 
 ### Security
 - **A personal MCP connection serves only credentials its user holds alone.** A
@@ -90,6 +104,39 @@ under **Changed** with a migration note.
   `previous_response_id` or item id could continue its conversation. The gateway
   now refuses it (403). Ids handed out before this upgrade are not known and are
   relayed as before. See `docs/stateful-responses.md`.
+- **`config:write` alone can no longer point an unused reference at a host.** Its
+  holder could read any variable of the gateway's environment, or any entry its
+  secret manager lets it read, by naming it in a new provider. **Migration:**
+  automation that adds a provider sends the key itself, or a full admin or the
+  master key adds the entry with its reference.
+- **Single sign-on is bound to the account at the identity provider** (`sub`), not
+  only to the username. A name given to somebody new opened the old account; it
+  is now refused (`identity_mismatch`). **Migration:** existing users are bound at
+  their next sign-in. The ID token must carry `sub`, as OpenID Connect requires.
+  An account recreated at the provider is released once with
+  `DELETE /admin/api/users/{id}/sso-identity`. See `docs/sso.md`.
+- **Failed logins from elsewhere no longer lock an account's owner out** where
+  they signed in during the last 30 days. Anyone who knew a username could keep
+  its owner out.
+- **TOTP secrets are encrypted in the database**, bound to their account.
+  **Migration:** stored secrets are encrypted at the first start. During a rolling
+  upgrade, replicas of the old version refuse TOTP sign-ins until they are
+  replaced. After a change of `EINFACHLLM_MASTER_KEY` users with TOTP need a
+  password reset by an admin and enrol again.
+- **An authorization code used twice ends the tokens issued from it.** The second
+  use was refused, but whoever had used the code first kept access.
+- **Anonymous OAuth endpoints are limited** per client address: 20 registrations
+  and 60 device requests a minute. Registered apps nobody signed in through
+  within 7 days are removed.
+- **An expired key can no longer be rotated** (409). Without
+  `access.max_key_lifetime_days` its successor never expired. **Migration:** mint a
+  new key instead.
+- **Guardrails inspect replayed reasoning** (`reasoning_content` and `reasoning` on
+  chat messages). `docs/guardrails.md` now lists what is not inspected.
+- **Lost audit events leave a trace**: an `audit.events_lost` row says how many
+  events never reached the audit log.
+- **The compose quickstart's nginx replaces `X-Forwarded-For`** instead of passing
+  on what the client sent.
 
 ## [0.5.3] - 2026-12-27
 
