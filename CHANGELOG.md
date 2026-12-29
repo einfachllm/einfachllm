@@ -52,6 +52,9 @@ under **Changed** with a migration note.
     their own accounts again.
 
 ### Fixed
+- A gateway whose `EINFACHLLM_MASTER_KEY` or `DATABASE_URL` is a reference to
+  Vault or another secret manager starts again instead of stopping with an
+  error, as in the Vault Compose overlay.
 - The dashboard no longer shows a colored arrow for a change that rounds to 0%.
 
 ## [0.6.0] - 2026-12-28

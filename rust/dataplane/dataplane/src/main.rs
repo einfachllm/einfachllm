@@ -991,6 +991,12 @@ fn main() -> Result<(), String> {
         }
         return Ok(());
     }
+    // Bootstrap secrets (the master key, DATABASE_URL) may themselves be
+    // `${...}` references: resolved once, before any command reads them —
+    // `serve` and `migrate` included. A second pass would re-interpolate a
+    // resolved secret that happens to contain `${`. Before the runtime starts:
+    // the secret backends use a blocking client, which panics inside one.
+    einfachllm_core::config::loader::resolve_bootstrap_secrets()?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -1016,11 +1022,6 @@ fn snapshot_command(args: &cli::SnapshotArgs) -> Result<(), String> {
 }
 
 async fn server_main(cli: cli::Cli) -> Result<(), String> {
-    // Bootstrap secrets (the master key, DATABASE_URL) may themselves be
-    // `${...}` references: resolved once, before any command reads them —
-    // `serve` and `migrate` included. A second pass would re-interpolate a
-    // resolved secret that happens to contain `${`.
-    einfachllm_core::config::loader::resolve_bootstrap_secrets()?;
     let args = match cli.command {
         Some(cli::Command::Migrate) => {
             // An operator reads this line in an init container's log: the
