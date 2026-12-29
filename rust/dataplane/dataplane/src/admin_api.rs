@@ -34,7 +34,7 @@ use crate::proxy::AppState;
 /// (SQLite keeps a zoneless `YYYY-MM-DD HH:MM:SS.ffffff`, Postgres is read
 /// through `ts_column`), so the `Z` is always right — and without it a
 /// browser would read the time as local.
-pub(crate) fn api_datetime(raw: &str) -> String {
+pub fn api_datetime(raw: &str) -> String {
     if raw.is_empty() {
         return raw.to_owned();
     }
@@ -97,7 +97,7 @@ pub(crate) fn sql_team_list(reach: &Reach) -> String {
 
 /// The admin request context: the principal after `require_permission`, plus
 /// the request id for the error envelopes.
-pub(crate) struct AdminCtx {
+pub struct AdminCtx {
     pub principal: Principal,
     pub request_id: String,
     pub from_cookie: bool,
@@ -106,7 +106,7 @@ pub(crate) struct AdminCtx {
 /// `require_permission` + the OpenAI-style error envelope this surface answers
 /// with.
 #[allow(clippy::result_large_err)] // `Response` errors are the handler shape
-pub(crate) async fn require(
+pub async fn require(
     state: &Arc<AppState>,
     headers: &HeaderMap,
     path: &str,
@@ -135,7 +135,7 @@ pub(crate) async fn require(
 /// Reject cookie-authenticated state-changing requests that fail the
 /// same-site subdomain CSRF check (`X-Requested-With` + `Sec-Fetch-Site`).
 #[allow(clippy::result_large_err)]
-pub(crate) fn enforce_cookie_csrf(
+pub fn enforce_cookie_csrf(
     state: &Arc<AppState>,
     actor: &str,
     from_cookie: bool,
@@ -160,13 +160,13 @@ pub(crate) fn enforce_cookie_csrf(
     Ok(())
 }
 
-pub(crate) fn db_unavailable(request_id: &str) -> Response {
+pub fn db_unavailable(request_id: &str) -> Response {
     detail_response(StatusCode::BAD_GATEWAY, "database unavailable", request_id)
 }
 
 /// A query parameter outside its declared bounds or literal set: 422 before
 /// the handler does anything.
-pub(crate) fn invalid_query(request_id: &str) -> Response {
+pub fn invalid_query(request_id: &str) -> Response {
     detail_response(
         StatusCode::UNPROCESSABLE_ENTITY,
         "invalid query parameters",

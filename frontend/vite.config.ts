@@ -1,24 +1,24 @@
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { resolveExtensionsEntry } from "./src/lib/extensions";
 
-const rootDir = path.dirname(fileURLToPath(import.meta.url));
+function configDirFromImportMeta(): string {
+  let dir = decodeURIComponent(new URL("./", import.meta.url).pathname);
+  if (/^\/[A-Za-z]:\//.test(dir)) dir = dir.slice(1);
+  return dir.replace(/\/+$/, "");
+}
 
 // The SPA is served by the gateway under /admin/app (static files + SPA
 // fallback), so asset URLs must be prefixed with that base. A source checkout
 // serves the build from frontend/dist; the image copies it to /app/static/app.
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, rootDir, "EINFACHLLM_");
-  // Relative paths resolve from frontend/ (not the importing module) so a
-  // relative EINFACHLLM_EXTENSIONS_ENTRY never becomes "./src/src/...".
-  // tsc cannot read env vars: an out-of-tree build overriding this env var
-  // must also override tsconfig paths["@einfachllm-extensions"].
-  const rawEntry = env.EINFACHLLM_EXTENSIONS_ENTRY;
-  const extensionsEntry = rawEntry
-    ? path.resolve(rootDir, rawEntry)
-    : path.join(rootDir, "src/lib/extensions.oss.ts");
+  const configDir = configDirFromImportMeta();
+  const env = loadEnv(mode, configDir, "EINFACHLLM_");
+  const { entry: extensionsEntry, entryDir } = resolveExtensionsEntry(
+    configDir,
+    env.EINFACHLLM_EXTENSIONS_ENTRY,
+  );
   return {
     base: "/admin/app/",
     plugins: [react(), tailwindcss()],
@@ -32,6 +32,9 @@ export default defineConfig(({ mode }) => {
       emptyOutDir: true,
     },
     server: {
+      fs: {
+        allow: [configDir, entryDir],
+      },
       // Dev: Vite serves the SPA; proxy the API + auth endpoints to the gateway.
       proxy: Object.fromEntries(
         ["/admin/api", "/admin/login", "/admin/logout", "/admin/session", "/v1"].map((p) => [

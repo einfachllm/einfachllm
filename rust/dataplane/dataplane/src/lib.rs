@@ -513,6 +513,9 @@ async fn migrate_command(extensions: &extension::Extensions) -> Result<(), Strin
         Err(err) => return Err(format!("schema: {err}")),
     }
     extensions.migrate(&db).await?;
+    if !extensions.is_empty() {
+        println!("extensions: migrated {}", extensions.ids().join(", "));
+    }
     Ok(())
 }
 
@@ -1582,6 +1585,7 @@ async fn server_main(cli: cli::Cli, extensions: extension::Extensions) -> Result
                     let _ = tokio::task::spawn_blocking(move || otel.flush()).await;
                 }
             },
+            extensions.on_shutdown(&state),
         );
     })
     .await;

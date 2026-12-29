@@ -1,45 +1,65 @@
 //! Proves that an out-of-tree crate (such as a private enterprise wrapper)
 //! can implement `einfachllm::extension::Extension` using only `einfachllm`'s
-//! public library API: registering a permission-gated route, a feature flag,
-//! and an extension-owned migration without modifying OSS tables or routes.
+//! public library API: registering permission-gated read and mutating routes
+//! with CSRF protection, advertising feature flags, and running extension-owned
+//! migrations without modifying OSS tables or routes.
 
 use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Response;
-use axum::routing::get;
-use einfachllm::admin_api::json_response;
+use einfachllm::admin_api::{enforce_cookie_csrf, json_response, require};
 use einfachllm::extension::{BoxFuture, Extension, Extensions};
 use einfachllm::proxy::AppState;
 use einfachllm::routes::{self, Access, Route};
-use einfachllm_core::adminauth::{self, AdminConfig};
 use einfachllm_core::auth::Db;
 use einfachllm_core::dbx;
-use einfachllm_core::errors::request_id;
 use einfachllm_core::rbac::Permission;
 
 struct DummyFinOpsExtension;
 
 async fn dummy_ping(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    let rid = request_id(&headers);
-    let admin = AdminConfig::from_snapshot(state.master_key.clone(), &state.current_config());
-    let _principal = match adminauth::require_permission(
-        &state.db,
-        &admin,
-        &state.admin_principals,
+    let ctx = match require(
+        &state,
         &headers,
-        &state.audit,
-        &rid,
         "/admin/api/ext/dummy/ping",
         Permission::CostsRead,
     )
     .await
     {
-        Ok(principal) => principal,
+        Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    json_response(serde_json::json!({ "extension": "dummy-finops" }), &rid)
+    json_response(
+        serde_json::json!({ "extension": "dummy-finops" }),
+        &ctx.request_id,
+    )
+}
+
+async fn dummy_write(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    let ctx = match require(
+        &state,
+        &headers,
+        "/admin/api/ext/dummy/ping",
+        Permission::ConfigWrite,
+    )
+    .await
+    {
+        Ok(ctx) => ctx,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = enforce_cookie_csrf(
+        &state,
+        &ctx.principal.actor(),
+        ctx.from_cookie,
+        &headers,
+        "/admin/api/ext/dummy/ping",
+        &ctx.request_id,
+    ) {
+        return resp;
+    }
+    json_response(serde_json::json!({ "updated": true }), &ctx.request_id)
 }
 
 impl Extension for DummyFinOpsExtension {
@@ -52,12 +72,10 @@ impl Extension for DummyFinOpsExtension {
     }
 
     fn routes(&self) -> Vec<Route> {
-        vec![Route {
-            path: "/admin/api/ext/dummy/ping",
-            access: Access::Permission,
-            methods: &["get"],
-            router: get(dummy_ping),
-        }]
+        vec![
+            Route::get("/admin/api/ext/dummy/ping", Access::Permission, dummy_ping)
+                .and_post(dummy_write),
+        ]
     }
 
     fn migrate<'a>(&'a self, db: &'a Db) -> BoxFuture<'a, Result<(), String>> {
@@ -112,7 +130,7 @@ async fn external_extension_registers_routes_features_and_migrations() {
         .find(|row| row["path"] == "/admin/api/ext/dummy/ping")
         .expect("extension route in inventory_with");
     assert_eq!(entry["access"], "permission");
-    assert_eq!(entry["methods"], serde_json::json!(["get"]));
+    assert_eq!(entry["methods"], serde_json::json!(["get", "post"]));
 
     // Extension migrations run cleanly after OSS migrations and are idempotent.
     let pool = sqlx::SqlitePool::connect("sqlite::memory:")
@@ -137,4 +155,116 @@ fn duplicate_extension_id_is_rejected() {
     let _ = Extensions::new()
         .with(DummyFinOpsExtension)
         .with(DummyFinOpsExtension);
+}
+
+#[test]
+#[should_panic(expected = "collides with built-in route")]
+fn colliding_extension_route_path_is_rejected() {
+    struct CollidingExtension;
+    impl Extension for CollidingExtension {
+        fn id(&self) -> &'static str {
+            "colliding"
+        }
+        fn routes(&self) -> Vec<Route> {
+            vec![Route::get("/health", Access::Permission, dummy_ping)]
+        }
+    }
+    let extensions = Extensions::new().with(CollidingExtension);
+    let _ = routes::table_with(&extensions);
+}
+
+#[test]
+#[should_panic(expected = "a public route needs a reason")]
+fn empty_public_route_reason_is_rejected() {
+    struct EmptyPublicReasonExtension;
+    impl Extension for EmptyPublicReasonExtension {
+        fn id(&self) -> &'static str {
+            "empty-public-reason"
+        }
+        fn routes(&self) -> Vec<Route> {
+            vec![Route::get(
+                "/admin/api/ext/public-without-reason",
+                Access::Public("   "),
+                dummy_ping,
+            )]
+        }
+    }
+    let extensions = Extensions::new().with(EmptyPublicReasonExtension);
+    let _ = routes::table_with(&extensions);
+}
+
+#[test]
+#[should_panic(expected = "Overlapping method route")]
+fn duplicate_method_on_extension_route_is_rejected() {
+    struct DuplicateMethodExtension;
+    impl Extension for DuplicateMethodExtension {
+        fn id(&self) -> &'static str {
+            "dup-method"
+        }
+        fn routes(&self) -> Vec<Route> {
+            vec![
+                Route::get("/admin/api/ext/dup", Access::Permission, dummy_ping)
+                    .and_get(dummy_ping),
+            ]
+        }
+    }
+    let extensions = Extensions::new().with(DuplicateMethodExtension);
+    let _ = routes::table_with(&extensions);
+}
+
+#[test]
+#[should_panic(expected = "mounted more than once")]
+fn duplicate_extension_route_path_across_extensions_is_rejected() {
+    struct ExtA;
+    impl Extension for ExtA {
+        fn id(&self) -> &'static str {
+            "ext-a"
+        }
+        fn routes(&self) -> Vec<Route> {
+            vec![Route::get(
+                "/admin/api/ext/shared",
+                Access::Permission,
+                dummy_ping,
+            )]
+        }
+    }
+    struct ExtB;
+    impl Extension for ExtB {
+        fn id(&self) -> &'static str {
+            "ext-b"
+        }
+        fn routes(&self) -> Vec<Route> {
+            vec![Route::post(
+                "/admin/api/ext/shared",
+                Access::Permission,
+                dummy_write,
+            )]
+        }
+    }
+    let extensions = Extensions::new().with(ExtA).with(ExtB);
+    let _ = routes::table_with(&extensions);
+}
+
+#[tokio::test]
+async fn failing_extension_migration_includes_extension_id() {
+    struct FailingMigrationExtension;
+    impl Extension for FailingMigrationExtension {
+        fn id(&self) -> &'static str {
+            "failing-finops"
+        }
+        fn migrate<'a>(&'a self, _db: &'a Db) -> BoxFuture<'a, Result<(), String>> {
+            Box::pin(async { Err("boom".to_owned()) })
+        }
+    }
+
+    let pool = sqlx::SqlitePool::connect("sqlite::memory:")
+        .await
+        .expect("sqlite memory");
+    let db = Db::Sqlite(pool);
+    let extensions = Extensions::new().with(FailingMigrationExtension);
+    let err = extensions
+        .migrate(&db)
+        .await
+        .expect_err("migration should fail");
+    assert_eq!(err, "extension failing-finops: boom");
 }

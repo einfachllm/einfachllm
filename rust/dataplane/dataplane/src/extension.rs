@@ -3,7 +3,9 @@
 //! OSS `einfachllm` boots with an empty [`Extensions`] registry. A wrapper
 //! binary (for example a private enterprise edition) depends on the
 //! `einfachllm` library crate, registers one or more [`Extension`]
-//! implementations, and calls [`crate::run_with_extensions`].
+//! implementations, and calls [`crate::run_with_extensions`]. Wrapper binaries
+//! should also install `#[global_allocator] static ALLOCATOR: mimalloc::MiMalloc`
+//! (just like OSS `src/main.rs`) to keep the gateway's allocator behavior.
 //!
 //! Every method on [`Extension`] other than [`Extension::id`] has a default
 //! no-op implementation so future extension points (for example custom
@@ -43,8 +45,12 @@ pub trait Extension: Send + Sync {
 
     /// Extension-owned schema migrations, run after built-in OSS migrations
     /// during `einfachllm migrate` and server bootstrap (`gateway` / `serve`).
+    ///
     /// Extensions must keep their own ledger/tables separate from OSS
-    /// `MIGRATIONS` (for example `ee_*` tables).
+    /// `MIGRATIONS` (for example `ee_*` tables). Note that this runs outside
+    /// OSS's `pg_advisory_xact_lock`, so in multi-pod `gateway` rollouts
+    /// concurrent replicas invoke `migrate` simultaneously — implementations
+    /// must be idempotent and serialize DDL with their own advisory lock.
     fn migrate<'a>(&'a self, _db: &'a Db) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async { Ok(()) })
     }
@@ -53,6 +59,13 @@ pub trait Extension: Send + Sync {
     /// the HTTP listener starts accepting traffic (e.g. to spawn background
     /// workers or report schedulers).
     fn on_start(&self, _state: Arc<AppState>) {}
+
+    /// Graceful shutdown hook invoked during the server's 10-second shutdown
+    /// drain after the HTTP listener stops accepting requests (e.g. to cancel
+    /// background workers or flush buffered work).
+    fn on_shutdown<'a>(&'a self, _state: Arc<AppState>) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
 }
 
 /// Ordered collection of registered [`Extension`]s.
@@ -118,6 +131,12 @@ impl Extensions {
             ext.on_start(Arc::clone(state));
         }
     }
+
+    pub async fn on_shutdown(&self, state: &Arc<AppState>) {
+        for ext in &self.items {
+            ext.on_shutdown(Arc::clone(state)).await;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -130,38 +149,30 @@ mod tests {
     use axum::extract::State;
     use axum::http::HeaderMap;
     use axum::response::Response;
-    use axum::routing::get;
-    use einfachllm_core::adminauth::{self, AdminConfig};
     use einfachllm_core::auth::KeyCache;
     use einfachllm_core::config::DpConfig;
     use einfachllm_core::dbx;
-    use einfachllm_core::errors::request_id;
     use einfachllm_core::rbac::Permission;
 
-    use crate::admin_api::json_response;
+    use crate::admin_api::{enforce_cookie_csrf, json_response, require};
     use crate::proxy;
     use crate::routes::{self, Access};
 
     struct DummyHttpExtension {
         started: Arc<AtomicBool>,
+        stopped: Arc<AtomicBool>,
     }
 
     async fn dummy_handler(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-        let rid = request_id(&headers);
-        let admin = AdminConfig::from_snapshot(state.master_key.clone(), &state.current_config());
-        let _principal = match adminauth::require_permission(
-            &state.db,
-            &admin,
-            &state.admin_principals,
+        let ctx = match require(
+            &state,
             &headers,
-            &state.audit,
-            &rid,
             "/admin/api/ext/dummy/ping",
             Permission::CostsRead,
         )
         .await
         {
-            Ok(principal) => principal,
+            Ok(ctx) => ctx,
             Err(resp) => return resp,
         };
         let count = dbx::all_rows(&state.db, "SELECT COUNT(*) AS c FROM ee_dummy_probe")
@@ -174,8 +185,36 @@ mod tests {
                 "extension": "dummy-finops",
                 "probe_rows": count,
             }),
-            &rid,
+            &ctx.request_id,
         )
+    }
+
+    async fn dummy_write_handler(
+        State(state): State<Arc<AppState>>,
+        headers: HeaderMap,
+    ) -> Response {
+        let ctx = match require(
+            &state,
+            &headers,
+            "/admin/api/ext/dummy/ping",
+            Permission::ConfigWrite,
+        )
+        .await
+        {
+            Ok(ctx) => ctx,
+            Err(resp) => return resp,
+        };
+        if let Err(resp) = enforce_cookie_csrf(
+            &state,
+            &ctx.principal.actor(),
+            ctx.from_cookie,
+            &headers,
+            "/admin/api/ext/dummy/ping",
+            &ctx.request_id,
+        ) {
+            return resp;
+        }
+        json_response(serde_json::json!({ "ok": true }), &ctx.request_id)
     }
 
     impl Extension for DummyHttpExtension {
@@ -188,12 +227,12 @@ mod tests {
         }
 
         fn routes(&self) -> Vec<Route> {
-            vec![Route {
-                path: "/admin/api/ext/dummy/ping",
-                access: Access::Permission,
-                methods: &["get"],
-                router: get(dummy_handler),
-            }]
+            vec![Route::get(
+                "/admin/api/ext/dummy/ping",
+                Access::Permission,
+                dummy_handler,
+            )
+            .and_post(dummy_write_handler)]
         }
 
         fn migrate<'a>(&'a self, db: &'a Db) -> BoxFuture<'a, Result<(), String>> {
@@ -218,6 +257,13 @@ mod tests {
 
         fn on_start(&self, _state: Arc<AppState>) {
             self.started.store(true, Ordering::SeqCst);
+        }
+
+        fn on_shutdown<'a>(&'a self, _state: Arc<AppState>) -> BoxFuture<'a, ()> {
+            let stopped = Arc::clone(&self.stopped);
+            Box::pin(async move {
+                stopped.store(true, Ordering::SeqCst);
+            })
         }
     }
 
@@ -332,13 +378,16 @@ mod tests {
             .expect("oss schema");
 
         let started = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::new(AtomicBool::new(false));
         let extensions = Extensions::new().with(DummyHttpExtension {
             started: Arc::clone(&started),
+            stopped: Arc::clone(&stopped),
         });
         extensions.migrate(&db).await.expect("ee migrate");
 
         let state = test_state(db.clone(), extensions.features()).await;
         assert!(!started.load(Ordering::SeqCst));
+        assert!(!stopped.load(Ordering::SeqCst));
         extensions.on_start(&state);
         assert!(started.load(Ordering::SeqCst));
 
@@ -368,6 +417,27 @@ mod tests {
             serde_json::json!({ "extension": "dummy-finops", "probe_rows": 1 })
         );
 
+        // Mutating extension route succeeds with bearer auth and rejects
+        // cookie-authenticated writes missing the CSRF header (`X-Requested-With`).
+        let write_ok = http
+            .post(format!("{base}/admin/api/ext/dummy/ping"))
+            .bearer_auth(&state.master_key)
+            .send()
+            .await
+            .expect("write request");
+        assert_eq!(write_ok.status(), reqwest::StatusCode::OK);
+
+        let csrf_denied = enforce_cookie_csrf(
+            &state,
+            "master",
+            true,
+            &HeaderMap::new(),
+            "/admin/api/ext/dummy/ping",
+            "req-csrf-test",
+        )
+        .expect_err("missing X-Requested-With must be rejected");
+        assert_eq!(csrf_denied.status(), axum::http::StatusCode::FORBIDDEN);
+
         // `/admin/api/meta` advertises registered extension features.
         let meta: serde_json::Value = http
             .get(format!("{base}/admin/api/meta"))
@@ -379,6 +449,10 @@ mod tests {
             .await
             .expect("meta json");
         assert_eq!(meta["features"], serde_json::json!(["finops_reporting"]));
+
+        // Shutdown hook runs cleanly.
+        extensions.on_shutdown(&state).await;
+        assert!(stopped.load(Ordering::SeqCst));
 
         // OSS state (no extensions) omits `"features"` from `/admin/api/meta`.
         let oss_state = test_state(db, Vec::new()).await;

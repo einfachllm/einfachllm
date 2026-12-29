@@ -1,10 +1,10 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Component, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { uiExtensions } from "@einfachllm-extensions";
 import { api } from "./api";
 import { BrandMark } from "./components/BrandMark";
-import { ExtensionRegistry, type ExtensionNavGroup } from "./lib/extensions";
+import { extensionRegistry } from "./lib/extensionRegistry";
+import type { ExtensionNavGroup } from "./lib/extensions";
 import { clearPlaygroundKey } from "./lib/playgroundKey";
 import { clearConversations } from "./lib/playgroundStorage";
 import {
@@ -192,7 +192,6 @@ const NAV_GROUPS: { titleKey: MessageKey; items: NavItem[] }[] = [
   },
 ];
 const ALL_NAV = NAV_GROUPS.flatMap((g) => g.items);
-const extensionRegistry = new ExtensionRegistry(uiExtensions);
 
 // One 15px line glyph per destination: a rail of nineteen labels is read, a
 // rail with a mark per row is scanned. Keys are the `icon` fields in NAV_GROUPS.
@@ -680,12 +679,12 @@ function Sidebar({
                         className={
                           "nav-link flex h-7 scroll-my-8 items-center gap-2 rounded-sm px-2 text-[13.5px] " +
                           (active
-                            ? "bg-accent-100 font-semibold text-accent-800"
+                            ? "bg-selected font-semibold text-on-selected"
                             : "hover:bg-hover")
                         }
                       >
                         <NavIcon
-                          name="usage"
+                          name={n.icon ?? "usage"}
                           className={active ? "text-accent" : "text-slate-400"}
                         />
                         <span className="truncate">{n.label}</span>
@@ -856,11 +855,19 @@ function Shell({
 }) {
   const t = useT();
   const { pathname } = useLocation();
-  const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta });
-  const current = ALL_NAV.find((n) => navMatches(n.to, pathname));
-  const currentExt = current
-    ? undefined
-    : extensionRegistry.allNavItems(meta.data?.features).find((n) => navMatches(n.to, pathname));
+  const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta, staleTime: Infinity });
+  const matchedBuiltIn = ALL_NAV.find((n) => navMatches(n.to, pathname));
+  const matchedExt = extensionRegistry
+    .allNavItems(meta.data?.features)
+    .filter((n) => navMatches(n.to, pathname))
+    .sort((a, b) => b.to.length - a.to.length)[0];
+  // Prefer the more specific path prefix so an extension under `/usage/...`
+  // wins over built-in `/usage`.
+  const preferExt =
+    matchedExt !== undefined &&
+    (matchedBuiltIn === undefined || matchedExt.to.length > matchedBuiltIn.to.length);
+  const current = preferExt ? undefined : matchedBuiltIn;
+  const currentExt = preferExt ? matchedExt : undefined;
   const titleKey = current?.labelKey;
   const title = titleKey
     ? t(titleKey)
@@ -870,9 +877,9 @@ function Shell({
         ? t("nav.security")
         : t("shell.admin");
   // The section kicker provides location without decorative masthead chrome.
-  const groupTitleKey =
-    NAV_GROUPS.find((g) => g.items.some((n) => navMatches(n.to, pathname)))?.titleKey ??
-    currentExt?.group;
+  const groupTitleKey = current
+    ? NAV_GROUPS.find((g) => g.items.some((n) => n.id === current.id))?.titleKey
+    : currentExt?.group;
   const [sidebarOpen, setSidebarOpen] = useState(readSidebarOpen);
 
   const setOpen = (open: boolean) => {
@@ -988,6 +995,7 @@ export function App() {
   const meta = useQuery({
     queryKey: ["meta"],
     queryFn: api.meta,
+    staleTime: Infinity,
     enabled: Boolean(session.data?.authenticated),
   });
   // First-run signal: drives the login-page banner and, on a fresh
@@ -1017,6 +1025,13 @@ export function App() {
         showProviders={setup.data?.show_providers ?? false}
       />
     );
+  }
+
+  // Wait for `/admin/api/meta` before mounting `<Routes>` when UI extensions
+  // are bundled, so a browser refresh on a feature-gated extension URL does
+  // not hit the catch-all `<Navigate to={home} />` while features are loading.
+  if (extensionRegistry.hasExtensions() && meta.isPending) {
+    return <div className="p-6 text-sm text-slate-500">{t("common.loading")}</div>;
   }
 
   const perms = session.data.permissions ?? {};

@@ -70,13 +70,146 @@ impl Access {
 }
 
 /// One mounted path.
+///
+/// Fields are private so `methods` and `router` can only be populated together
+/// — via `route!` for built-in routes or [`Route::get`] / [`Route::post`] /
+/// [`Route::put`] / [`Route::patch`] / [`Route::delete`] and their `and_*`
+/// combinators for extensions — and can never disagree.
 pub struct Route {
-    pub path: &'static str,
-    pub access: Access,
-    /// Lowercase method names, from the same tokens that build `router`, so
-    /// the two cannot disagree.
-    pub methods: &'static [&'static str],
-    pub router: MethodRouter<Arc<AppState>>,
+    path: &'static str,
+    access: Access,
+    /// Lowercase method names, paired 1-to-1 with the handlers in `router`.
+    methods: Vec<&'static str>,
+    router: MethodRouter<Arc<AppState>>,
+}
+
+impl Route {
+    pub fn path(&self) -> &'static str {
+        self.path
+    }
+
+    pub fn access(&self) -> Access {
+        self.access
+    }
+
+    pub fn methods(&self) -> &[&'static str] {
+        &self.methods
+    }
+
+    pub fn get<H, T>(path: &'static str, access: Access, handler: H) -> Self
+    where
+        H: axum::handler::Handler<T, Arc<AppState>>,
+        T: 'static,
+    {
+        Self {
+            path,
+            access,
+            methods: vec!["get"],
+            router: axum::routing::get(handler),
+        }
+    }
+
+    pub fn post<H, T>(path: &'static str, access: Access, handler: H) -> Self
+    where
+        H: axum::handler::Handler<T, Arc<AppState>>,
+        T: 'static,
+    {
+        Self {
+            path,
+            access,
+            methods: vec!["post"],
+            router: axum::routing::post(handler),
+        }
+    }
+
+    pub fn put<H, T>(path: &'static str, access: Access, handler: H) -> Self
+    where
+        H: axum::handler::Handler<T, Arc<AppState>>,
+        T: 'static,
+    {
+        Self {
+            path,
+            access,
+            methods: vec!["put"],
+            router: axum::routing::put(handler),
+        }
+    }
+
+    pub fn patch<H, T>(path: &'static str, access: Access, handler: H) -> Self
+    where
+        H: axum::handler::Handler<T, Arc<AppState>>,
+        T: 'static,
+    {
+        Self {
+            path,
+            access,
+            methods: vec!["patch"],
+            router: axum::routing::patch(handler),
+        }
+    }
+
+    pub fn delete<H, T>(path: &'static str, access: Access, handler: H) -> Self
+    where
+        H: axum::handler::Handler<T, Arc<AppState>>,
+        T: 'static,
+    {
+        Self {
+            path,
+            access,
+            methods: vec!["delete"],
+            router: axum::routing::delete(handler),
+        }
+    }
+
+    pub fn and_get<H, T>(mut self, handler: H) -> Self
+    where
+        H: axum::handler::Handler<T, Arc<AppState>>,
+        T: 'static,
+    {
+        self.methods.push("get");
+        self.router = self.router.get(handler);
+        self
+    }
+
+    pub fn and_post<H, T>(mut self, handler: H) -> Self
+    where
+        H: axum::handler::Handler<T, Arc<AppState>>,
+        T: 'static,
+    {
+        self.methods.push("post");
+        self.router = self.router.post(handler);
+        self
+    }
+
+    pub fn and_put<H, T>(mut self, handler: H) -> Self
+    where
+        H: axum::handler::Handler<T, Arc<AppState>>,
+        T: 'static,
+    {
+        self.methods.push("put");
+        self.router = self.router.put(handler);
+        self
+    }
+
+    pub fn and_patch<H, T>(mut self, handler: H) -> Self
+    where
+        H: axum::handler::Handler<T, Arc<AppState>>,
+        T: 'static,
+    {
+        self.methods.push("patch");
+        self.router = self.router.patch(handler);
+        self
+    }
+
+    pub fn and_delete<H, T>(mut self, handler: H) -> Self
+    where
+        H: axum::handler::Handler<T, Arc<AppState>>,
+        T: 'static,
+    {
+        self.methods.push("delete");
+        self.router = self.router.delete(handler);
+        self
+    }
 }
 
 /// `route!(path, access, get => handler, post => handler, ...)`: the method
@@ -86,7 +219,7 @@ macro_rules! route {
         Route {
             path: $path,
             access: $access,
-            methods: &[stringify!($m0) $(, stringify!($m))*],
+            methods: vec![stringify!($m0) $(, stringify!($m))*],
             router: axum::routing::$m0($h0)$(.$m($h))*,
         }
     };
@@ -284,10 +417,68 @@ pub fn table() -> Vec<Route> {
     ]
 }
 
+/// Validate every route's structural invariants: leading slash, non-empty
+/// public reason, unique `(path, method)` pairs across all routes, and no
+/// extension route colliding with a built-in path or another extension path.
+fn validate_routes(built_in: &[Route], extension_routes: &[Route]) {
+    let mut seen_methods = std::collections::HashSet::new();
+    let mut built_in_paths = std::collections::HashSet::new();
+    for route in built_in {
+        validate_route_fields(route, &mut seen_methods);
+        built_in_paths.insert(route.path);
+    }
+    let mut extension_paths = std::collections::HashSet::new();
+    for route in extension_routes {
+        assert!(
+            !built_in_paths.contains(route.path),
+            "{}: extension route path collides with built-in route",
+            route.path
+        );
+        assert!(
+            extension_paths.insert(route.path),
+            "{}: extension route path is mounted more than once",
+            route.path
+        );
+        validate_route_fields(route, &mut seen_methods);
+    }
+}
+
+fn validate_route_fields(
+    route: &Route,
+    seen_methods: &mut std::collections::HashSet<(&'static str, &'static str)>,
+) {
+    assert!(
+        route.path.starts_with('/'),
+        "route path {:?} must start with '/'",
+        route.path
+    );
+    assert!(
+        !route.methods.is_empty(),
+        "{}: route must register at least one HTTP method",
+        route.path
+    );
+    if let Access::Public(reason) = route.access {
+        assert!(
+            !reason.trim().is_empty(),
+            "{}: a public route needs a reason",
+            route.path
+        );
+    }
+    for method in &route.methods {
+        assert!(
+            seen_methods.insert((route.path, *method)),
+            "{} {method} is mounted twice",
+            route.path
+        );
+    }
+}
+
 /// Every built-in route plus any routes contributed by registered extensions.
 pub fn table_with(extensions: &crate::extension::Extensions) -> Vec<Route> {
     let mut routes = table();
-    routes.extend(extensions.routes());
+    let ext_routes = extensions.routes();
+    validate_routes(&routes, &ext_routes);
+    routes.extend(ext_routes);
     routes
 }
 
@@ -373,22 +564,6 @@ mod tests {
 
     #[test]
     fn every_public_route_says_why_and_no_path_repeats_a_method() {
-        let mut seen = std::collections::HashSet::new();
-        for route in table() {
-            if let Access::Public(reason) = route.access {
-                assert!(
-                    !reason.trim().is_empty(),
-                    "{}: a public route needs a reason",
-                    route.path
-                );
-            }
-            for method in route.methods {
-                assert!(
-                    seen.insert((route.path, *method)),
-                    "{} {method} is mounted twice",
-                    route.path
-                );
-            }
-        }
+        validate_routes(&table(), &[]);
     }
 }
