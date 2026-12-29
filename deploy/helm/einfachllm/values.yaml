@@ -78,11 +78,17 @@ extraEnv: []
 # `existingSecret`, the migrate initContainer gets the whole Secret instead
 # (`envFrom`), like the migrate Job, so DSN companions such as PGSSLMODE reach it.
 secrets:
-  # EINFACHLLM_MASTER_KEY — admin API master key. Required: the chart refuses
-  # to render without it (or without secrets.existingSecret); the placeholder
-  # "change-me" and any key shorter than 32 characters (or with fewer than 8
-  # distinct ones) are refused too, as the gateway refuses them at startup.
+  # EINFACHLLM_MASTER_KEY — admin API master key. The chart refuses to render
+  # without it, without encryptionKey and without secrets.existingSecret; the
+  # placeholder "change-me" and any key shorter than 32 characters (or with
+  # fewer than 8 distinct ones) are refused too, as the gateway refuses them at
+  # startup. tenancySync needs it.
   masterKey: ""
+  # EINFACHLLM_ENCRYPTION_KEY — optional, only needed to turn the master key off
+  # later: it takes over encrypting stored credentials and signing sessions, and
+  # nobody can sign in with it. Must differ from masterKey and stay the same
+  # across upgrades. See docs/admin-auth.md#running-without-a-master-key.
+  encryptionKey: ""
   # Provider keys referenced as ${VAR} in config.providers.yaml. Each entry
   # becomes a Secret key and an env var. The config loader fail-fasts at startup
   # if a referenced ${VAR} is unset, so every ${VAR} you use below must appear
@@ -90,7 +96,8 @@ secrets:
   providerKeys:
     OPENAI_API_KEY: "unused"
   # If set, the chart creates no Secret and uses this pre-existing one instead.
-  # That Secret must carry EINFACHLLM_MASTER_KEY, DATABASE_URL, and any ${VAR}s.
+  # That Secret must carry EINFACHLLM_MASTER_KEY, EINFACHLLM_ENCRYPTION_KEY or
+  # both, DATABASE_URL, and any ${VAR}s.
   existingSecret: ""
 
 # --- Config (rendered verbatim into a ConfigMap mounted at /app/config) ---

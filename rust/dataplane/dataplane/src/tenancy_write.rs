@@ -2096,6 +2096,10 @@ pub async fn delete_team(
             )
             .await
             .is_ok()
+        // An operator token limited to the team loses it.
+        && crate::admin_write::drop_team_from_operator_tokens(&mut tx, &team_id)
+            .await
+            .is_ok()
         // OAuth grants bound to the team end with it (a team id is reusable).
         && einfachllm_core::oauth::revoke_for_identity(
             &mut tx,

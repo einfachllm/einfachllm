@@ -1250,6 +1250,13 @@ WHERE attributes::jsonb ->> 'routing' = 'cost'"#,
         postgres: "ALTER TABLE users ADD COLUMN sso_provider character varying; \
                    ALTER TABLE users ADD COLUMN sso_subject character varying",
     },
+    Migration {
+        // The teams an operator token is limited to, a JSON list of ids. NULL:
+        // not limited, as every token was before.
+        id: "5e9c1f7b3d42",
+        sqlite: "ALTER TABLE operator_tokens ADD COLUMN team_ids VARCHAR",
+        postgres: "ALTER TABLE operator_tokens ADD COLUMN team_ids character varying",
+    },
 ];
 
 #[derive(Debug, PartialEq, Eq)]

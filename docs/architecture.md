@@ -309,8 +309,8 @@ The authenticated planes are all guarded in the handler itself
 - **`/admin/*`** — `require_permission(<permission>)` per endpoint, resolving
   a signed httpOnly **session cookie**, the **master key** as bearer
   (break-glass; every permission at `all` scope), or a **scoped operator
-  token** (hashed, expiring, permission-scoped automation credentials, minted
-  only by master). Sessions come from `POST /admin/login` (master key, or
+  token** (hashed, expiring, permission-scoped automation credentials,
+  created by the master key or a full admin). Sessions come from `POST /admin/login` (master key, or
   username+password with optional TOTP), from the WebAuthn passkey
   ceremony (`POST /admin/login/webauthn/options`, then
   `POST /admin/login/webauthn`), or from the OIDC SSO flow with IdP-group →

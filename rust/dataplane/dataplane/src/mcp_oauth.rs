@@ -388,6 +388,9 @@ async fn deployment_actor_still_valid(
 ) -> Result<bool, ()> {
     use einfachllm_core::dbx::Val;
     if actor == "master" {
+        if state.master_key.is_empty() {
+            return Ok(false);
+        }
         // Master carries config:write always, but a logout/security event
         // stamps `master_credential.session_revoked_at`; a flow started
         // before that stamp must not still land tokens afterwards.
@@ -439,6 +442,7 @@ async fn deployment_actor_still_valid(
         }
         let admin = einfachllm_core::adminauth::AdminConfig::from_snapshot(
             state.master_key.clone(),
+            state.server_key.clone(),
             &state.current_config(),
         );
         let cache = einfachllm_core::adminauth::PrincipalCache::with_ttl(std::time::Duration::ZERO);
@@ -546,12 +550,12 @@ async fn start_flow(
         Ok(pair) => pair,
         Err(response) => return response,
     };
-    if state.master_key.is_empty() {
-        // The state cookie is signed with the master key; without one none
+    if state.server_key.is_empty() {
+        // The state cookie is signed with the server key; without one none
         // can be minted or verified — the same contract as admin sessions.
         return detail_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            "admin API disabled: master key not configured",
+            "admin API disabled: neither a master key nor an encryption key is configured",
             &request_id,
         );
     }
@@ -572,7 +576,7 @@ async fn start_flow(
         }
     };
     let (cookie, csrf, verifier) = mint_state(
-        &state.master_key,
+        &state.server_key,
         &server.id,
         &actor,
         chrono::Utc::now().timestamp_millis(),
@@ -628,10 +632,10 @@ pub async fn callback(
     headers: HeaderMap,
 ) -> Response {
     let request_id = request_id(&headers);
-    if state.master_key.is_empty() {
+    if state.server_key.is_empty() {
         return detail_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            "admin API disabled: master key not configured",
+            "admin API disabled: neither a master key nor an encryption key is configured",
             &request_id,
         );
     }
@@ -647,7 +651,7 @@ pub async fn callback(
     ) {
         (Some(cookie), Some(state_param)) => verify_state_at(
             &cookie,
-            &state.master_key,
+            &state.server_key,
             &server_id,
             state_param,
             chrono::Utc::now().timestamp_millis(),
@@ -902,11 +906,11 @@ async fn store_token(
 ) -> Result<(), String> {
     use einfachllm_core::dbx::{self, Val};
     let sealed_access =
-        einfachllm_core::config::encrypted_secrets::seal_mcp_token(&state.master_key, access)
+        einfachllm_core::config::encrypted_secrets::seal_mcp_token(&state.server_key, access)
             .map_err(|err| format!("access token encrypt failed: {err}"))?;
     let sealed_refresh = match refresh {
         Some(raw) => Some(
-            einfachllm_core::config::encrypted_secrets::seal_mcp_token(&state.master_key, &raw)
+            einfachllm_core::config::encrypted_secrets::seal_mcp_token(&state.server_key, &raw)
                 .map_err(|err| format!("refresh token encrypt failed: {err}"))?,
         ),
         None => None,

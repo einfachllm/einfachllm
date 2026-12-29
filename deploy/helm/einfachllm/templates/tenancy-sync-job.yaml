@@ -2,6 +2,9 @@
 {{- if not .Values.tenancySync.desiredState }}
 {{- fail "tenancySync.enabled requires tenancySync.desiredState (same shape as config/tenancy.yaml)" }}
 {{- end }}
+{{- if and (not .Values.secrets.existingSecret) (empty .Values.secrets.masterKey) }}
+{{- fail "tenancySync.enabled requires secrets.masterKey: the job creates teams and users with it" }}
+{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:

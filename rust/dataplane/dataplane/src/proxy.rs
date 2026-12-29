@@ -143,9 +143,13 @@ pub struct AppState {
     /// Process start (epoch seconds): the stable `created` value of every
     /// `/v1/models` card.
     pub started_at_secs: u64,
-    /// The master key (`EINFACHLLM_MASTER_KEY`), the root of admin-surface
-    /// authentication (admin principal resolution in `einfachllm_core`).
+    /// The master key (`EINFACHLLM_MASTER_KEY`), an admin credential. Empty
+    /// when the deployment runs without one: compare with
+    /// `adminauth::is_master_key`, which then accepts nothing.
     pub master_key: String,
+    /// What this process encrypts and signs with: `EINFACHLLM_ENCRYPTION_KEY`,
+    /// or the master key where no separate one is set.
+    pub server_key: String,
     /// Serializes config saves and reloads — the gateway's
     /// `app.state.config_lock`, so two writes can never interleave into an
     /// invalid on-disk set.
@@ -305,6 +309,18 @@ impl UpstreamPool {
 }
 
 impl AppState {
+    pub fn session_keys(&self) -> einfachllm_core::session::SessionKeys<'_> {
+        einfachllm_core::session::SessionKeys {
+            server: &self.server_key,
+            master: &self.master_key,
+        }
+    }
+
+    /// Every key a stored value may be encrypted under, the current one first.
+    pub fn read_keys(&self) -> [&str; 2] {
+        [&self.server_key, &self.master_key]
+    }
+
     /// The live snapshot, cloned once per read.
     pub fn current_config(&self) -> Arc<DpConfig> {
         self.config.read().expect("config lock").clone()

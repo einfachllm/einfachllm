@@ -1806,6 +1806,7 @@ async fn key_target_within_reach(
     }
     let admin = einfachllm_core::adminauth::AdminConfig::from_snapshot(
         state.master_key.clone(),
+        state.server_key.clone(),
         &state.current_config(),
     );
     let target = match einfachllm_core::adminauth::resolve_principal_any(
@@ -1820,7 +1821,7 @@ async fn key_target_within_reach(
         Ok(None) => return Ok(()),
         Err(_) => return Err(ctx.db_error()),
     };
-    let beyond = einfachllm_core::rbac::reach_beyond(&target, &ctx.principal);
+    let beyond = einfachllm_core::rbac::reach_beyond(&target, &ctx.principal.key_creator());
     if beyond.is_empty() {
         return Ok(());
     }
@@ -2384,10 +2385,36 @@ pub async fn enable_user(
 // /admin/operator-tokens
 // --------------------------------------------------------------------------- //
 
-/// Permissions an operator token may not hold: each one issues or resets a
-/// credential a human can log in with, so a scoped token holding it could
-/// trade it for an interactive admin session and widen its own authority.
-const CREDENTIAL_PERMISSIONS: [Permission; 2] = [Permission::KeysWrite, Permission::TenancyWrite];
+/// The most teams one operator token names.
+const OPERATOR_TOKEN_MAX_TEAMS: usize = 100;
+
+/// Why an operator token may not hold these permissions, if it may not.
+///
+/// `tenancy:write` creates users and sets their passwords, which stays with
+/// people and the master key. `keys:write`
+/// needs `teams`: the token then creates keys for their ordinary members only
+/// ([`Principal::key_creator`]).
+fn refused_token_permissions(permissions: &[Permission], teams: bool) -> Option<String> {
+    if permissions.contains(&Permission::TenancyWrite) {
+        return Some("an operator token cannot hold tenancy:write".to_owned());
+    }
+    if !teams {
+        return permissions.contains(&Permission::KeysWrite).then(|| {
+            "keys:write needs teams: name the teams the token may create keys in".to_owned()
+        });
+    }
+    let global: Vec<&str> = permissions
+        .iter()
+        .filter(|p| !einfachllm_core::rbac::team_assignable(**p))
+        .map(|p| p.value())
+        .collect();
+    (!global.is_empty()).then(|| {
+        format!(
+            "{} cannot be limited to teams; leave out teams, or give it to a token of its own",
+            global.join(", ")
+        )
+    })
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2396,19 +2423,23 @@ struct MintOperatorToken {
     permissions: Vec<String>,
     #[serde(default = "default_expiry_days")]
     expires_in_days: i64,
+    /// Limit the token to these teams.
+    #[serde(default)]
+    teams: Option<Vec<String>>,
 }
 
 fn default_expiry_days() -> i64 {
     90
 }
 
-/// Credential administration stays on the break-glass identity: an operator
-/// token can exercise only its declared permissions, never mint a peer.
-fn require_master(ctx: &WriteCtx) -> Option<Response> {
-    (ctx.principal.kind != PrincipalKind::Master).then(|| {
+/// Operator tokens are managed by who already holds everything one could
+/// carry: the master key or a signed-in full admin. An operator token can
+/// exercise only its declared permissions, never mint a peer.
+fn require_token_admin(ctx: &WriteCtx) -> Option<Response> {
+    (!ctx.principal.is_full_admin()).then(|| {
         ctx.detail(
             StatusCode::FORBIDDEN,
-            "operator-token management requires master",
+            "operator-token management requires the master key or a full admin",
         )
     })
 }
@@ -2425,6 +2456,7 @@ fn operator_token_json(row: &dyn einfachllm_core::auth::RowLike) -> Value {
         "name": row.string_("name"),
         "prefix": row.string_("prefix"),
         "permissions": crate::admin_api::json_list_column(row.opt_string("permissions")),
+        "teams": row.opt_string("team_ids").map(|raw| dbx::parse_json_list(Some(raw))),
         "expires_at": render("expires_at"),
         "revoked": row.bool_("revoked"),
         "created_at": render("created_at"),
@@ -2434,7 +2466,7 @@ fn operator_token_json(row: &dyn einfachllm_core::auth::RowLike) -> Value {
 
 fn operator_token_select(postgres: bool) -> String {
     format!(
-        "SELECT id, name, prefix, CAST(permissions AS TEXT) AS permissions, revoked, {}, {}, {} \
+        "SELECT id, name, prefix, CAST(permissions AS TEXT) AS permissions, team_ids, revoked, {}, {}, {} \
          FROM operator_tokens",
         ts_text(postgres, "expires_at", "expires_at"),
         ts_text(postgres, "created_at", "created_at"),
@@ -2448,7 +2480,7 @@ pub async fn mint_operator_token(State(state): State<Arc<AppState>>, req: Reques
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    if let Some(resp) = require_master(&ctx) {
+    if let Some(resp) = require_token_admin(&ctx) {
         return resp;
     }
     let Ok(body) = ctx.parse::<MintOperatorToken>() else {
@@ -2469,12 +2501,23 @@ pub async fn mint_operator_token(State(state): State<Arc<AppState>>, req: Reques
         || body.name.chars().count() > 100
         || permissions.is_empty()
         || !(1..=365).contains(&body.expires_in_days)
-        || permissions
-            .iter()
-            .any(|p| CREDENTIAL_PERMISSIONS.contains(p))
+        || body
+            .teams
+            .as_ref()
+            .is_some_and(|teams| teams.is_empty() || teams.len() > OPERATOR_TOKEN_MAX_TEAMS)
     {
         return invalid_body(&ctx);
     }
+    if let Some(reason) = refused_token_permissions(&permissions, body.teams.is_some()) {
+        return ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, &reason);
+    }
+    let teams: Option<Vec<String>> = body.teams.map(|teams| {
+        teams
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    });
 
     let token = keys::generate_operator_token();
     let id = uuid::Uuid::new_v4().to_string();
@@ -2492,12 +2535,31 @@ pub async fn mint_operator_token(State(state): State<Arc<AppState>>, req: Reques
         Ok(tx) => tx,
         Err(_) => return ctx.db_error(),
     };
+    for team in teams.iter().flatten() {
+        // Shared with a team delete, which takes the row for update: the
+        // delete either sees this token or this sees the team gone.
+        let lock = if tx.is_postgres() { " FOR SHARE" } else { "" };
+        match tx
+            .exists(
+                &format!("SELECT id FROM teams WHERE id = ?{lock}"),
+                &[Val::str(team)],
+            )
+            .await
+        {
+            Ok(true) => {}
+            Ok(false) => {
+                let detail = format!("unknown team {}", quote(team));
+                return abort(tx, ctx.detail(StatusCode::NOT_FOUND, &detail)).await;
+            }
+            Err(_) => return abort(tx, ctx.db_error()).await,
+        }
+    }
     let json = tx.json_placeholder();
     let ts = tx.ts_placeholder();
     let sql = format!(
         "INSERT INTO operator_tokens (id, name, hashed_token, prefix, permissions, \
-         expires_at, revoked, created_at, revoked_at) \
-         VALUES (?, ?, ?, ?, {json}, {ts}, ?, {ts}, NULL)"
+         expires_at, revoked, created_at, revoked_at, team_ids) \
+         VALUES (?, ?, ?, ?, {json}, {ts}, ?, {ts}, NULL, ?)"
     );
     let params = vec![
         Val::str(&id),
@@ -2508,6 +2570,7 @@ pub async fn mint_operator_token(State(state): State<Arc<AppState>>, req: Reques
         tx.ts_value(expires_at),
         Val::Bool(false),
         tx.ts_value(now),
+        Val::opt_str(teams.as_deref().map(dbx::json_list)),
     ];
     if tx.execute(&sql, &params).await.is_err() {
         return abort(tx, ctx.db_error()).await;
@@ -2521,6 +2584,7 @@ pub async fn mint_operator_token(State(state): State<Arc<AppState>>, req: Reques
         "name": name,
         "prefix": keys::operator_prefix(&token),
         "permissions": sorted,
+        "teams": teams,
         "expires_at": utc_timestamp(expires_at),
         "revoked": false,
         "created_at": utc_timestamp(now),
@@ -2535,7 +2599,7 @@ pub async fn list_operator_tokens(State(state): State<Arc<AppState>>, req: Reque
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    if let Some(resp) = require_master(&ctx) {
+    if let Some(resp) = require_token_admin(&ctx) {
         return resp;
     }
     let sql = format!(
@@ -2558,6 +2622,41 @@ pub async fn list_operator_tokens(State(state): State<Arc<AppState>>, req: Reque
     ctx.json(out.into())
 }
 
+/// Take a deleted team out of the operator tokens limited to it, inside the
+/// deleting transaction: a team id can be reused, and the token must not reach
+/// the new team. A token left without a team reaches nothing.
+pub(crate) async fn drop_team_from_operator_tokens(
+    tx: &mut Tx,
+    team_id: &str,
+) -> Result<(), sqlx::Error> {
+    let lock = if tx.is_postgres() { " FOR UPDATE" } else { "" };
+    // First the team, so that a token being created for it is seen below.
+    tx.fetch_optional(
+        &format!("SELECT id FROM teams WHERE id = ?{lock}"),
+        &[Val::str(team_id)],
+    )
+    .await?;
+    let rows = tx
+        .fetch_all(
+            &format!("SELECT id, team_ids FROM operator_tokens WHERE team_ids IS NOT NULL{lock}"),
+            &[],
+        )
+        .await?;
+    for row in rows {
+        let teams = dbx::parse_json_list(row.opt_string("team_ids"));
+        if !teams.iter().any(|team| team == team_id) {
+            continue;
+        }
+        let left: Vec<String> = teams.into_iter().filter(|team| team != team_id).collect();
+        tx.execute(
+            "UPDATE operator_tokens SET team_ids = ? WHERE id = ?",
+            &[Val::str(dbx::json_list(&left)), Val::str(row.string_("id"))],
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 /// `DELETE /admin/operator-tokens/{token_id}` — revoke, idempotently.
 pub async fn revoke_operator_token(
     State(state): State<Arc<AppState>>,
@@ -2568,7 +2667,7 @@ pub async fn revoke_operator_token(
         Ok(ctx) => ctx,
         Err(resp) => return resp,
     };
-    if let Some(resp) = require_master(&ctx) {
+    if let Some(resp) = require_token_admin(&ctx) {
         return resp;
     }
     let mut tx = match dbx::begin(&state.db).await {
@@ -2616,13 +2715,17 @@ pub async fn revoke_operator_token(
 }
 
 /// Like [`open`], but gated by `current_principal` alone — the operator-token
-/// routes authenticate first and then demand the master identity themselves
-/// (`Depends(_require_master)`), so there is no permission to check.
+/// routes authenticate first and then demand a full admin themselves
+/// ([`require_token_admin`]), so there is no permission to check.
 async fn open_authenticated(state: &Arc<AppState>, req: Request) -> Result<WriteCtx, Response> {
     use einfachllm_core::adminauth::{self, AdminConfig};
     let (parts, body) = req.into_parts();
     let request_id = einfachllm_core::errors::request_id(&parts.headers);
-    let admin = AdminConfig::from_snapshot(state.master_key.clone(), &state.current_config());
+    let admin = AdminConfig::from_snapshot(
+        state.master_key.clone(),
+        state.server_key.clone(),
+        &state.current_config(),
+    );
     let (principal, from_cookie) = adminauth::current_principal_with_source(
         &state.db,
         &admin,

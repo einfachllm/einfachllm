@@ -32,7 +32,9 @@
 //! - `--listen ADDR` / `DP_LISTEN`               (bare form; default `127.0.0.1:18100`)
 //! - `--trusted-proxies a,b` / `FORWARDED_ALLOW_IPS` peers (addresses or CIDR
 //!   networks) whose `X-Forwarded-*` headers are kept; `*` trusts every peer
-//! - `EINFACHLLM_MASTER_KEY`                      required: the admin
+//! - `EINFACHLLM_ENCRYPTION_KEY`                  encrypts stored credentials
+//!   and signs sessions; without it the master key does both
+//! - `EINFACHLLM_MASTER_KEY`                      required without it: the admin
 //!   surface authenticates against it
 //! - `EINFACHLLM_CONFIG_DIR` / `DATABASE_URL`     the config directory
 //!   (default `config`) and the database (default a local SQLite file)
@@ -521,6 +523,54 @@ async fn migrate_command() -> Result<(), String> {
     Ok(())
 }
 
+/// `einfachllm rekey`: encrypt everything stored under the master key with
+/// `EINFACHLLM_ENCRYPTION_KEY` instead. An error when something in use could
+/// not be moved: then the master key must stay.
+async fn rekey_command() -> Result<(), String> {
+    use einfachllm_core::server_keys;
+    let (Some(master), Some(encryption)) =
+        (server_keys::master_key(), server_keys::encryption_key())
+    else {
+        return Err(
+            "rekey needs both EINFACHLLM_MASTER_KEY (the key the values are stored under) and \
+             EINFACHLLM_ENCRYPTION_KEY (the key to move them to)"
+                .to_owned(),
+        );
+    };
+    start_keys()?;
+    let db = connect_db(&sqlx_database_url(&reload::database_url())?, false).await?;
+    let report =
+        einfachllm_core::rekey::run(&db, &master, &encryption, chrono::Utc::now().timestamp())
+            .await
+            .map_err(|err| format!("rekey: {err}"))?;
+    println!(
+        "rekey: moved {} credential(s), {} MCP sign-in(s), {} second factor(s) and {} stored \
+         conversation(s) to EINFACHLLM_ENCRYPTION_KEY",
+        report.credentials, report.mcp_sign_ins, report.totp_secrets, report.conversations
+    );
+    if report.old_versions_unreadable > 0 {
+        println!(
+            "  {} credential(s) in superseded configuration versions open with neither key; \
+             nothing uses them",
+            report.old_versions_unreadable
+        );
+    }
+    if report.conversations_unreadable > 0 {
+        println!(
+            "  {} stored conversation(s) open with neither key; they expire by themselves",
+            report.conversations_unreadable
+        );
+    }
+    if report.unreadable.is_empty() {
+        println!("  nothing in use needs EINFACHLLM_MASTER_KEY any more");
+        return Ok(());
+    }
+    Err(format!(
+        "rekey: these open with neither key, enter or connect them again:\n  {}",
+        report.unreadable.join("\n  ")
+    ))
+}
+
 /// `einfachllm rollup`: one aggregator cycle against `DATABASE_URL` — what
 /// the server runs every `rollup.interval_seconds`, runnable on its own
 /// (a cron).
@@ -602,27 +652,45 @@ fn http_origin(host: &str, port: u16) -> String {
     }
 }
 
+/// The master key (empty when none is set) and the key this process encrypts
+/// and signs with, or why it must not start with them.
+fn start_keys() -> Result<(String, String), String> {
+    use einfachllm_core::server_keys;
+    let master = server_keys::master_key();
+    let encryption = server_keys::encryption_key();
+    if let Some(reason) = master.as_deref().and_then(bootstrap::weak_master_key) {
+        return Err(reason);
+    }
+    if let Some(reason) = encryption
+        .as_deref()
+        .and_then(bootstrap::weak_encryption_key)
+    {
+        return Err(reason);
+    }
+    if encryption.is_some() && encryption == master {
+        return Err(
+            "EINFACHLLM_ENCRYPTION_KEY and EINFACHLLM_MASTER_KEY must be two different secrets"
+                .to_owned(),
+        );
+    }
+    let server = encryption.or_else(|| master.clone()).ok_or(
+        "EINFACHLLM_MASTER_KEY must be set to run the gateway, or EINFACHLLM_ENCRYPTION_KEY \
+         alone to run it without a master key",
+    )?;
+    Ok((master.unwrap_or_default(), server))
+}
+
 /// `einfachllm gateway`: the container entry point — no data
 /// directory, no seeded config, no browser; the environment is complete.
 /// The schema is created or upgraded and an empty database's tenancy seeded
 /// at boot: a fresh database needs no migrate job first.
 fn gateway_command(args: cli::GatewayArgs) -> Result<Args, String> {
-    match einfachllm_core::config::loader::runtime_env("EINFACHLLM_MASTER_KEY")
-        .filter(|v| !v.is_empty())
-    {
-        Some(key) => {
-            // A placeholder key leaves every admin endpoint open to whoever
-            // can reach the port; refuse it here, before the runtime starts,
-            // rather than serve with it.
-            if let Some(reason) = bootstrap::weak_master_key(&key) {
-                eprintln!("einfachllm: {reason}");
-                std::process::exit(2);
-            }
-        }
-        None => {
-            eprintln!("einfachllm: EINFACHLLM_MASTER_KEY must be set to run the gateway");
-            std::process::exit(2);
-        }
+    // A placeholder key leaves every admin endpoint open to whoever can reach
+    // the port; refuse it here, before anything starts, rather than serve
+    // with it.
+    if let Err(reason) = start_keys() {
+        eprintln!("einfachllm: {reason}");
+        std::process::exit(2);
     }
     listen_args(&args.host, args.port, true)
 }
@@ -991,7 +1059,7 @@ fn main() -> Result<(), String> {
         }
         return Ok(());
     }
-    // Bootstrap secrets (the master key, DATABASE_URL) may themselves be
+    // Bootstrap secrets (the two keys, DATABASE_URL) may themselves be
     // `${...}` references: resolved once, before any command reads them —
     // `serve` and `migrate` included. A second pass would re-interpolate a
     // resolved secret that happens to contain `${`. Before the runtime starts:
@@ -1027,6 +1095,13 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
             // An operator reads this line in an init container's log: the
             // message, not Rust's quoted Debug rendering of it.
             if let Err(err) = migrate_command().await {
+                eprintln!("{err}");
+                std::process::exit(1);
+            }
+            return Ok(());
+        }
+        Some(cli::Command::Rekey) => {
+            if let Err(err) = rekey_command().await {
                 eprintln!("{err}");
                 std::process::exit(1);
             }
@@ -1075,18 +1150,9 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         }
         None => front_args(cli.front)?,
     };
-    let master_key = einfachllm_core::config::loader::runtime_env("EINFACHLLM_MASTER_KEY")
-        .filter(|k| !k.is_empty())
-        .ok_or_else(|| {
-            "EINFACHLLM_MASTER_KEY is required (the admin surface authenticates against it)"
-                .to_owned()
-        })?;
-    // The bare server form takes the key from the environment alone; the
-    // gateway command checks it in `gateway_command`, before the runtime
-    // starts. Refuse a placeholder here too, for the same reason.
-    if let Some(reason) = bootstrap::weak_master_key(&master_key) {
-        return Err(reason);
-    }
+    // The bare server form takes the keys from the environment alone; the
+    // gateway command has checked them already.
+    let (master_key, server_key) = start_keys()?;
     let db_url = sqlx_database_url(&reload::database_url())?;
     let db = Arc::new(connect_db(&db_url, args.bootstrap_db).await?);
     if args.bootstrap_db {
@@ -1094,7 +1160,15 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
             .await
             .map_err(|err| format!("schema: {err}"))?;
     }
-    session_api::seal_stored_totp(&db, &master_key).await?;
+    session_api::seal_stored_totp(&db, &server_key).await?;
+    if master_key.is_empty() {
+        for warning in einfachllm_core::rekey::warnings_without_master_key(&db, &server_key)
+            .await
+            .map_err(|err| format!("cannot check the sign-ins: {err}"))?
+        {
+            eprintln!("einfachllm: warning: {warning}");
+        }
+    }
     let (stored, source) = config_store::bootstrap(&db, config_store::bootstrap_dir()).await?;
     // `source` already carries the database policies (`store::load`); a read
     // failure there aborted the boot rather than serving without them.
@@ -1348,6 +1422,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
             .map(|d| d.as_secs())
             .unwrap_or(0),
         master_key: master_key.clone(),
+        server_key: server_key.clone(),
         admin_principals,
         login_throttle: einfachllm_core::login_throttle::LoginThrottle::new(),
         oauth_throttle: einfachllm_core::limits::buckets::BucketStore::new(),

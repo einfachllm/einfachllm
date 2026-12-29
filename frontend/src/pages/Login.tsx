@@ -14,8 +14,8 @@ import { OPENABLE_REGIONS } from "../lib/regions";
 // master key — the latter only while settings.master_key_login is on (it is
 // meant to be retired once admins have their own credentials). API keys are
 // /v1 credentials and never open a console session. On a fresh install a banner points the
-// operator at the setup wizard; if the master key env is missing entirely,
-// env-var instructions replace the form.
+// operator at the setup wizard; if there is no master key and no other way in,
+// a banner says how to set one.
 type Mode = "user" | "master";
 
 // Coarse error codes from /admin/sso/callback (?sso_error=...): never token
@@ -253,6 +253,9 @@ export function Login({
   const codeError = totpRejected ? errorText : null;
   const firstFactorError = errorText && !codeError && errorText !== t("login.totpPrompt") ? errorText : null;
 
+  // Running without a master key is fine once there is another way in.
+  const needsMasterKey = !masterKeyConfigured && !ssoEnabled && (firstRun || !passwordLogin);
+
   const card = (
     <Card className="mx-auto w-full max-w-sm p-6">
       <h1 className="flex items-center gap-2 text-[22px] font-semibold tracking-tight">
@@ -261,7 +264,7 @@ export function Login({
           einfach<span className="text-accent">llm</span>
         </span>
       </h1>
-      {!masterKeyConfigured && (
+      {needsMasterKey && (
         <div className="mt-3 rounded-md border border-amber-500 bg-amber-100 p-3 text-sm">
           <div className="font-medium">{t("login.masterMissing.title")}</div>
           <p className="mt-1 text-xs text-slate-600">{t("login.masterMissing.body")}</p>

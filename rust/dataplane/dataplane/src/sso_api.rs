@@ -106,7 +106,7 @@ fn not_configured(request_id: &str) -> Response {
 fn master_unconfigured(request_id: &str) -> Response {
     detail_response(
         StatusCode::SERVICE_UNAVAILABLE,
-        "admin API disabled: master key not configured",
+        "admin API disabled: neither a master key nor an encryption key is configured",
         request_id,
     )
 }
@@ -187,7 +187,7 @@ pub async fn login(State(state): State<Arc<AppState>>, req: Request) -> Response
     let Some(sso) = state.current_config().sso.clone() else {
         return not_configured(&request_id);
     };
-    if state.master_key.is_empty() {
+    if state.server_key.is_empty() {
         return master_unconfigured(&request_id);
     }
     let discovery = match oidc::load_provider(&state.client, &sso, &state.oidc).await {
@@ -208,7 +208,7 @@ pub async fn login(State(state): State<Arc<AppState>>, req: Request) -> Response
         );
         return missing_redirect_url(&request_id);
     };
-    let (cookie_value, st) = oidc::mint_state(&state.master_key, None);
+    let (cookie_value, st) = oidc::mint_state(&state.server_key, None);
     let scopes = sso.scopes.join(" ");
     let challenge = oidc::pkce_challenge(&st.verifier);
     let target_url = match url::Url::parse(&discovery.authorization_endpoint) {
@@ -582,7 +582,7 @@ pub async fn callback(State(state): State<Arc<AppState>>, req: Request) -> Respo
     let Some(sso) = state.current_config().sso.clone() else {
         return not_configured(&request_id);
     };
-    if state.master_key.is_empty() {
+    if state.server_key.is_empty() {
         return master_unconfigured(&request_id);
     }
 
@@ -599,7 +599,7 @@ pub async fn callback(State(state): State<Arc<AppState>>, req: Request) -> Respo
     let cookie = adminauth::cookie_value(&parts.headers, STATE_COOKIE);
     let st: Option<SsoState> = match (cookie, state_param) {
         (Some(cookie), Some(state_param)) => {
-            oidc::verify_state(&cookie, &state.master_key, &state_param, None)
+            oidc::verify_state(&cookie, &state.server_key, &state_param, None)
         }
         _ => None,
     };
@@ -700,7 +700,7 @@ pub async fn callback(State(state): State<Arc<AppState>>, req: Request) -> Respo
     append_cookie(
         &mut resp,
         &set_session_cookie(
-            &session::issue_session(&state.master_key, &subject, None),
+            &session::issue_session(state.session_keys(), &subject, None),
             secure,
         ),
     );
@@ -755,14 +755,15 @@ pub async fn logout(State(state): State<Arc<AppState>>, req: Request) -> Respons
     // replayed. An already-revoked cookie stamps nothing — replaying it
     // must not kill newer sessions.
     let verified: Option<String> = match (
-        state.master_key.is_empty(),
+        state.server_key.is_empty(),
         adminauth::cookie_value(&parts.headers, COOKIE_NAME),
     ) {
         (false, Some(cookie)) => {
-            match session::verify_session_issued_ms(&cookie, &state.master_key, None) {
+            match session::verify_session_issued_ms(&cookie, state.session_keys(), None) {
                 Some((subject, issued_at_ms)) => {
                     let admin = adminauth::AdminConfig::from_snapshot(
                         state.master_key.clone(),
+                        state.server_key.clone(),
                         &state.current_config(),
                     );
                     let revoked = adminauth::is_session_revoked(

@@ -62,10 +62,13 @@ A cluster without access to Docker Hub sets `postgresql.image.repository` to its
 mirror.
 
 The chart ships no usable credentials: without `secrets.existingSecret` it
-refuses to render while `secrets.masterKey` is empty, `change-me` or shorter
-than 32 characters, or (with
-the bundled Postgres) while `postgresql.auth.password` is empty or
-`einfachllm`. Keep the Postgres password for later upgrades, e.g. in a values
+refuses to render while both `secrets.masterKey` and `secrets.encryptionKey` are
+empty, while one is `change-me` or shorter than 32 characters, or (with the
+bundled Postgres) while `postgresql.auth.password` is empty or
+`einfachllm`. The master key is the only key you need to start. To turn it off
+later, set `secrets.encryptionKey` and follow
+[Running without a master key](admin-auth.md#running-without-a-master-key); the
+move is `kubectl exec deploy/einfachllm -- einfachllm rekey`. Keep the Postgres password for later upgrades, e.g. in a values
 file; a new value does not change the password of an existing database.
 
 The default `routing.providers` references `${OPENAI_API_KEY}`, and the chart's

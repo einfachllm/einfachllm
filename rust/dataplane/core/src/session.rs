@@ -2,10 +2,10 @@
 //!
 //! The admin SPA can't send the master key on every request from the browser,
 //! so on login the operator presents the master key once and the gateway hands
-//! back an httpOnly cookie holding a short-lived, signed token. No new
-//! dependency and no new secret: the token is signed with HMAC-SHA256 **keyed
-//! by the master key itself**, so a valid token proves the holder once knew
-//! the master key and the token hasn't been forged or expired. Stateless (no
+//! back an httpOnly cookie holding a short-lived, signed token. The token is
+//! signed with HMAC-SHA256 under the server key ([`crate::server_keys`]), and
+//! a master-key session under the master key as well ([`SessionKeys`]), so a
+//! valid token was issued by this deployment and is not expired. Stateless (no
 //! server-side session store), which suits the multi-pod deployment.
 //!
 //! The token carries a **subject** — the identity the session authenticates
@@ -41,11 +41,58 @@ const PREFIX_V3: &str = "v3";
 /// `"u:<user_id>"`.
 pub const MASTER_SUBJECT: &str = "master";
 
-fn sign(payload: &str, master: &str) -> String {
-    let mut mac =
-        Hmac::<Sha256>::new_from_slice(master.as_bytes()).expect("HMAC accepts any key length");
-    mac.update(payload.as_bytes());
-    hex::encode(mac.finalize().into_bytes())
+/// What session tokens are signed with: the server key, and for a master-key
+/// session the master key as well.
+///
+/// Where one secret is both (no separate encryption key), every token is
+/// signed with it alone. With two, a master session depends on the master key
+/// too: changing or removing that key ends it, although the server key that
+/// signs everybody's sessions stays.
+#[derive(Clone, Copy)]
+pub struct SessionKeys<'a> {
+    pub server: &'a str,
+    /// Empty when the deployment runs without a master key.
+    pub master: &'a str,
+}
+
+/// One secret for both.
+impl<'a> From<&'a str> for SessionKeys<'a> {
+    fn from(key: &'a str) -> Self {
+        Self {
+            server: key,
+            master: key,
+        }
+    }
+}
+
+impl SessionKeys<'_> {
+    /// The MAC for `subject`'s tokens, `None` when no such session can exist.
+    fn mac(&self, subject: &str) -> Option<Hmac<Sha256>> {
+        let keyed =
+            |key: &[u8]| Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts any key length");
+        if self.server.is_empty() {
+            return None;
+        }
+        if subject != MASTER_SUBJECT || self.server == self.master {
+            return Some(keyed(self.server.as_bytes()));
+        }
+        if self.master.is_empty() {
+            return None;
+        }
+        let mut derive = keyed(self.server.as_bytes());
+        derive.update(b"einfachllm master session v1\n");
+        derive.update(self.master.as_bytes());
+        Some(keyed(&derive.finalize().into_bytes()))
+    }
+
+    fn sign(&self, subject: &str, payload: &str) -> String {
+        let Some(mut mac) = self.mac(subject) else {
+            // An empty signature verifies nowhere.
+            return String::new();
+        };
+        mac.update(payload.as_bytes());
+        hex::encode(mac.finalize().into_bytes())
+    }
 }
 
 /// Mint a signed session token for `subject`.
@@ -54,43 +101,61 @@ fn sign(payload: &str, master: &str) -> String {
 /// (pinned by reference tests). When `now` is `None`, mints the
 /// millisecond-granular `v3` format so a fresh login right after a password
 /// change or logout in the same second is never rejected by `issued <= revoked`.
-pub fn issue_session(master: &str, subject: &str, now: Option<i64>) -> String {
+pub fn issue_session<'a>(
+    keys: impl Into<SessionKeys<'a>>,
+    subject: &str,
+    now: Option<i64>,
+) -> String {
+    let keys = keys.into();
     match now {
         Some(issued_at) => {
             let payload = format!("{PREFIX_V2}.{subject}.{issued_at}");
-            format!("{payload}.{}", sign(&payload, master))
+            format!("{payload}.{}", keys.sign(subject, &payload))
         }
-        None => issue_session_ms(master, subject, None),
+        None => issue_session_ms(keys, subject, None),
     }
 }
 
 /// Mint a millisecond-granular `v3` session token (`now_ms`: epoch millis
 /// override for tests; `None` = current UTC time).
-pub fn issue_session_ms(master: &str, subject: &str, now_ms: Option<i64>) -> String {
+pub fn issue_session_ms<'a>(
+    keys: impl Into<SessionKeys<'a>>,
+    subject: &str,
+    now_ms: Option<i64>,
+) -> String {
+    let keys = keys.into();
     let issued_at_ms = now_ms.unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
     let payload = format!("{PREFIX_V3}.{subject}.{issued_at_ms}");
-    format!("{payload}.{}", sign(&payload, master))
+    format!("{payload}.{}", keys.sign(subject, &payload))
 }
 
 /// Return the token's **subject** iff it is well-formed, correctly signed, and
 /// not expired; otherwise `None`. (A valid subject is non-empty, so
 /// `verify_session(...).is_some()` reads as "is this a valid session".)
-pub fn verify_session(token: &str, master: &str, now: Option<i64>) -> Option<String> {
-    verify_session_issued(token, master, now).map(|(subject, _)| subject)
+pub fn verify_session<'a>(
+    token: &str,
+    keys: impl Into<SessionKeys<'a>>,
+    now: Option<i64>,
+) -> Option<String> {
+    verify_session_issued(token, keys, now).map(|(subject, _)| subject)
 }
 
 /// Like [`verify_session`], returning `(subject, issued_at_secs)`.
-pub fn verify_session_issued(token: &str, master: &str, now: Option<i64>) -> Option<(String, i64)> {
+pub fn verify_session_issued<'a>(
+    token: &str,
+    keys: impl Into<SessionKeys<'a>>,
+    now: Option<i64>,
+) -> Option<(String, i64)> {
     let now_ms = now.and_then(|secs| secs.checked_mul(1000));
-    let (subject, issued_ms) = verify_session_issued_ms(token, master, now_ms)?;
+    let (subject, issued_ms) = verify_session_issued_ms(token, keys, now_ms)?;
     Some((subject, issued_ms.div_euclid(1000)))
 }
 
 /// Like [`verify_session`], returning `(subject, issued_at_epoch_millis)`.
 /// Accepts both `v2` (seconds, scaled to start of second) and `v3` (millis).
-pub fn verify_session_issued_ms(
+pub fn verify_session_issued_ms<'a>(
     token: &str,
-    master: &str,
+    keys: impl Into<SessionKeys<'a>>,
     now_ms: Option<i64>,
 ) -> Option<(String, i64)> {
     let current_ms = now_ms.unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
@@ -111,8 +176,7 @@ pub fn verify_session_issued_ms(
     }
     let payload = format!("{head}.{subject}.{issued_str}");
     // Constant-time comparison.
-    let mut expected =
-        Hmac::<Sha256>::new_from_slice(master.as_bytes()).expect("HMAC accepts any key length");
+    let mut expected = keys.into().mac(subject)?;
     expected.update(payload.as_bytes());
     let expected = expected.finalize().into_bytes();
     let signature = hex::decode(signature).ok()?;
@@ -151,6 +215,28 @@ mod tests {
     use super::*;
 
     const MASTER: &str = "bench-master";
+
+    #[test]
+    fn a_master_session_ends_with_its_master_key_and_a_user_session_does_not() {
+        let keys = |master| SessionKeys {
+            server: "server-key",
+            master,
+        };
+        let master = issue_session(keys("master-one"), MASTER_SUBJECT, None);
+        let user = issue_session(keys("master-one"), "u:ada", None);
+        assert!(verify_session(&master, keys("master-one"), None).is_some());
+        for changed in ["master-two", ""] {
+            assert!(verify_session(&master, keys(changed), None).is_none());
+            assert!(verify_session(&user, keys(changed), None).is_some());
+        }
+        // Without a master key no master session can be made either.
+        let unsigned = issue_session(keys(""), MASTER_SUBJECT, None);
+        assert!(verify_session(&unsigned, keys(""), None).is_none());
+        // The server key alone does not sign one.
+        let forged = issue_session("server-key", MASTER_SUBJECT, None);
+        assert!(verify_session(&forged, keys("master-one"), None).is_none());
+        assert!(verify_session(&forged, keys(""), None).is_none());
+    }
 
     // Fixed reference tokens (from an independent implementation): the
     // format and the signature must keep matching byte for byte.
@@ -216,12 +302,20 @@ mod tests {
         let tampered: String = chars.into_iter().collect();
         assert_eq!(verify_session(&tampered, MASTER, Some(1000)), None);
         // A re-signed payload under a different subject fails.
-        let forged = format!("v2.master.{}.{}", 1000, sign("v2.master.1000", MASTER));
+        let forged = format!(
+            "v2.master.{}.{}",
+            1000,
+            SessionKeys::from(MASTER).sign(MASTER_SUBJECT, "v2.master.1000")
+        );
         assert_eq!(
             verify_session(&forged, MASTER, Some(1000)).as_deref(),
             Some("master")
         );
-        let forged = format!("v2.u:other.{}.{}", 1000, sign("v2.master.1000", MASTER));
+        let forged = format!(
+            "v2.u:other.{}.{}",
+            1000,
+            SessionKeys::from(MASTER).sign(MASTER_SUBJECT, "v2.master.1000")
+        );
         assert_eq!(verify_session(&forged, MASTER, Some(1000)), None);
         for malformed in [
             "",

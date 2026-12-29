@@ -92,6 +92,12 @@ jobs:
           helm template einfachllm "$CHART" $S >/dev/null
           helm template einfachllm "$CHART" $S $EXT >/dev/null
           helm template einfachllm "$CHART" $S --set 'imagePullSecrets[0].name=ghcr' >/dev/null
+          ENC='--set secrets.encryptionKey=helm-render-check-encryption-key-0123456789'
+          helm template einfachllm "$CHART" $S $ENC >/dev/null
+          helm template einfachllm "$CHART" $ENC $EXT >/dev/null
+          if helm template einfachllm "$CHART" $EXT >/dev/null 2>&1; then
+            echo "the chart rendered without a key" && exit 1
+          fi
           helm template einfachllm "$CHART" $S $EXT \
             --set autoscaling.enabled=true \
             --set podDisruptionBudget.enabled=true \

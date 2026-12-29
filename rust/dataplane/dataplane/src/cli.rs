@@ -37,6 +37,8 @@ pub struct FrontArgs {
 pub enum Command {
     /// bring DATABASE_URL to this binary's schema (no gateway needed)
     Migrate,
+    /// move stored credentials from EINFACHLLM_MASTER_KEY to EINFACHLLM_ENCRYPTION_KEY (needs DATABASE_URL and both keys)
+    Rekey,
     /// set up a local install step by step: pages to show, first provider, models
     Init(InitArgs),
     /// run the gateway locally (creates config, database and master key on first run)

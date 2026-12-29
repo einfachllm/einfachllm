@@ -12,12 +12,15 @@ einfachllm has been deployed as release "{{ .Release.Name }}" in namespace "{{ .
 
    curl localhost:8000/health
 
-4. Mint an API key (proves DB + migrations + master key + config are wired):
+{{ if or .Values.secrets.masterKey .Values.secrets.existingSecret }}4. Mint an API key (proves DB + migrations + master key + config are wired):
 
    export EINFACHLLM_BASE_URL=http://localhost:8000
    export EINFACHLLM_MASTER_KEY="$(kubectl get secret {{ include "einfachllm.secretName" . }} -n {{ .Release.Namespace }} -o jsonpath='{.data.EINFACHLLM_MASTER_KEY}' | base64 -d)"
    einfachllm admin mint --team platform --user alice --name smoke
-{{ if not .Values.ingress.enabled }}
+{{ else }}4. No master key is set: sign in at /admin/app through SSO or with a personal
+   admin login. If nobody can, set secrets.masterKey, upgrade, and remove it
+   again afterwards.
+{{ end }}{{ if not .Values.ingress.enabled }}
 Ingress is disabled (ingress.enabled=false) — use the port-forward above.
 {{- end }}
 {{- if .Values.postgresql.enabled }}

@@ -15,8 +15,8 @@
 //!   another id or owner.
 //! - **Content at rest.** The transcript (`model`, raw `input` items and
 //!   `output` items) is AES-256-GCM ciphertext under a key derived from
-//!   `EINFACHLLM_MASTER_KEY` with a domain-separated HKDF `info`. Without a
-//!   master key there is no cipher, and the caller fails closed.
+//!   the server key (`server_keys`) with a domain-separated HKDF `info`. Without
+//!   one there is no cipher, and the caller fails closed.
 //! - **Bounds.** A row expires after the configured TTL; each scope keeps at
 //!   most [`MAX_ENTRIES_PER_SCOPE`] rows (oldest evicted first) and a single
 //!   snapshot is capped at [`MAX_STORED_BYTES`]. Expired rows are deleted by
@@ -175,13 +175,19 @@ fn aad(scope: &Scope, response_id: &str) -> String {
 pub struct Cipher {
     aead: LessSafeKey,
     id: String,
+    /// Opens what was stored before a separate encryption key was set.
+    previous: Option<Box<Cipher>>,
 }
 
 impl Cipher {
     pub fn from_env() -> Option<Cipher> {
-        let master = crate::config::loader::runtime_env(crate::adminauth::MASTER_KEY_ENV)
-            .filter(|v| !v.is_empty())?;
-        Cipher::from_master(&master)
+        let keys = crate::server_keys::read_keys();
+        let mut cipher = Cipher::from_master(keys.first()?)?;
+        cipher.previous = keys
+            .get(1)
+            .and_then(|key| Cipher::from_master(key))
+            .map(Box::new);
+        Some(cipher)
     }
 
     pub fn from_master(master: &str) -> Option<Cipher> {
@@ -197,7 +203,11 @@ impl Cipher {
                 [..4],
         );
         let aead = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &bytes).ok()?);
-        Some(Cipher { aead, id })
+        Some(Cipher {
+            aead,
+            id,
+            previous: None,
+        })
     }
 
     fn seal(&self, aad: &str, plain: &[u8]) -> String {
@@ -224,8 +234,11 @@ impl Cipher {
 
     fn open(&self, aad: &str, sealed: &str) -> Option<Vec<u8>> {
         let mut parts = sealed.splitn(3, '.');
-        if parts.next()? != CIPHER_VERSION || parts.next()? != self.id {
+        if parts.next()? != CIPHER_VERSION {
             return None;
+        }
+        if parts.next()? != self.id {
+            return self.previous.as_ref()?.open(aad, sealed);
         }
         let framed = URL_SAFE_NO_PAD.decode(parts.next()?).ok()?;
         if framed.len() < NONCE_LEN {
@@ -419,6 +432,60 @@ pub async fn lookup(
         return Ok(Lookup::Missing);
     };
     Ok(Transcript::from_json(&value).map_or(Lookup::Missing, Lookup::Owned))
+}
+
+/// Move the live transcripts from `old` to `new` (`einfachllm rekey`): how many
+/// moved, and how many neither key opens. A row that changed or expired
+/// meanwhile is left alone.
+pub async fn rekey(db: &Db, old: &str, new: &str, now: i64) -> Result<(u64, u64), sqlx::Error> {
+    const BATCH: usize = 50;
+    let (Some(old), Some(new)) = (Cipher::from_master(old), Cipher::from_master(new)) else {
+        return Ok((0, 0));
+    };
+    let current = format!("{CIPHER_VERSION}.{}.%", new.id);
+    let (mut moved, mut unreadable, mut after) = (0, 0, String::new());
+    loop {
+        let rows = dbx::all_rows_with(
+            db,
+            &format!(
+                "SELECT response_id, team_id, scope_kind, scope_id, body FROM response_state \
+                 WHERE response_id > ? AND expires_at > ? AND body NOT LIKE ? \
+                 ORDER BY response_id LIMIT {BATCH}"
+            ),
+            &[Val::str(&after), Val::OptI64(Some(now)), Val::str(&current)],
+        )
+        .await?;
+        for row in &rows {
+            let (id, body) = (row.string_("response_id"), row.string_("body"));
+            let scope = Scope {
+                team_id: row.string_("team_id"),
+                scope_id: row.string_("scope_id"),
+                scope_kind: row.string_("scope_kind"),
+            };
+            let aad = aad(&scope, &id);
+            match old.open(&aad, &body) {
+                Some(plain) => {
+                    let mut tx = dbx::begin(db).await?;
+                    moved += tx
+                        .execute(
+                            "UPDATE response_state SET body = ? WHERE response_id = ? AND body = ?",
+                            &[
+                                Val::str(new.seal(&aad, &plain)),
+                                Val::str(&id),
+                                Val::str(&body),
+                            ],
+                        )
+                        .await?;
+                    tx.commit().await?;
+                }
+                None => unreadable += 1,
+            }
+            after = id;
+        }
+        if rows.len() < BATCH {
+            return Ok((moved, unreadable));
+        }
+    }
 }
 
 /// Store one transcript snapshot, then drop the scope's expired rows and any

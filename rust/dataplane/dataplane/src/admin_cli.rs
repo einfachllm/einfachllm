@@ -163,12 +163,15 @@ pub enum AdminCommand {
     OperatorTokenMint {
         #[arg(long)]
         name: String,
-        /// comma-separated, e.g. 'analytics:read,costs:read'; keys:write and tenancy:write are refused by the server
+        /// comma-separated, e.g. 'analytics:read,costs:read'; keys:write needs --teams, tenancy:write is refused by the server
         #[arg(long)]
         permissions: String,
         /// 1-365, default 90
         #[arg(long, default_value_t = 90)]
         expires_in_days: i64,
+        /// limit the token to these teams, comma-separated ids
+        #[arg(long)]
+        teams: Option<String>,
     },
     /// list operator tokens
     OperatorTokenList,
@@ -259,21 +262,21 @@ pub trait Requester {
     fn download(&mut self, path: &str) -> Result<Box<dyn Read>, Die>;
 }
 
-/// The credential for one call: the scoped operator token where the
-/// endpoint accepts one, else the master key.
+/// The credential for one call: the scoped operator token where the endpoint
+/// is known to accept one, else the master key. Without a master key it is the
+/// token everywhere, and the gateway decides what that token may do.
 pub fn credential(allow_operator: bool) -> Result<String, Die> {
     let non_empty = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-    if allow_operator {
-        if let Some(token) = non_empty("EINFACHLLM_OPERATOR_TOKEN") {
-            return Ok(token);
-        }
-    }
-    match non_empty("EINFACHLLM_MASTER_KEY") {
-        Some(key) => Ok(key),
-        None if allow_operator => {
-            die("EINFACHLLM_OPERATOR_TOKEN or EINFACHLLM_MASTER_KEY must be set")
-        }
-        None => die("EINFACHLLM_MASTER_KEY is not set"),
+    let token = non_empty("EINFACHLLM_OPERATOR_TOKEN");
+    let master = non_empty("EINFACHLLM_MASTER_KEY");
+    let chosen = if allow_operator {
+        token.or(master)
+    } else {
+        master.or(token)
+    };
+    match chosen {
+        Some(credential) => Ok(credential),
+        None => die("EINFACHLLM_OPERATOR_TOKEN or EINFACHLLM_MASTER_KEY must be set"),
     }
 }
 
@@ -872,19 +875,25 @@ pub fn run(command: AdminCommand, req: &mut dyn Requester, out: &mut dyn Write) 
             name,
             permissions,
             expires_in_days,
+            teams,
         } => {
-            let permissions: Vec<String> = permissions
-                .split(',')
-                .map(str::trim)
-                .filter(|p| !p.is_empty())
-                .map(str::to_owned)
-                .collect();
+            let list = |raw: String| -> Vec<String> {
+                raw.split(',')
+                    .map(str::trim)
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            };
+            let permissions = list(permissions);
             if permissions.is_empty() {
                 return die(
                     "--permissions must list at least one permission, e.g. 'analytics:read,costs:read'",
                 );
             }
-            let body = json!({"name": name, "permissions": permissions, "expires_in_days": expires_in_days});
+            let mut body = json!({"name": name, "permissions": permissions, "expires_in_days": expires_in_days});
+            if let Some(teams) = teams {
+                body["teams"] = json!(list(teams));
+            }
             let resp = req.request("POST", "/admin/operator-tokens", Some(&body), true, false)?;
             w(
                 out,
@@ -2148,6 +2157,7 @@ mod tests {
                 name: "ci".into(),
                 permissions: " analytics:read , costs:read ".into(),
                 expires_in_days: 90,
+                teams: Some("a, b".into()),
             },
             &mut fake,
         )
@@ -2155,7 +2165,7 @@ mod tests {
         assert_eq!(
             fake.calls[0].2,
             Some(
-                json!({"name": "ci", "permissions": ["analytics:read", "costs:read"], "expires_in_days": 90})
+                json!({"name": "ci", "permissions": ["analytics:read", "costs:read"], "expires_in_days": 90, "teams": ["a", "b"]})
             )
         );
         assert_eq!(out.matches("ein_op_secret").count(), 1);
@@ -2165,6 +2175,7 @@ mod tests {
                 name: "ci".into(),
                 permissions: " , ".into(),
                 expires_in_days: 90,
+                teams: None,
             },
             &mut fake,
         )

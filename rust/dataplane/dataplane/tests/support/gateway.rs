@@ -40,6 +40,24 @@ impl Gateway {
     }
 }
 
+impl Gateway {
+    /// Change the environment of the next [`Gateway::restart`] or
+    /// [`Gateway::command`]; an empty value reads as unset.
+    pub fn set_env(&mut self, name: &str, value: &str) {
+        self.vars.retain(|(known, _)| known != name);
+        self.vars.push((name.to_owned(), value.to_owned()));
+    }
+
+    /// Run one command of the binary in this gateway's environment.
+    pub fn command(&self, args: &[&str]) -> std::process::Output {
+        Command::new(binary())
+            .args(args)
+            .envs(self.vars.iter().cloned())
+            .output()
+            .expect("run the binary")
+    }
+}
+
 impl Drop for Gateway {
     fn drop(&mut self) {
         let _ = self.child.kill();

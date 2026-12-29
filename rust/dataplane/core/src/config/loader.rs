@@ -183,6 +183,50 @@ fn enc_scope_for(section: &str, entry: Option<&str>, path: &[String]) -> Option<
     Some(super::encrypted_secrets::scope(section, entry, &field))
 }
 
+/// Rewrite every `${enc:…}` reference under `value`, a stored record or
+/// section, in place. `rewrite` gets the locator and the scope it was sealed
+/// for, as `interpolate` resolves them, and answers the new reference or `None`
+/// to keep the old one.
+pub fn rewrite_encrypted_refs(
+    value: &mut serde_json::Value,
+    section: &str,
+    entry: Option<&str>,
+    path: &mut Vec<String>,
+    rewrite: &mut dyn FnMut(&str, Option<&str>) -> Option<String>,
+) {
+    use serde_json::Value as Json;
+    match value {
+        Json::String(text) => {
+            let scope = enc_scope_for(section, entry, path);
+            for (scheme, locator, field) in secret_refs(text) {
+                if scheme != "enc" || field.is_some() {
+                    continue;
+                }
+                if let Some(new) = rewrite(&locator, scope.as_deref()) {
+                    *text = text.replace(&format!("${{enc:{locator}}}"), &new);
+                }
+            }
+        }
+        Json::Object(map) => {
+            for (key, item) in map.iter_mut() {
+                path.push(key.clone());
+                rewrite_encrypted_refs(item, section, entry, path, rewrite);
+                path.pop();
+            }
+        }
+        Json::Array(items) => {
+            for item in items {
+                let own = match entry {
+                    None => item.get("id").and_then(Json::as_str).map(str::to_owned),
+                    Some(_) => None,
+                };
+                rewrite_encrypted_refs(item, section, own.as_deref().or(entry), path, rewrite);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The id of a list entry (`providers[]`, `mcp.servers[]`), which binds the
 /// `${enc:v2.…}` credentials inside it.
 fn entry_id(value: &Value) -> Option<String> {
@@ -436,7 +480,11 @@ fn match_ref(text: &str, start: usize) -> Option<(Option<String>, String, Option
 
 /// The bootstrap env vars, resolved in place at startup (they may themselves
 /// be `${...}` references).
-const BOOTSTRAP_SECRET_VARS: &[&str] = &["EINFACHLLM_MASTER_KEY", "DATABASE_URL"];
+const BOOTSTRAP_SECRET_VARS: &[&str] = &[
+    "EINFACHLLM_MASTER_KEY",
+    "EINFACHLLM_ENCRYPTION_KEY",
+    "DATABASE_URL",
+];
 
 pub fn resolve_bootstrap_secrets() -> Result<(), String> {
     let mut cache = HashMap::new();

@@ -205,7 +205,10 @@ Where to read your master key:
   ```bash
   docker exec einfachllm cat /home/app/.local/share/einfachllm/master-key
   ```
-- **Docker Compose:** copy `EINFACHLLM_MASTER_KEY` from your `.env` file.
+- **Docker Compose:** copy `EINFACHLLM_MASTER_KEY` from your `.env` file. Once
+  SSO or a personal admin login works, we recommend a
+  [separate encryption key](admin-auth.md#running-without-a-master-key), so that
+  you can turn the master key off.
 
 Now sign in to the admin console:
 
