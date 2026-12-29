@@ -3,41 +3,41 @@
 //! `config:write` alone never shows a credential's value: the document holds
 //! `${...}` references. But the gateway sends the resolved value to whatever
 //! host stands next to the reference, so an editor who can move that host can
-//! read the credential. A principal without full admin rights may therefore
-//! send a credential only to a host some version of the document already used it
-//! with, or one pasted in the same request, which is theirs to place. A
-//! reference no version has used yet is refused too: it would read anything in
-//! the gateway's environment or secret manager.
+//! read the credential. Every principal, the master key included, may therefore
+//! send a credential only to a host it was already used with, or one pasted in
+//! the same request, which is theirs to place. A reference to the environment or
+//! a secret manager that no version has used yet is for full admins only: it
+//! would read anything the gateway can.
+//!
+//! The sign-ins an MCP server holds are stored outside the document. Publishing
+//! a move deletes them (`store::publish_in`), and only a full admin may make it.
 
 use std::collections::BTreeSet;
 
 use einfachllm_core::auth::Db;
 use einfachllm_core::config::loader::{self, SecretRef};
-use einfachllm_core::config::{layout, secrets, store};
+use einfachllm_core::config::store::{self, destination};
+use einfachllm_core::config::{layout, secrets};
 use serde_json::{Map, Value as Json};
 
 /// One reference and the destinations its value is sent to. No destination: the
 /// reference is stored where no host stands next to it.
 type Route = (SecretRef, BTreeSet<String>);
 
+/// Who is saving, which decides how strictly a host counts as new.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Editor {
+    /// The master key or a full admin.
+    Full,
+    /// `config:write` without every permission.
+    Limited,
+}
+
 /// Whether a field names a host the gateway talks to.
 fn is_destination_key(key: &str) -> bool {
     ["url", "uri", "host", "endpoint", "issuer", "address"]
         .iter()
         .any(|suffix| key.ends_with(suffix))
-}
-
-/// The host part of a destination field: scheme and authority of a URL, the
-/// whole text of anything else. Compared as written, so a spelling a URL parser
-/// would read differently is a new destination, never a known one.
-fn destination(text: &str) -> String {
-    match text.split_once("://") {
-        Some((scheme, rest)) => {
-            let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-            format!("{scheme}://{authority}")
-        }
-        None => text.to_owned(),
-    }
 }
 
 /// The strings an object holds itself, including those in its lists.
@@ -56,14 +56,26 @@ fn own_strings(object: &Map<String, Json>) -> Vec<(&str, &str)> {
     out
 }
 
-fn is_destination(key: &str, text: &str) -> bool {
-    !text.is_empty() && (is_destination_key(key) || text.contains("://"))
+fn is_destination(key: &str, text: &str, editor: Editor) -> bool {
+    // The browser is sent to `redirect_url`, never a credential: a full admin
+    // may give the gateway a new public address.
+    if text.is_empty() || (editor == Editor::Full && key == "redirect_url") {
+        return false;
+    }
+    is_destination_key(key) || text.contains("://")
 }
 
-fn own_destinations(object: &Map<String, Json>) -> BTreeSet<String> {
+/// Whether `value` is an MCP server's `auth` whose client secret goes to its
+/// own URLs only. The tokens it obtains are stored, and a move deletes them;
+/// a `client_credentials` token is minted anew and does follow `base_url`.
+fn signs_users_in(key: &str, value: &Json) -> bool {
+    key == "auth" && value.get("flow").and_then(Json::as_str) == Some("authorization_code")
+}
+
+fn own_destinations(object: &Map<String, Json>, editor: Editor) -> BTreeSet<String> {
     own_strings(object)
         .into_iter()
-        .filter(|(key, text)| is_destination(key, text))
+        .filter(|(key, text)| is_destination(key, text, editor))
         .map(|(_, text)| destination(text))
         .collect()
 }
@@ -83,23 +95,30 @@ fn child_objects<'a>(value: &'a Json, out: &mut Vec<&'a Map<String, Json>>) {
 fn collect(
     object: &Map<String, Json>,
     around: &BTreeSet<String>,
+    editor: Editor,
     out: &mut Vec<Route>,
 ) -> BTreeSet<String> {
     let mut reach = around.clone();
-    reach.extend(own_destinations(object));
+    reach.extend(own_destinations(object, editor));
     let mut below = BTreeSet::new();
-    let mut children = Vec::new();
-    for value in object.values() {
+    let nowhere = BTreeSet::new();
+    for (key, value) in object {
+        let around = if editor == Editor::Full && signs_users_in(key, value) {
+            &nowhere
+        } else {
+            &reach
+        };
+        let mut children = Vec::new();
         child_objects(value, &mut children);
-    }
-    for child in children {
-        below.extend(collect(child, &reach, out));
+        for child in children {
+            below.extend(collect(child, around, editor, out));
+        }
     }
     reach.extend(below.iter().cloned());
     for (key, text) in own_strings(object) {
         for reference in loader::secret_refs(text) {
             // A credential inside a URL goes to that URL.
-            let to = if is_destination(key, text) {
+            let to = if is_destination(key, text, editor) {
                 BTreeSet::from([destination(text)])
             } else {
                 reach.clone()
@@ -107,13 +126,13 @@ fn collect(
             out.push((reference, to));
         }
     }
-    below.extend(own_destinations(object));
+    below.extend(own_destinations(object, editor));
     below
 }
 
 /// Every route in `value`; `editable_only` leaves out the sections only a full
 /// admin can change.
-fn routes(value: &Json, editable_only: bool) -> Vec<Route> {
+fn routes(value: &Json, editable_only: bool, editor: Editor) -> Vec<Route> {
     let mut out = Vec::new();
     let Some(object) = value.as_object() else {
         return out;
@@ -122,18 +141,31 @@ fn routes(value: &Json, editable_only: bool) -> Vec<Route> {
         for (section, body) in object {
             if !layout::PROTECTED_SECTIONS.contains(&section.as_str()) {
                 let wrapped = Map::from_iter([(section.clone(), body.clone())]);
-                collect(&wrapped, &BTreeSet::new(), &mut out);
+                collect(&wrapped, &BTreeSet::new(), editor, &mut out);
             }
         }
     } else {
-        collect(object, &BTreeSet::new(), &mut out);
+        collect(object, &BTreeSet::new(), editor, &mut out);
     }
     out
 }
 
+/// Whether the gateway itself stores the credential, which means somebody
+/// pasted it. It has a host from that moment, before any publish.
+fn is_pasted((scheme, _, _): &SecretRef) -> bool {
+    ["enc", "local"]
+        .iter()
+        .any(|own| scheme.eq_ignore_ascii_case(own))
+}
+
 /// The routes of `incoming` that `known` does not cover. `staged` are the
 /// references of credentials pasted in this request.
-fn unknown_routes(incoming: Vec<Route>, known: &[Route], staged: &[String]) -> Vec<Route> {
+fn unknown_routes(
+    incoming: Vec<Route>,
+    known: &[Route],
+    staged: &[String],
+    editor: Editor,
+) -> Vec<Route> {
     let staged: Vec<SecretRef> = staged
         .iter()
         .flat_map(|text| loader::secret_refs(text))
@@ -144,38 +176,63 @@ fn unknown_routes(incoming: Vec<Route>, known: &[Route], staged: &[String]) -> V
             if to.is_empty() || staged.contains(reference) {
                 return false;
             }
-            let allowed: BTreeSet<&String> = known
+            let mut used = known
                 .iter()
                 .filter(|(other, _)| secrets::refs_overlap(reference, other))
-                .flat_map(|(_, hosts)| hosts)
-                .collect();
+                .peekable();
+            if editor == Editor::Full && used.peek().is_none() && !is_pasted(reference) {
+                return false;
+            }
+            let allowed: BTreeSet<&String> = used.flat_map(|(_, hosts)| hosts).collect();
             !to.iter().all(|host| allowed.contains(host))
         })
         .collect()
 }
 
-/// Whether saving `incoming` over `current` would send a credential to a host
-/// that neither the draft nor any published version used it with.
+/// Whether `incoming` moves an MCP server that uses stored sign-ins to hosts
+/// neither the draft nor the published version has for it.
+fn moves_sign_ins(stored: &store::Stored, incoming: &Json) -> bool {
+    let known = [&stored.draft, &stored.active].map(store::sign_in_hosts);
+    store::sign_in_hosts(incoming).iter().any(|(id, hosts)| {
+        let mut before = known
+            .iter()
+            .filter_map(|servers| servers.get(id))
+            .peekable();
+        before.peek().is_some() && !before.any(|known| known == hosts)
+    })
+}
+
+/// Whether saving `incoming` would send a credential to a host it was not used
+/// with. The published versions say where that is, and the draft too for a
+/// pasted credential and for anyone but a full admin. A full admin may still
+/// correct the host of an external reference nothing was published with.
 pub(crate) async fn redirects_a_credential(
     db: &Db,
-    current: &Json,
+    stored: &store::Stored,
     incoming: &Json,
     staged: &[String],
+    editor: Editor,
 ) -> Result<bool, sqlx::Error> {
-    let mut known = routes(current, false);
-    let next: Vec<Route> = routes(incoming, true)
+    let limited = editor == Editor::Limited;
+    if limited && moves_sign_ins(stored, incoming) {
+        return Ok(true);
+    }
+    let current = routes(&stored.draft, false, editor);
+    let next: Vec<Route> = routes(incoming, limited, editor)
         .into_iter()
-        .filter(|route| !known.contains(route))
+        .filter(|route| !current.contains(route))
         .collect();
     if next.is_empty() {
         return Ok(false);
     }
-    // Published versions too: deleting an entry and adding it again with
+    // Every published version: deleting an entry and adding it again with
     // another host is the same redirect in two saves.
-    for part in store::credential_history(db).await? {
-        known.extend(routes(&part, false));
+    let mut known = current;
+    known.retain(|(reference, _)| limited || is_pasted(reference));
+    for part in store::credential_history(db, limited).await? {
+        known.extend(routes(&part, false, editor));
     }
-    Ok(!unknown_routes(next, &known, staged).is_empty())
+    Ok(!unknown_routes(next, &known, staged, editor).is_empty())
 }
 
 #[cfg(test)]
@@ -185,7 +242,16 @@ mod tests {
 
     fn redirected(current: &Json, incoming: &Json, staged: &[&str]) -> bool {
         let staged: Vec<String> = staged.iter().map(|s| (*s).to_owned()).collect();
-        !unknown_routes(routes(incoming, true), &routes(current, false), &staged).is_empty()
+        let editor = Editor::Limited;
+        let known = routes(current, false, editor);
+        !unknown_routes(routes(incoming, true, editor), &known, &staged, editor).is_empty()
+    }
+
+    fn redirected_by_admin(published: &Json, incoming: &Json, staged: &[&str]) -> bool {
+        let staged: Vec<String> = staged.iter().map(|s| (*s).to_owned()).collect();
+        let editor = Editor::Full;
+        let known = routes(published, false, editor);
+        !unknown_routes(routes(incoming, false, editor), &known, &staged, editor).is_empty()
     }
 
     fn provider(base_url: &str, api_key: &str) -> Json {
@@ -283,5 +349,132 @@ mod tests {
             &doc("https://idp.example/token", "https://siem2.example"),
             &[]
         ));
+    }
+
+    #[test]
+    fn a_full_admin_moves_no_used_credential_either() {
+        let published = provider("https://api.example.com", "${vault:kv/llm#key}");
+        let moved = "https://other.example";
+        for used in ["${vault:kv/llm#key}", "${vault:kv/llm}"] {
+            assert!(
+                redirected_by_admin(&published, &provider(moved, used), &[]),
+                "{used}"
+            );
+        }
+        assert!(!redirected_by_admin(
+            &published,
+            &provider("https://api.example.com/v2", "${vault:kv/llm#key}"),
+            &[]
+        ));
+        assert!(!redirected_by_admin(
+            &published,
+            &provider(moved, "${enc:v2.new}"),
+            &["${enc:v2.new}"]
+        ));
+        // A reference no published version uses is how a new provider is added;
+        // a pasted credential is only ever placed by the request that brings it.
+        assert!(!redirected_by_admin(
+            &published,
+            &provider(moved, "${FRESH}"),
+            &[]
+        ));
+        for pasted in ["${enc:v2.gone}", "${local:gone}"] {
+            assert!(
+                redirected_by_admin(&published, &provider(moved, pasted), &[]),
+                "{pasted}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_credential_used_without_a_host_is_still_used() {
+        let published = json!({"routing": {"providers": [
+            {"id": "b", "aws_region": "eu-central-1", "aws_secret_access_key": "${AWS_KEY}"}
+        ]}});
+        assert!(redirected_by_admin(
+            &published,
+            &provider("https://other.example", "${AWS_KEY}"),
+            &[]
+        ));
+    }
+
+    #[test]
+    fn protected_sections_count_for_a_full_admin() {
+        let sso = |issuer: &str, redirect: &str| {
+            json!({"access": {"sso": {
+                "issuer": issuer, "redirect_url": redirect, "client_secret": "${SSO}"
+            }}})
+        };
+        let published = sso("https://idp.example", "https://gw.example/cb");
+        assert!(redirected_by_admin(
+            &published,
+            &sso("https://other.example", "https://gw.example/cb"),
+            &[]
+        ));
+        assert!(!redirected_by_admin(
+            &published,
+            &sso("https://idp.example", "https://new-gw.example/cb"),
+            &[]
+        ));
+    }
+
+    fn mcp(flow: &str, base_url: &str, token_url: &str, secret: &str) -> Json {
+        json!({"upstreams": {"mcp": {"servers": [{
+            "id": "m", "base_url": base_url,
+            "auth": {"flow": flow, "token_url": token_url, "client_secret": secret}
+        }]}}})
+    }
+
+    #[test]
+    fn a_client_secret_follows_its_token_url_not_the_server() {
+        let (base, moved) = ("https://mcp.example/mcp", "https://other.example/mcp");
+        let token = "https://idp.example/token";
+        let signs_in = mcp("authorization_code", base, token, "${MCP}");
+        assert!(!redirected_by_admin(
+            &signs_in,
+            &mcp("authorization_code", moved, token, "${MCP}"),
+            &[]
+        ));
+        assert!(redirected_by_admin(
+            &signs_in,
+            &mcp(
+                "authorization_code",
+                base,
+                "https://other.example/token",
+                "${MCP}"
+            ),
+            &[]
+        ));
+        // The minted token is sent to the server, so the server counts here.
+        assert!(redirected_by_admin(
+            &mcp("client_credentials", base, token, "${MCP}"),
+            &mcp("client_credentials", moved, token, "${MCP}"),
+            &[]
+        ));
+    }
+
+    #[test]
+    fn a_limited_editor_moves_no_server_with_sign_ins() {
+        let token = "https://idp.example/token";
+        let at = |base: &str, token: &str| mcp("authorization_code", base, token, "");
+        let stored = |draft: Json, active: Json| store::Stored {
+            draft,
+            active,
+            revision: 1,
+            active_version: 1,
+        };
+        let known = at("https://mcp.example/mcp", token);
+        let moved = at("https://other.example/mcp", token);
+        let both = stored(known.clone(), known.clone());
+        assert!(moves_sign_ins(&both, &moved));
+        assert!(moves_sign_ins(
+            &both,
+            &at("https://mcp.example/mcp", "https://other.example/token")
+        ));
+        assert!(!moves_sign_ins(&both, &at("https://mcp.example/v2", token)));
+        // Deleted from the draft first, then added again elsewhere.
+        assert!(moves_sign_ins(&stored(json!({}), known.clone()), &moved));
+        // A server nobody has signed in to.
+        assert!(!moves_sign_ins(&stored(json!({}), json!({})), &moved));
     }
 }
