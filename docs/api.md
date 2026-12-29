@@ -952,6 +952,10 @@ environment variable. With neither storage available (see
 [secrets.md](secrets.md)) it is a 400; send a reference in
 `entry.api_key` instead — a literal there is always refused.
 
+A change that would send a stored credential to a host it was not used with is
+refused (400, or 403 without full admin rights): send the credential again with
+the change. See [admin-auth.md](admin-auth.md) for the exact rule.
+
 `azure_client_secret` (`providers` only, 422 elsewhere and 422 when empty) is
 a plaintext Entra ID client secret staged the same way: the server stores it
 in the credential store and writes only the `${local:…}` / `${enc:…}`

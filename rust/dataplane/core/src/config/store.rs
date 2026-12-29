@@ -5,6 +5,7 @@ use super::{layout, loader, schema::Config, yaml};
 use crate::auth::Db;
 use crate::dbx::{self, Tx, Val};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 pub type Document = Value;
@@ -213,13 +214,18 @@ pub async fn active_version(db: &Db) -> Result<i64, Error> {
         .ok_or_else(|| Error::Invalid("metadata has not been initialized".into()))
 }
 
-/// Every provider record and section, over the draft and all published versions,
-/// that names a `${...}` reference. Identical ones appear once.
-pub async fn credential_history(db: &Db) -> Result<Vec<Value>, sqlx::Error> {
-    Ok(dbx::all_rows(
+/// Every provider record and section, over all published versions and, with
+/// `draft`, the draft too, that names a `${...}` reference. Identical ones
+/// appear once.
+pub async fn credential_history(db: &Db, draft: bool) -> Result<Vec<Value>, sqlx::Error> {
+    // The draft is stored as version 0.
+    let from = number(if draft { 0 } else { 1 });
+    Ok(dbx::all_rows_with(
         db,
-        "SELECT attributes FROM providers WHERE attributes LIKE '%${%' \
-         UNION SELECT attributes FROM metadata_sections WHERE attributes LIKE '%${%'",
+        "SELECT attributes FROM providers WHERE attributes LIKE '%${%' AND version >= ? \
+         UNION SELECT attributes FROM metadata_sections \
+         WHERE attributes LIKE '%${%' AND version >= ?",
+        &[from.clone(), from],
     )
     .await?
     .iter()
@@ -263,11 +269,108 @@ pub async fn save_draft(db: &Db, expected: i64, document: &Document) -> Result<(
     Ok(())
 }
 
-pub async fn publish(db: &Db, expected: &Stored, document: &Document) -> Result<i64, Error> {
+/// What a publish did.
+#[derive(Debug)]
+pub struct Published {
+    pub version: i64,
+    /// The MCP servers whose stored sign-ins it removed.
+    pub signed_out: Vec<String>,
+}
+
+/// The host part of a destination field: scheme and authority of a URL, the
+/// whole text of anything else. Compared as written, so a spelling a URL parser
+/// would read differently is a new destination, never a known one.
+pub fn destination(text: &str) -> String {
+    match text.split_once("://") {
+        Some((scheme, rest)) => {
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+            format!("{scheme}://{authority}")
+        }
+        None => text.to_owned(),
+    }
+}
+
+/// The hosts that receive an MCP server's stored sign-ins: `base_url` the
+/// access token, `token_url` the refresh token.
+pub type SignInHosts = (String, String);
+
+/// Every MCP server of a document that uses stored sign-ins, by id.
+pub fn sign_in_hosts(document: &Document) -> BTreeMap<String, SignInHosts> {
+    let text = |value: Option<&Value>| value.and_then(Value::as_str).map(destination);
+    document
+        .pointer("/upstreams/mcp/servers")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|server| {
+            server.pointer("/auth/flow").and_then(Value::as_str) == Some("authorization_code")
+        })
+        .filter_map(|server| {
+            let id = server.get("id")?.as_str()?.to_owned();
+            let hosts = (
+                text(server.get("base_url")).unwrap_or_default(),
+                text(server.pointer("/auth/token_url")).unwrap_or_default(),
+            );
+            Some((id, hosts))
+        })
+        .collect()
+}
+
+/// Delete the stored sign-ins of every MCP server that `next` does not reach
+/// at the hosts `previous` did: a sign-in was given to one host, and is stored
+/// under the server's id only. Returns the servers that had any.
+async fn drop_moved_sign_ins(
+    tx: &mut Tx,
+    previous: &Document,
+    next: &Document,
+) -> Result<Vec<String>, Error> {
+    let (previous, next) = (sign_in_hosts(previous), sign_in_hosts(next));
+    let stored = tx
+        .fetch_all(
+            "SELECT server_id FROM mcp_oauth_tokens \
+             UNION SELECT server_id FROM mcp_user_oauth_tokens ORDER BY server_id",
+            &[],
+        )
+        .await?;
+    let mut dropped = Vec::new();
+    for row in stored {
+        let id = row.string_("server_id");
+        if next
+            .get(&id)
+            .is_some_and(|hosts| previous.get(&id) == Some(hosts))
+        {
+            continue;
+        }
+        for table in ["mcp_oauth_tokens", "mcp_user_oauth_tokens"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE server_id = ?"),
+                &[Val::str(&id)],
+            )
+            .await?;
+        }
+        dropped.push(id);
+    }
+    Ok(dropped)
+}
+
+/// Whether `version` is the published one, holding off a publish until the
+/// caller's transaction ends.
+pub async fn is_active_in(tx: &mut Tx, version: i64) -> Result<bool, sqlx::Error> {
+    let lock = if tx.is_postgres() { " FOR SHARE" } else { "" };
+    let row = tx
+        .fetch_optional(
+            &format!("SELECT active_version FROM metadata_state WHERE id = 1{lock}"),
+            &[],
+        )
+        .await?;
+    Ok(row.and_then(|row| row.opt_i64("active_version")) == Some(version))
+}
+
+pub async fn publish(db: &Db, expected: &Stored, document: &Document) -> Result<Published, Error> {
     let mut tx = dbx::begin(db).await?;
-    let version = publish_in(&mut tx, expected, document, None).await?;
+    let published = publish_in(&mut tx, expected, document, None).await?;
     tx.commit().await?;
-    Ok(version)
+    Ok(published)
 }
 
 /// `publish` inside the caller's transaction, so a change that must land
@@ -280,7 +383,7 @@ pub async fn publish_in(
     expected: &Stored,
     document: &Document,
     draft: Option<&Document>,
-) -> Result<i64, Error> {
+) -> Result<Published, Error> {
     check_document(document)?;
     check_shared_secrets(tx.is_postgres(), document)?;
     if let Some(draft) = draft {
@@ -299,8 +402,12 @@ pub async fn publish_in(
     .await?;
     write_document(tx, version, document).await?;
     write_document(tx, 0, draft.unwrap_or(document)).await?;
+    let signed_out = drop_moved_sign_ins(tx, &expected.active, document).await?;
     crate::events::notify(tx, crate::events::CONFIG_RELOAD, None).await?;
-    Ok(version)
+    Ok(Published {
+        version,
+        signed_out,
+    })
 }
 
 /// Validate a stored document and fold the database policies into it: the
@@ -621,6 +728,65 @@ mod tests {
             "models": [{"name":"m","provider":"p","upstream_model":"m"}], "aliases":[]}, "runtime":{"currency":"EUR"}})
     }
     #[tokio::test]
+    async fn a_publish_keeps_sign_ins_only_where_the_hosts_stay() {
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        let db = Db::Sqlite(pool.clone());
+        crate::schema::migrate(&db).await.unwrap();
+        let server = |id: &str, base_url: &str, token_url: &str| {
+            json!({"id": id, "region": "eu", "base_url": base_url, "auth": {
+                "flow": "authorization_code", "token_url": token_url,
+                "authorization_url": "https://idp.example/authorize",
+                "redirect_url": "https://gw.example/cb",
+                "client_id": "c", "client_secret": ""}})
+        };
+        let with = |servers: Vec<Value>| {
+            let mut doc = document();
+            doc["upstreams"] = json!({"mcp": {"servers": servers}});
+            doc
+        };
+        let (base, token) = ("https://mcp.example/mcp", "https://idp.example/token");
+        let before = with(
+            ["same", "path", "server", "issuer", "gone"]
+                .map(|id| server(id, base, token))
+                .into(),
+        );
+        let mut tx = dbx::begin(&db).await.unwrap();
+        assert!(initialize(&mut tx, &before).await.unwrap());
+        tx.commit().await.unwrap();
+        for id in ["same", "path", "server", "issuer", "gone"] {
+            for sql in [
+                "INSERT INTO mcp_oauth_tokens (server_id, access_token, updated_at) \
+                 VALUES (?, 't', '2026-01-01')",
+                "INSERT INTO mcp_user_oauth_tokens (server_id, user_id, access_token, updated_at) \
+                 VALUES (?, 'u', 't', '2026-01-01')",
+            ] {
+                sqlx::query(sql).bind(id).execute(&pool).await.unwrap();
+            }
+        }
+        let after = with(vec![
+            server("same", base, token),
+            server("path", "https://mcp.example/v2", token),
+            server("server", "https://other.example/mcp", token),
+            server("issuer", base, "https://other.example/token"),
+        ]);
+        let stored = read(&db).await.unwrap().unwrap();
+        let published = publish(&db, &stored, &after).await.unwrap();
+        assert_eq!(published.signed_out, ["gone", "issuer", "server"]);
+        for table in ["mcp_oauth_tokens", "mcp_user_oauth_tokens"] {
+            let left: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "SELECT server_id FROM {table} ORDER BY server_id"
+            )))
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            assert_eq!(left, ["path", "same"], "{table}");
+        }
+        let mut tx = dbx::begin(&db).await.unwrap();
+        assert!(!is_active_in(&mut tx, stored.active_version).await.unwrap());
+        assert!(is_active_in(&mut tx, published.version).await.unwrap());
+        tx.rollback().await;
+    }
+    #[tokio::test]
     async fn metadata_rows_drafts_cas_and_foreign_keys() {
         let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
         let db = Db::Sqlite(pool.clone());
@@ -646,7 +812,7 @@ mod tests {
         let saved = read(&db).await.unwrap().unwrap();
         assert_eq!(saved.active, doc);
         assert_eq!(saved.draft, changed);
-        assert_eq!(publish(&db, &saved, &changed).await.unwrap(), 2);
+        assert_eq!(publish(&db, &saved, &changed).await.unwrap().version, 2);
         assert_eq!(read(&db).await.unwrap().unwrap().active, changed);
         let attributes: String =
             sqlx::query_scalar("SELECT attributes FROM models WHERE version = 2 AND name = 'm'")

@@ -102,9 +102,17 @@ published version used it with; anything else is a 403. That includes a
 reference no version has used yet, which could name anything in the gateway's
 environment or secret manager. To add an entry or move one to another host, send
 the credential itself in the same request (`api_key`,
-`google_service_account_json` or `azure_client_secret` next to `entry`), or let
-the master key or a full admin make the change. The same rules hold for a user whose role has
+`google_service_account_json` or `azure_client_secret` next to `entry`). An MCP
+server whose users sign in (`flow: authorization_code`) cannot be moved to
+another host at all. The same rules hold for a user whose role has
 `config:write` but not every permission.
+
+The host rule holds for the master key and full admins too, in every section: a
+credential that is in use goes to a new host only when it is entered again in
+the same change, otherwise the save is a 400. They have two more options: a
+reference to the environment or a secret manager that no published version uses
+yet may go to any host, and an MCP server whose users sign in may move
+([its stored sign-ins are then removed](configuration.md#moving-an-mcp-server)).
 
 The same escalation exists for humans: a key acts on `/v1` as its user with
 everything that user reaches, so `POST /admin/keys` and `POST /admin/keys/{id}/rotate`

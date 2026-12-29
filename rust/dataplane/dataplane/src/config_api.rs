@@ -1,6 +1,7 @@
 //! Database metadata editor. Structured forms and the advanced JSON view
 //! share validation, section permissions and optimistic concurrency control.
 //! Saving changes the draft; reload publishes a version to all replicas.
+use crate::credential_routes::{redirects_a_credential, Editor};
 use crate::{
     admin_api,
     admin_write::{invalid_body, open, WriteCtx},
@@ -23,7 +24,8 @@ use serde_json::{json, Value as Json};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-const REDIRECTED_CREDENTIAL: &str = "this change would send a credential to a host it was not used with — enter the credential itself in this change, or use full admin rights or the master key";
+const REDIRECTED_CREDENTIAL: &str = "this change would send a credential to a host it was not used with — enter the credential itself in this change, or ask a full admin";
+const MOVED_CREDENTIAL: &str = "this change would send a stored credential to a host it was not used with — enter the credential itself in this change, or name a reference that no published configuration uses yet";
 const DOCUMENT_NAME: &str = "metadata.json";
 const EDITABLE_VALUES: &[&str] = &[
     "runtime.currency",
@@ -534,14 +536,21 @@ async fn validate(
         return Err(*e);
     }
     store::normalize(&mut doc).map_err(|m| ctx.detail(StatusCode::BAD_REQUEST, &m))?;
-    if !can_edit_protected_sections(&ctx.principal) {
-        let staged: Vec<String> = staged.iter().map(StagedSecret::reference).collect();
-        if crate::credential_routes::redirects_a_credential(db, &stored.draft, &doc, &staged)
-            .await
-            .map_err(|_| ctx.db_error())?
-        {
-            return Err(ctx.detail(StatusCode::FORBIDDEN, REDIRECTED_CREDENTIAL));
-        }
+    let (editor, status, refusal) = if can_edit_protected_sections(&ctx.principal) {
+        (Editor::Full, StatusCode::BAD_REQUEST, MOVED_CREDENTIAL)
+    } else {
+        (
+            Editor::Limited,
+            StatusCode::FORBIDDEN,
+            REDIRECTED_CREDENTIAL,
+        )
+    };
+    let staged: Vec<String> = staged.iter().map(StagedSecret::reference).collect();
+    if redirects_a_credential(db, stored, &doc, &staged, editor)
+        .await
+        .map_err(|_| ctx.db_error())?
+    {
+        return Err(ctx.detail(status, refusal));
     }
     store::check_document(&doc).map_err(|e| store_error(ctx, e))?;
     // An admin save must not publish an attachment that enforces nothing at
@@ -1522,10 +1531,13 @@ async fn reload_inner(state: Arc<AppState>, ctx: WriteCtx) -> Response {
             return ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, &problem);
         }
     }
-    let version = match store::publish(&state.db, &stored, &stored.draft).await {
-        Ok(version) => version,
+    let published = match store::publish(&state.db, &stored, &stored.draft).await {
+        Ok(published) => published,
         Err(error) => return store_error(&ctx, error),
     };
+    for server in &published.signed_out {
+        ctx.audit(&state, "mcp.oauth.disconnect", server, None);
+    }
     // This process is the gateway: swap, tell the peer pods, audit the
     // success, and answer with the reload summary.
     let applied = {
@@ -1539,7 +1551,7 @@ async fn reload_inner(state: Arc<AppState>, ctx: WriteCtx) -> Response {
     };
     state
         .config_version
-        .store(version, std::sync::atomic::Ordering::Release);
+        .store(published.version, std::sync::atomic::Ordering::Release);
     // Record the revision captured atomically with the policy snapshot this
     // reload applied: a policy commit after that snapshot leaves the stored
     // revision behind, and the next poll reloads it.

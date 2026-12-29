@@ -665,6 +665,11 @@ pub async fn callback(
         ),
         _ => None,
     };
+    // Read before the config it belongs to: a publish in between makes
+    // `store_token` refuse, never store under a server that has moved.
+    let config_version = state
+        .config_version
+        .load(std::sync::atomic::Ordering::Acquire);
     let config = state.current_config();
     let routed = delegated(&config, &server_id, &request_id).ok();
     let (Some((actor, verifier, issued_at_ms)), Some((server, auth))) = (verified, routed) else {
@@ -835,6 +840,7 @@ pub async fn callback(
     }
     if let Err(err) = store_token(
         &state,
+        config_version,
         &server.id,
         user_scope.as_deref(),
         issued_at_ms,
@@ -894,8 +900,10 @@ pub async fn callback(
 /// Upsert the connected credential. One row per server id (deployment flow)
 /// or per server id + user (the per-user flow), so re-connecting replaces
 /// rather than accumulates.
+#[allow(clippy::too_many_arguments)]
 async fn store_token(
     state: &Arc<AppState>,
+    config_version: i64,
     server_id: &str,
     user_id: Option<&str>,
     issued_at_ms: i64,
@@ -917,6 +925,17 @@ async fn store_token(
     let mut tx = dbx::begin(&state.db)
         .await
         .map_err(|err| format!("token store unavailable: {err}"))?;
+    match einfachllm_core::config::store::is_active_in(&mut tx, config_version).await {
+        Ok(true) => {}
+        Ok(false) => {
+            tx.rollback().await;
+            return Err("the configuration changed during the sign-in".to_owned());
+        }
+        Err(err) => {
+            tx.rollback().await;
+            return Err(format!("token store unavailable: {err}"));
+        }
+    }
     if let Some(user_id) = user_id {
         match user_scope_current_in_tx(&mut tx, user_id, issued_at_ms).await {
             Ok(true) => {}
