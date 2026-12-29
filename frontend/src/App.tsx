@@ -1,8 +1,10 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Component, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { uiExtensions } from "@einfachllm-extensions";
 import { api } from "./api";
 import { BrandMark } from "./components/BrandMark";
+import { ExtensionRegistry, type ExtensionNavGroup } from "./lib/extensions";
 import { clearPlaygroundKey } from "./lib/playgroundKey";
 import { clearConversations } from "./lib/playgroundStorage";
 import {
@@ -190,6 +192,7 @@ const NAV_GROUPS: { titleKey: MessageKey; items: NavItem[] }[] = [
   },
 ];
 const ALL_NAV = NAV_GROUPS.flatMap((g) => g.items);
+const extensionRegistry = new ExtensionRegistry(uiExtensions);
 
 // One 15px line glyph per destination: a rail of nineteen labels is read, a
 // rail with a mark per row is scanned. Keys are the `icon` fields in NAV_GROUPS.
@@ -507,11 +510,19 @@ function Sidebar({
   const needle = fold(query.trim());
   const matches = (n: NavItem) =>
     !needle || fold(`${t(n.labelKey)} ${t(n.descKey)}`).includes(needle);
+  const activeFeatures = meta.data?.features;
   const groups = NAV_GROUPS.map((g) => ({
     ...g,
     items: g.items.filter((n) => allowed(perms, n.perm) && !hidden.has(n.id) && matches(n)),
-  })).filter((g) => g.items.length > 0);
-  const firstMatch = groups[0]?.items[0];
+    extItems: extensionRegistry
+      .navItemsFor(g.titleKey as ExtensionNavGroup, activeFeatures)
+      .filter(
+        (n) =>
+          allowed(perms, n.perm) &&
+          (!needle || fold(`${n.label} ${n.description ?? ""}`).includes(needle)),
+      ),
+  })).filter((g) => g.items.length > 0 || g.extItems.length > 0);
+  const firstMatch = groups[0]?.items[0] ?? groups[0]?.extItems[0];
 
   const perTeam = Object.entries(teamRoles)
     .sort(([a], [b]) => a.localeCompare(b))
@@ -648,6 +659,39 @@ function Sidebar({
                         {n.experimental && (
                           <span className="ml-auto shrink-0 text-[10px] font-normal text-slate-500">
                             {t("common.experimental")}
+                          </span>
+                        )}
+                      </Link>
+                    );
+                  })}
+                {expanded &&
+                  g.extItems.map((n) => {
+                    const active = navMatches(n.to, pathname);
+                    return (
+                      <Link
+                        key={n.to}
+                        to={n.to}
+                        title={n.description}
+                        aria-current={active ? "page" : undefined}
+                        onClick={() => {
+                          setQuery("");
+                          if (isOverlayViewport()) onClose();
+                        }}
+                        className={
+                          "nav-link flex h-7 scroll-my-8 items-center gap-2 rounded-sm px-2 text-[13.5px] " +
+                          (active
+                            ? "bg-accent-100 font-semibold text-accent-800"
+                            : "hover:bg-hover")
+                        }
+                      >
+                        <NavIcon
+                          name="usage"
+                          className={active ? "text-accent" : "text-slate-400"}
+                        />
+                        <span className="truncate">{n.label}</span>
+                        {n.badge && (
+                          <span className="ml-auto shrink-0 text-[10px] font-normal text-slate-500">
+                            {n.badge}
                           </span>
                         )}
                       </Link>
@@ -812,15 +856,23 @@ function Shell({
 }) {
   const t = useT();
   const { pathname } = useLocation();
+  const meta = useQuery({ queryKey: ["meta"], queryFn: api.meta });
   const current = ALL_NAV.find((n) => navMatches(n.to, pathname));
+  const currentExt = current
+    ? undefined
+    : extensionRegistry.allNavItems(meta.data?.features).find((n) => navMatches(n.to, pathname));
   const titleKey = current?.labelKey;
   const title = titleKey
     ? t(titleKey)
-    : pathname === "/security"
-      ? t("nav.security")
-      : t("shell.admin");
+    : currentExt
+      ? currentExt.label
+      : pathname === "/security"
+        ? t("nav.security")
+        : t("shell.admin");
   // The section kicker provides location without decorative masthead chrome.
-  const group = NAV_GROUPS.find((g) => g.items.some((n) => navMatches(n.to, pathname)));
+  const groupTitleKey =
+    NAV_GROUPS.find((g) => g.items.some((n) => navMatches(n.to, pathname)))?.titleKey ??
+    currentExt?.group;
   const [sidebarOpen, setSidebarOpen] = useState(readSidebarOpen);
 
   const setOpen = (open: boolean) => {
@@ -902,18 +954,22 @@ function Shell({
                 </button>
               )}
               <div>
-                {group && (
-                  <div data-group-ink={groupInk(group.titleKey)}
+                {groupTitleKey && (
+                  <div data-group-ink={groupInk(groupTitleKey)}
                     className="nav-group-title text-[10px] uppercase tracking-[0.15em] text-accent">
-                    {t(group.titleKey)}
+                    {t(groupTitleKey)}
                   </div>
                 )}
                 <div className="flex items-center gap-2.5">
                   <h1 className="text-[23px] font-semibold">{title}</h1>
                   {current?.experimental && <Tag color="accent2">{t("common.experimental")}</Tag>}
+                  {currentExt?.badge && <Tag color="accent2">{currentExt.badge}</Tag>}
                 </div>
                 {/* The one-line purpose, visible rather than a hover tooltip. */}
                 {current && <p className="mt-0.5 text-sm text-slate-500">{t(current.descKey)}</p>}
+                {currentExt?.description && (
+                  <p className="mt-0.5 text-sm text-slate-500">{currentExt.description}</p>
+                )}
               </div>
             </div>
           </div>
@@ -929,6 +985,11 @@ function Shell({
 export function App() {
   const t = useT();
   const session = useQuery({ queryKey: ["session"], queryFn: api.session });
+  const meta = useQuery({
+    queryKey: ["meta"],
+    queryFn: api.meta,
+    enabled: Boolean(session.data?.authenticated),
+  });
   // First-run signal: drives the login-page banner and, on a fresh
   // install, redirects the index route into the setup wizard.
   const setup = useQuery({ queryKey: ["setup-status"], queryFn: api.setupStatus });
@@ -1046,6 +1107,15 @@ export function App() {
         {/* Own login credentials: users manage password/TOTP/passkeys;
             a master session manages the optional TOTP on the master key. */}
         <Route path="/security" element={<Security />} />
+        {extensionRegistry.routesFor(meta.data?.features).map((extRoute) => (
+          <Route
+            key={extRoute.path}
+            path={extRoute.path}
+            element={
+              allowed(perms, extRoute.perm) ? extRoute.render() : <Navigate to={home} replace />
+            }
+          />
+        ))}
         <Route path="*" element={<Navigate to={home} replace />} />
       </Routes>
       </Suspense>

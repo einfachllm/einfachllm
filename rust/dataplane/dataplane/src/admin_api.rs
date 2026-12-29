@@ -174,7 +174,7 @@ pub(crate) fn invalid_query(request_id: &str) -> Response {
     )
 }
 
-pub(crate) fn json_response(value: Value, request_id: &str) -> Response {
+pub fn json_response(value: Value, request_id: &str) -> Response {
     let mut resp = (StatusCode::OK, axum::Json(value)).into_response();
     if let Ok(header_value) = HeaderValue::from_str(request_id) {
         resp.headers_mut().insert("x-request-id", header_value);
@@ -704,33 +704,34 @@ pub async fn meta(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Res
         Err(err) => return err.to_response(&request_id),
     };
     let config = state.current_config();
-    json_response(
-        serde_json::json!({
-            "version": config.gateway_version,
-            "currency": config.currency,
-            "max_key_lifetime_days": config.max_key_lifetime_days,
-            // The configured attribution header, so the by-session empty state
-            // names the real one instead of hardcoding the default.
-            "session_header": config.session_header,
-            // The regions open to every org that has no list of its own,
-            // so the forms can say what "follows the default" means.
-            "open_regions": config.open_regions,
-            // The workload issuers a key can be bound to, by id only: what
-            // the key form offers next to a secret.
-            "workload_issuers": config
-                .workload_issuers
-                .iter()
-                .map(|issuer| issuer.id.as_str())
-                .collect::<Vec<_>>(),
-            // Stage B: the delegation issuers a key can be bound to, by id.
-            "delegation_issuers": config
-                .delegation_issuers
-                .iter()
-                .map(|issuer| issuer.issuer.id.as_str())
-                .collect::<Vec<_>>(),
-        }),
-        &request_id,
-    )
+    let mut payload = serde_json::json!({
+        "version": config.gateway_version,
+        "currency": config.currency,
+        "max_key_lifetime_days": config.max_key_lifetime_days,
+        // The configured attribution header, so the by-session empty state
+        // names the real one instead of hardcoding the default.
+        "session_header": config.session_header,
+        // The regions open to every org that has no list of its own,
+        // so the forms can say what "follows the default" means.
+        "open_regions": config.open_regions,
+        // The workload issuers a key can be bound to, by id only: what
+        // the key form offers next to a secret.
+        "workload_issuers": config
+            .workload_issuers
+            .iter()
+            .map(|issuer| issuer.id.as_str())
+            .collect::<Vec<_>>(),
+        // Stage B: the delegation issuers a key can be bound to, by id.
+        "delegation_issuers": config
+            .delegation_issuers
+            .iter()
+            .map(|issuer| issuer.issuer.id.as_str())
+            .collect::<Vec<_>>(),
+    });
+    if !state.extension_features.is_empty() {
+        payload["features"] = serde_json::json!(state.extension_features);
+    }
+    json_response(payload, &request_id)
 }
 
 /// `GET /health/ready` — 503 while the DB is unreachable, so a rollout never

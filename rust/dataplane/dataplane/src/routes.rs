@@ -284,18 +284,40 @@ pub fn table() -> Vec<Route> {
     ]
 }
 
-/// The router: the table folded into one `Router`. The fallbacks and layers
-/// are the caller's (`main.rs`).
-pub fn router() -> Router<Arc<AppState>> {
-    table().into_iter().fold(Router::new(), |router, route| {
-        router.route(route.path, route.router)
-    })
+/// Every built-in route plus any routes contributed by registered extensions.
+pub fn table_with(extensions: &crate::extension::Extensions) -> Vec<Route> {
+    let mut routes = table();
+    routes.extend(extensions.routes());
+    routes
 }
 
-/// The table as `einfachllm routes` prints it: one JSON object per path,
-/// sorted by path, for review and for `tests/route_access.rs`.
+/// The router: the built-in table folded into one `Router`. The fallbacks and
+/// layers are the caller's (`lib.rs`).
+#[allow(dead_code)]
+pub fn router() -> Router<Arc<AppState>> {
+    router_with(&crate::extension::Extensions::new())
+}
+
+/// The router: the built-in table plus registered extension routes folded into
+/// one `Router`.
+pub fn router_with(extensions: &crate::extension::Extensions) -> Router<Arc<AppState>> {
+    table_with(extensions)
+        .into_iter()
+        .fold(Router::new(), |router, route| {
+            router.route(route.path, route.router)
+        })
+}
+
+/// The built-in route table as `einfachllm routes` prints it: one JSON object
+/// per path, sorted by path, for review and for `tests/route_access.rs`.
+#[allow(dead_code)]
 pub fn inventory() -> serde_json::Value {
-    let mut rows: Vec<serde_json::Value> = table()
+    inventory_with(&crate::extension::Extensions::new())
+}
+
+/// The route table (built-in + extensions) as `einfachllm routes` prints it.
+pub fn inventory_with(extensions: &crate::extension::Extensions) -> serde_json::Value {
+    let mut rows: Vec<serde_json::Value> = table_with(extensions)
         .iter()
         .map(|route| {
             let mut row = serde_json::json!({

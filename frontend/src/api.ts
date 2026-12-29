@@ -814,6 +814,8 @@ interface Meta {
   workload_issuers?: string[];
   // Delegation issuer ids a key can be bound to (access.delegation).
   delegation_issuers?: string[];
+  // Optional feature flags advertised by registered backend extensions.
+  features?: string[];
 }
 
 // One window with its spend. `spend` (and the share/remaining derived from
