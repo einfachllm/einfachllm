@@ -293,7 +293,6 @@ pub fn table_with(extensions: &crate::extension::Extensions) -> Vec<Route> {
 
 /// The router: the built-in table folded into one `Router`. The fallbacks and
 /// layers are the caller's (`lib.rs`).
-#[allow(dead_code)]
 pub fn router() -> Router<Arc<AppState>> {
     router_with(&crate::extension::Extensions::new())
 }
@@ -310,7 +309,6 @@ pub fn router_with(extensions: &crate::extension::Extensions) -> Router<Arc<AppS
 
 /// The built-in route table as `einfachllm routes` prints it: one JSON object
 /// per path, sorted by path, for review and for `tests/route_access.rs`.
-#[allow(dead_code)]
 pub fn inventory() -> serde_json::Value {
     inventory_with(&crate::extension::Extensions::new())
 }

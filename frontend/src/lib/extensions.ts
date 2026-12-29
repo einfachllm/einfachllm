@@ -2,7 +2,8 @@
 //
 // OSS builds resolve `@einfachllm-extensions` to `./extensions.oss.ts` (empty).
 // Enterprise builds point `EINFACHLLM_EXTENSIONS_ENTRY` at their own entry
-// module exporting `uiExtensions: UiExtension[]`.
+// module exporting `uiExtensions: UiExtension[]`, and override tsconfig
+// `paths["@einfachllm-extensions"]` to the same file so `tsc` checks it too.
 //
 // Hiding or showing UI surfaces via `feature` is UX only; the backend enforces
 // both permissions and entitlements on every extension endpoint.
