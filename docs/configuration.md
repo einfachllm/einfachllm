@@ -1137,6 +1137,7 @@ by it ([budgets-and-rate-limits.md](budgets-and-rate-limits.md#session-budgets))
 | `access.invites.base_url` | str \| absent | absent | Public origin of this gateway (`https://llm.example.com`, optionally with a path prefix; no query or fragment) that invite links point at — explicit operator config, never derived from request headers. Absent = `POST /admin/api/users/{id}/invite` answers 409. See [admin-auth.md](admin-auth.md#invite-links). |
 | `access.invites.ttl_hours` | int 1–720 | `24` | How long a new invite link stays valid. Applies on reload to links minted afterwards. |
 | `access.max_key_lifetime_days` | int ≥ 1 \| absent | absent | Maximum lifetime for **newly minted** API keys: a mint without `expires_at` defaults to now + N days; an `expires_at` beyond the cap is rejected (400, never clamped). Applies to every minter incl. the master key; existing keys untouched. The offboarding backstop recommended in [scim.md](scim.md). |
+| `access.admin_allowed_ips` | list of IPs / CIDRs | `[]` | Addresses that may use the admin API and sign in; empty = every address. Applies on reload; also on the Settings page. `EINFACHLLM_ADMIN_ALLOWED_IPS` replaces it. Proxies, recovery and what it covers: [admin-auth.md](admin-auth.md#allowed-addresses). |
 | `access.custom_roles` | map \| `{}` | `{}` | Config-defined roles: name → `{permission: scope}`. See [Custom roles](#custom-roles-accesscustom_roles). |
 | `access.workload_identity.issuers` | list | `[]` | Trusted issuers of workload tokens (Kubernetes ServiceAccount tokens): a token one of them signed authenticates as the key bound to its subject. Per issuer: `id`, `issuer` (the exact `iss`), `audience` (required in `aud`), exactly one of `discovery: true`, `jwks_uri` or a static `jwks`, `algorithms` (default `[RS256, ES256]`; asymmetric only), `max_token_lifetime_seconds` (default `86400`, at most 7 days). Key sets are fetched at boot and on reload and refreshed in the background. See [workload-identity.md](workload-identity.md). |
 | `access.delegation.header` / `access.delegation.issuers` | string / list | `EinfachLLM-On-Behalf-Of` / `[]` | Stage B: the header that carries a person's access token, and the IdPs trusted for it. An issuer takes the workload issuer fields below plus `user_claim` (default `sub`), the claim holding the person's gateway user id. See [delegation.md](delegation.md). |
@@ -1154,7 +1155,7 @@ All restart-only except `expose_content_in_admin` and the Langfuse
 | `observability.exporters.otel` | block | off | `enabled` (`false`), `endpoint`, `metrics` (`true`), `traces` (`false`), `propagate` (`false`). See [observability.md](observability.md#otlp--the-universal-bridge). |
 | `observability.exporters.langfuse` | block | off | `enabled` (`false`), `host`, `public_key`, `secret_key`, `include_content` (`false`), `batch_size` (`50`), `max_queue` (`10000`). Set `host` for a self-hosted instance: the default is `https://cloud.langfuse.com`. See [observability.md](observability.md#langfuse). |
 | `observability.server_timing` | bool | `false` | Send a `Server-Timing` header on `/v1` answers. See [observability.md](observability.md#latency-split). |
-| `observability.alerts` | block | off | Budget threshold notifications via webhook (Slack-compatible JSON) and/or email through `runtime.smtp`; active only when a channel is configured. See [alerts.md](alerts.md). |
+| `observability.alerts` | block | off | Budget threshold notifications, and with `admin_events` notifications about admin actions, via webhook (Slack-compatible JSON) and/or email through `runtime.smtp`; active only when a channel is configured. See [alerts.md](alerts.md). |
 | `observability.usage_retention_days` | int ≥ 35 \| absent | absent | Delete usage rows older than this. Absent = keep forever. See [observability.md](observability.md#usage-rollups-and-retention). |
 | `observability.rollup` | block | on | Hourly pre-aggregation of usage: `enabled` (`true`), `interval_seconds` (`300`, at least 10), `lag_seconds` (`900`). |
 | `observability.s3_export` | block | off | Scheduled usage export to S3-compatible storage. See [observability.md](observability.md#scheduled-s3-usage-export). |
@@ -1755,6 +1756,9 @@ preserve the true client address on the connection the gateway accepts:
 Only enable `ip_allowlist` once you have verified the gateway observes the client
 IP you expect (check an `auth.fail.ip` audit target). The gateway reads
 `X-Forwarded-For` only from the trusted peers above.
+
+The [list of addresses that may use the admin API](admin-auth.md#allowed-addresses)
+and the address in the audit log follow the same rule.
 
 ## Legacy split format
 

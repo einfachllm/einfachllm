@@ -1143,8 +1143,10 @@ audit rows for the SPA's Audit page: `limit` (≤ 200) / `offset` plus a filtere
 so (any other value is a 422); `since`/`until` bound the window (`until`
 exclusive; an unparsable bound is a 422). → `{total, items: [{id, ts, actor,
 actor_kind, actor_label, outcome, action, target, target_label, team_id,
-request_id}]}`. `outcome` is `refused`, `failed` or null; see
-[compliance.md](compliance.md#refused-and-failed-events). `target_label` names
+request_id, client_ip, detail}]}`. `outcome` is `refused`, `failed` or null; see
+[compliance.md](compliance.md#refused-and-failed-events). `client_ip` (null for a
+team-scoped reader) and the object `detail` are set on admin events; see
+[compliance.md](compliance.md#what-is-logged--and-what-never-is). `target_label` names
 the key of a `key.*` event when the key is within the caller's reach, else null.
 
 ### `GET /admin/api/audit/deleted` — deleted keys and teams
@@ -1203,7 +1205,7 @@ Full reference: [sso.md](sso.md).
 | `DELETE` | `/admin/security/webauthn/{credential_id}` | signed in | remove a passkey |
 | | **Configuration** | | |
 | `GET` | `/admin/api/config/export` | `config:write` | the published config; `draft=true` the draft; `seed=true` as a seed file (also needs global `tenancy:read` and `policies:read`) |
-| `GET` · `PATCH` | `/admin/api/config/values` | `config:write` | the scalar settings of the Settings page: `{values: {path: value}, reset: [path], revision?}`; any other path is a 400 |
+| `GET` · `PATCH` | `/admin/api/config/values` | `config:write` | the scalar settings of the Settings page: `{values: {path: value}, reset: [path], revision?}`; any other path is a 400. The `GET` also returns `client_ip`, your address as the gateway sees it, and `admin_allowed_ips_overridden`. A list in `access.admin_allowed_ips` without your address is a 422, here and on `POST /admin/reload` |
 | `POST` | `/admin/api/config/items/{section}/bulk` | `config:write` | add many entries: `{entries, revision?}`; existing keys are skipped |
 | `GET` | `/admin/api/setup` | `reload:write` | state of the first-run wizard |
 | `POST` | `/admin/api/setup/provider` | `config:write` | the wizard's provider step |

@@ -335,6 +335,52 @@ The throttle also guards the re-checks of a signed-in user: changing the own
 password, enrolling or disabling TOTP, and adding or removing a passkey. It is
 per pod, so a fleet of N pods allows N times as many failures.
 
+## Allowed addresses
+
+`access.admin_allowed_ips` limits the admin API and every sign-in to the listed
+IP addresses and networks. The default, an empty list, allows every address.
+Set it on the Settings page, which also shows the address the gateway sees for
+you, or in the configuration:
+
+```yaml
+access:
+  admin_allowed_ips: [203.0.113.7, 10.0.0.0/8, "2001:db8::/32"]
+```
+
+It applies on reload. The list covers everybody who uses the admin UI, so
+include the networks of ordinary users too, not only those of admins.
+
+| Covered | Not covered |
+| --- | --- |
+| the admin API, with a session, an operator token or the master key | `/v1`, `/mcp` and `/a2a` ([keys have their own list](configuration.md#source-ip--the-ip-allowlist)) |
+| password, passkey and single sign-on logins, invite links | `/scim/v2`: the identity provider calls it with its own token |
+| the browser approval of `einfachllm login`, and connecting an MCP server through OAuth | `/health`, `/metrics` and the static files of the UI and the docs |
+
+A request from any other address gets a 403 and the audit event
+`auth.admin_ip_denied`. A session that is already open stops working there as
+well. Signing out works from everywhere.
+
+**Behind a proxy**, the gateway has to know the proxy, or every caller seems to
+come from the proxy's address: name it in `FORWARDED_ALLOW_IPS`
+([Source IP](configuration.md#source-ip--the-ip-allowlist)). While the proxy is
+unknown, or `FORWARDED_ALLOW_IPS` is `*`, a list cannot be saved. Command line
+tools and CI jobs that use the admin API need an allowed address too. Loopback
+is not an exception: list `127.0.0.1` if you administer the gateway on its own
+host.
+
+**You cannot lock yourself out by saving or publishing a list**: one that does
+not contain your own address is refused with a 422. If the list is wrong later,
+for example because your address changed, set
+`EINFACHLLM_ADMIN_ALLOWED_IPS` on the gateway and restart it. The variable
+replaces the configured list while it is set:
+
+- `EINFACHLLM_ADMIN_ALLOWED_IPS=*` allows every address,
+- `EINFACHLLM_ADMIN_ALLOWED_IPS=198.51.100.4,10.0.0.0/8` allows these.
+
+Correct the list on the Settings page, remove the variable and restart. An
+empty value counts as not set; one that is not a list of addresses stops the
+start. On Kubernetes, set it through the chart's `extraEnv`.
+
 ## Authentication order and body size
 
 The session and login routes authenticate from the request head **before**
@@ -352,10 +398,12 @@ credential or a throttle decision.
 `auth.login` (per-user subject as actor), `auth.login_invalid` (password /
 totp / webauthn as target), `auth.reauth_invalid` (password / totp as target:
 a failed re-authentication of a signed-in user), `auth.login_throttled`,
-`auth.login_method_disabled`,
-`auth.password_set`, `auth.invite_accepted`, `auth.totp_enrolled`,
+`auth.login_method_disabled`, `auth.admin_ip_denied` (actor `master` when the
+master key it carried was the right one), `auth.password_set`, `auth.invite_accepted`, `auth.totp_enrolled`,
 `auth.totp_disabled`, `auth.passkey_registered`, `auth.passkey_removed`,
 `auth.operator_token_invalid` (distinct from `auth.master_invalid`, so an
 expired CI token does not read as an attempt on the master key),
 `operator_token.mint`, `operator_token.revoke` — all content-free, all
-riding the tamper-evident chain.
+riding the tamper-evident chain. Every one of them carries the caller's address
+([compliance.md](compliance.md#what-is-logged--and-what-never-is)), and
+[alerts](alerts.md#admin-events) can notify you about the important ones.

@@ -567,6 +567,7 @@ pub fn build_snapshot(config: &Config, database_url: &str) -> Json {
             "alerts": {
                 "thresholds": alerts.thresholds,
                 "sweep_interval_seconds": alerts.sweep_interval_seconds,
+                "admin_events": alerts.admin_events,
                 "webhook": alerts.webhook.as_ref().map(|w| json!({
                     "url": w.url,
                     "headers": str_map(&w.headers),
@@ -588,6 +589,7 @@ pub fn build_snapshot(config: &Config, database_url: &str) -> Json {
             "default_limit_policy_member": settings.default_limit_policies.member,
             "default_budget_policy_member": settings.default_limit_policies.member_budget,
             "custom_roles": custom_roles,
+            "admin_allowed_ips": settings.admin_allowed_ips,
             "limit_policies": limit_policies,
             "tool_access_policies": tool_access_policies,
             "default_tool_access_policy": settings.default_tool_access_policy,

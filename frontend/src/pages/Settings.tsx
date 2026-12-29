@@ -23,7 +23,7 @@ import { useConfirm } from "../components/confirm";
 // form could not carry either. The server keeps the authoritative list; a test
 // asserts each path exists in the config layout, so the two cannot drift apart.
 
-type Kind = "text" | "number" | "bool" | "select" | "regions" | "pages";
+type Kind = "text" | "number" | "bool" | "select" | "regions" | "pages" | "addresses" | "adminEvents";
 
 interface FieldSpec {
   path: string;
@@ -108,6 +108,18 @@ const FIELDS: FieldSpec[] = [
     help: "settings.maxKeyLifetimeHelp",
   },
   {
+    path: "access.admin_allowed_ips",
+    kind: "addresses",
+    label: "settings.adminAddresses",
+    help: "settings.adminAddressesHelp",
+  },
+  {
+    path: "observability.alerts.admin_events",
+    kind: "adminEvents",
+    label: "settings.adminEvents",
+    help: "settings.adminEventsHelp",
+  },
+  {
     path: "access.admin_ui.hidden_pages",
     kind: "pages",
     label: "settings.navigation",
@@ -162,6 +174,48 @@ function PageChecklist({
   );
 }
 
+// What the alert channel can be told about, in the order the server stores it.
+const ADMIN_EVENTS = [
+  "address_changed",
+  "admin_address_list",
+  "key_created",
+  "master_key_attempts",
+] as const;
+
+function AdminEventChecklist({
+  label,
+  value,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  value: readonly string[];
+  onChange: (events: string[]) => void;
+  disabled?: boolean;
+}) {
+  const t = useT();
+  return (
+    <fieldset className="space-y-1" disabled={disabled}>
+      <legend className="text-xs text-ink-70">{label}</legend>
+      <div className="flex flex-col gap-y-1 pt-1">
+        {ADMIN_EVENTS.map((event) => (
+          <label key={event} className="flex items-center gap-1.5 text-sm">
+            <input
+              type="checkbox"
+              className="accent-accent"
+              checked={value.includes(event)}
+              onChange={(e) =>
+                onChange(ADMIN_EVENTS.filter((known) => (known === event ? e.target.checked : value.includes(known))))
+              }
+            />
+            {t(`settings.adminEvent.${event}` as MessageKey)}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 /** Form state is text; the API wants the typed value. An emptied field is not a
  * value at all — it goes in `reset`, which deletes the key so the schema default
  * applies. Writing null instead is a value for the nullable settings and a
@@ -171,6 +225,9 @@ function parse(kind: Kind, raw: string): unknown {
   if (kind === "bool") return raw === "true";
   // A region or page list travels as "local,eu" in the form state.
   if (kind === "regions" || kind === "pages") return raw.split(",").filter(Boolean);
+  if (kind === "adminEvents") return raw.split(",").filter(Boolean);
+  // Typed by hand: commas, spaces or both between the entries.
+  if (kind === "addresses") return raw.split(/[\s,]+/).filter(Boolean);
   if (kind === "number") {
     const parsed = Number(raw);
     return Number.isFinite(parsed) ? parsed : raw; // a non-number: let the server reject it
@@ -368,6 +425,13 @@ export function Settings() {
                     disabled={readOnly}
                     onChange={(regions) => setDraft((d) => ({ ...d, [spec.path]: regions.join(",") }))}
                   />
+                ) : spec.kind === "adminEvents" ? (
+                  <AdminEventChecklist
+                    label={t(spec.label)}
+                    value={value.split(",").filter(Boolean)}
+                    disabled={readOnly}
+                    onChange={(events) => setDraft((d) => ({ ...d, [spec.path]: events.join(",") }))}
+                  />
                 ) : (
                 <Field label={t(spec.label)}>
                   {spec.kind === "bool" ? (
@@ -396,13 +460,21 @@ export function Settings() {
                       type={spec.kind === "number" ? "number" : "text"}
                       value={value}
                       disabled={readOnly}
-                      placeholder={t("settings.default")}
+                      placeholder={t(spec.kind === "addresses" ? "settings.adminAddressesAny" : "settings.default")}
                       onChange={(e) => setDraft((d) => ({ ...d, [spec.path]: e.target.value }))}
                     />
                   )}
                 </Field>
                 )}
                 <p className="mt-1 text-xs text-ink-70">{t(spec.help)}</p>
+                {spec.kind === "addresses" && values.data?.client_ip && (
+                  <p className="mt-1 text-xs text-ink-70">
+                    {t("settings.adminAddressesYours", { address: values.data.client_ip })}
+                  </p>
+                )}
+                {spec.kind === "addresses" && values.data?.admin_allowed_ips_overridden && (
+                  <p className="mt-1 text-xs text-danger">{t("settings.adminAddressesOverridden")}</p>
+                )}
                 <p className="mt-0.5 text-xs text-slate-400">
                   <code>{spec.path}</code>
                   {meta?.set_in_file === false && ` · ${t("settings.usingDefault")}`}

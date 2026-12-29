@@ -117,13 +117,15 @@ drops the batch rather than guessing. Like the DB-backed sinks, these counters
 are per-pod and reset on restart — scrape them continuously rather than
 reading them once.
 
-`einfachllm_audit_events_total` counts the request-path audit events per action
+`einfachllm_audit_events_total` counts the audit events of requests per action
 — auth failures and IP denials, rate-limit 429s, budget blocks, model/region/
 guardrail denials, upstream model mismatches, and the MCP and A2A gateways' own
 outcomes — so policy outcomes are alertable from Prometheus ("auth failures
-spiking", "clients being 429'd"). Admin and session events (key lifecycle,
-config edits, exports, purges) are written to the audit log and exported, but
-do not increment this counter. Action names are code-defined (bounded
+spiking", "clients being 429'd"). Admin and session events (sign-ins, key
+lifecycle, config edits, exports) count too, with the status `error` when the
+gateway refused them. SCIM changes and background jobs such as purges are
+written to the audit log and exported, but do not increment this counter. Action
+names are code-defined (bounded
 cardinality); actor and target never become labels.
 
 Endpoint resolution: `endpoint` in YAML wins; otherwise the SDK reads the
@@ -306,7 +308,7 @@ A receiver-agnostic Prometheus rule set ships at
 [`deploy/prometheus/rules/einfachllm-alerts.yml`](../deploy/prometheus/rules/einfachllm-alerts.yml)
 (loaded automatically by the compose overlay): target down, error rate > 5%,
 p95 duration > 60 s, sink drops (data loss), sink queue backlog, auth-failure
-spike, 429 spike. Point Prometheus at an Alertmanager to deliver them. On
+spike, failed admin sign-ins, 429 spike. Point Prometheus at an Alertmanager to deliver them. On
 Kubernetes the same rules, except target down, are available as a `PrometheusRule` (and a
 `ServiceMonitor` for scraping) via the Helm chart — `prometheusRule.enabled` /
 `serviceMonitor.enabled` in values.yaml. These are *operational* alerts;

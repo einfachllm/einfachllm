@@ -206,6 +206,8 @@ export const en = {
     "This username is managed in the config's tenancy section — sign in with your API key.",
   "login.sso.identity_mismatch":
     "This username belongs to another account at your identity provider. Ask your admin.",
+  "login.sso.address_not_allowed":
+    "Signing in is not allowed from this network address. Ask your admin.",
   "login.orLocal": "or sign in locally",
   "login.backdrop.guardrails": "Guardrails",
   "login.backdrop.guard.pii": "PII masking",
@@ -1048,6 +1050,23 @@ export const en = {
   "settings.navigationHelp":
     "Untick a page to hide it from the navigation for everyone on this instance, e.g. organizations, teams and MCP on a single-user install. Display only: roles still decide what each user may do, and a hidden page's URL leads to the first visible page. Models, providers, keys and settings always show.",
   "settings.navigationLocked": "Always shown",
+  "settings.adminAddresses": "Addresses allowed to use the admin API",
+  "settings.adminAddressesHelp":
+    "IP addresses or networks (e.g. 203.0.113.7, 10.0.0.0/8), separated by commas. Everyone who signs in to this interface needs an allowed address, not only admins. Model requests with an API key and SCIM are not affected. Behind a proxy, FORWARDED_ALLOW_IPS must name it.",
+  "settings.adminAddressesAny": "Every address",
+  "settings.adminAddressesYours": "Your address right now: {address}",
+  "settings.adminAddressesOverridden":
+    "EINFACHLLM_ADMIN_ALLOWED_IPS is set on the gateway and replaces this list.",
+  "settings.adminEvents": "Alerts for admin actions",
+  "settings.adminEventsHelp":
+    "Sent to the webhook or email address of the budget alerts (observability.alerts), which has to be configured first.",
+  "settings.adminEvent.address_changed":
+    "A provider, MCP server or agent was added or moved to another address",
+  "settings.adminEvent.admin_address_list":
+    "The list of allowed admin addresses changed, or the master key was used from outside it",
+  "settings.adminEvent.key_created": "An API key or operator token was created",
+  "settings.adminEvent.master_key_attempts":
+    "Repeated failed attempts to use the master key",
   "providers.add": "Add provider",
   "providers.edit": "Edit",
   "providers.none": "No providers yet.",
@@ -2268,6 +2287,15 @@ export const en = {
   "audit.detail.team": "team",
   "audit.detail.target": "target",
   "audit.detail.requestId": "request id",
+  "audit.detail.clientIp": "address",
+  "audit.detail.name": "key name",
+  "audit.detail.expires": "expires",
+  "audit.detail.never": "never",
+  "audit.detail.adminAddresses": "admin addresses",
+  "audit.detail.moved": "{from} → {to}",
+  "audit.detail.added": "added: {to}",
+  "audit.detail.defaultAddress": "default address",
+  "audit.detail.everyAddress": "every address",
   "audit.detail.toggle": "Show details for event {id}",
   "audit.view": "Saved views",
   "audit.view.all": "All events",
@@ -2377,6 +2405,7 @@ export const en = {
   "auditAction.auth.login_method_disabled": "Sign-in method is turned off",
   "auditAction.auth.fail.ip": "Failed sign-in attempt",
   "auditAction.auth.master_invalid": "Wrong master key",
+  "auditAction.auth.admin_ip_denied": "Admin access from an address that is not allowed",
   "auditAction.auth.invalid_key": "Unknown API key",
   "auditAction.auth.expired": "Expired API key",
   "auditAction.auth.suspended": "Account suspended",

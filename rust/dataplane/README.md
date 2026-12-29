@@ -48,6 +48,7 @@ GOLDEN_RECORD=1 cargo test --test golden
 | `EINFACHLLM_SECRET_DIR` | — | Local file secret store (`${local:…}`) |
 | `EINFACHLLM_CONFIG_EDITOR` | enabled | Set to `off` to disable metadata writes via API/UI |
 | `FORWARDED_ALLOW_IPS` | loopback | Trusted proxy IPs/CIDRs for `X-Forwarded-*` (never `*`) |
+| `EINFACHLLM_ADMIN_ALLOWED_IPS` | unset | Replaces `access.admin_allowed_ips` while set: a comma-separated list, or `*` for every address. The way back in when the list is wrong ([admin-auth.md](../../docs/admin-auth.md#allowed-addresses)). |
 | `DP_DB_MAX_CONNECTIONS` | `8` | Max DB pool connections |
 | `DP_DB_ACQUIRE_TIMEOUT_SECS` | `3` | Longest a request waits for a Postgres connection before it fails |
 | `DP_MAX_RESPONSE_BYTES` | `67108864` | Max buffered non-streaming upstream response bytes |

@@ -1094,6 +1094,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
             .map_err(|err| format!("schema: {err}"))?;
     }
     session_api::seal_stored_totp(&db, &master_key).await?;
+    einfachllm_core::admin_access::init_override()?;
     let (stored, source) = config_store::bootstrap(&db, config_store::bootstrap_dir()).await?;
     // `source` already carries the database policies (`store::load`); a read
     // failure there aborted the boot rather than serving without them.
@@ -1150,7 +1151,8 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
     // archive naming neither falls back to the ambient chain, like boto3.
     // The OTLP push exporter: a second destination for the same
     // measurements the Prometheus families carry.
-    let app_metrics = metrics::Metrics::default();
+    let app_metrics = Arc::new(metrics::Metrics::default());
+    audit.set_metrics(app_metrics.clone());
     let mut span_sinks: Vec<Arc<dyn einfachllm_core::metering::SpanSink>> = Vec::new();
     let otel_cfg: Option<otel::OtelConfig> = match dp_config.otel.clone() {
         Some(raw) => match serde_json::from_value(raw) {
@@ -1220,13 +1222,20 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
     // and a periodic sweep covers scopes no traffic touched this cycle.
     let budget_alerts = dp_config.alerts.as_ref().is_some_and(|c| c.has_channel());
     let mut alert_evaluator: Option<Arc<einfachllm_core::alerts::Alerts>> = None;
+    let mut admin_alerts: Option<Arc<einfachllm_core::admin_alerts::AdminAlerts>> = None;
     if let Some(alerts_cfg) = dp_config.alerts.clone().filter(|c| c.has_channel()) {
+        let admin_events = alerts_cfg.admin_events.clone();
         let alerts = einfachllm_core::alerts::start(
             db.clone(),
             alerts_cfg,
             einfachllm_core::egress::client(),
         );
         meter.set_alerts(alerts.clone());
+        // Admin actions go to the same channels. Started whatever is asked for
+        // now, so a reload can switch the kinds on.
+        let notifier = einfachllm_core::admin_alerts::start(alerts.clone(), admin_events);
+        audit.set_admin_alerts(notifier.clone());
+        admin_alerts = Some(notifier);
         alert_evaluator = Some(alerts);
     }
     let archives = archive::tasks(&dp_config);
@@ -1340,6 +1349,7 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
         session_targets: SessionTargets::new(shared_buckets.clone()),
         audit,
         metrics: app_metrics,
+        admin_alerts: admin_alerts.clone(),
         metrics_gate,
         max_response_bytes,
         started_at_secs: std::time::SystemTime::now()
@@ -1494,6 +1504,10 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
             security_headers::baseline,
         ))
         .layer(axum::middleware::from_fn(proxy::with_limit_headers))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            proxy::with_caller,
+        ))
         .with_state(state.clone());
 
     let mut listener = None;
@@ -1567,6 +1581,9 @@ async fn server_main(cli: cli::Cli) -> Result<(), String> {
             },
             async {
                 if let Some(alerts) = &alert_evaluator {
+                    alerts.drain().await;
+                }
+                if let Some(alerts) = &admin_alerts {
                     alerts.drain().await;
                 }
             },
@@ -1666,6 +1683,8 @@ mod tests {
             target: "t".to_owned(),
             team_id: None,
             request_id: None,
+            client_ip: None,
+            detail: None,
         });
         siem.drain().await;
         assert_eq!(siem.sink_stats().1, 1, "the redirect was not a failure");

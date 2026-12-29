@@ -1436,6 +1436,20 @@ export interface AuditRow {
   team_id: string | null;
   // Correlation id of the request that produced the event; empty when none.
   request_id: string;
+  // Where an admin request came from. Null on data-plane events, on rows of an
+  // older version, and for a reader who sees only their own teams.
+  client_ip: string | null;
+  // What the action and target leave out; which fields depends on the action.
+  detail: AuditEventDetail | null;
+}
+
+export interface AuditEventDetail {
+  // key.mint, key.rotate, operator_token.mint
+  name?: string;
+  expires_at?: string | null; // null = never
+  // config.reload
+  addresses?: { kind: string; id: string; from: string[] | null; to: string[] }[];
+  admin_allowed_ips?: { from: string[]; to: string[] };
 }
 
 interface AuditListResponse {
@@ -1736,6 +1750,10 @@ interface ConfigValuesResponse {
   reason: ConfigWriteBlock | null;
   revision: string;
   values: ConfigValue[];
+  // The address this request came from, as the gateway established it.
+  client_ip: string | null;
+  // EINFACHLLM_ADMIN_ALLOWED_IPS replaces the saved list of admin addresses.
+  admin_allowed_ips_overridden: boolean;
 }
 
 export const api = {

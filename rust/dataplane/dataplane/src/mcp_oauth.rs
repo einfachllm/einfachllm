@@ -53,7 +53,10 @@ fn audit(state: &AppState, actor: &str, action: &str, target: &str, request_id: 
     } else {
         "success"
     };
-    state.metrics.record_audit(action, status);
+    // Inside an admin request the audit sink counts the row itself.
+    if einfachllm_core::admin_access::admin_address().is_none() {
+        state.metrics.record_audit(action, status);
+    }
     let mut row = AuditEvent::new(
         actor.to_owned(),
         action.to_owned(),
@@ -628,6 +631,14 @@ pub async fn callback(
     headers: HeaderMap,
 ) -> Response {
     let request_id = request_id(&headers);
+    if let Err(resp) = crate::admin_api::require_admin_address(
+        &state,
+        &headers,
+        "/admin/mcp/{server_id}/oauth/callback",
+        &request_id,
+    ) {
+        return resp;
+    }
     if state.master_key.is_empty() {
         return detail_response(
             StatusCode::SERVICE_UNAVAILABLE,

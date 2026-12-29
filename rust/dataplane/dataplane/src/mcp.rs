@@ -250,6 +250,8 @@ async fn apply_discovery(
                 target: format!("{}{SEP}{}", discovery.server_id, change.name),
                 request_id: String::new(),
                 team_id: None,
+                client_ip: None,
+                detail: None,
             });
         }
     }

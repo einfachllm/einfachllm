@@ -178,10 +178,105 @@ pub(crate) async fn redirects_a_credential(
     Ok(!unknown_routes(next, &known, staged).is_empty())
 }
 
+/// The hosts one entry names, without a user name or password a URL carries.
+fn entry_addresses(entry: &Json) -> BTreeSet<String> {
+    let Some(object) = entry.as_object() else {
+        return BTreeSet::new();
+    };
+    collect(object, &BTreeSet::new(), &mut Vec::new())
+        .into_iter()
+        .map(|address| match address.split_once("://") {
+            Some((scheme, authority)) => {
+                let host = authority
+                    .rsplit_once('@')
+                    .map_or(authority, |(_, host)| host);
+                format!("{scheme}://{host}")
+            }
+            None => address,
+        })
+        .collect()
+}
+
+/// The providers, MCP servers and agents that go somewhere else in `next` than
+/// in `current`, for the audit log: `from` is null for a new entry, and empty
+/// for one that used its type's default address.
+pub(crate) fn changed_addresses(current: &Json, next: &Json) -> Vec<Json> {
+    let mut out = Vec::new();
+    for (kind, path) in [
+        ("provider", "/routing/providers"),
+        ("MCP server", "/upstreams/mcp/servers"),
+        ("agent", "/upstreams/a2a/agents"),
+    ] {
+        let entries = |doc: &Json| -> Vec<(String, BTreeSet<String>)> {
+            doc.pointer(path)
+                .and_then(Json::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| {
+                    Some((
+                        entry.get("id")?.as_str()?.to_owned(),
+                        entry_addresses(entry),
+                    ))
+                })
+                .collect()
+        };
+        let before = entries(current);
+        for (id, to) in entries(next) {
+            let from = before.iter().find(|(known, _)| *known == id);
+            if from.is_some_and(|(_, from)| *from == to) {
+                continue;
+            }
+            out.push(serde_json::json!({
+                "kind": kind,
+                "id": id,
+                "from": from.map(|(_, from)| from),
+                "to": to,
+            }));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_changed_address_names_the_entry_and_both_hosts() {
+        let before = json!({
+            "routing": {"providers": [
+                {"id": "kept", "base_url": "https://a.example/v1", "api_key": "${A}"},
+                {"id": "moved", "base_url": "https://user:secret@a.example/v1"},
+                {"id": "default", "type": "openai"},
+                {"id": "gone", "base_url": "https://a.example"},
+            ]},
+            "upstreams": {"mcp": {"servers": [{"id": "m", "url": "https://m.example/mcp"}]}},
+        });
+        let after = json!({
+            "routing": {"providers": [
+                {"id": "kept", "base_url": "https://a.example/v2", "api_key": "${B}"},
+                {"id": "moved", "base_url": "https://user:secret@b.example/v1"},
+                {"id": "default", "type": "openai", "base_url": "https://c.example"},
+            ]},
+            "upstreams": {
+                "mcp": {"servers": [{"id": "m", "url": "https://m.example/other"}]},
+                "a2a": {"agents": [{"id": "new", "base_url": "https://d.example"}]},
+            },
+        });
+        assert_eq!(
+            changed_addresses(&before, &after),
+            [
+                json!({"kind": "provider", "id": "moved",
+                       "from": ["https://a.example"], "to": ["https://b.example"]}),
+                json!({"kind": "provider", "id": "default",
+                       "from": [], "to": ["https://c.example"]}),
+                json!({"kind": "agent", "id": "new",
+                       "from": null, "to": ["https://d.example"]}),
+            ]
+        );
+        assert!(changed_addresses(&after, &after).is_empty());
+    }
 
     fn redirected(current: &Json, incoming: &Json, staged: &[&str]) -> bool {
         let staged: Vec<String> = staged.iter().map(|s| (*s).to_owned()).collect();

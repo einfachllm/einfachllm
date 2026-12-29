@@ -91,12 +91,24 @@ fn done_html_for(target: &str) -> String {
 const DONE_HTML: &str = "<!doctype html>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"refresh\" content=\"0; url=/admin/app\">\n<title>Signed in</title>\n<p>Signed in — redirecting…</p>\n";
 
 fn audit(state: &AppState, actor: &str, action: &str, target: &str, request_id: &str) {
-    state.audit.record(AuditEvent::new(
+    let mut event = AuditEvent::new(
         actor.to_owned(),
         action.to_owned(),
         target.to_owned(),
         request_id.to_owned(),
-    ));
+    );
+    // A refused sign-in reaches a SIEM as a warning, not as a success.
+    if einfachllm_core::audit_outcome::outcome_of(action).is_some() {
+        event.status = "error";
+    }
+    state.audit.record(event);
+}
+
+/// Whether the caller is outside the admin address allowlist. The browser is
+/// sent back to the login page, which explains it.
+fn address_refused(state: &AppState, parts: &axum::http::request::Parts, request_id: &str) -> bool {
+    crate::admin_api::require_admin_address(state, &parts.headers, parts.uri.path(), request_id)
+        .is_err()
 }
 
 fn not_configured(request_id: &str) -> Response {
@@ -184,6 +196,9 @@ fn missing_redirect_url(request_id: &str) -> Response {
 pub async fn login(State(state): State<Arc<AppState>>, req: Request) -> Response {
     let (parts, _) = req.into_parts();
     let request_id = request_id(&parts.headers);
+    if address_refused(&state, &parts, &request_id) {
+        return error_redirect("address_not_allowed", &request_id);
+    }
     let Some(sso) = state.current_config().sso.clone() else {
         return not_configured(&request_id);
     };
@@ -574,6 +589,9 @@ impl From<OidcError> for CallbackFailure {
 pub async fn callback(State(state): State<Arc<AppState>>, req: Request) -> Response {
     let (parts, _) = req.into_parts();
     let request_id = request_id(&parts.headers);
+    if address_refused(&state, &parts, &request_id) {
+        return error_redirect("address_not_allowed", &request_id);
+    }
     let query = parts.uri.query().unwrap_or("");
     let code = oidc::query_param(query, "code");
     let state_param = oidc::query_param(query, "state");

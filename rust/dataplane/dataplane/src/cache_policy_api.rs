@@ -351,6 +351,8 @@ async fn commit_purge(
             target,
             request_id,
             team_id: Some(team_id),
+            client_ip: None,
+            detail: None,
         });
         Ok::<(), sqlx::Error>(())
     });

@@ -188,6 +188,8 @@ pub(crate) async fn finish_purging(
                 target: format!("{} ({})", key.id, key.team_id),
                 request_id: request_id.clone(),
                 team_id: Some(key.team_id.clone()),
+                client_ip: None,
+                detail: None,
             });
         }
         for user_id in &principal_ids {
@@ -200,6 +202,8 @@ pub(crate) async fn finish_purging(
             target,
             request_id,
             team_id,
+            client_ip: None,
+            detail: None,
         });
         Ok::<(), sqlx::Error>(())
     });

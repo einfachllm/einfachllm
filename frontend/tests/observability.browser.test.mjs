@@ -238,6 +238,34 @@ test("the audit log reads in words; a saved view asks the server and survives a 
   await page.getByText("Tool and agent calls look the same", { exact: false }).waitFor();
 });
 
+test("an admin event shows its address and what it created or moved", { skip: baseline }, async (t) => {
+  const { page, state, goto } = await fixture(t);
+  state.audit = [
+    { ...auditRow, id: 1, action: "key.mint", target: "k_0123", client_ip: "203.0.113.9", detail: { name: "ci", expires_at: null } },
+    { ...auditRow, id: 2, action: "config.reload", target: "database", client_ip: "203.0.113.9", detail: {
+      addresses: [
+        { kind: "provider", id: "mistral", from: ["https://a.example"], to: ["https://b.example"] },
+        { kind: "MCP server", id: "files", from: null, to: ["https://c.example"] },
+      ],
+      admin_allowed_ips: { from: [], to: ["10.0.0.0/8"] },
+    } },
+    { ...auditRow, id: 3, action: "model.denied", target: "model-a", client_ip: null, detail: null },
+  ];
+  await goto("audit");
+  for (const id of [1, 2, 3]) await page.getByRole("button", { name: `Show details for event ${id}` }).click();
+  const details = page.locator('dl[aria-label="Event details"]');
+  const key = await details.nth(0).innerText();
+  assert.match(key, /203\.0\.113\.9/);
+  assert.match(key, /key name\s+ci/);
+  assert.match(key, /expires\s+never/);
+  const publication = await details.nth(1).innerText();
+  assert.match(publication, /mistral\s+https:\/\/a\.example → https:\/\/b\.example/);
+  assert.match(publication, /files\s+added: https:\/\/c\.example/);
+  assert.match(publication, /every address → 10\.0\.0\.0\/8/);
+  await screenshot(page, "audit-admin-events");
+  assert.doesNotMatch(await details.nth(2).innerText(), /key name|203\.0\.113/);
+});
+
 test("team auditors cannot request global verification; paging waits for data", { skip: baseline }, async (t) => {
   const { state, page, goto } = await fixture(t, "team");
   await goto("audit");

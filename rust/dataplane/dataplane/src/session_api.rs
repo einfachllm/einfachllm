@@ -24,6 +24,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
+use einfachllm_core::admin_access;
 use einfachllm_core::adminauth::{self, AdminConfig};
 use einfachllm_core::audit::AuditEvent;
 use einfachllm_core::auth::Db;
@@ -117,12 +118,17 @@ fn invalid_body(request_id: &str) -> Response {
 }
 
 fn audit(state: &AppState, actor: &str, action: &str, target: &str, request_id: &str) {
-    state.audit.record(AuditEvent::new(
+    let mut event = AuditEvent::new(
         actor.to_owned(),
         action.to_owned(),
         target.to_owned(),
         request_id.to_owned(),
-    ));
+    );
+    // A refused sign-in reaches a SIEM as a warning, not as a success.
+    if einfachllm_core::audit_outcome::outcome_of(action).is_some() {
+        event.status = "error";
+    }
+    state.audit.record(event);
 }
 
 /// The brute-force gate in front of the login handlers: a key is blocked
@@ -969,6 +975,11 @@ pub async fn login(
     let (parts, body) = req.into_parts();
     let request_id = request_id(&parts.headers);
     let path = parts.uri.path().to_owned();
+    if let Err(resp) =
+        crate::admin_api::require_admin_address(&state, &parts.headers, &path, &request_id)
+    {
+        return resp;
+    }
     let ip = crate::proxy::client_host(&state, peer, &parts.headers);
     // Public by design, so the 64 KiB cap is the whole body gate; the login
     // throttle below runs before any row is read. The cap is what bounds the
@@ -1083,6 +1094,8 @@ pub async fn logout(
     req: Request,
 ) -> Response {
     let headers = req.headers();
+    // Ending one's own session works from every address.
+    admin_access::admits(&[]);
     let request_id = request_id(headers);
     if adminauth::cookie_value(headers, COOKIE_NAME).is_some() {
         if let Err(resp) = crate::admin_api::enforce_cookie_csrf(
@@ -1255,6 +1268,13 @@ pub async fn session(
     // No master gate here (unlike `login`, which must sign new sessions and
     // keeps its 503): the gateway's `GET /admin/session` has no master check
     // — without a configured key (or cookie) it answers 200 unauthenticated.
+    // From an address the admin surface does not answer, nobody is signed in;
+    // the sign-in itself says why.
+    if !admin_access::admits(&admin_access::effective(
+        &state.current_config().admin_allowed_ips,
+    )) {
+        return json_response(unauthenticated_status(), &request_id);
+    }
     match session_subject(&state.master_key, headers) {
         None => json_response(unauthenticated_status(), &request_id),
         Some((subject, issued_at_ms)) => {
@@ -3705,6 +3725,11 @@ pub async fn webauthn_login_options(
     let (parts, body) = req.into_parts();
     let request_id = request_id(&parts.headers);
     let path = parts.uri.path().to_owned();
+    if let Err(resp) =
+        crate::admin_api::require_admin_address(&state, &parts.headers, &path, &request_id)
+    {
+        return resp;
+    }
     let body = match read_body_capped(body, SESSION_BODY_CAP, &request_id).await {
         Ok(body) => body,
         Err(resp) => return resp,
@@ -3812,6 +3837,11 @@ pub async fn webauthn_login(
     let (parts, body) = req.into_parts();
     let request_id = request_id(&parts.headers);
     let path = parts.uri.path().to_owned();
+    if let Err(resp) =
+        crate::admin_api::require_admin_address(&state, &parts.headers, &path, &request_id)
+    {
+        return resp;
+    }
     let body = match read_body_capped(body, SESSION_BODY_CAP, &request_id).await {
         Ok(body) => body,
         Err(resp) => return resp,
