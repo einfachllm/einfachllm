@@ -7763,6 +7763,61 @@ async fn observe_p0_hardening(
         observe(client, base, upstream, config_dir, &trip).await,
     );
     assert_eq!(observed["p0-items-unused-reference-denied"]["status"], 403);
+    // The master key has to enter a used credential again too.
+    let trip = case(
+        "p0-items-master-stored-credential-redirect-refused",
+        "PATCH",
+        "/admin/api/config/items/providers/fake-anthropic",
+        master(),
+        Some(json!({"entry": {"base_url": "https://elsewhere.example"}})),
+    );
+    observed.insert(
+        trip.name.into(),
+        observe(client, base, upstream, config_dir, &trip).await,
+    );
+    assert_eq!(
+        observed["p0-items-master-stored-credential-redirect-refused"]["status"],
+        400
+    );
+    // An MCP server that uses stored sign-ins stays where it is for the
+    // editor, also when its record names no credential.
+    let created = client
+        .post(format!("{base}/admin/api/config/items/mcp_servers"))
+        .bearer_auth(MASTER_KEY)
+        .json(&json!({"entry": {
+            "id": "p0-signin", "region": "eu", "base_url": "https://mcp.example/mcp",
+            "auth": {
+                "flow": "authorization_code", "client_id": "p0", "client_secret": "",
+                "token_url": "https://idp.example/token",
+                "authorization_url": "https://idp.example/authorize",
+                "redirect_url": "https://gw.example/admin/mcp/p0-signin/oauth/callback"
+            }
+        }}))
+        .send()
+        .await
+        .expect("create p0-signin");
+    assert_eq!(created.status(), 200, "create p0-signin");
+    let trip = case(
+        "p0-items-mcp-sign-in-move-denied",
+        "PATCH",
+        "/admin/api/config/items/mcp_servers/p0-signin",
+        editor(),
+        Some(json!({"entry": {"base_url": "https://elsewhere.example/mcp"}})),
+    );
+    observed.insert(
+        trip.name.into(),
+        observe(client, base, upstream, config_dir, &trip).await,
+    );
+    assert_eq!(observed["p0-items-mcp-sign-in-move-denied"]["status"], 403);
+    let deleted = client
+        .delete(format!(
+            "{base}/admin/api/config/items/mcp_servers/p0-signin"
+        ))
+        .bearer_auth(MASTER_KEY)
+        .send()
+        .await
+        .expect("delete p0-signin");
+    assert_eq!(deleted.status(), 200, "delete p0-signin");
     let restored = client
         .patch(format!(
             "{base}/admin/api/config/items/providers/fake-anthropic"
@@ -9491,6 +9546,14 @@ async fn observe_medium_risk_audit(
     let mut doc: Value =
         serde_json::from_str(file["content"].as_str().expect("content")).expect("doc");
     doc["routing"]["resilience"]["max_request_body_bytes"] = json!(64);
+    // The same publish moves the MCP server `m5-user` signed in to above.
+    let moved = doc["upstreams"]["mcp"]["servers"]
+        .as_array_mut()
+        .expect("mcp servers")
+        .iter_mut()
+        .find(|server| server["id"] == "golden-mcp-useroauth")
+        .expect("golden-mcp-useroauth");
+    moved["base_url"] = json!("https://moved.example/mcp");
     let save = client
         .put(format!("{base}/admin/api/config/files/metadata.json"))
         .bearer_auth(MASTER_KEY)
@@ -9518,6 +9581,13 @@ async fn observe_medium_risk_audit(
     let reload_status = reload.status();
     let reload_body = reload.text().await.unwrap_or_default();
     assert_eq!(reload_status, 200, "reload tight body limit: {reload_body}");
+    let sign_ins = pool
+        .scalar(
+            "SELECT CAST(COUNT(*) AS VARCHAR) FROM mcp_user_oauth_tokens WHERE server_id = ?",
+            &["golden-mcp-useroauth"],
+        )
+        .await;
+    assert_eq!(sign_ins, "0", "a moved MCP server keeps no stored sign-in");
 
     let oversized = json!({
         "model": "bench-model",

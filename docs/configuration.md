@@ -1386,6 +1386,15 @@ authorization callback URL is the same endpoint for both flows — the state
 cookie carries which scope the tokens land in, so one registered callback
 serves the admin and the per-user connect.
 
+#### Moving an MCP server
+
+A stored connection belongs to the host it was made with. Publishing a config
+that gives the server another host in `base_url` or `token_url`, takes it off
+`flow: authorization_code` or removes it deletes its stored connections, the
+deployment-wide one and every user's, and records `mcp.oauth.disconnect` in the
+audit log. Connect again after the reload; users do the same with
+**connect own account**. A new path on the same host keeps them.
+
 ### Prices and rate limits of tool calls
 
 Priced tool calls (`tool_call_price`, `tool_prices`) are billed like

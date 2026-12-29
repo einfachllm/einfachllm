@@ -37,6 +37,20 @@ under **Changed** with a migration note.
   has accepted its issue. The README, `CONTRIBUTING.md`, the docs and the GitHub
   templates now all say so.
 
+### Security
+- This release contains security fixes. Upgrading is recommended for everyone.
+
+  **Migration:** nothing to do for the upgrade itself. Two things change when you
+  edit the configuration afterwards:
+  - To move a provider, or any other entry with a credential, to another host,
+    enter its credential again in the same change, or use an environment or
+    secret-manager reference that no published configuration uses yet. This also
+    holds for full admins and the master key, so update scripts that change
+    `base_url` alone.
+  - After you move an MCP server with user sign-in to another host, or remove it,
+    its stored connections are gone: connect it again, and ask users to connect
+    their own accounts again.
+
 ### Fixed
 - The dashboard no longer shows a colored arrow for a change that rounds to 0%.
 

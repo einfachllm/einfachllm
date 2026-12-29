@@ -170,12 +170,14 @@ pub struct ParamHeaders {
 pub struct Token {
     value: String,
     auth: McpOAuth,
+    /// The server it was obtained for: a moved one never gets it.
+    base_url: String,
     expires_at: Instant,
 }
 
 impl Token {
-    fn fresh(&self, auth: &McpOAuth) -> bool {
-        &self.auth == auth && Instant::now() < self.expires_at
+    fn fresh(&self, server: &McpServer, auth: &McpOAuth) -> bool {
+        &self.auth == auth && self.base_url == server.base_url && Instant::now() < self.expires_at
     }
 }
 
@@ -1225,7 +1227,7 @@ async fn minted_bearer(
             .lock()
             .expect("mcp token lock")
             .get(&server.id)
-            .filter(|token| token.fresh(auth))
+            .filter(|token| token.fresh(server, auth))
             .map(|token| token.value.clone())
     };
     if !forced() {
@@ -1301,7 +1303,7 @@ async fn delegated_bearer(
             .lock()
             .expect("mcp token lock")
             .get(&server.id)
-            .filter(|token| token.fresh(auth))
+            .filter(|token| token.fresh(server, auth))
             .map(|token| token.value.clone())
     };
     if !forced() {
@@ -1392,7 +1394,7 @@ async fn user_token(
             .expect("mcp user token lock")
             .get(&key)
             .map_or(Cached::Miss, |(entry, at)| match entry {
-                Some(token) if token.fresh(auth) => Cached::Hit(token.value.clone()),
+                Some(token) if token.fresh(server, auth) => Cached::Hit(token.value.clone()),
                 Some(_) => Cached::Miss,
                 // A negative entry lives only briefly.
                 None if at.elapsed().as_secs_f64() < USER_TOKEN_NEG_TTL => Cached::Negative,
@@ -1618,6 +1620,7 @@ async fn mint_token(
     Ok(Token {
         value: body["access_token"].as_str().unwrap_or_default().to_owned(),
         auth: auth.clone(),
+        base_url: server.base_url.clone(),
         expires_at: refresh_deadline(token_ttl(&body)),
     })
 }
@@ -1709,6 +1712,7 @@ async fn delegated_token(
     Ok(Token {
         value,
         auth: auth.clone(),
+        base_url: server.base_url.clone(),
         expires_at: refresh_deadline(ttl),
     })
 }
@@ -1764,6 +1768,7 @@ async fn user_delegated_token(
     Ok(Some(Token {
         value,
         auth: auth.clone(),
+        base_url: server.base_url.clone(),
         expires_at: refresh_deadline(ttl),
     }))
 }
