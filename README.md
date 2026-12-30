@@ -9,6 +9,12 @@
 [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue?style=flat-square)](LICENSE)
 ![Language](https://img.shields.io/badge/Rust-stable-orange?style=flat-square)
 
+<a href="https://einfachllm.github.io/einfachllm/demo">
+  <img src="site/public/video/walkthrough-poster.jpg" width="640" alt="Watch the einfachllm demo video on the website">
+</a>
+
+**[▶ Watch the 90-second demo](https://einfachllm.github.io/einfachllm/demo)**
+
 **einfachllm is one front door for all of your company's AI traffic.** You run
 it on your own server; your applications, scripts and tools such as Claude Code
 send their AI requests to it instead of straight to OpenAI, Anthropic, Mistral
