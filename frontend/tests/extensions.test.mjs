@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   ExtensionRegistry,
   featureEnabled,
-  permAllowed,
   resolveExtensionsEntry,
 } from "../src/lib/extensions.ts";
 import { uiExtensions } from "../src/lib/extensions.oss.ts";
@@ -38,15 +37,6 @@ const dummyFinOpsExtension = {
       render: () => "finops-page",
     },
   ],
-  slots: [
-    {
-      id: "finops-export-banner",
-      slot: "usage.header",
-      perm: "costs:read",
-      feature: "finops_reporting",
-      render: (props) => `export-banner:${String(props.scope ?? "all")}`,
-    },
-  ],
 };
 
 test("OSS stub registers no extensions", () => {
@@ -56,26 +46,17 @@ test("OSS stub registers no extensions", () => {
   assert.deepEqual(registry.ids(), []);
   assert.deepEqual(registry.allNavItems(["finops_reporting"]), []);
   assert.deepEqual(registry.routesFor(["finops_reporting"]), []);
-  assert.deepEqual(registry.slotsFor("usage.header", ["finops_reporting"]), []);
 });
 
-test("featureEnabled and permAllowed gate optional requirements", () => {
+test("featureEnabled gates optional feature requirements", () => {
   assert.equal(featureEnabled(undefined, undefined), true);
   assert.equal(featureEnabled([], undefined), true);
   assert.equal(featureEnabled(undefined, "finops_reporting"), false);
   assert.equal(featureEnabled(["other"], "finops_reporting"), false);
   assert.equal(featureEnabled(["finops_reporting"], "finops_reporting"), true);
-
-  assert.equal(permAllowed(undefined, undefined), true);
-  assert.equal(permAllowed(null, "costs:read"), false);
-  assert.equal(permAllowed(undefined, "costs:read"), false);
-  assert.equal(permAllowed({}, "costs:read"), false);
-  assert.equal(permAllowed({ "costs:read": "all" }, "costs:read"), true);
-  assert.equal(permAllowed({ "audit:read": "team" }, ["costs:read", "audit:read"]), true);
-  assert.equal(permAllowed({ "keys:read": "own" }, ["costs:read", "audit:read"]), false);
 });
 
-test("ExtensionRegistry filters nav items, routes, and permissioned slots", () => {
+test("ExtensionRegistry filters nav items and routes by feature", () => {
   const registry = new ExtensionRegistry([dummyFinOpsExtension]);
   assert.equal(registry.hasExtensions(), true);
   assert.deepEqual(registry.ids(), ["dummy-finops"]);
@@ -84,9 +65,8 @@ test("ExtensionRegistry filters nav items, routes, and permissioned slots", () =
   assert.deepEqual(registry.navItemsFor("nav.group.traffic", []), []);
   assert.equal(registry.navItemsFor("nav.group.overview", []).length, 1);
   assert.deepEqual(registry.routesFor([]), []);
-  assert.deepEqual(registry.slotsFor("usage.header", [], { "costs:read": "all" }), []);
 
-  // With feature advertised, nav item and route unlock; slot also enforces perm.
+  // With feature advertised, nav item and route unlock.
   const trafficNav = registry.navItemsFor("nav.group.traffic", ["finops_reporting"]);
   assert.equal(trafficNav.length, 1);
   assert.equal(trafficNav[0].to, "/finops-reports");
@@ -96,12 +76,6 @@ test("ExtensionRegistry filters nav items, routes, and permissioned slots", () =
   const routes = registry.routesFor(["finops_reporting"]);
   assert.equal(routes.length, 1);
   assert.equal(routes[0].render(), "finops-page");
-
-  assert.deepEqual(registry.slotsFor("usage.header", ["finops_reporting"], {}), []);
-  const slots = registry.slotsFor("usage.header", ["finops_reporting"], { "costs:read": "all" });
-  assert.equal(slots.length, 1);
-  assert.equal(slots[0].id, "finops-export-banner");
-  assert.equal(slots[0].render({ scope: "org" }), "export-banner:org");
 });
 
 test("resolveExtensionsEntry normalizes default, relative, out-of-tree, and absolute paths", () => {

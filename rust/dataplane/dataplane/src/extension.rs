@@ -38,7 +38,11 @@ pub trait Extension: Send + Sync {
 
     /// Additional HTTP routes mounted through the central route table
     /// (`routes::table_with`), using the same [`crate::routes::Access`]
-    /// contract as built-in routes.
+    /// contract as built-in routes. Auth and tenant reach belong inside each
+    /// handler; `tests/route_access.rs` and `tests/tenant_scope.rs` cover
+    /// built-in routes only, so wrapper crates should verify extension routes
+    /// with [`crate::route_probe::probe_access`] and
+    /// [`crate::route_probe::probe_tenant`].
     fn routes(&self) -> Vec<Route> {
         Vec::new()
     }
@@ -55,9 +59,10 @@ pub trait Extension: Send + Sync {
         Box::pin(async { Ok(()) })
     }
 
-    /// Startup hook invoked once after [`AppState`] is constructed and before
-    /// the HTTP listener starts accepting traffic (e.g. to spawn background
-    /// workers or report schedulers).
+    /// Startup hook invoked once after [`AppState`] is constructed and the
+    /// HTTP listener socket is bound, and before the listener starts
+    /// accepting traffic (e.g. to spawn background workers or report
+    /// schedulers). Not called if binding fails.
     fn on_start(&self, _state: Arc<AppState>) {}
 
     /// Graceful shutdown hook invoked during the server's 10-second shutdown
@@ -146,16 +151,18 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
     use std::time::Duration;
 
-    use axum::extract::State;
-    use axum::http::HeaderMap;
+    use axum::extract::{Path, State};
+    use axum::http::{HeaderMap, StatusCode};
     use axum::response::Response;
     use einfachllm_core::auth::KeyCache;
     use einfachllm_core::config::DpConfig;
     use einfachllm_core::dbx;
     use einfachllm_core::rbac::Permission;
+    use serde_json::{json, Value};
 
     use crate::admin_api::{enforce_cookie_csrf, json_response, require};
     use crate::proxy;
+    use crate::route_probe::{probe_access, probe_tenant, AccessProbe, TenantProbe};
     use crate::routes::{self, Access};
 
     struct DummyHttpExtension {
@@ -272,7 +279,8 @@ mod tests {
             "routing": {
                 "providers": [{"id": "p", "type": "local", "region": "local", "base_url": "http://x"}],
                 "models": [{"name": "m", "provider": "p", "upstream_model": "u"}]
-            }
+            },
+            "access": {"custom_roles": {"nobody": {}}}
         }))
         .expect("source config");
         let cfg = DpConfig::from_config(&source, "sqlite::memory:").expect("dp config");
@@ -468,5 +476,495 @@ mod tests {
             .await
             .expect("oss meta json");
         assert!(oss_meta.get("features").is_none());
+    }
+
+    // The extension equivalents of `tests/route_access.rs` and
+    // `tests/tenant_scope.rs`, run through the shared `route_probe` module.
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum FinOpsMode {
+        Scoped,
+        Leaky,
+        Ungated,
+    }
+
+    struct FinOpsExtension {
+        id: &'static str,
+        mode: FinOpsMode,
+    }
+
+    async fn cost_rows(state: &Arc<AppState>) -> Vec<(String, String)> {
+        dbx::all_rows(&state.db, "SELECT team_id, label FROM ee_finops_cost")
+            .await
+            .expect("cost rows")
+            .into_iter()
+            .map(|r| (r.string_("team_id"), r.string_("label")))
+            .collect()
+    }
+
+    fn rows_json(rows: Vec<(String, String)>) -> Vec<Value> {
+        rows.into_iter()
+            .map(|(team_id, label)| json!({"team_id": team_id, "label": label}))
+            .collect()
+    }
+
+    fn forbidden(request_id: &str) -> Response {
+        let mut resp = json_response(json!({"error": "forbidden"}), request_id);
+        *resp.status_mut() = StatusCode::FORBIDDEN;
+        resp
+    }
+
+    async fn scoped_team_report(
+        State(state): State<Arc<AppState>>,
+        Path(team_id): Path<String>,
+        headers: HeaderMap,
+    ) -> Response {
+        let ctx = match require(
+            &state,
+            &headers,
+            "/admin/api/ext/finops",
+            Permission::CostsRead,
+        )
+        .await
+        {
+            Ok(ctx) => ctx,
+            Err(resp) => return resp,
+        };
+        let reach = ctx.principal.reach(Permission::CostsRead);
+        if !reach.everything && !reach.teams.contains(&team_id) {
+            return forbidden(&ctx.request_id);
+        }
+        let rows = cost_rows(&state)
+            .await
+            .into_iter()
+            .filter(|(t, _)| t == &team_id)
+            .collect();
+        json_response(json!({"rows": rows_json(rows)}), &ctx.request_id)
+    }
+
+    async fn scoped_list_report(
+        State(state): State<Arc<AppState>>,
+        headers: HeaderMap,
+    ) -> Response {
+        let ctx = match require(
+            &state,
+            &headers,
+            "/admin/api/ext/finops",
+            Permission::CostsRead,
+        )
+        .await
+        {
+            Ok(ctx) => ctx,
+            Err(resp) => return resp,
+        };
+        let reach = ctx.principal.reach(Permission::CostsRead);
+        let rows = cost_rows(&state)
+            .await
+            .into_iter()
+            .filter(|(t, _)| reach.everything || reach.teams.contains(t))
+            .collect();
+        json_response(json!({"rows": rows_json(rows)}), &ctx.request_id)
+    }
+
+    async fn scoped_write(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+        let ctx = match require(
+            &state,
+            &headers,
+            "/admin/api/ext/finops",
+            Permission::ConfigWrite,
+        )
+        .await
+        {
+            Ok(ctx) => ctx,
+            Err(resp) => return resp,
+        };
+        if let Err(resp) = enforce_cookie_csrf(
+            &state,
+            &ctx.principal.actor(),
+            ctx.from_cookie,
+            &headers,
+            "/admin/api/ext/finops/report",
+            &ctx.request_id,
+        ) {
+            return resp;
+        }
+        json_response(json!({"ok": true}), &ctx.request_id)
+    }
+
+    // Correctly authenticated, but ignores tenant reach and CSRF: proves the
+    // probes catch missing scope filters, not just missing `require`.
+    async fn leaky_team_report(
+        State(state): State<Arc<AppState>>,
+        Path(team_id): Path<String>,
+        headers: HeaderMap,
+    ) -> Response {
+        let ctx = match require(
+            &state,
+            &headers,
+            "/admin/api/ext/leaky",
+            Permission::CostsRead,
+        )
+        .await
+        {
+            Ok(ctx) => ctx,
+            Err(resp) => return resp,
+        };
+        let rows = cost_rows(&state)
+            .await
+            .into_iter()
+            .filter(|(t, _)| t == &team_id)
+            .collect();
+        json_response(json!({"rows": rows_json(rows)}), &ctx.request_id)
+    }
+
+    async fn leaky_list_report(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+        let ctx = match require(
+            &state,
+            &headers,
+            "/admin/api/ext/leaky",
+            Permission::CostsRead,
+        )
+        .await
+        {
+            Ok(ctx) => ctx,
+            Err(resp) => return resp,
+        };
+        let rows = cost_rows(&state).await;
+        json_response(json!({"rows": rows_json(rows)}), &ctx.request_id)
+    }
+
+    async fn leaky_write(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+        let ctx = match require(
+            &state,
+            &headers,
+            "/admin/api/ext/leaky",
+            Permission::ConfigWrite,
+        )
+        .await
+        {
+            Ok(ctx) => ctx,
+            Err(resp) => return resp,
+        };
+        json_response(json!({"ok": true}), &ctx.request_id)
+    }
+
+    async fn ungated_report(State(state): State<Arc<AppState>>) -> Response {
+        let rows = cost_rows(&state).await;
+        json_response(json!({"rows": rows_json(rows)}), "req-ungated")
+    }
+
+    impl Extension for FinOpsExtension {
+        fn id(&self) -> &'static str {
+            self.id
+        }
+
+        fn routes(&self) -> Vec<Route> {
+            match self.mode {
+                FinOpsMode::Scoped => vec![
+                    Route::get(
+                        "/admin/api/ext/finops/teams/{team_id}",
+                        Access::Permission,
+                        scoped_team_report,
+                    ),
+                    Route::get(
+                        "/admin/api/ext/finops/report",
+                        Access::Permission,
+                        scoped_list_report,
+                    )
+                    .and_post(scoped_write),
+                ],
+                FinOpsMode::Leaky => vec![
+                    Route::get(
+                        "/admin/api/ext/leaky/teams/{team_id}",
+                        Access::Permission,
+                        leaky_team_report,
+                    ),
+                    Route::get(
+                        "/admin/api/ext/leaky/report",
+                        Access::Permission,
+                        leaky_list_report,
+                    )
+                    .and_post(leaky_write),
+                ],
+                FinOpsMode::Ungated => vec![Route::get(
+                    "/admin/api/ext/ungated/report",
+                    Access::Permission,
+                    ungated_report,
+                )],
+            }
+        }
+    }
+
+    struct ProbeFixture {
+        base: String,
+        state: Arc<AppState>,
+        inventory: Value,
+        extension_paths: Vec<String>,
+        admin_cookie: String,
+        nobody_cookie: String,
+        master_cookie: String,
+    }
+
+    async fn boot_probe_fixture(mode: FinOpsMode) -> ProbeFixture {
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:")
+            .await
+            .expect("sqlite memory");
+        let db = Arc::new(Db::Sqlite(pool));
+        einfachllm_core::schema::migrate(&db)
+            .await
+            .expect("oss schema");
+
+        let mut tx = dbx::begin(&db).await.expect("begin");
+        tx.execute(
+            "INSERT INTO organizations (id, name, allow_non_eu, spend) VALUES ('org-a', 'Org A', FALSE, 0)",
+            &[],
+        )
+        .await
+        .expect("org");
+        tx.execute(
+            "INSERT INTO teams (id, org_id, name, spend) VALUES ('team-alpha', 'org-a', 'Alpha', 0), ('team-beta-x7', 'org-a', 'Beta', 0)",
+            &[],
+        )
+        .await
+        .expect("teams");
+        tx.execute(
+            "INSERT INTO users (id, org_id, type, role) VALUES ('nobody', 'org-a', 'human', 'nobody'), ('team-admin', 'org-a', 'human', 'team_admin')",
+            &[],
+        )
+        .await
+        .expect("users");
+        tx.execute(
+            "INSERT INTO team_membership (team_id, user_id, role) VALUES ('team-alpha', 'team-admin', NULL)",
+            &[],
+        )
+        .await
+        .expect("membership");
+        tx.execute(
+            "CREATE TABLE ee_finops_cost (team_id TEXT NOT NULL, label TEXT NOT NULL)",
+            &[],
+        )
+        .await
+        .expect("cost table");
+        tx.execute(
+            "INSERT INTO ee_finops_cost (team_id, label) VALUES ('team-alpha', 'cost-alpha-mk'), ('team-beta-x7', 'cost-beta-x7')",
+            &[],
+        )
+        .await
+        .expect("cost rows");
+        tx.commit().await.expect("commit");
+
+        let id = match mode {
+            FinOpsMode::Scoped => "finops-scoped",
+            FinOpsMode::Leaky => "finops-leaky",
+            FinOpsMode::Ungated => "finops-ungated",
+        };
+        let extensions = Extensions::new().with(FinOpsExtension { id, mode });
+        let inventory = routes::inventory_with(&extensions);
+        let extension_paths: Vec<String> = extensions
+            .routes()
+            .iter()
+            .map(|r| r.path().to_owned())
+            .collect();
+
+        let state = test_state(db, Vec::new()).await;
+        let master_key = state.master_key.clone();
+        let app = routes::router_with(&extensions).with_state(state.clone());
+        let base = spawn_router(app).await;
+        let cookie = |subject: &str| {
+            format!(
+                "einfachllm_admin={}",
+                einfachllm_core::session::issue_session(&master_key, subject, None)
+            )
+        };
+        ProbeFixture {
+            base,
+            state,
+            inventory,
+            extension_paths,
+            admin_cookie: cookie("u:team-admin"),
+            nobody_cookie: cookie("u:nobody"),
+            master_cookie: cookie("master"),
+        }
+    }
+
+    fn ext_inventory_rows(fx: &ProbeFixture) -> Vec<Value> {
+        fx.inventory
+            .as_array()
+            .expect("inventory array")
+            .iter()
+            .filter(|row| {
+                let path = row["path"].as_str().unwrap_or_default();
+                fx.extension_paths.iter().any(|p| p == path)
+            })
+            .cloned()
+            .collect()
+    }
+
+    async fn run_tenant_probe(fx: &ProbeFixture) -> crate::route_probe::TenantReport {
+        let markers = vec![
+            "team-beta-x7".to_owned(),
+            "cost-beta-x7".to_owned(),
+            "org-other-x7".to_owned(),
+        ];
+        let params = std::collections::BTreeMap::from([
+            (
+                "team_id".to_owned(),
+                (
+                    vec!["team-beta-x7".to_owned()],
+                    vec!["team-alpha".to_owned()],
+                ),
+            ),
+            (
+                "org_id".to_owned(),
+                (vec!["org-other-x7".to_owned()], vec!["org-a".to_owned()]),
+            ),
+        ]);
+        let filters: &[&str] = &[
+            "",
+            "?team_id=team-beta-x7",
+            "?team_id=team-alpha",
+            "?org_id=org-other-x7",
+            "?format=csv",
+        ];
+        probe_tenant(
+            &reqwest::Client::new(),
+            &fx.base,
+            &ext_inventory_rows(fx),
+            &TenantProbe {
+                name: "team-admin",
+                cookie: &fx.admin_cookie,
+                markers: &markers,
+                params: &params,
+                allowed: &[],
+                filters,
+                dimensions: &[],
+            },
+        )
+        .await
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn scoped_extension_passes_route_access_and_tenant_probes() {
+        let fx = boot_probe_fixture(FinOpsMode::Scoped).await;
+        let access = probe_access(
+            &reqwest::Client::new(),
+            &fx.base,
+            &ext_inventory_rows(&fx),
+            &AccessProbe {
+                nobody_cookie: &fx.nobody_cookie,
+                master_cookie: &fx.master_cookie,
+            },
+        )
+        .await;
+        assert!(access.checked >= 3, "checked {}", access.checked);
+        assert!(
+            access.csrf_checked >= 1,
+            "csrf_checked {}",
+            access.csrf_checked
+        );
+        assert!(
+            access.failures.is_empty(),
+            "access failures: {:?}",
+            access.failures
+        );
+
+        let tenant = run_tenant_probe(&fx).await;
+        assert!(tenant.requests > 0 && tenant.successes > 0, "{tenant:?}");
+        assert!(
+            tenant.failures.is_empty(),
+            "tenant failures: {:?}",
+            tenant.failures
+        );
+
+        // Positive controls: the team-scoped admin sees its own team's rows,
+        // and is refused on the foreign team's rows.
+        let http = reqwest::Client::new();
+        let own = http
+            .get(format!("{}/admin/api/ext/finops/teams/team-alpha", fx.base))
+            .header(reqwest::header::COOKIE, &fx.admin_cookie)
+            .send()
+            .await
+            .expect("own team report");
+        assert_eq!(own.status(), StatusCode::OK);
+        let own_body: Value = own.json().await.expect("own json");
+        assert!(own_body.to_string().contains("cost-alpha-mk"), "{own_body}");
+
+        let foreign = http
+            .get(format!(
+                "{}/admin/api/ext/finops/teams/team-beta-x7",
+                fx.base
+            ))
+            .header(reqwest::header::COOKIE, &fx.admin_cookie)
+            .send()
+            .await
+            .expect("foreign team report");
+        assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
+        assert!(!foreign
+            .text()
+            .await
+            .unwrap_or_default()
+            .contains("cost-beta-x7"));
+        drop(fx.state);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn probes_catch_ungated_csrf_missing_and_tenant_leaky_extensions() {
+        let ungated = boot_probe_fixture(FinOpsMode::Ungated).await;
+        let access = probe_access(
+            &reqwest::Client::new(),
+            &ungated.base,
+            &ext_inventory_rows(&ungated),
+            &AccessProbe {
+                nobody_cookie: &ungated.nobody_cookie,
+                master_cookie: &ungated.master_cookie,
+            },
+        )
+        .await;
+        assert!(
+            !access.failures.is_empty(),
+            "ungated route passed access probe"
+        );
+        let tenant = run_tenant_probe(&ungated).await;
+        assert!(
+            !tenant.failures.is_empty(),
+            "ungated route passed tenant probe"
+        );
+
+        let leaky = boot_probe_fixture(FinOpsMode::Leaky).await;
+        let access = probe_access(
+            &reqwest::Client::new(),
+            &leaky.base,
+            &ext_inventory_rows(&leaky),
+            &AccessProbe {
+                nobody_cookie: &leaky.nobody_cookie,
+                master_cookie: &leaky.master_cookie,
+            },
+        )
+        .await;
+        assert!(
+            access.failures.iter().any(|f| f.contains("csrf")),
+            "missing CSRF check not caught: {:?}",
+            access.failures
+        );
+        assert!(
+            !access.failures.iter().any(|f| f.contains("no credential")),
+            "leaky routes do authenticate anonymously correctly: {:?}",
+            access.failures
+        );
+
+        let tenant = run_tenant_probe(&leaky).await;
+        assert!(
+            tenant
+                .failures
+                .iter()
+                .any(|f| f.contains("for a foreign target")),
+            "foreign target read not caught: {:?}",
+            tenant.failures
+        );
+        assert!(
+            tenant.failures.iter().any(|f| f.contains("leaks")),
+            "listing marker leak not caught: {:?}",
+            tenant.failures
+        );
     }
 }

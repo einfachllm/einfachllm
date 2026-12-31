@@ -60,22 +60,10 @@ export interface ExtensionRoute {
   render: () => ReactNode;
 }
 
-export interface ExtensionSlotEntry {
-  /** Optional stable React key within the slot. */
-  id?: string;
-  slot: string;
-  /** Optional permission (or any-of list) required to render this slot entry. */
-  perm?: string | string[];
-  /** Only rendered when `/admin/api/meta` advertises this feature id. */
-  feature?: string;
-  render: (props: Record<string, unknown>) => ReactNode;
-}
-
 export interface UiExtension {
   id: string;
   navItems?: ExtensionNavItem[];
   routes?: ExtensionRoute[];
-  slots?: ExtensionSlotEntry[];
 }
 
 export function featureEnabled(
@@ -84,15 +72,6 @@ export function featureEnabled(
 ): boolean {
   if (!required) return true;
   return Boolean(activeFeatures?.includes(required));
-}
-
-export function permAllowed(
-  perms: Record<string, string> | null | undefined,
-  required?: string | string[],
-): boolean {
-  if (!required) return true;
-  if (!perms) return false;
-  return Array.isArray(required) ? required.some((p) => p in perms) : required in perms;
 }
 
 /** Resolve `EINFACHLLM_EXTENSIONS_ENTRY` (empty, relative to `configDir`, or
@@ -165,21 +144,6 @@ export class ExtensionRegistry {
   routesFor(activeFeatures?: readonly string[]): ExtensionRoute[] {
     return this.items.flatMap((ext) =>
       (ext.routes ?? []).filter((route) => featureEnabled(activeFeatures, route.feature)),
-    );
-  }
-
-  slotsFor(
-    slot: string,
-    activeFeatures?: readonly string[],
-    perms?: Record<string, string> | null,
-  ): ExtensionSlotEntry[] {
-    return this.items.flatMap((ext) =>
-      (ext.slots ?? []).filter(
-        (entry) =>
-          entry.slot === slot &&
-          featureEnabled(activeFeatures, entry.feature) &&
-          permAllowed(perms, entry.perm),
-      ),
     );
   }
 }

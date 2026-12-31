@@ -107,6 +107,7 @@ mod response_guard;
 mod responses_state;
 mod responses_tools;
 mod responses_translate;
+pub mod route_probe;
 pub mod routes;
 mod routing;
 mod scim_api;
@@ -1488,8 +1489,6 @@ async fn server_main(cli: cli::Cli, extensions: extension::Extensions) -> Result
         policies_api::spawn_health_checks(Arc::clone(&state), Duration::from_secs_f64(secs));
     }
 
-    extensions.on_start(&state);
-
     // Every route comes from the table in `routes.rs`, each with the access
     // class it must enforce; `tests/route_access.rs` proves the classes
     // against this binary.
@@ -1523,6 +1522,9 @@ async fn server_main(cli: cli::Cli, extensions: extension::Extensions) -> Result
     let bound = listener
         .local_addr()
         .map_err(|e| format!("listener address: {e}"))?;
+    // Start extension background workers only once every listener bind has
+    // succeeded: a failed bind exits without leaving half-started workers.
+    extensions.on_start(&state);
     println!("einfachllm listening on {bound}");
 
     // Kubernetes terminates pods with SIGTERM; a terminal Ctrl-C is SIGINT.
