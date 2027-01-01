@@ -9,11 +9,41 @@
 [![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue?style=flat-square)](LICENSE)
 ![Language](https://img.shields.io/badge/Rust-stable-orange?style=flat-square)
 
-<a href="https://einfachllm.github.io/einfachllm/demo">
-  <img src="site/public/video/walkthrough-poster.jpg" width="640" alt="Watch the einfachllm demo video on the website">
-</a>
+**Try the console:** open a page below, then click its picture to use it live in
+your browser, on example data. Nothing to install.
 
-**[▶ Watch the 90-second demo](https://einfachllm.github.io/einfachllm/demo)**
+<details name="demo" open>
+<summary><b>Dashboard</b>: traffic, cost and health at a glance</summary>
+<a href="https://einfachllm.github.io/einfachllm/live/"><img src="docs/readme-demo/dashboard.png" width="880" alt="einfachllm console, Dashboard page with example data. Click to launch the live console."></a>
+</details>
+<details name="demo">
+<summary><b>Playground</b>: try and compare models</summary>
+<a href="https://einfachllm.github.io/einfachllm/live/playground"><img src="docs/readme-demo/playground.png" width="880" alt="einfachllm console, Playground page with example data. Click to launch the live console."></a>
+</details>
+<details name="demo">
+<summary><b>Teams</b>: their budgets and AI Act risk classes</summary>
+<a href="https://einfachllm.github.io/einfachllm/live/teams"><img src="docs/readme-demo/teams.png" width="880" alt="einfachllm console, Teams page with example data. Click to launch the live console."></a>
+</details>
+<details name="demo">
+<summary><b>Keys</b>: one key per person or application</summary>
+<a href="https://einfachllm.github.io/einfachllm/live/keys"><img src="docs/readme-demo/keys.png" width="880" alt="einfachllm console, Keys page with example data. Click to launch the live console."></a>
+</details>
+<details name="demo">
+<summary><b>Models</b>: local and cloud models in one list</summary>
+<a href="https://einfachllm.github.io/einfachllm/live/models"><img src="docs/readme-demo/models.png" width="880" alt="einfachllm console, Models page with example data. Click to launch the live console."></a>
+</details>
+<details name="demo">
+<summary><b>Policies</b>: budgets and rate limits</summary>
+<a href="https://einfachllm.github.io/einfachllm/live/policies"><img src="docs/readme-demo/policies.png" width="880" alt="einfachllm console, Policies page with example data. Click to launch the live console."></a>
+</details>
+<details name="demo">
+<summary><b>Audit</b>: who changed what, and when</summary>
+<a href="https://einfachllm.github.io/einfachllm/live/audit"><img src="docs/readme-demo/audit.png" width="880" alt="einfachllm console, Audit page with example data. Click to launch the live console."></a>
+</details>
+<details name="demo">
+<summary><b>Compliance</b>: EU AI Act overview per team</summary>
+<a href="https://einfachllm.github.io/einfachllm/live/compliance"><img src="docs/readme-demo/compliance.png" width="880" alt="einfachllm console, Compliance page with example data. Click to launch the live console."></a>
+</details>
 
 **einfachllm is one front door for all of your company's AI traffic.** You run
 it on your own server; your applications, scripts and tools such as Claude Code

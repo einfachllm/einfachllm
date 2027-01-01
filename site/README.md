@@ -123,6 +123,11 @@ as `PLAYWRIGHT_CHROMIUM_EXECUTABLE`. The playground image's height follows the
 longer answer, the dashboard's and each `ui-admin-*` image's the page content; the
 landing page shows the top 5:3 of each.
 
+The clickable demo at the top of the root `README.md` uses the same pictures in a
+window frame (`docs/readme-demo/`). After retaking the screenshots, run
+`node site/scripts/screenshots/readme.mjs`. Each picture there links to its page
+in the live preview below.
+
 The landing page's demo video (`public/video/walkthrough.mp4` and its poster
 `walkthrough-poster.jpg`) comes from the same demo instance:
 `RECORD_VIDEO=1 site/scripts/screenshots/run.sh` plays an animated intro on the
