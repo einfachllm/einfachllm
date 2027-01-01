@@ -1958,6 +1958,7 @@ mod tests {
             traces: false,
             trace_propagate: false,
             server_timing: false,
+            extension_features: Vec::new(),
         });
         let mut p = principal();
         p.guardrail_policy = Some("scan".to_owned());

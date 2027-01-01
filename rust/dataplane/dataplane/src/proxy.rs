@@ -269,6 +269,9 @@ pub struct AppState {
     /// `observability.server_timing`: answer `Server-Timing` on successful
     /// `/v1` responses.
     pub server_timing: bool,
+    /// Feature flags advertised by registered extensions (`GET /admin/api/meta`).
+    /// Empty in OSS builds.
+    pub extension_features: Vec<String>,
 }
 
 /// The upstream connection-pool bounds (`settings.upstream_*`), as httpx's

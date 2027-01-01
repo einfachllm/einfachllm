@@ -10,7 +10,7 @@ Cargo workspace for the single-binary `einfachllm` gateway.
 ## Workspace layout
 
 - **`core/` (`einfachllm-core`)** — shared library: database pool & `dbx`, key auth & `LISTEN`/`NOTIFY` cache invalidation, RBAC/sessions/OIDC/WebAuthn/TOTP, config loader/schema/snapshot (`config/`), schema ledger (`schema`), errors, limits & Redis store (`limits/`), guardrails, metering, audit/inference-audit sinks, retention, alerts, SIEM, Langfuse, Prometheus metrics, stats/rollups, delegation, workload identity, and chains.
-- **`dataplane/` (`einfachllm`)** — binary crate: CLI (`cli.rs`, `admin_cli.rs`), bootstrap (`bootstrap.rs`), hot reload (`reload.rs`), `/v1` proxy & protocol adapters (`proxy.rs`, `routing.rs`, `sse.rs`, `anthropic.rs`, `messages.rs`, `bedrock.rs`, `azure.rs`), MCP/A2A gateways (`mcp.rs`, `a2a.rs`), admin/identity APIs (`*_api.rs`), static SPA/docs handlers (`spa.rs`, `docs_site.rs`, `docs_index.rs`), and integration tests (`tests/{golden,route_access,tenant_scope,shared_config}.rs`).
+- **`dataplane/` (`einfachllm`)** — library (`lib.rs`, `extension.rs`) + thin binary (`main.rs`): CLI (`cli.rs`, `admin_cli.rs`), bootstrap (`bootstrap.rs`), hot reload (`reload.rs`), `/v1` proxy & protocol adapters (`proxy.rs`, `routing.rs`, `sse.rs`, `anthropic.rs`, `messages.rs`, `bedrock.rs`, `azure.rs`), MCP/A2A gateways (`mcp.rs`, `a2a.rs`), admin/identity APIs (`*_api.rs`), static SPA/docs handlers (`spa.rs`, `docs_site.rs`, `docs_index.rs`), and integration tests (`tests/{golden,route_access,tenant_scope,shared_config,extensions}.rs`).
 
 ## Quick commands
 
