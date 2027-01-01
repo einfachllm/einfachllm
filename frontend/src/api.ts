@@ -10,7 +10,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(path, {
     credentials: "include",
     ...init,
@@ -799,7 +799,7 @@ export interface CatalogEntry {
   snippet: string;
 }
 
-interface Meta {
+export interface Meta {
   version: string;
   currency: string;
   // Maximum key lifetime policy (settings.max_key_lifetime_days), if set:
@@ -814,6 +814,8 @@ interface Meta {
   workload_issuers?: string[];
   // Delegation issuer ids a key can be bound to (access.delegation).
   delegation_issuers?: string[];
+  // Optional feature flags advertised by registered backend extensions.
+  features?: string[];
 }
 
 // One window with its spend. `spend` (and the share/remaining derived from

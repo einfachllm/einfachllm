@@ -30,6 +30,7 @@ mod gateway;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use einfachllm::route_probe::{probe_tenant, TenantProbe};
 use serde_json::{json, Value};
 
 const MASTER_KEY: &str = "tenant-scope-master-key-0123456789";
@@ -837,73 +838,7 @@ struct Caller<'a> {
     cookie: &'a str,
     markers: Vec<String>,
     /// Tenant param -> (foreign values, own values).
-    params: BTreeMap<&'static str, (Vec<String>, Vec<String>)>,
-}
-
-/// Every concrete path for a pattern: each tenant param takes a foreign or
-/// an own value, at least one of them foreign; other params a placeholder.
-/// `None` when the pattern names no tenant entity.
-fn foreign_paths(pattern: &str, caller: &Caller) -> Option<Vec<String>> {
-    let segs: Vec<&str> = pattern.split('/').collect();
-    let names: Vec<Option<&str>> = segs
-        .iter()
-        .map(|s| {
-            s.strip_prefix('{')
-                .and_then(|s| s.strip_suffix('}'))
-                .map(|s| s.trim_start_matches('*'))
-        })
-        .collect();
-    if !names
-        .iter()
-        .flatten()
-        .any(|n| caller.params.contains_key(n))
-    {
-        return None;
-    }
-    // (value, is_foreign) choices per segment.
-    let choices: Vec<Vec<(String, bool)>> = segs
-        .iter()
-        .zip(&names)
-        .map(|(seg, name)| match name {
-            Some(n) => match caller.params.get(n) {
-                Some((foreign, own)) => foreign
-                    .iter()
-                    .map(|v| (v.clone(), true))
-                    .chain(own.iter().map(|v| (v.clone(), false)))
-                    .collect(),
-                None => vec![("probe".to_owned(), false)],
-            },
-            None => vec![((*seg).to_owned(), false)],
-        })
-        .collect();
-    let mut out: Vec<(String, bool)> = vec![(String::new(), false)];
-    for (i, options) in choices.iter().enumerate() {
-        out = out
-            .into_iter()
-            .flat_map(|(prefix, foreign)| {
-                options.iter().map(move |(v, f)| {
-                    let sep = if i == 0 { "" } else { "/" };
-                    (format!("{prefix}{sep}{v}"), foreign || *f)
-                })
-            })
-            .collect();
-    }
-    Some(
-        out.into_iter()
-            .filter(|(_, f)| *f)
-            .map(|(p, _)| p)
-            .collect(),
-    )
-}
-
-/// The foreign markers in `body` that `request` did not itself carry.
-fn leaked<'a>(caller: &'a Caller, request: &str, body: &str) -> Vec<&'a str> {
-    caller
-        .markers
-        .iter()
-        .map(String::as_str)
-        .filter(|m| body.contains(m) && !request.contains(m))
-        .collect()
+    params: BTreeMap<String, (Vec<String>, Vec<String>)>,
 }
 
 async fn send(
@@ -974,80 +909,6 @@ const ALLOWED: &[(&str, &str)] = &[
     ("admin", "/admin/api/users/user-beta-x7/teams/team-alpha"),
     ("admin", "/admin/api/users/user-beta-x7/membership-options"),
 ];
-
-/// Probe every permission route as `caller`; the failures, one line each.
-async fn probe(
-    client: &reqwest::Client,
-    base: &str,
-    routes: &[Value],
-    caller: &Caller<'_>,
-    stats: &mut (usize, usize),
-) -> Vec<String> {
-    let mut failures = Vec::new();
-    for route in routes {
-        if route["access"] != "permission" {
-            continue;
-        }
-        let pattern = route["path"].as_str().expect("path");
-        let methods: Vec<&str> = route["methods"]
-            .as_array()
-            .expect("methods")
-            .iter()
-            .filter_map(Value::as_str)
-            .collect();
-        let targeted = foreign_paths(pattern, caller);
-        let paths: Vec<String> = match &targeted {
-            Some(paths) => paths.clone(),
-            None if pattern.contains("{dimension}") => DIMENSIONS
-                .iter()
-                .map(|d| pattern.replace("{dimension}", d))
-                .collect(),
-            None => vec![pattern.to_owned()],
-        };
-        for method in &methods {
-            // A listing (no tenant id in the path) is probed by reading it;
-            // its writes are the explicit cases below.
-            if targeted.is_none() && *method != "get" {
-                continue;
-            }
-            for path in &paths {
-                let path = path
-                    .split('/')
-                    .map(|s| if s.starts_with('{') { "probe" } else { s })
-                    .collect::<Vec<_>>()
-                    .join("/");
-                let filters: &[&str] = if targeted.is_none() { FILTERS } else { &[""] };
-                for filter in filters {
-                    let url = format!("{path}{filter}");
-                    let (status, body) =
-                        send(client, base, caller.cookie, method, &url, None).await;
-                    stats.0 += 1;
-                    if (200..300).contains(&status) {
-                        stats.1 += 1;
-                    }
-                    let verb = method.to_uppercase();
-                    let allowed = ALLOWED
-                        .iter()
-                        .any(|(who, p)| *who == caller.name && *p == url);
-                    if targeted.is_some() && (200..300).contains(&status) && !allowed {
-                        failures.push(format!(
-                            "{:<6} {verb} {url}: answered {status} for a foreign target",
-                            caller.name
-                        ));
-                    }
-                    let leaks = leaked(caller, &url, &body);
-                    if !leaks.is_empty() {
-                        failures.push(format!(
-                            "{:<6} {verb} {url}: {status} leaks {leaks:?}",
-                            caller.name
-                        ));
-                    }
-                }
-            }
-        }
-    }
-    failures
-}
 
 /// The foreign entities as the master key sees them — compared before and
 /// after the probes, so a write that answered 4xx but acted is caught.
@@ -1230,6 +1091,9 @@ async fn no_principal_reaches_another_tenant() {
                 ),
             ),
         ])
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v))
+        .collect::<BTreeMap<String, (Vec<String>, Vec<String>)>>()
     };
     let admin = Caller {
         name: "admin",
@@ -1436,7 +1300,24 @@ async fn no_principal_reaches_another_tenant() {
     let mut failures = Vec::new();
     let mut stats = (0usize, 0usize);
     for caller in [&admin, &member] {
-        failures.extend(probe(&client, &base, &routes, caller, &mut stats).await);
+        let report = probe_tenant(
+            &client,
+            &base,
+            &routes,
+            &TenantProbe {
+                name: caller.name,
+                cookie: caller.cookie,
+                markers: &caller.markers,
+                params: &caller.params,
+                allowed: ALLOWED,
+                filters: FILTERS,
+                dimensions: DIMENSIONS,
+            },
+        )
+        .await;
+        stats.0 += report.requests;
+        stats.1 += report.successes;
+        failures.extend(report.failures);
     }
     let mint = |team: &str, user: &str| {
         (
