@@ -126,11 +126,13 @@ fn volatile_string(s: &str) -> Option<&'static str> {
     if s.len() == 64 && is_hex(s) {
         return Some("<hex64>");
     }
-    // A self-describing v2 audit-chain hash (`audit::stored_row_hash`): the
+    // A self-describing audit-chain hash (`audit::stored_row_hash`): the
     // version marker is the behaviour, the digest is the volatile part.
-    if let Some(digest) = s.strip_prefix("v2:") {
-        if digest.len() == 64 && is_hex(digest) {
-            return Some("v2:<hex64>");
+    for (marker, scrubbed) in [("v2:", "v2:<hex64>"), ("v3:", "v3:<hex64>")] {
+        if s.strip_prefix(marker)
+            .is_some_and(|digest| digest.len() == 64 && is_hex(digest))
+        {
+            return Some(scrubbed);
         }
     }
     if s.len() == 36 && s.matches('-').count() == 4 && is_hex(&s.replace('-', "")) {
@@ -770,6 +772,17 @@ fn start_server(config_dir: &Path, database_url: &str, upstream: &str) -> Server
     start_server_with_secrets(config_dir, database_url, upstream, None)
 }
 
+/// A gateway that takes this test's `X-Forwarded-For` for a proxy's.
+fn start_server_behind_proxy(config_dir: &Path, database_url: &str, upstream: &str) -> Server {
+    start_server_with_args(
+        config_dir,
+        database_url,
+        upstream,
+        None,
+        &["--trusted-proxies", "127.0.0.1"],
+    )
+}
+
 /// The migrate step alone, so a scenario can seed rows between the schema
 /// and the first boot — the upgrade shape the one-time imports read.
 fn migrate_db(config_dir: &Path, database_url: &str, upstream: &str) {
@@ -837,6 +850,16 @@ fn start_server_with_secrets(
     upstream: &str,
     secrets: Option<&Path>,
 ) -> Server {
+    start_server_with_args(config_dir, database_url, upstream, secrets, &[])
+}
+
+fn start_server_with_args(
+    config_dir: &Path,
+    database_url: &str,
+    upstream: &str,
+    secrets: Option<&Path>,
+    args: &[&str],
+) -> Server {
     let mut env = env_for(config_dir, database_url, upstream);
     env.push((
         "EINFACHLLM_SECRET_DIR",
@@ -858,6 +881,7 @@ fn start_server_with_secrets(
     let child = Command::new(binary())
         .arg("--listen")
         .arg(format!("127.0.0.1:{port}"))
+        .args(args)
         .envs(env.iter().cloned())
         .env_remove("EINFACHLLM_GATEWAY_URL")
         .stdout(Stdio::null())
@@ -9734,6 +9758,122 @@ async fn observe_session_commands(
     }
 }
 
+/// `access.admin_allowed_ips`: a list has to contain its author, at save and at
+/// publication; in force, any other address is refused before its credential
+/// matters, while the data plane does not know the list. Reset at the end.
+/// (`admin_access.rs` proves it for every route.)
+async fn observe_admin_addresses(
+    observed: &mut BTreeMap<String, Value>,
+    client: &reqwest::Client,
+    base: &str,
+    upstream: &str,
+    config_dir: &str,
+) {
+    const OFFICE: &str = "10.0.0.9";
+    const ELSEWHERE: &str = "198.51.100.1";
+    // The office and loopback, where `settle` reads the admin API from; one
+    // entry, because this config's body limit is tiny.
+    const LIST: &str = "0.0.0.0/1";
+    let from = |address: &'static str, mut c: Case| {
+        c.headers = vec![("X-Forwarded-For", address)];
+        c
+    };
+    let master = || Auth::Bearer(MASTER_KEY.to_owned());
+    let save = |name: &'static str, list: Value| {
+        case(
+            name,
+            "PATCH",
+            "/admin/api/config/values",
+            master(),
+            Some(json!({"values": {"access.admin_allowed_ips": list}})),
+        )
+    };
+    let publish = |name: &'static str| case(name, "POST", "/admin/reload", master(), None);
+    let orgs = |name: &'static str| case(name, "GET", "/admin/api/orgs", master(), None);
+    for c in [
+        from(OFFICE, save("admin-ips-save-invalid", json!(["office"]))),
+        from(
+            ELSEWHERE,
+            save("admin-ips-save-self-lockout", json!([LIST])),
+        ),
+        from(OFFICE, save("admin-ips-save", json!([LIST]))),
+        from(ELSEWHERE, publish("admin-ips-publish-self-lockout")),
+        from(OFFICE, publish("admin-ips-publish")),
+        from(OFFICE, orgs("admin-ips-listed")),
+        from(ELSEWHERE, orgs("admin-ips-refused")),
+        from(
+            ELSEWHERE,
+            case(
+                "admin-ips-login-refused",
+                "POST",
+                "/admin/login",
+                Auth::None,
+                Some(json!({"api_key": MASTER_KEY})),
+            ),
+        ),
+        from(
+            ELSEWHERE,
+            case(
+                "admin-ips-session-elsewhere",
+                "GET",
+                "/admin/session",
+                Auth::Cookie(session_cookie("master")),
+                None,
+            ),
+        ),
+        from(
+            ELSEWHERE,
+            case(
+                "admin-ips-data-plane-elsewhere",
+                "GET",
+                "/v1/models",
+                Auth::Bearer("sk-unknown".to_owned()),
+                None,
+            ),
+        ),
+        from(
+            OFFICE,
+            settled(case(
+                "admin-ips-refused-audit",
+                "GET",
+                "/admin/api/audit?action=auth.admin_ip_denied",
+                master(),
+                None,
+            )),
+        ),
+        from(
+            OFFICE,
+            case(
+                "admin-ips-publish-audit",
+                "GET",
+                "/admin/api/audit?action=config.reload&limit=1",
+                master(),
+                None,
+            ),
+        ),
+        from(OFFICE, save("admin-ips-reset", json!([]))),
+        from(OFFICE, publish("admin-ips-publish-reset")),
+        orgs("admin-ips-everyone"),
+    ] {
+        if c.settle_before {
+            settle(client, base).await;
+        }
+        let mut answer = observe(client, base, upstream, config_dir, &c).await;
+        // How many rows the servers before this one flushed before they were
+        // killed is timing: the ids and the total depend on it, the rows do not.
+        let rows = answer
+            .pointer_mut("/body/items")
+            .and_then(Value::as_array_mut);
+        for row in rows.into_iter().flatten() {
+            row["id"] = json!("<id>");
+        }
+        if let Some(total) = answer.pointer_mut("/body/total") {
+            *total = json!("<total>");
+        }
+        observed.insert(c.name.to_owned(), answer);
+    }
+}
+
 async fn observe_invites(
     observed: &mut BTreeMap<String, Value>,
     client: &reqwest::Client,
@@ -18597,6 +18737,22 @@ async fn golden(postgres: bool) {
     .await;
     race_pool.close().await;
     drop(race_server);
+    let hits_before_address_boot = fake_upstream::hits();
+    let address_server = start_server_behind_proxy(&config_dir, &database_url, &upstream);
+    wait_health(&client, &address_server.base).await;
+    let probe_deadline = Instant::now() + Duration::from_secs(5);
+    while fake_upstream::hits() < hits_before_address_boot + 5 && Instant::now() < probe_deadline {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    observe_admin_addresses(
+        &mut observed,
+        &client,
+        &address_server.base,
+        &upstream,
+        &config_dir_text,
+    )
+    .await;
+    drop(address_server);
     db.remove().await;
     observe_guided_setup(&mut observed, &client, &upstream, &work).await;
     let _ = std::fs::remove_dir_all(&work);

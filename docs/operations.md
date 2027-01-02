@@ -127,6 +127,7 @@ process itself reads only these:
 | `EINFACHLLM_SECRET_DIR` | unset; under the data directory for `serve` | Directory for credentials pasted into the admin UI. See [secrets.md](secrets.md). |
 | `EINFACHLLM_ENABLE_MCP_STDIO` | unset | `1` allows MCP servers that run as child processes ([configuration.md](configuration.md#the-stdio-transport)). |
 | `FORWARDED_ALLOW_IPS` | loopback only | Proxies whose `X-Forwarded-*` headers `serve` and `gateway` trust ([configuration.md](configuration.md#source-ip--the-ip-allowlist)). |
+| `EINFACHLLM_ADMIN_ALLOWED_IPS` | unset | Replaces `access.admin_allowed_ips` while set: a comma-separated list, or `*` for every address. The way back in when the list is wrong ([admin-auth.md](admin-auth.md#allowed-addresses)). |
 | `DP_DB_MAX_CONNECTIONS` | `8` | Database connections per pod. |
 | `DP_DB_ACQUIRE_TIMEOUT_SECS` | `3` | Longest a request waits for a Postgres connection. While the database is down, `/v1` requests fail after this with a 503 and `Retry-After`, and `/health/ready` reports `unavailable`. |
 | `DP_DB_METERING_CONNECTIONS` | `2` | Extra Postgres connections per pod for the background writers (usage, audit). They wait up to 30 seconds for a connection, three times, before they drop rows. `0` shares the main pool and its shorter wait. |

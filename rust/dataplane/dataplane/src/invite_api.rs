@@ -334,11 +334,12 @@ async fn redeemable(tx: &mut Tx, token: &str) -> Result<Option<Invite>, sqlx::Er
 /// same bound the public login and passkey routes use — never the 10 MiB
 /// `/v1` request-body limit.
 async fn read_body(
-    _state: &AppState,
+    state: &AppState,
     req: Request,
 ) -> Result<(axum::body::Bytes, String), Response> {
     let (parts, body) = req.into_parts();
     let request_id = request_id(&parts.headers);
+    crate::admin_api::require_admin_address(state, &parts.headers, parts.uri.path(), &request_id)?;
     match axum::body::to_bytes(body, SESSION_BODY_CAP).await {
         Ok(body) => Ok((body, request_id)),
         Err(_) => Err(detail_response(

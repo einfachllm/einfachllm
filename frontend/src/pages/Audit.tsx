@@ -61,6 +61,41 @@ function ActorCell({ row }: { row: AuditRow }) {
   );
 }
 
+/** The rows of an event's `detail`: a new key's name and expiry, what a
+ * publication moved. */
+function detailFields(row: AuditRow, t: ReturnType<typeof useT>): { label: string; value: ReactNode }[] {
+  const detail = row.detail;
+  if (!detail) return [];
+  const list = (values: string[] | null, none: MessageKey) => (values?.length ? values.join(", ") : t(none));
+  const fields: { label: string; value: ReactNode }[] = [];
+  if (detail.name !== undefined) fields.push({ label: t("audit.detail.name"), value: detail.name || "—" });
+  if (detail.expires_at !== undefined) {
+    fields.push({
+      label: t("audit.detail.expires"),
+      value: detail.expires_at ? new Date(detail.expires_at).toLocaleString() : t("audit.detail.never"),
+    });
+  }
+  for (const moved of detail.addresses ?? []) {
+    const to = list(moved.to, "audit.detail.defaultAddress");
+    fields.push({
+      label: moved.id,
+      value: moved.from
+        ? t("audit.detail.moved", { from: list(moved.from, "audit.detail.defaultAddress"), to })
+        : t("audit.detail.added", { to }),
+    });
+  }
+  if (detail.admin_allowed_ips) {
+    fields.push({
+      label: t("audit.detail.adminAddresses"),
+      value: t("audit.detail.moved", {
+        from: list(detail.admin_allowed_ips.from, "audit.detail.everyAddress"),
+        to: list(detail.admin_allowed_ips.to, "audit.detail.everyAddress"),
+      }),
+    });
+  }
+  return fields;
+}
+
 /** One event expanded in place: what the table has no room for, including the
  * request id an operator needs to find the matching log lines. */
 function AuditDetail({ row }: { row: AuditRow }) {
@@ -92,12 +127,16 @@ function AuditDetail({ row }: { row: AuditRow }) {
         "—"
       ),
     },
+    ...(row.client_ip
+      ? [{ label: t("audit.detail.clientIp"), value: <span className="font-mono">{row.client_ip}</span> }]
+      : []),
+    ...detailFields(row, t),
   ];
   return (
     <dl aria-label={t("audit.detail.title")} className="grid gap-x-8 gap-y-1 text-xs sm:grid-cols-2">
-      {fields.map(({ label, value }) => (
-        <div key={label} className="flex gap-2">
-          <dt className="w-24 shrink-0 text-slate-500">{label}</dt>
+      {fields.map(({ label, value }, index) => (
+        <div key={index} className="flex gap-2">
+          <dt className="w-24 shrink-0 break-words text-slate-500">{label}</dt>
           <dd className="min-w-0 break-words">{value}</dd>
         </div>
       ))}

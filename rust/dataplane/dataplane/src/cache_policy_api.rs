@@ -341,7 +341,7 @@ async fn commit_purge(
     let request_id = ctx.request_id.clone();
     let target = target.to_owned();
     let team_id = team_id.to_owned();
-    let task = tokio::spawn(async move {
+    let task = einfachllm_core::admin_access::spawn(async move {
         tx.commit().await?;
         purge.apply(&state.response_cache_l1);
         state.audit.record(einfachllm_core::audit::AuditEvent {
@@ -351,6 +351,8 @@ async fn commit_purge(
             target,
             request_id,
             team_id: Some(team_id),
+            client_ip: None,
+            detail: None,
         });
         Ok::<(), sqlx::Error>(())
     });

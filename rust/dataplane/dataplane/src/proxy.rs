@@ -133,7 +133,9 @@ pub struct AppState {
     pub session_targets: SessionTargets,
     /// Denial audit rows (`audit_logs`), hash-chained like the gateway's.
     pub audit: Arc<Audit>,
-    pub metrics: Metrics,
+    pub metrics: Arc<Metrics>,
+    /// The notifier for admin actions, when an alert channel is configured.
+    pub admin_alerts: Option<Arc<einfachllm_core::admin_alerts::AdminAlerts>>,
     /// The `/metrics` scrape gate, captured at boot like the registry it
     /// guards: `observability` is restart-only, so a reload must not move it.
     pub metrics_gate: MetricsGate,
@@ -1122,6 +1124,29 @@ pub(crate) fn client_host(state: &AppState, peer: SocketAddr, headers: &HeaderMa
         &forwarded,
         &state.trusted_hosts,
     )
+}
+
+/// Middleware: hold the client address for the request's task, where the admin
+/// authentication and the audit log read it (`einfachllm_core::admin_access`).
+/// It decides nothing.
+pub(crate) async fn with_caller(
+    State(state): State<Arc<AppState>>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let Some(ConnectInfo(peer)) = req.extensions().get::<ConnectInfo<SocketAddr>>().copied() else {
+        return next.run(req).await;
+    };
+    let headers = req.headers();
+    let from_trusted_proxy = state
+        .trusted_hosts
+        .contains(&peer.ip().to_canonical().to_string());
+    let caller = einfachllm_core::admin_access::Caller::new(
+        client_host(&state, peer, headers),
+        headers.contains_key("x-forwarded-for") && !from_trusted_proxy,
+        state.trusted_hosts.trusts_everyone(),
+    );
+    einfachllm_core::admin_access::scope(caller, next.run(req)).await
 }
 
 /// The key's source-IP allowlist, checked right

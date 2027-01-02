@@ -10,6 +10,7 @@ use crate::{
 use axum::extract::{Path as AxumPath, Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use einfachllm_core::admin_access;
 use einfachllm_core::config::{
     layout,
     loader::{self, SecretRef},
@@ -39,7 +40,9 @@ const EDITABLE_VALUES: &[&str] = &[
     "access.login.show_providers",
     "access.admin_ui.hidden_pages",
     "access.max_key_lifetime_days",
+    "access.admin_allowed_ips",
     "governance.open_regions",
+    "observability.alerts.admin_events",
 ];
 fn key_field(section: &str) -> Option<&'static str> {
     match section {
@@ -557,6 +560,15 @@ async fn validate(
     let config = store::load(db, doc.clone())
         .await
         .map_err(|m| ctx.detail(StatusCode::BAD_REQUEST, &invalid_configuration(&m)))?;
+    // The author of a new admin address list must be on it. Publishing checks
+    // again: somebody else may do that from another address.
+    const ADMIN_LIST: &str = "/access/admin_allowed_ips";
+    if doc.pointer(ADMIN_LIST) != stored.draft.pointer(ADMIN_LIST) {
+        if let Some(problem) = admin_access::publication_problem(&config.settings.admin_allowed_ips)
+        {
+            return Err(ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, &problem));
+        }
+    }
     // Only an inert attachment this save *introduces* is refused. One the
     // stored draft already carries (written before the check existed) is
     // reported on every reload instead; refusing it here would block every
@@ -831,7 +843,7 @@ async fn create_item(
     // client disconnects. Cancelling the handler after commit must never drop
     // the secret guard and delete a credential referenced by a saved provider.
     let request_id = ctx.request_id.clone();
-    tokio::spawn(create_item_inner(
+    admin_access::spawn(create_item_inner(
         state,
         ctx,
         section,
@@ -982,7 +994,7 @@ pub async fn items_bulk_create(
     // Like create: the DB write completes even if the client disconnects.
     // No secret is staged here, so there is nothing to roll back.
     let request_id = ctx.request_id.clone();
-    tokio::spawn(bulk_create_item(state, ctx, section, body))
+    admin_access::spawn(bulk_create_item(state, ctx, section, body))
         .await
         .unwrap_or_else(|_| {
             detail_response(
@@ -1074,7 +1086,7 @@ pub async fn items_update(
     // Like create: a staged credential and its DB write complete together even
     // if the client disconnects mid-request.
     let request_id = ctx.request_id.clone();
-    tokio::spawn(update_item(state, ctx, section, key, body))
+    admin_access::spawn(update_item(state, ctx, section, key, body))
         .await
         .unwrap_or_else(|_| {
             detail_response(
@@ -1268,7 +1280,10 @@ pub async fn values_get(State(state): State<Arc<AppState>>, req: Request) -> Res
     let values: Vec<_> = EDITABLE_VALUES.iter().map(|path| json!({"path": path, "value": effective(&config,path), "set_in_file": stored.draft.pointer(&format!("/{}", path.replace('.',"/"))).is_some(), "protected": layout::PROTECTED_SECTIONS.contains(&path.split('.').next().unwrap_or(""))})).collect();
     json_response_ctx(
         &ctx.request_id,
-        json!({"writable": !editor_disabled(), "reason": if editor_disabled() { Some("disabled") } else { None }, "revision": stored.revision.to_string(), "values": values}),
+        json!({"writable": !editor_disabled(), "reason": if editor_disabled() { Some("disabled") } else { None }, "revision": stored.revision.to_string(), "values": values,
+            // What the admin allowlist would compare, and whether the
+            // environment replaces the list shown here.
+            "client_ip": admin_access::address(), "admin_allowed_ips_overridden": admin_access::is_overridden()}),
     )
 }
 #[derive(Deserialize)]
@@ -1441,7 +1456,11 @@ fn effective(config: &einfachllm_core::config::DpConfig, doc_path: &str) -> Json
         "access.login.show_providers" => json!(config.login_show_providers),
         "access.admin_ui.hidden_pages" => json!(config.admin_hidden_pages),
         "access.max_key_lifetime_days" => json!(config.max_key_lifetime_days),
+        "access.admin_allowed_ips" => json!(config.admin_allowed_ips),
         "governance.open_regions" => json!(config.open_regions),
+        "observability.alerts.admin_events" => {
+            json!(config.alerts.as_ref().map_or(&[][..], |a| &a.admin_events))
+        }
         other => panic!("unmapped editable value {other}"),
     }
 }
@@ -1504,6 +1523,14 @@ async fn reload_inner(state: Arc<AppState>, ctx: WriteCtx) -> Response {
         ctx.audit_error(&state, "config.reload", &dir);
         return ctx.detail(StatusCode::BAD_REQUEST, &message);
     }
+    let allowed_before = state.current_config().admin_allowed_ips.clone();
+    let allowed_after = loaded.settings.admin_allowed_ips.clone();
+    if allowed_before != allowed_after {
+        if let Some(problem) = admin_access::publication_problem(&allowed_after) {
+            ctx.audit_error(&state, "config.reload", &dir);
+            return ctx.detail(StatusCode::UNPROCESSABLE_ENTITY, &problem);
+        }
+    }
     let published = match store::publish(&state.db, &stored, &stored.draft).await {
         Ok(published) => published,
         Err(error) => return store_error(&ctx, error),
@@ -1531,7 +1558,23 @@ async fn reload_inner(state: Arc<AppState>, ctx: WriteCtx) -> Response {
     state
         .policy_revision
         .store(policy_revision, std::sync::atomic::Ordering::Release);
-    ctx.audit(&state, "config.reload", &dir, None);
+    // What the publication moved, whichever edits it came from.
+    let mut detail = serde_json::Map::new();
+    let addresses = crate::credential_routes::changed_addresses(&stored.active, &stored.draft);
+    if !addresses.is_empty() {
+        detail.insert("addresses".to_owned(), addresses.into());
+    }
+    if allowed_before != allowed_after {
+        detail.insert(
+            "admin_allowed_ips".to_owned(),
+            json!({"from": allowed_before, "to": allowed_after}),
+        );
+    }
+    if detail.is_empty() {
+        ctx.audit(&state, "config.reload", &dir, None);
+    } else {
+        ctx.audit_with(&state, "config.reload", &dir, None, &detail.into());
+    }
     match crate::reload::summary(&state, &applied).await {
         Ok(summary) => ctx.json(summary),
         Err(_) => ctx.db_error(),
@@ -1558,14 +1601,17 @@ mod tests {
     use super::*;
 
     /// The Settings page's form writes these paths into the document: each
-    /// must be a document path of the config layout, or the save would write
+    /// must be a document path of the config layout (or a field of a section
+    /// it moves as a whole), or the save would write
     /// a key the loader refuses. (`effective` maps each one; the golden
     /// `GET /admin/api/config/values` reads them all.)
     #[test]
     fn editable_values_are_layout_paths() {
         for path in EDITABLE_VALUES {
             assert!(
-                layout::LAYOUT.iter().any(|(doc, _)| doc == path),
+                layout::LAYOUT.iter().any(|(doc, _)| path
+                    .strip_prefix(doc)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))),
                 "{path} is not in the config layout"
             );
         }

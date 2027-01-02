@@ -132,6 +132,21 @@ pub async fn require(
     })
 }
 
+/// The admin address allowlist for a route whose caller has no credential yet
+/// (the sign-ins, invites and OAuth callbacks). Authenticated routes check it
+/// inside `current_principal`.
+#[allow(clippy::result_large_err)]
+pub(crate) fn require_admin_address(
+    state: &AppState,
+    headers: &HeaderMap,
+    path: &str,
+    request_id: &str,
+) -> Result<(), Response> {
+    let admin = AdminConfig::from_snapshot(state.master_key.clone(), &state.current_config());
+    einfachllm_core::admin_access::check(&admin, headers, &state.audit, request_id, path)
+        .map_err(|err| err.to_response(request_id))
+}
+
 /// Reject cookie-authenticated state-changing requests that fail the
 /// same-site subdomain CSRF check (`X-Requested-With` + `Sec-Fetch-Site`).
 #[allow(clippy::result_large_err)]
