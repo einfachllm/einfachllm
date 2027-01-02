@@ -4471,7 +4471,13 @@ fn email_item(v: &Value) -> Result<String, Kind> {
     check_email(s).map(|()| s.to_string())
 }
 
-const ALERTS_FIELDS: &[&str] = &["thresholds", "webhook", "email", "sweep_interval_seconds"];
+const ALERTS_FIELDS: &[&str] = &[
+    "thresholds",
+    "webhook",
+    "email",
+    "sweep_interval_seconds",
+    "admin_events",
+];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlertsConfig {
@@ -4479,6 +4485,9 @@ pub struct AlertsConfig {
     pub webhook: Option<HttpSinkConfig>,
     pub email: Option<EmailAlertConfig>,
     pub sweep_interval_seconds: f64,
+    /// Which admin actions the channels are told about, by
+    /// [`crate::admin_alerts::KINDS`] name. Empty = none.
+    pub admin_events: Vec<String>,
 }
 
 impl Default for AlertsConfig {
@@ -4488,6 +4497,7 @@ impl Default for AlertsConfig {
             webhook: None,
             email: None,
             sweep_interval_seconds: 900.0,
+            admin_events: Vec::new(),
         }
     }
 }
@@ -4525,8 +4535,33 @@ fn validate_alerts(input: &Value) -> Result<AlertsConfig, VErrs> {
         },
     )
     .unwrap_or(900.0);
+    let mut admin_events = f_opt_str_list(&mut errs, entries, "admin_events").unwrap_or_default();
+    for (i, name) in admin_events.iter().enumerate() {
+        if !crate::admin_alerts::KINDS.contains(&name.as_str()) {
+            errs.push(VErr {
+                loc: vec![Seg::Field("admin_events".to_string()), Seg::Index(i)],
+                msg: String::new(),
+                kind: Kind::Enum(
+                    crate::admin_alerts::KINDS
+                        .iter()
+                        .map(|kind| (*kind).to_string())
+                        .collect(),
+                ),
+                input: Some(Value::Str(name.clone())),
+            });
+        }
+    }
+    admin_events.sort();
+    admin_events.dedup();
     extras(&mut errs, entries, ALERTS_FIELDS);
     if !errs.is_empty() {
+        return Err(errs);
+    }
+    if !admin_events.is_empty() && webhook.is_none() && email.is_none() {
+        errs.push(VErr::value_error(
+            "alerts.admin_events needs a channel: configure alerts.webhook or alerts.email",
+            input.clone(),
+        ));
         return Err(errs);
     }
     // _normalize_thresholds
@@ -4571,6 +4606,7 @@ fn validate_alerts(input: &Value) -> Result<AlertsConfig, VErrs> {
         webhook,
         email,
         sweep_interval_seconds,
+        admin_events,
     })
 }
 
@@ -5377,6 +5413,10 @@ pub struct SettingsConfig {
     /// a hidden page's API keeps its own permission check, and the
     /// [`LOCKED_ADMIN_PAGES`] can never be hidden. Empty = every page shows.
     pub admin_hidden_pages: Vec<String>,
+    /// Addresses and networks the admin surface answers
+    /// (`access.admin_allowed_ips`, [`crate::admin_access`]). Empty = every
+    /// address.
+    pub admin_allowed_ips: Vec<String>,
     /// Gateway-side response state for translated `/v1/responses` targets
     /// (`previous_response_id` + `store`). Off by default: content at rest is
     /// an explicit opt-in, encrypted under the master key and swept by TTL.
@@ -5458,6 +5498,7 @@ const SETTINGS_FIELDS: &[&str] = &[
     "login_model_catalog",
     "login_show_providers",
     "admin_hidden_pages",
+    "admin_allowed_ips",
     "responses_state_enabled",
     "responses_state_ttl_seconds",
     "webauthn_rp_id",
@@ -5972,6 +6013,21 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         }
         None => Vec::new(),
     };
+    let admin_allowed_ips =
+        f_opt_str_list(&mut errs, entries, "admin_allowed_ips").unwrap_or_default();
+    for (i, entry) in admin_allowed_ips.iter().enumerate() {
+        if crate::net::Cidr::parse_loose(entry).is_none() {
+            let mut err = VErr::value_error(
+                format!(
+                    "{} is not an IP address or network (CIDR)",
+                    crate::textfmt::quote(entry)
+                ),
+                Value::Str(entry.clone()),
+            );
+            err.loc = vec![Seg::Field("admin_allowed_ips".to_string()), Seg::Index(i)];
+            errs.push(err);
+        }
+    }
     let responses_state_enabled =
         f_opt_bool(&mut errs, entries, "responses_state_enabled").unwrap_or(false);
     let responses_state_ttl_seconds = f_opt_i64_bound(
@@ -6262,6 +6318,7 @@ pub fn validate_settings(input: &Value) -> Result<SettingsConfig, VErrs> {
         login_model_catalog,
         login_show_providers,
         admin_hidden_pages,
+        admin_allowed_ips,
         responses_state_enabled,
         responses_state_ttl_seconds,
         webauthn_rp_id,
@@ -6599,6 +6656,40 @@ mod bounds {
         let cfg =
             validate_alerts(&parse("thresholds: [1.0, 0.8, 0.9]\n").expect("yaml")).expect("valid");
         assert_eq!(cfg.thresholds, [0.8, 0.9, 1.0]);
+    }
+
+    /// Asking for admin events nobody would receive is a mistake, and so is a
+    /// kind that does not exist.
+    #[test]
+    fn admin_events_are_known_kinds_with_a_channel() {
+        let check =
+            |yaml: &str| validate_alerts(&parse(yaml).expect("yaml")).map_err(|errs| errs.render());
+        let ok = check(
+            "webhook: {url: http://h}\nadmin_events: [key_created, address_changed, key_created]\n",
+        );
+        assert_eq!(
+            ok.expect("valid").admin_events,
+            ["address_changed", "key_created"]
+        );
+        assert!(check("admin_events: []\n").is_ok());
+        let err = check("admin_events: [key_created]\n").expect_err("no channel");
+        assert!(err.contains("alerts.webhook or alerts.email"), "{err}");
+        let err = check("webhook: {url: http://h}\nadmin_events: [logins]\n").expect_err("kind");
+        assert!(err.contains("key_created"), "{err}");
+    }
+
+    #[test]
+    fn admin_addresses_are_addresses_or_networks() {
+        let check = |yaml: &str| {
+            validate_settings(&parse(yaml).expect("yaml")).map_err(|errs| errs.render())
+        };
+        let ok = check("admin_allowed_ips: [192.0.2.7, 10.0.0.0/8, 'fd00::/8']\n");
+        assert_eq!(ok.expect("valid").admin_allowed_ips.len(), 3);
+        assert!(check("{}").expect("valid").admin_allowed_ips.is_empty());
+        for bad in ["office", "10.0.0.0/33", "''"] {
+            let err = check(&format!("admin_allowed_ips: [{bad}]\n")).expect_err("rejected");
+            assert!(err.contains("admin_allowed_ips"), "{err}");
+        }
     }
 
     /// The namespace separator is `__`, so a server id with an underscore

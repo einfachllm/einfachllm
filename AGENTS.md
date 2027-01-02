@@ -30,7 +30,7 @@ All from `rust/dataplane/` unless noted.
 
 - Build: `cargo build --release` (binary `target/release/einfachllm`)
 - Test all: `cargo test` — in-crate unit tests + `dataplane/tests/golden.rs` + `dataplane/tests/route_access.rs` + `dataplane/tests/tenant_scope.rs`
-- Single test: `cargo test -p einfachllm-core <name>`; `cargo test -p einfachllm --bin einfachllm <name>`; `cargo test --test golden`
+- Single test: `cargo test -p einfachllm-core <name>`; `cargo test -p einfachllm --lib <name>`; `cargo test --test golden`
 - Lint/format: `cargo clippy --release -- -D warnings && cargo fmt --check`
 - Redis/Postgres-gated tests are ignored by default and panic when the env var is missing. Run the whole ignored set, not a name filter:
   `REDIS_URL=redis://127.0.0.1:6379/0 POSTGRES_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres cargo test -p einfachllm-core -- --ignored`

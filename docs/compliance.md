@@ -9,7 +9,8 @@ and the SIEM feed is opt-in and points at your own collector.
 ## What is logged — and what never is
 
 Each row is `ts, actor, action, target`, plus the optional `team_id` and
-`request_id` correlation columns and the `prev_hash`/`row_hash` chain columns:
+`request_id` correlation columns, `client_ip` and `detail` for admin events, and
+the `prev_hash`/`row_hash` chain columns:
 
 - **actor** — the authenticated identity: an API-key id, the first 8 hex chars
   of the presented key's SHA-256 hash (for auth failures; `unknown` when the
@@ -18,6 +19,17 @@ Each row is `ts, actor, action, target`, plus the optional `team_id` and
 - **action** — the event slug; see [Audit actions](#audit-actions).
 - **target** — the object acted on: a key id, model name, request path, an MCP
   server's namespaced tool, an A2A `{agent}/{method}[/{task}]` locator, …
+- **client_ip** — where a request to the admin API or a sign-in came from
+  ([how the address is found](configuration.md#source-ip--the-ip-allowlist)).
+  Empty for `/v1`, `/mcp`, `/a2a` and SCIM requests and for rows of an earlier
+  release. An IP address is personal data: it is deleted with its row after the
+  retention time. Only org-wide readers see it; a team's own view and export
+  leave it empty.
+- **detail** — a JSON object with what the target leaves out: `name` and
+  `expires_at` (null = never) of a new key or operator token, its `permissions`,
+  the `new_key_id` of a rotated key, and for `config.reload` the `addresses` of
+  providers, MCP servers and agents that changed and the old and new
+  `admin_allowed_ips`.
 
 Never recorded: prompt or response content, API-key secrets, passwords, or
 tokens. Audit events are content-free by construction — the payload the audit
@@ -41,7 +53,7 @@ Filter the Audit page or your SIEM on these slugs:
 
 | Area | Actions |
 | --- | --- |
-| Sign-in and credentials | `auth.*`, e.g. `auth.invalid_key`, `auth.expired`, `auth.fail.ip`, `auth.sso_login`, `auth.sso_denied`, `auth.suspended`; `oauth.*` |
+| Sign-in and credentials | `auth.*`, e.g. `auth.invalid_key`, `auth.expired`, `auth.fail.ip`, `auth.admin_ip_denied`, `auth.sso_login`, `auth.sso_denied`, `auth.suspended`; `oauth.*` |
 | Refused requests | `authz.denied.*`, `model.denied`, `region.denied`, `budget.*`, `ratelimit.*` |
 | Content checks | `guardrail.block`, `guardrail.redact`, `guardrail.log`, `guardrail.error`, `guardrail.misconfigured`, `guardrail.egress.denied` |
 | Tools in `/v1` requests | `llm.tool.*`, `skill.*` |
@@ -162,17 +174,17 @@ GET /admin/api/audit/export?since=2026-01-01T00:00:00Z&until=2026-07-01T00:00:00
   head -n -1 audit-export.jsonl | sha256sum   # must match the trailer
   ```
 
-- `format=csv` — `id,ts,actor,action,target,team_id,prev_hash,row_hash,request_id`
-  with a header row (no trailer). `request_id` is appended last so positional
+- `format=csv` — `id,ts,actor,action,target,team_id,prev_hash,row_hash,request_id,client_ip,detail`
+  with a header row (no trailer). New columns are appended last so positional
   readers of older exports keep working.
 
 Every export is itself audited (`audit.export`, with the requested format and
 window as target). The trailer is integrity evidence for the *archive file*;
 tamper-evidence inside the live table is the hash chain below — exports carry
-each row's `prev_hash`/`row_hash` and the `request_id` the v2 encoding covers,
-so an archive can also be re-verified against the chain construction
+each row's `prev_hash`/`row_hash`, `request_id`, `client_ip` and `detail`, which
+the encodings below cover, so an org-wide archive can also be re-verified against the chain construction
 independently of the trailer. A `row_hash`
-string is self-describing: `v2:<hex>` names the versioned encoding below, a
+string is self-describing: `v2:<hex>` and `v3:<hex>` name the versioned encodings below, a
 bare hex value is a legacy row (its predecessor is then legacy too, or the
 genesis constant).
 
@@ -191,6 +203,16 @@ field(v) = "<byte length>:<bytes>"     for a present value
 field(v) = "-"                         for an absent one (no team, no request id)
 ```
 
+An event with a `client_ip` or a `detail` carries a `v3:` hash instead: the same
+material under the domain `einfachllm-audit-chain:v3`, followed by
+`field(client_ip) ++ field(detail)`, where `detail` is the stored text. All other
+rows stay `v2`, and both kinds link to each other in one chain. A `v2` or legacy
+row that shows one of the two values is reported as a break.
+
+During a rolling upgrade to the release that added `v3`, a pod of the earlier
+release reports the first `v3` row as a break. Verify again when every pod runs
+the new release.
+
 Fields are covered **in that order**, and the encoding is injective: the
 length prefix means no field's content can shift a boundary, so `actor
 = "a\nb", action = "c"` and `actor = "a", action = "b\nc"` no longer
@@ -206,7 +228,8 @@ genesis constant
 `1df0356ba28727282abf51cd532805b946e6998ee9aebbf89cb97f8a9a20983f`.
 
 **Control characters are stripped at the write boundary.** `\r`, `\n` and
-`\0` are removed from `actor`, `action`, `target`, `request_id` and `team_id`
+`\0` are removed from `actor`, `action`, `target`, `request_id`, `team_id`, `client_ip`
+and `detail`
 *before* the value is hashed **and** stored (and before the SIEM mirror sees
 it), so the stored text is exactly the hashed text and no recorded field can
 inject a record separator into a downstream JSONL/syslog consumer. The
@@ -241,11 +264,11 @@ Verify at any time with **Audit → Verify integrity** in the admin UI,
 
 ```
 GET /admin/api/audit/verify
-→ {"ok": true, "checked": 12345, "pre_chain": 17, "head": "v2:<hex>", "first_break": null}
+→ {"ok": true, "checked": 12345, "pre_chain": 17, "head": "v3:<hex>", "first_break": null}
 ```
 
 The check detects a **modified** row (recomputed hash differs — under the
-encoding that row's own stored hash names, so editing a legacy or a v2 row is
+encoding that row's own stored hash names, so editing a legacy, a v2 or a v3 row is
 equally caught), a **deleted or inserted** row (the `prev_hash` linkage
 breaks), a row **stripped of its hashes** after the chain start, and a
 **legacy hash downgraded** into an otherwise-v2 chain; each verification is
@@ -346,13 +369,14 @@ observability:
 
 - **syslog** — RFC 5424 messages, facility 13 (log audit), severity
   `info`/`warning` for success/error. The structured-data element
-  `einfachllm@32473` carries status/actor/action/target/team_id/request_id,
-  and the frame ends there (no MSG part). `team_id` and `request_id` are
+  `einfachllm@32473` carries status/actor/action/target/team_id/request_id/client_ip/detail,
+  and the frame ends there (no MSG part). The last four are
   omitted when the event has none (a deployment-level event such as a config
   reload belongs to no team). UDP sends one datagram per event; TCP uses RFC
   6587 octet counting.
 - **http** — one JSON POST per event:
-  `{ts, status, actor, action, target, team_id, request_id}`. Here the
+  `{ts, status, actor, action, target, team_id, request_id, client_ip, detail}`,
+  with `detail` as JSON text. Here the
   optional fields are JSON `null`, not omitted, and a non-2xx answer or a
   redirect is a delivery failure (logged and counted as a drop). Audit events
   are low-volume (denials, auth failures, admin actions), so per-event POSTs

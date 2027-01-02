@@ -21,6 +21,14 @@
 //! the verifier hashes stored values verbatim, which is why the write
 //! boundary is the only place stripping may happen.
 //!
+//! An admin event also stores where the caller came from (`client_ip`) and
+//! what the action name leaves out (`detail`, a JSON object: a new key's name
+//! and expiry, the addresses a publication moved). Such a row carries a
+//! `v3:<hex>` hash: the v2 fields under the v3 domain, followed by
+//! `field(client_ip) ‖ field(detail)`. A row with neither stays v2, so data-plane
+//! rows are what they were, and a v2 row that shows either value fails
+//! verification: its hash does not cover them.
+//!
 //! The timestamp is canonicalized as UTC `%Y-%m-%dT%H:%M:%S.%f`
 //! (microseconds, always present — so the value is truncated to microseconds
 //! *before* it is hashed and stored), a missing team/request id is encoded as
@@ -65,6 +73,10 @@ const HASH_V2_DOMAIN: &[u8] = b"einfachllm-audit-chain:v2";
 /// it is a legacy row and is verified with the old newline encoding.
 const HASH_V2_PREFIX: &str = "v2:";
 
+/// The same for a row that carries a client address or a detail.
+const HASH_V3_DOMAIN: &[u8] = b"einfachllm-audit-chain:v3";
+const HASH_V3_PREFIX: &str = "v3:";
+
 const BATCH_SIZE: usize = 100;
 const QUEUE_CAPACITY: usize = 10_000;
 const FLUSH_INTERVAL: Duration = Duration::from_millis(500);
@@ -85,6 +97,12 @@ pub struct AuditEvent {
     pub target: String,
     pub request_id: String,
     pub team_id: Option<String>,
+    /// Where an admin request came from. Filled in by [`Audit::record`] from
+    /// the running request; always `None` on the data plane.
+    pub client_ip: Option<String>,
+    /// What the action and target leave out, as a JSON object. Never a secret,
+    /// never prompt or response content.
+    pub detail: Option<String>,
 }
 
 impl AuditEvent {
@@ -100,6 +118,8 @@ impl AuditEvent {
             target,
             request_id,
             team_id: None,
+            client_ip: None,
+            detail: None,
         }
     }
 
@@ -122,6 +142,12 @@ impl AuditEvent {
         self
     }
 
+    /// The same event with a [`detail`](AuditEvent::detail).
+    pub fn with_detail(mut self, detail: &serde_json::Value) -> AuditEvent {
+        self.detail = Some(detail.to_string());
+        self
+    }
+
     /// The event with `\r`, `\n` and `\0` removed from every recorded text
     /// field. Applied at the write boundary, *before* the field is hashed and
     /// stored (and before the SIEM mirror), so the stored value is exactly
@@ -136,6 +162,8 @@ impl AuditEvent {
             target: strip_control_chars(&self.target),
             request_id: strip_control_chars(&self.request_id),
             team_id: self.team_id.as_deref().map(strip_control_chars),
+            client_ip: self.client_ip.as_deref().map(strip_control_chars),
+            detail: self.detail.as_deref().map(strip_control_chars),
         }
     }
 }
@@ -164,6 +192,10 @@ pub struct Audit {
     /// collector when the database write fails — which is the direction a
     /// compliance trail wants.
     siem: std::sync::OnceLock<std::sync::Arc<crate::siem::Siem>>,
+    /// Notifications about admin actions, when a deployment asks for them. Fed
+    /// at `record` for the same reason.
+    admin_alerts: std::sync::OnceLock<std::sync::Arc<crate::admin_alerts::AdminAlerts>>,
+    metrics: std::sync::OnceLock<std::sync::Arc<crate::metrics::Metrics>>,
 }
 
 impl Audit {
@@ -172,7 +204,18 @@ impl Audit {
     /// Control characters are stripped here, before the SIEM mirror sees the
     /// event, so the forwarded record and the stored row carry the same text.
     pub fn record(&self, event: AuditEvent) {
-        let event = event.sanitized();
+        let mut event = event.sanitized();
+        if event.client_ip.is_none() {
+            event.client_ip = crate::admin_access::admin_address();
+            // The data plane counts its own outcomes where it decides them.
+            if let (Some(_), Some(metrics)) = (&event.client_ip, self.metrics.get()) {
+                let refused = crate::audit_outcome::outcome_of(&event.action).is_some();
+                metrics.record_audit(&event.action, if refused { "error" } else { event.status });
+            }
+        }
+        if let Some(alerts) = self.admin_alerts.get() {
+            alerts.observe(&event);
+        }
         if let Some(siem) = self.siem.get() {
             siem.record(crate::siem::Event::from_audit(&event, chrono::Utc::now()));
         }
@@ -204,6 +247,16 @@ impl Audit {
         let _ = self.siem.set(siem);
     }
 
+    /// Attach the metrics that count the admin events.
+    pub fn set_metrics(&self, metrics: std::sync::Arc<crate::metrics::Metrics>) {
+        let _ = self.metrics.set(metrics);
+    }
+
+    /// Attach the notifier that watches the events for admin actions.
+    pub fn set_admin_alerts(&self, alerts: std::sync::Arc<crate::admin_alerts::AdminAlerts>) {
+        let _ = self.admin_alerts.set(alerts);
+    }
+
     /// (queued events, events dropped) for the sink-health series.
     pub fn sink_stats(&self) -> (i64, u64) {
         let depth = self.tx.max_capacity() - self.tx.capacity();
@@ -217,6 +270,8 @@ pub fn start(db: std::sync::Arc<Db>) -> std::sync::Arc<Audit> {
         tx,
         dropped: AtomicU64::new(0),
         siem: std::sync::OnceLock::new(),
+        admin_alerts: std::sync::OnceLock::new(),
+        metrics: std::sync::OnceLock::new(),
     });
     let flusher = audit.clone();
     tokio::spawn(async move {
@@ -321,8 +376,28 @@ fn now_micros() -> chrono::DateTime<chrono::Utc> {
 /// still contains one is not a value the writer could have produced — and
 /// legacy rows, written without stripping, only re-derive if their stored
 /// bytes are used exactly as they are.
+///
+/// Only a v3 hash covers `client_ip` and `detail`. An older row that shows one
+/// was changed after it was written, so it has no valid hash: the empty string
+/// matches nothing.
 pub fn stored_row_hash(stored_hash: &str, row: &StoredRow<'_>) -> String {
     let ts = canonical_stored_ts(row.ts);
+    if stored_hash.starts_with(HASH_V3_PREFIX) {
+        return v3_hash(&[
+            Some(row.prev_hash),
+            Some(&ts),
+            Some(row.actor),
+            Some(row.action),
+            Some(row.target),
+            row.team_id,
+            row.request_id,
+            row.client_ip,
+            row.detail,
+        ]);
+    }
+    if row.client_ip.is_some() || row.detail.is_some() {
+        return String::new();
+    }
     if stored_hash.starts_with(HASH_V2_PREFIX) {
         let material = v2_material(&[
             Some(row.prev_hash),
@@ -358,6 +433,8 @@ pub struct StoredRow<'a> {
     pub target: &'a str,
     pub team_id: Option<&'a str>,
     pub request_id: Option<&'a str>,
+    pub client_ip: Option<&'a str>,
+    pub detail: Option<&'a str>,
 }
 
 /// A stored timestamp in the writer's canonical form: `T` separator, six
@@ -401,8 +478,17 @@ fn push_v2_field(material: &mut Vec<u8>, value: Option<&str>) {
 /// confused with a legacy digest over text that happens to look like the v2
 /// framing.
 fn v2_material(fields: &[Option<&str>]) -> Vec<u8> {
+    material(HASH_V2_DOMAIN, fields)
+}
+
+fn v3_hash(fields: &[Option<&str>; 9]) -> String {
+    let material = material(HASH_V3_DOMAIN, fields);
+    format!("{HASH_V3_PREFIX}{}", hex::encode(Sha256::digest(material)))
+}
+
+fn material(domain: &[u8], fields: &[Option<&str>]) -> Vec<u8> {
     let mut material = Vec::with_capacity(64);
-    material.extend_from_slice(HASH_V2_DOMAIN);
+    material.extend_from_slice(domain);
     for field in fields {
         push_v2_field(&mut material, *field);
     }
@@ -474,15 +560,29 @@ fn chain_rows<'a>(head: Option<String>, events: &'a [AuditEvent]) -> Vec<Chained
         .iter()
         .map(|event| {
             let ts = now_micros();
-            let row_hash = chain_hash(
-                &prev,
-                &ts,
-                &event.actor,
-                &event.action,
-                &event.target,
-                event.team_id.as_deref(),
-                &event.request_id,
-            );
+            let row_hash = if event.client_ip.is_some() || event.detail.is_some() {
+                v3_hash(&[
+                    Some(&prev),
+                    Some(&canonical_ts(&ts)),
+                    Some(&event.actor),
+                    Some(&event.action),
+                    Some(&event.target),
+                    event.team_id.as_deref(),
+                    Some(&event.request_id),
+                    event.client_ip.as_deref(),
+                    event.detail.as_deref(),
+                ])
+            } else {
+                chain_hash(
+                    &prev,
+                    &ts,
+                    &event.actor,
+                    &event.action,
+                    &event.target,
+                    event.team_id.as_deref(),
+                    &event.request_id,
+                )
+            };
             ChainedRow {
                 event,
                 ts,
@@ -493,13 +593,13 @@ fn chain_rows<'a>(head: Option<String>, events: &'a [AuditEvent]) -> Vec<Chained
         .collect()
 }
 
-/// Whether a stored `row_hash` is a v2 self-describing one. Used by the
-/// verifier to refuse a downgrade: a bare (legacy) hash appended after a v2
+/// Whether a stored `row_hash` is a self-describing one (v2 or v3). Used by the
+/// verifier to refuse a downgrade: a bare (legacy) hash appended after a versioned
 /// row would otherwise let a tampered row re-derive under the legacy encoding
 /// and still match its own stored hash. Chaining catches it everywhere but the
 /// last row; this catch covers that one too.
-pub fn is_v2_hash(stored_hash: &str) -> bool {
-    stored_hash.starts_with(HASH_V2_PREFIX)
+pub fn is_versioned_hash(stored_hash: &str) -> bool {
+    stored_hash.starts_with(HASH_V2_PREFIX) || stored_hash.starts_with(HASH_V3_PREFIX)
 }
 
 async fn write_batch(db: &Db, events: &[AuditEvent]) -> Result<(), sqlx::Error> {
@@ -527,7 +627,8 @@ async fn write_batch(db: &Db, events: &[AuditEvent]) -> Result<(), sqlx::Error> 
                     let ts = row.ts.format("%Y-%m-%d %H:%M:%S%.6f").to_string();
                     sqlx::query(
                         "INSERT INTO audit_logs (actor, action, target, request_id, team_id, \
-                         ts, prev_hash, row_hash) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+                         ts, prev_hash, row_hash, client_ip, detail) \
+                         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
                     )
                     .bind(&row.event.actor)
                     .bind(&row.event.action)
@@ -537,6 +638,8 @@ async fn write_batch(db: &Db, events: &[AuditEvent]) -> Result<(), sqlx::Error> 
                     .bind(&ts)
                     .bind(&row.prev_hash)
                     .bind(&row.row_hash)
+                    .bind(&row.event.client_ip)
+                    .bind(&row.event.detail)
                     .execute(&mut *tx)
                     .await?;
                 }
@@ -566,7 +669,8 @@ async fn write_batch(db: &Db, events: &[AuditEvent]) -> Result<(), sqlx::Error> 
                 let ts = row.ts.format("%Y-%m-%d %H:%M:%S%.6f+00:00").to_string();
                 sqlx::query(
                     "INSERT INTO audit_logs (actor, action, target, request_id, team_id, \
-                     ts, prev_hash, row_hash) VALUES ($1,$2,$3,$4,$5,$6::timestamptz,$7,$8)",
+                     ts, prev_hash, row_hash, client_ip, detail) \
+                     VALUES ($1,$2,$3,$4,$5,$6::timestamptz,$7,$8,$9,$10)",
                 )
                 .bind(&row.event.actor)
                 .bind(&row.event.action)
@@ -576,6 +680,8 @@ async fn write_batch(db: &Db, events: &[AuditEvent]) -> Result<(), sqlx::Error> 
                 .bind(&ts)
                 .bind(&row.prev_hash)
                 .bind(&row.row_hash)
+                .bind(&row.event.client_ip)
+                .bind(&row.event.detail)
                 .execute(&mut *tx)
                 .await?;
             }
@@ -598,6 +704,8 @@ mod tests {
             tx,
             dropped: AtomicU64::new(0),
             siem: std::sync::OnceLock::new(),
+            admin_alerts: std::sync::OnceLock::new(),
+            metrics: std::sync::OnceLock::new(),
         };
         for _ in 0..2 {
             audit.record(AuditEvent::new(
@@ -709,7 +817,9 @@ mod tests {
                     action: "a",
                     target: "m",
                     team_id: None,
-                    request_id: Some("req-1")
+                    request_id: Some("req-1"),
+                    client_ip: None,
+                    detail: None
                 }
             ),
             v2
@@ -724,7 +834,9 @@ mod tests {
                     action: "a",
                     target: "m",
                     team_id: None,
-                    request_id: Some("req-2")
+                    request_id: Some("req-2"),
+                    client_ip: None,
+                    detail: None
                 }
             ),
             v2
@@ -748,7 +860,7 @@ mod tests {
                 &legacy,
                 &StoredRow { prev_hash: "abc", ts: "2026-09-01 12:00:00.123456", actor: "conf-1", action: "model.denied", target: "m", team_id: None, request_id: // A legacy row was written before `request_id` was covered:
                 // the stored value is ignored by the legacy encoding.
-                Some("req-1") }
+                Some("req-1"), client_ip: None, detail: None }
             ),
             legacy
         );
@@ -763,7 +875,9 @@ mod tests {
                     action: "model.allowed",
                     target: "m",
                     team_id: None,
-                    request_id: None
+                    request_id: None,
+                    client_ip: None,
+                    detail: None
                 }
             ),
             legacy
@@ -821,6 +935,8 @@ mod tests {
             tx: mpsc::channel(1).0,
             dropped: AtomicU64::new(3),
             siem: std::sync::OnceLock::new(),
+            admin_alerts: std::sync::OnceLock::new(),
+            metrics: std::sync::OnceLock::new(),
         };
         let mut reported = 0;
         // Without a table the write fails: nothing is reported yet, and the
@@ -867,7 +983,7 @@ mod tests {
         sqlx::query(
             "CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, \
              action TEXT NOT NULL, target TEXT NOT NULL, request_id TEXT, team_id TEXT, \
-             ts DATETIME NOT NULL, prev_hash TEXT, row_hash TEXT)",
+             ts DATETIME NOT NULL, prev_hash TEXT, row_hash TEXT, client_ip TEXT, detail TEXT)",
         )
         .execute(&pool)
         .await
@@ -902,8 +1018,51 @@ mod tests {
             );
             // Every newly written hash is self-describing.
             assert!(row.4.starts_with("v2:"), "{}", row.4);
-            assert!(is_v2_hash(&row.4));
+            assert!(is_versioned_hash(&row.4));
         }
+    }
+
+    /// A row with a client address or a detail is hashed over both, one without
+    /// keeps the v2 hash, and neither value can be added, changed or removed
+    /// later without breaking the row.
+    #[tokio::test]
+    async fn the_client_address_and_the_detail_are_covered_by_the_hash() {
+        let pool = sqlite().await;
+        let db = Db::Sqlite(pool.clone());
+        let mut admin = event("key.mint").with_detail(&serde_json::json!({"name": "ci"}));
+        admin.client_ip = Some("203.0.113.9".to_owned());
+        write_batch(&db, &[event("model.denied"), admin])
+            .await
+            .unwrap();
+        let rows = rows(&pool).await;
+        assert!(rows[0].4.starts_with("v2:"));
+        assert!(rows[1].4.starts_with("v3:"));
+        assert_eq!(rows[1].3, rows[0].4);
+        let hash = |row: usize, client_ip, detail| {
+            let row = &rows[row];
+            stored_row_hash(
+                &row.4,
+                &StoredRow {
+                    prev_hash: &row.3,
+                    ts: &row.2,
+                    actor: "conf-1",
+                    action: &row.0,
+                    target: &row.1,
+                    team_id: None,
+                    request_id: Some("req"),
+                    client_ip,
+                    detail,
+                },
+            )
+        };
+        let detail = Some(r#"{"name":"ci"}"#);
+        assert_eq!(hash(1, Some("203.0.113.9"), detail), rows[1].4);
+        assert_ne!(hash(1, Some("203.0.113.8"), detail), rows[1].4);
+        assert_ne!(hash(1, None, detail), rows[1].4);
+        assert_ne!(hash(1, Some("203.0.113.9"), None), rows[1].4);
+        assert_eq!(hash(0, None, None), rows[0].4);
+        assert_ne!(hash(0, Some("203.0.113.9"), None), rows[0].4);
+        assert_ne!(hash(0, None, detail), rows[0].4);
     }
 
     #[tokio::test]

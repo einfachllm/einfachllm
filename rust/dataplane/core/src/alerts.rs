@@ -160,6 +160,9 @@ pub struct AlertsConfig {
     #[serde(default)]
     pub email: Option<EmailConfig>,
     pub sweep_interval_seconds: f64,
+    /// Which admin actions go to the same channels ([`crate::admin_alerts`]).
+    #[serde(default)]
+    pub admin_events: Vec<String>,
 }
 
 impl AlertsConfig {
@@ -199,6 +202,31 @@ impl Alerts {
                 eprintln!("alert queue full; dropping notification ({dropped} dropped so far)");
             }
         }
+    }
+
+    /// Send one message to every configured channel, each retried
+    /// independently, so one broken channel cannot suppress a working one.
+    /// Whether any channel took it.
+    pub(crate) async fn deliver(
+        &self,
+        subject: &str,
+        body: &str,
+        payload: &serde_json::Value,
+    ) -> bool {
+        let mut delivered = false;
+        if let Some(cfg) = &self.cfg.webhook {
+            delivered |= with_retries(|| post_webhook(&self.client, cfg, payload)).await;
+        }
+        if let Some(cfg) = &self.cfg.email {
+            delivered |=
+                with_retries(|| crate::mail::send(&cfg.smtp, &cfg.to, subject, body)).await;
+        }
+        delivered
+    }
+
+    /// Count one notification that reached nobody.
+    pub(crate) fn count_drop(&self) {
+        self.dropped.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Evaluate every notification queued so far and wait for it (shutdown):
@@ -817,23 +845,18 @@ async fn rearm(db: &Db, payload: &Payload, pct: i64, ts: &str) -> Result<u64, sq
     })
 }
 
-/// Deliver to every configured channel, each retried independently, so one
-/// broken channel cannot suppress a working one.
 async fn dispatch(alerts: &Alerts, payload: &Payload) {
-    let mut delivered = false;
-    let mut attempted = false;
-    if let Some(cfg) = &alerts.cfg.webhook {
-        attempted = true;
-        delivered |= with_retries(|| post_webhook(&alerts.client, cfg, payload)).await;
-    }
-    if let Some(cfg) = &alerts.cfg.email {
-        attempted = true;
-        delivered |= with_retries(|| send_email(cfg, payload)).await;
-    }
-    if attempted && !delivered {
+    let delivered = alerts
+        .deliver(
+            &email_subject(payload),
+            &email_body(payload),
+            &payload.as_dict(),
+        )
+        .await;
+    if alerts.cfg.has_channel() && !delivered {
         // Claimed and never delivered: the sweep will not redeliver it, so
         // it counts as a lost evaluation like a full-queue drop.
-        alerts.dropped.fetch_add(1, Ordering::Relaxed);
+        alerts.count_drop();
         eprintln!(
             "alert for {}:{} at {}% was not delivered by any channel",
             payload.scope,
@@ -866,12 +889,12 @@ where
 async fn post_webhook(
     client: &reqwest::Client,
     cfg: &WebhookConfig,
-    payload: &Payload,
+    payload: &serde_json::Value,
 ) -> Result<(), String> {
     let mut request = client
         .post(&cfg.url)
         .timeout(Duration::from_secs_f64(cfg.timeout_seconds))
-        .json(&payload.as_dict());
+        .json(payload);
     for (name, value) in &cfg.headers {
         request = request.header(name, value);
     }
@@ -945,16 +968,6 @@ fn subject_text(value: &str) -> String {
             c => Some(c),
         })
         .collect()
-}
-
-async fn send_email(cfg: &EmailConfig, payload: &Payload) -> Result<(), String> {
-    crate::mail::send(
-        &cfg.smtp,
-        &cfg.to,
-        &email_subject(payload),
-        &email_body(payload),
-    )
-    .await
 }
 
 #[cfg(test)]

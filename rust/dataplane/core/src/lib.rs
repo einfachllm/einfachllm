@@ -10,6 +10,8 @@
 //! - [`keys`]: API key and operator token material (generate, hash, prefix)
 //! - [`textfmt`]: message quoting and the JSON / timestamp renderings
 //! - [`errors`]: request ids and the error envelopes
+//! - [`admin_access`]: the client address of an admin request and its allowlist
+//! - [`admin_alerts`]: notifications about admin actions
 //! - [`audit`]: hash-chained denial audit rows (`audit_logs`)
 //! - [`metering`]: the write-behind usage sink (`usage_logs`)
 //! - [`metrics`]: the Prometheus registry
@@ -19,6 +21,8 @@
 //! tokens) lives beside these modules.
 //! The `einfachllm` binary is the only consumer.
 
+pub mod admin_access;
+pub mod admin_alerts;
 pub mod adminauth;
 pub mod alerts;
 pub mod audit;

@@ -74,6 +74,8 @@ pub struct Event {
     pub target: String,
     pub team_id: Option<String>,
     pub request_id: Option<String>,
+    pub client_ip: Option<String>,
+    pub detail: Option<String>,
 }
 
 impl Event {
@@ -86,6 +88,8 @@ impl Event {
             target: event.target.clone(),
             team_id: event.team_id.clone(),
             request_id: Some(event.request_id.clone()),
+            client_ip: event.client_ip.clone(),
+            detail: event.detail.clone(),
         }
     }
 }
@@ -222,13 +226,15 @@ pub fn format_rfc5424(event: &Event, hostname: &str, app_name: &str) -> Vec<u8> 
         msgid
     };
     let mut sd = format!("[{SD_ID}");
-    let params: [(&str, Option<&str>); 6] = [
+    let params: [(&str, Option<&str>); 8] = [
         ("status", Some(event.status)),
         ("actor", Some(event.actor.as_str())),
         ("action", Some(event.action.as_str())),
         ("target", Some(event.target.as_str())),
         ("team_id", event.team_id.as_deref()),
         ("request_id", event.request_id.as_deref()),
+        ("client_ip", event.client_ip.as_deref()),
+        ("detail", event.detail.as_deref()),
     ];
     for (name, value) in params {
         // An absent optional parameter is omitted entirely, not sent empty —
@@ -384,6 +390,8 @@ async fn post(client: &reqwest::Client, cfg: &HttpConfig, event: &Event) -> Resu
         "target": event.target,
         "team_id": event.team_id,
         "request_id": event.request_id,
+        "client_ip": event.client_ip,
+        "detail": event.detail,
     });
     let mut request = client
         .post(&cfg.url)
@@ -436,6 +444,8 @@ mod tests {
             target: target.to_owned(),
             team_id: None,
             request_id: None,
+            client_ip: None,
+            detail: None,
         }
     }
 

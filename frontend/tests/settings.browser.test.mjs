@@ -21,7 +21,10 @@ async function fixture(t, { permissions, hidden = [], sidebar = "closed" }) {
     values: [
       { path: "governance.open_regions", value: ["local", "eu"], set_in_file: false, protected: true },
       { path: "access.admin_ui.hidden_pages", value: hidden, set_in_file: hidden.length > 0, protected: true },
+      { path: "access.admin_allowed_ips", value: ["10.0.0.0/8"], set_in_file: true, protected: true },
+      { path: "observability.alerts.admin_events", value: [], set_in_file: false, protected: true },
     ],
+    overridden: false,
     hidden,
   };
   const server = createServer(async (req, res) => {
@@ -48,7 +51,8 @@ async function fixture(t, { permissions, hidden = [], sidebar = "closed" }) {
       return json({ status: "saved", name: "einfachllm", reload_required: true });
     }
     if (path === "/admin/api/config/values")
-      return json({ writable: true, reason: null, revision: "1", values: state.values });
+      return json({ writable: true, reason: null, revision: "1", values: state.values,
+        client_ip: "203.0.113.9", admin_allowed_ips_overridden: state.overridden });
     if (path === "/admin/api/config/export") {
       const draft = url.searchParams.get("draft") === "true";
       // Same content, different key order: not a pending change.
@@ -247,4 +251,35 @@ test("a usage set fills the page checklist and is saved with the form", async (t
   assert.deepEqual(state.valueWrites[0].values, {
     "access.admin_ui.hidden_pages": ["compliance", "hardware", "orgs"],
   });
+});
+
+test("admin addresses are typed as a list; admin alerts are a checklist", async (t) => {
+  const { state, page, goto } = await fixture(t, { permissions: admin });
+  await goto("settings");
+  await page.getByText("Your address right now: 203.0.113.9").waitFor();
+  const addresses = page.getByLabel("Addresses allowed to use the admin API");
+  assert.equal(await addresses.inputValue(), "10.0.0.0/8");
+  assert.equal(await page.getByText("replaces this list").count(), 0);
+  await addresses.fill("10.0.0.0/8, 203.0.113.9 2001:db8::/32");
+  const events = page.getByRole("group", { name: "Alerts for admin actions" });
+  await events.getByRole("checkbox", { name: /failed attempts/ }).check();
+  await events.getByRole("checkbox", { name: /moved to another address/ }).check();
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
+  const save = page.getByRole("button", { name: "Save and apply", exact: true });
+  await save.click();
+  for (let i = 0; i < 100 && state.reloads < 1; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(state.valueWrites[0].values, {
+    "access.admin_allowed_ips": ["10.0.0.0/8", "203.0.113.9", "2001:db8::/32"],
+    "observability.alerts.admin_events": ["address_changed", "master_key_attempts"],
+  });
+
+  // Emptied means everyone again: the key leaves the document.
+  state.overridden = true;
+  await page.reload();
+  await page.getByText("replaces this list").waitFor();
+  await addresses.fill("");
+  await save.click();
+  for (let i = 0; i < 100 && state.reloads < 2; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(state.valueWrites[1].values, {});
+  assert.deepEqual(state.valueWrites[1].reset, ["access.admin_allowed_ips"]);
 });

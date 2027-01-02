@@ -207,6 +207,8 @@ export const de: Record<MessageKey, string> = {
     "Dieser Benutzername wird im tenancy-Abschnitt der Config verwaltet — melde dich mit deinem API-Schlüssel an.",
   "login.sso.identity_mismatch":
     "Dieser Benutzername gehört zu einem anderen Konto bei deinem Identity-Provider. Wende dich an deinen Admin.",
+  "login.sso.address_not_allowed":
+    "Von dieser Netzwerkadresse ist die Anmeldung nicht erlaubt. Wende dich an deinen Admin.",
   "login.orLocal": "oder lokal anmelden",
   "login.backdrop.guardrails": "Guardrails",
   "login.backdrop.guard.pii": "PII-Maskierung",
@@ -1081,6 +1083,22 @@ export const de: Record<MessageKey, string> = {
   "settings.navigationHelp":
     "Eine Seite abwählen, um sie für alle auf dieser Instanz aus der Navigation auszublenden, z. B. Organisationen, Teams und MCP bei einer Einzelnutzer-Installation. Nur Anzeige: Rollen bestimmen weiterhin, was jemand darf, und die URL einer ausgeblendeten Seite führt zur ersten sichtbaren Seite. Modelle, Provider, Keys und Einstellungen bleiben immer sichtbar.",
   "settings.navigationLocked": "Immer sichtbar",
+  "settings.adminAddresses": "Erlaubte Adressen für die Admin-API",
+  "settings.adminAddressesHelp":
+    "IP-Adressen oder Netze (z. B. 203.0.113.7, 10.0.0.0/8), durch Kommas getrennt. Wer sich an dieser Oberfläche anmeldet, braucht eine erlaubte Adresse, nicht nur Admins. Modellanfragen mit API-Schlüssel und SCIM sind nicht betroffen. Hinter einem Proxy muss FORWARDED_ALLOW_IPS ihn nennen.",
+  "settings.adminAddressesAny": "Jede Adresse",
+  "settings.adminAddressesYours": "Deine aktuelle Adresse: {address}",
+  "settings.adminAddressesOverridden":
+    "EINFACHLLM_ADMIN_ALLOWED_IPS ist am Gateway gesetzt und ersetzt diese Liste.",
+  "settings.adminEvents": "Benachrichtigungen über Admin-Aktionen",
+  "settings.adminEventsHelp":
+    "Gehen an den Webhook oder die E-Mail-Adresse der Budget-Benachrichtigungen (observability.alerts); einer davon muss zuerst eingerichtet sein.",
+  "settings.adminEvent.address_changed":
+    "Ein Provider, MCP-Server oder Agent wurde hinzugefügt oder auf eine andere Adresse umgestellt",
+  "settings.adminEvent.admin_address_list":
+    "Die Liste der erlaubten Admin-Adressen wurde geändert, oder der Master-Key wurde von außerhalb benutzt",
+  "settings.adminEvent.key_created": "Ein API-Schlüssel oder Operator-Token wurde erstellt",
+  "settings.adminEvent.master_key_attempts": "Wiederholte Fehlversuche mit dem Master-Key",
   "providers.add": "Provider hinzufügen",
   "providers.edit": "Bearbeiten",
   "providers.none": "Noch keine Provider.",
@@ -2312,6 +2330,15 @@ export const de: Record<MessageKey, string> = {
   "audit.detail.team": "Team",
   "audit.detail.target": "Ziel",
   "audit.detail.requestId": "Anfrage-ID",
+  "audit.detail.clientIp": "Adresse",
+  "audit.detail.name": "Schlüsselname",
+  "audit.detail.expires": "Läuft ab",
+  "audit.detail.never": "nie",
+  "audit.detail.adminAddresses": "Admin-Adressen",
+  "audit.detail.moved": "{from} → {to}",
+  "audit.detail.added": "hinzugefügt: {to}",
+  "audit.detail.defaultAddress": "Standardadresse",
+  "audit.detail.everyAddress": "jede Adresse",
   "audit.detail.toggle": "Details für Ereignis {id} anzeigen",
   "audit.view": "Gespeicherte Ansichten",
   "audit.view.all": "Alle Ereignisse",
@@ -2421,6 +2448,7 @@ export const de: Record<MessageKey, string> = {
   "auditAction.auth.login_method_disabled": "Anmeldemethode ist abgeschaltet",
   "auditAction.auth.fail.ip": "Fehlgeschlagener Anmeldeversuch",
   "auditAction.auth.master_invalid": "Falscher Master-Key",
+  "auditAction.auth.admin_ip_denied": "Admin-Zugriff von einer nicht erlaubten Adresse",
   "auditAction.auth.invalid_key": "Unbekannter API-Schlüssel",
   "auditAction.auth.expired": "Abgelaufener API-Schlüssel",
   "auditAction.auth.suspended": "Konto gesperrt",

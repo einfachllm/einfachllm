@@ -774,6 +774,7 @@ async fn the_secret_holder_is_backfilled_from_the_users_own_mints() {
     schema::migrate(&db).await.expect("migrate");
     sqlx::raw_sql(
         "ALTER TABLE operator_tokens DROP COLUMN team_ids; \
+         ALTER TABLE audit_logs DROP COLUMN client_ip, DROP COLUMN detail; \
          ALTER TABLE users DROP COLUMN sso_provider, DROP COLUMN sso_subject; \
          DROP TABLE response_owners; ALTER TABLE api_keys DROP COLUMN secret_holder; \
          UPDATE schema_version SET version = 'c61e0d9a7f38'",
@@ -816,6 +817,7 @@ async fn stored_routing_strategies_become_the_four_that_remain() {
     // goes first.
     sqlx::raw_sql(
         "ALTER TABLE operator_tokens DROP COLUMN team_ids; \
+         ALTER TABLE audit_logs DROP COLUMN client_ip, DROP COLUMN detail; \
          ALTER TABLE users DROP COLUMN sso_provider, DROP COLUMN sso_subject; \
          DROP TABLE response_owners; ALTER TABLE api_keys DROP COLUMN secret_holder; \
          UPDATE schema_version SET version = 'a7d3f0b85c19'",

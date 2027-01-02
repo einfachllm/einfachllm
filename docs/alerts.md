@@ -1,4 +1,4 @@
-# Budget alerts
+# Budget alerts and admin alerts
 
 Budgets enforce silently: without alerts, the first anyone hears of an
 exhausted budget is a 429. Budget alerts add the actionable half —
@@ -16,6 +16,9 @@ is per (user, team). A `session` window never raises an alert: it ends with its
 session and only refuses. The spend is the enforcement's own read — a team's or
 org's lifetime window reads its running counter — and a window whose spend
 cannot be read is skipped for that evaluation, never compared as zero.
+
+The same channels can also report [admin events](#admin-events), such as a new
+API key.
 
 These are *business* alerts. Operational alerting (error rate, latency, sink
 health, auth/429 spikes) ships as a Prometheus rule set — see
@@ -117,6 +120,62 @@ older form that spelled the relay inside the block (`host`, `port`,
   **restart**. `POST /admin/reload` reports either edit under
   `restart_required` (`alerts.thresholds`, `alerts.channels`).
 
+## Admin events
+
+The channels can also tell you when somebody uses the admin API for something
+worth knowing. Pick the events on the Settings page or in the configuration.
+None is on by default:
+
+```yaml
+observability:
+  alerts:
+    webhook:
+      url: ${ALERT_WEBHOOK_URL}
+    admin_events: [address_changed, admin_address_list, key_created, master_key_attempts]
+```
+
+| Event | Sent when |
+| --- | --- |
+| `address_changed` | a published configuration adds a provider, an MCP server or an agent, or moves one to another address |
+| `admin_address_list` | the published [list of allowed admin addresses](admin-auth.md#allowed-addresses) changed, or the correct master key was used from an address outside it (at most once an hour) |
+| `key_created` | an API key or an operator token was created, or a key was rotated |
+| `master_key_attempts` | five failed attempts to use the master key within ten minutes (at most once an hour) |
+
+Asking for an event without a `webhook` or `email` channel is a validation
+error. A change of `admin_events` applies on reload; a change of a channel needs
+a restart.
+
+The first event is sent at once. Events within the next 30 seconds are collected
+into one message. Failed attempts are counted per pod. Each event is also in the
+audit log, which stays the complete record: a message that no channel accepts
+after three attempts is dropped and counted in
+`einfachllm_sink_dropped_total{sink="alerts"}`.
+
+```json
+{
+  "event": "admin.activity",
+  "text": "einfachllm admin alert: API key created: 'ci' (k_3f2a), team platform, never expires, by user ada from 203.0.113.9.",
+  "total": 1,
+  "items": [
+    {
+      "kind": "key_created",
+      "text": "API key created: 'ci' (k_3f2a), team platform, never expires, by user ada from 203.0.113.9.",
+      "ts": "2026-12-29T09:30:00Z",
+      "actor": "user:ada",
+      "action": "key.mint",
+      "target": "k_3f2a",
+      "team_id": "platform",
+      "client_ip": "203.0.113.9",
+      "request_id": "b0c1…",
+      "detail": {"name": "ci", "expires_at": null}
+    }
+  ]
+}
+```
+
+`total` counts all events of the message; `items` holds at most 100 of them. The
+messages contain names, ids and IP addresses, never a key or a token.
+
 ## Alert history
 
 `GET /admin/api/alerts` (requires `analytics:read` at `all` scope — master
@@ -125,7 +184,7 @@ scope, threshold, the limit and spend at fire time, and when it fired. This is
 a read-only view of the `alert_states` dedup table, so operators can see what
 notified without SQL.
 
-## Webhook payload
+## Webhook payload of a budget alert
 
 One POST per fired threshold:
 

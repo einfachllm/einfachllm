@@ -92,6 +92,9 @@ pub struct AdminConfig {
     /// The SCIM static token, present only when SCIM is enabled and
     /// configured; `None` means the `/scim/v2` surface answers 404.
     pub scim_token: Option<String>,
+    /// The addresses the admin surface answers; empty = every address
+    /// ([`crate::admin_access`]).
+    pub allowed_ips: Vec<String>,
 }
 
 impl AdminConfig {
@@ -108,6 +111,7 @@ impl AdminConfig {
             server_key,
             custom_roles: ordered_custom_roles(&config.custom_roles),
             scim_token: config.scim_token.clone(),
+            allowed_ips: crate::admin_access::effective(&config.admin_allowed_ips),
         }
     }
 
@@ -819,14 +823,12 @@ pub async fn current_principal_with_source(
 ) -> Result<(Principal, bool), AdminAuthError> {
     let err = |status: StatusCode, detail: &str, action: Option<&str>| {
         if let Some(action) = action {
-            audit.record(crate::audit::AuditEvent {
-                status: "error",
-                actor: "unknown".to_owned(),
-                action: action.to_owned(),
-                target: path.to_owned(),
-                request_id: request_id.to_owned(),
-                team_id: None,
-            });
+            audit.record(crate::audit::AuditEvent::new_error(
+                "unknown".to_owned(),
+                action.to_owned(),
+                path.to_owned(),
+                request_id.to_owned(),
+            ));
         }
         AdminAuthError {
             status,
@@ -834,6 +836,7 @@ pub async fn current_principal_with_source(
             unhandled: false,
         }
     };
+    crate::admin_access::check(admin, headers, audit, request_id, path)?;
     if admin.server_key.is_empty() {
         return Err(AdminAuthError {
             status: StatusCode::SERVICE_UNAVAILABLE,
@@ -948,14 +951,12 @@ pub async fn require_permission_with_source(
             .await
             .map_err(|e| detail_response(e.status, &e.detail, request_id))?;
     if !principal.can(permission) {
-        audit.record(crate::audit::AuditEvent {
-            status: "error",
-            actor: principal.actor(),
-            action: format!("authz.denied.{}", permission.value()),
-            target: path.to_owned(),
-            request_id: request_id.to_owned(),
-            team_id: None,
-        });
+        audit.record(crate::audit::AuditEvent::new_error(
+            principal.actor(),
+            format!("authz.denied.{}", permission.value()),
+            path.to_owned(),
+            request_id.to_owned(),
+        ));
         return Err(detail_response(
             StatusCode::FORBIDDEN,
             &format!("missing permission '{}'", permission.value()),
@@ -997,6 +998,8 @@ pub fn require_scim_token(
             target: path.to_owned(),
             request_id: request_id.to_owned(),
             team_id: None,
+            client_ip: None,
+            detail: None,
         });
         return Err(detail_response(
             StatusCode::UNAUTHORIZED,
@@ -1030,7 +1033,7 @@ mod tests {
             "CREATE TABLE master_credential (id INTEGER PRIMARY KEY, session_revoked_at TEXT)",
             "CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, \
              action TEXT NOT NULL, target TEXT NOT NULL, request_id TEXT, team_id TEXT, \
-             ts DATETIME NOT NULL, prev_hash TEXT, row_hash TEXT)",
+             ts DATETIME NOT NULL, prev_hash TEXT, row_hash TEXT, client_ip TEXT, detail TEXT)",
         ] {
             sqlx::query(ddl).execute(&pool).await.unwrap();
         }

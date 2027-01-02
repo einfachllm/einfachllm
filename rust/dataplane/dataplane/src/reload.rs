@@ -88,6 +88,15 @@ pub async fn apply(state: &AppState, new: Config) -> Result<Applied, String> {
     state.workload.sync(&issuers).await;
     let delegation_issuers = crate::delegation_issuer_keys(&state.current_config());
     state.delegation.sync(&delegation_issuers).await;
+    if let Some(alerts) = &state.admin_alerts {
+        let settings = &state.current_config().alerts;
+        alerts.set_wanted(
+            settings
+                .as_ref()
+                .map(|alerts| alerts.admin_events.clone())
+                .unwrap_or_default(),
+        );
+    }
     Ok(Applied {
         old,
         new,
@@ -576,6 +585,13 @@ mod tests {
         // A hot-reloadable setting is not a restart.
         let ttl = config("key_cache_ttl_seconds: 5\n");
         assert!(restart_required(&base, &ttl).is_empty());
+        // Nor are the admin events: the notifier takes the new list.
+        let events = |list: &str| {
+            config(&format!(
+                "alerts: {{webhook: {{url: http://h}}, admin_events: [{list}]}}\n"
+            ))
+        };
+        assert!(restart_required(&events(""), &events("key_created")).is_empty());
     }
 
     /// A team whose `limit_policy` the new config no longer defines. The

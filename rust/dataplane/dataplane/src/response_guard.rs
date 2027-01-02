@@ -1907,7 +1907,8 @@ mod tests {
             cooldowns: None,
             session_targets: einfachllm_core::limits::session_targets::SessionTargets::new(None),
             audit: einfachllm_core::audit::start(db.clone()),
-            metrics: einfachllm_core::metrics::Metrics::default(),
+            metrics: Default::default(),
+            admin_alerts: None,
             metrics_gate: proxy::MetricsGate::from_config(&cfg),
             max_response_bytes: 1 << 20,
             started_at_secs: 0,
@@ -1958,6 +1959,7 @@ mod tests {
             traces: false,
             trace_propagate: false,
             server_timing: false,
+            extension_features: Vec::new(),
         });
         let mut p = principal();
         p.guardrail_policy = Some("scan".to_owned());

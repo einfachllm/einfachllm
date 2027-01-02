@@ -32,6 +32,7 @@ const SSO_ERROR_CODES = [
   "org_conflict",
   "user_conflict",
   "identity_mismatch",
+  "address_not_allowed",
 ] as const;
 
 // The gateway answers a missing or wrong TOTP code with 401 `totp_required`.

@@ -188,6 +188,8 @@ fn audit(state: &AppState, action: &str, target: &str, team_id: Option<&str>, re
         target: target.to_owned(),
         request_id: request_id.to_owned(),
         team_id: team_id.map(str::to_owned),
+        client_ip: None,
+        detail: None,
     });
 }
 

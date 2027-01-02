@@ -1251,6 +1251,16 @@ WHERE attributes::jsonb ->> 'routing' = 'cost'"#,
                    ALTER TABLE users ADD COLUMN sso_subject character varying",
     },
     Migration {
+        // Where an admin request came from, and what the action name of an
+        // audit row leaves out. Text on both: the audit hash covers the stored
+        // bytes, which a JSON column would rewrite.
+        id: "5c0e7b3a9d42",
+        sqlite: "ALTER TABLE audit_logs ADD COLUMN client_ip VARCHAR; \
+                 ALTER TABLE audit_logs ADD COLUMN detail TEXT",
+        postgres: "ALTER TABLE audit_logs ADD COLUMN client_ip character varying; \
+                   ALTER TABLE audit_logs ADD COLUMN detail text",
+    },
+    Migration {
         // The teams an operator token is limited to, a JSON list of ids. NULL:
         // not limited, as every token was before.
         id: "5e9c1f7b3d42",

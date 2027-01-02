@@ -155,16 +155,39 @@ impl WriteCtx {
 
     /// Queue one audit row.
     pub(crate) fn audit(&self, state: &AppState, action: &str, target: &str, team: Option<&str>) {
-        state.audit.record(AuditEvent {
-            // A write that reached here succeeded.
-            status: "success",
-            actor: self.principal.actor(),
-            action: action.to_owned(),
-            target: target.to_owned(),
-            request_id: self.request_id.clone(),
-            team_id: team.map(str::to_owned),
-        });
+        state.audit.record(self.audit_event(action, target, team));
     }
+
+    /// Queue one audit row that says more than its action and target.
+    pub(crate) fn audit_with(
+        &self,
+        state: &AppState,
+        action: &str,
+        target: &str,
+        team: Option<&str>,
+        detail: &Value,
+    ) {
+        state
+            .audit
+            .record(self.audit_event(action, target, team).with_detail(detail));
+    }
+
+    /// A write that reached here succeeded.
+    fn audit_event(&self, action: &str, target: &str, team: Option<&str>) -> AuditEvent {
+        AuditEvent::new(
+            self.principal.actor(),
+            action.to_owned(),
+            target.to_owned(),
+            self.request_id.clone(),
+        )
+        .for_team(team.unwrap_or_default())
+    }
+}
+
+/// What the audit log says about a new credential: its name and when it stops
+/// working (`null` = never).
+fn key_detail(name: &str, expires_at: Option<DateTime<Utc>>) -> Value {
+    serde_json::json!({"name": name, "expires_at": expires_at.map(utc_timestamp)})
 }
 
 /// A body the request model cannot parse: 422 with a plain detail. Only
@@ -1129,7 +1152,13 @@ pub async fn create_key(State(state): State<Arc<AppState>>, req: Request) -> Res
         return ctx.db_error();
     }
 
-    ctx.audit(&state, "key.mint", &id, Some(&body.team_id));
+    ctx.audit_with(
+        &state,
+        "key.mint",
+        &id,
+        Some(&body.team_id),
+        &key_detail(&body.name, expires_at),
+    );
     ctx.json(minted_key_json(
         &id,
         &body.name,
@@ -2043,7 +2072,9 @@ pub async fn rotate_key(
         return ctx.db_error();
     }
     state.cache.invalidate(&old.hashed_key).await;
-    ctx.audit(&state, "key.rotate", &key_id, Some(&old.team_id));
+    let mut detail = key_detail(&old.name, expires_at);
+    detail["new_key_id"] = new_id.as_str().into();
+    ctx.audit_with(&state, "key.rotate", &key_id, Some(&old.team_id), &detail);
     ctx.json(serde_json::json!({
         "id": new_id,
         "key": secret,
@@ -2578,7 +2609,10 @@ pub async fn mint_operator_token(State(state): State<Arc<AppState>>, req: Reques
     if tx.commit().await.is_err() {
         return ctx.db_error();
     }
-    ctx.audit(&state, "operator_token.mint", &id, None);
+    let mut detail = key_detail(&name, Some(expires_at));
+    detail["permissions"] = serde_json::json!(sorted);
+    detail["teams"] = serde_json::json!(teams);
+    ctx.audit_with(&state, "operator_token.mint", &id, None, &detail);
     ctx.created(serde_json::json!({
         "id": id,
         "name": name,

@@ -38,6 +38,18 @@ impl Gateway {
         let _ = self.child.wait();
         (self.child, self.base) = spawn(&self.vars);
     }
+
+    /// Wait for the binary to end by itself.
+    pub fn wait_exit(&mut self) -> std::process::ExitStatus {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if let Some(status) = self.child.try_wait().expect("wait") {
+                return status;
+            }
+            assert!(Instant::now() < deadline, "still running");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
 }
 
 impl Gateway {
@@ -135,9 +147,15 @@ pub fn boot(name: &str, config: &str, master_key: &str, env: &[(&str, String)]) 
 
 fn spawn(vars: &[(String, String)]) -> (Child, String) {
     let port = free_port();
+    // The bare form takes the trusted proxies as an argument.
+    let proxies = vars
+        .iter()
+        .rfind(|(name, _)| name == "FORWARDED_ALLOW_IPS")
+        .map(|(_, value)| ["--trusted-proxies", value.as_str()]);
     let child = Command::new(binary())
         .arg("--listen")
         .arg(format!("127.0.0.1:{port}"))
+        .args(proxies.into_iter().flatten())
         .envs(vars.iter().cloned())
         .env_remove("EINFACHLLM_GATEWAY_URL")
         .stdout(Stdio::null())

@@ -272,6 +272,12 @@ fn ts_filters(
     Ok(filters)
 }
 
+/// A stored detail as the object it was written from.
+pub(crate) fn detail_json(raw: Option<String>) -> Value {
+    raw.and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or(Value::Null)
+}
+
 /// `GET /admin/api/audit` — newest-first page for the SPA viewer, with
 /// `total` over the filtered set so the client can page.
 pub async fn list_audit(
@@ -336,7 +342,8 @@ pub async fn list_audit(
     };
     // `ts_column`: a Postgres timestamptz cannot be read back as text.
     let sql = format!(
-        "SELECT id, {}, actor, action, target, team_id, request_id FROM audit_logs{clause} \
+        "SELECT id, {}, actor, action, target, team_id, request_id, client_ip, detail \
+         FROM audit_logs{clause} \
          ORDER BY id DESC LIMIT {limit} OFFSET {offset}",
         ts_column(&state.db, "ts", "ts")
     );
@@ -392,6 +399,10 @@ pub async fn list_audit(
                 // The correlation id of the request that produced the event:
                 // joins an audit row to the request log / SIEM record.
                 "request_id": row.opt_string("request_id").unwrap_or_default(),
+                // Where the caller sat is for whoever watches the whole
+                // deployment, not for a team's own view.
+                "client_ip": row.opt_string("client_ip").filter(|_| reach.everything),
+                "detail": detail_json(row.opt_string("detail")),
             })
         })
         .collect();
@@ -506,8 +517,8 @@ pub async fn verify_chain(State(state): State<Arc<AppState>>, headers: HeaderMap
         );
     }
     let sql = format!(
-        "SELECT id, {}, actor, action, target, team_id, request_id, prev_hash, row_hash \
-         FROM audit_logs ORDER BY id",
+        "SELECT id, {}, actor, action, target, team_id, request_id, client_ip, detail, \
+         prev_hash, row_hash FROM audit_logs ORDER BY id",
         ts_column(&state.db, "ts", "ts")
     );
     let rows = match all_rows(&state.db, &sql).await {
@@ -537,7 +548,7 @@ pub async fn verify_chain(State(state): State<Arc<AppState>>, headers: HeaderMap
 /// (bare hex, no `request_id` in the material) keep verifying with no
 /// migration while new rows (`v2:<hex>`, `request_id` covered) are checked
 /// against the versioned encoding. One ordering rule is enforced on top:
-/// once a v2 row has been seen, a later legacy-encoded row is a break — an
+/// once a versioned row has been seen, a later legacy-encoded row is a break — an
 /// old writer cannot come after an upgraded one, so such a row is a
 /// downgrade (a way to make a tampered row re-derive under the weaker,
 /// `request_id`-blind encoding), not a genuine legacy row.
@@ -573,9 +584,11 @@ pub(crate) fn chain_verdict(rows: &[Box<dyn RowLike>]) -> Value {
                 target: &row.string_("target"),
                 team_id: row.opt_string("team_id").as_deref(),
                 request_id: row.opt_string("request_id").as_deref(),
+                client_ip: row.opt_string("client_ip").as_deref(),
+                detail: row.opt_string("detail").as_deref(),
             },
         );
-        let v2 = einfachllm_core::audit::is_v2_hash(&row_hash);
+        let v2 = einfachllm_core::audit::is_versioned_hash(&row_hash);
         let downgraded = seen_v2 && !v2;
         if first_break.is_none() {
             // Retention removes an id prefix. The first surviving row is
@@ -598,7 +611,7 @@ pub(crate) fn chain_verdict(rows: &[Box<dyn RowLike>]) -> Value {
             } else if downgraded {
                 first_break = Some(serde_json::json!({
                     "id": id,
-                    "reason": "row carries a legacy hash after a versioned (v2) row"
+                    "reason": "row carries a legacy hash after a versioned row"
                 }));
             } else if recomputed != row_hash {
                 first_break = Some(serde_json::json!({
@@ -631,7 +644,8 @@ mod tests {
         sqlx::query(
             "CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, \
              action TEXT NOT NULL, target TEXT NOT NULL, request_id TEXT, team_id TEXT, \
-             ts DATETIME NOT NULL, prev_hash TEXT, row_hash TEXT)",
+             ts DATETIME NOT NULL, prev_hash TEXT, row_hash TEXT, \
+             client_ip TEXT, detail TEXT)",
         )
         .execute(&pool)
         .await
@@ -653,7 +667,8 @@ mod tests {
     async fn verdict(db: &Db) -> Value {
         let rows = all_rows(
             db,
-            "SELECT id, ts, actor, action, target, team_id, request_id, prev_hash, row_hash \
+            "SELECT id, ts, actor, action, target, team_id, request_id, client_ip, detail, \
+             prev_hash, row_hash \
              FROM audit_logs ORDER BY id",
         )
         .await

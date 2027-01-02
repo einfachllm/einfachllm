@@ -28,6 +28,23 @@ under **Changed** with a migration note.
   under **Security**. Before, only the master key could.
 - Helm: `secrets.encryptionKey`; `secrets.masterKey` is optional next to it.
 - `einfachllm admin` uses `EINFACHLLM_OPERATOR_TOKEN` when no master key is set.
+- **Allowed addresses for the admin API**: `access.admin_allowed_ips` limits the
+  admin API and every sign-in to the listed IP addresses and networks, also on
+  the Settings page. The default stays every address. A list without your own
+  address is refused, and `EINFACHLLM_ADMIN_ALLOWED_IPS` replaces the list from
+  outside. See `docs/admin-auth.md`.
+- **Alerts for admin actions**: the webhook or email channel of the budget alerts
+  can report new API keys, changed provider, MCP server and agent addresses,
+  changes of the allowed admin addresses and repeated failures with the master
+  key (`observability.alerts.admin_events`, off by default). A new Prometheus
+  rule reports failing admin sign-ins.
+- **More in the audit log**: admin events carry the caller's address, new keys
+  their name and expiry, and a published configuration the addresses it changed,
+  on the Audit page, in the API, in exports and in the SIEM feed. The CSV export
+  has two new columns at the end. A tool that verifies the hash chain of an
+  export itself has to support the `v3:` encoding (`docs/compliance.md`).
+  During a rolling upgrade, verify the chain only when every pod runs the new
+  release.
 - **Readable audit log**: the Audit page shows each event in words with its code
   beneath, names the key an event is about, and has a view for refused and one
   for failed events. The API and the CLI have the same filter:
@@ -72,6 +89,7 @@ under **Changed** with a migration note.
 - A gateway whose `EINFACHLLM_MASTER_KEY` or `DATABASE_URL` is a reference to
   Vault or another secret manager starts again instead of stopping with an
   error, as in the Vault Compose overlay.
+- The SIEM feed reports a refused sign-in with the status `error`; it was `success`.
 - The dashboard no longer shows a colored arrow for a change that rounds to 0%.
 
 ### Migration

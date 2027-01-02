@@ -75,6 +75,11 @@ impl TrustedHosts {
         trusted
     }
 
+    /// Whether every peer is trusted (`*`), so any client can name its address.
+    pub fn trusts_everyone(&self) -> bool {
+        self.always_trust
+    }
+
     /// Whether `host` is a trusted proxy.
     pub fn contains(&self, host: &str) -> bool {
         if self.always_trust {

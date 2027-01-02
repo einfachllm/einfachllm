@@ -10,7 +10,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(path, {
     credentials: "include",
     ...init,
@@ -825,7 +825,7 @@ export interface CatalogEntry {
   snippet: string;
 }
 
-interface Meta {
+export interface Meta {
   version: string;
   currency: string;
   // Maximum key lifetime policy (settings.max_key_lifetime_days), if set:
@@ -840,6 +840,8 @@ interface Meta {
   workload_issuers?: string[];
   // Delegation issuer ids a key can be bound to (access.delegation).
   delegation_issuers?: string[];
+  // Optional feature flags advertised by registered backend extensions.
+  features?: string[];
 }
 
 // One window with its spend. `spend` (and the share/remaining derived from
@@ -1462,6 +1464,20 @@ export interface AuditRow {
   team_id: string | null;
   // Correlation id of the request that produced the event; empty when none.
   request_id: string;
+  // Where an admin request came from. Null on data-plane events, on rows of an
+  // older version, and for a reader who sees only their own teams.
+  client_ip: string | null;
+  // What the action and target leave out; which fields depends on the action.
+  detail: AuditEventDetail | null;
+}
+
+export interface AuditEventDetail {
+  // key.mint, key.rotate, operator_token.mint
+  name?: string;
+  expires_at?: string | null; // null = never
+  // config.reload
+  addresses?: { kind: string; id: string; from: string[] | null; to: string[] }[];
+  admin_allowed_ips?: { from: string[]; to: string[] };
 }
 
 interface AuditListResponse {
@@ -1762,6 +1778,10 @@ interface ConfigValuesResponse {
   reason: ConfigWriteBlock | null;
   revision: string;
   values: ConfigValue[];
+  // The address this request came from, as the gateway established it.
+  client_ip: string | null;
+  // EINFACHLLM_ADMIN_ALLOWED_IPS replaces the saved list of admin addresses.
+  admin_allowed_ips_overridden: boolean;
 }
 
 export const api = {

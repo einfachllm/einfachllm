@@ -916,6 +916,10 @@ pub struct DpConfig {
     /// session's navigation. Read live, so a reload switches it.
     #[serde(default)]
     pub admin_hidden_pages: Vec<String>,
+    /// `access.admin_allowed_ips`: the addresses the admin surface answers,
+    /// empty = every address. Read live, so a reload switches it.
+    #[serde(default)]
+    pub admin_allowed_ips: Vec<String>,
     /// Gateway-side response state for translated `/v1/responses` targets.
     #[serde(default)]
     pub responses_state_enabled: bool,

@@ -171,6 +171,7 @@ pub const LAYOUT: &[(&str, &str)] = &[
         "access.max_key_lifetime_days",
         "settings.max_key_lifetime_days",
     ),
+    ("access.admin_allowed_ips", "settings.admin_allowed_ips"),
     ("access.webauthn.rp_id", "settings.webauthn_rp_id"),
     ("access.webauthn.origin", "settings.webauthn_origin"),
     ("access.invites.ttl_hours", "settings.invite_ttl_hours"),

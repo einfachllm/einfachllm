@@ -230,7 +230,8 @@ fn wants_csv(q: &ExportQuery) -> Option<bool> {
 fn audit_select(db: &Db) -> String {
     format!(
         "SELECT audit_logs.id, {}, audit_logs.actor, audit_logs.action, audit_logs.target, \
-         audit_logs.team_id, audit_logs.request_id, audit_logs.prev_hash, audit_logs.row_hash \
+         audit_logs.team_id, audit_logs.request_id, audit_logs.prev_hash, audit_logs.row_hash, \
+         audit_logs.client_ip, audit_logs.detail \
          FROM audit_logs",
         ts_column(db, "audit_logs.ts", "ts"),
     )
@@ -307,6 +308,10 @@ const AUDIT_FIELDS: &[&str] = &[
     // working. The v2 audit hash chain covers `request_id`, so an export must
     // carry it for offline verification (`stored_row_hash`).
     "request_id",
+    // A v3 hash covers these two as well. `detail` is the stored text, because
+    // the hash is over its bytes.
+    "client_ip",
+    "detail",
 ];
 
 fn audit_record(row: &dyn RowLike) -> Value {
@@ -322,7 +327,15 @@ fn audit_record(row: &dyn RowLike) -> Value {
         "prev_hash": row.opt_string("prev_hash"),
         "row_hash": row.opt_string("row_hash"),
         "request_id": row.opt_string("request_id"),
+        "client_ip": row.opt_string("client_ip"),
+        "detail": row.opt_string("detail"),
     })
+}
+
+fn team_audit_record(row: &dyn RowLike) -> Value {
+    let mut record = audit_record(row);
+    record["client_ip"] = Value::Null;
+    record
 }
 
 /// `GET /admin/api/audit/export`.
@@ -367,7 +380,12 @@ pub async fn export_audit_log(
         select,
         fields: AUDIT_FIELDS,
         filters,
-        record: audit_record,
+        // The same rule as the list: a team's own view has no addresses.
+        record: if reach.everything {
+            audit_record
+        } else {
+            team_audit_record
+        },
     };
     let filename = format!("audit-export.{format}");
     stream_export(&state, &ctx, export, csv, &filename).await

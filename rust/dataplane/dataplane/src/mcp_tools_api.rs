@@ -222,6 +222,8 @@ async fn decide(
             target: format!("{}__{}", server.id, change.name),
             request_id: request_id.to_owned(),
             team_id: None,
+            client_ip: None,
+            detail: None,
         });
     }
     // The decision is committed; refresh the serving catalog on this pod
@@ -271,6 +273,8 @@ async fn mark_risk(
             target: format!("{}__{name}", server.id),
             request_id: ctx.request_id.clone(),
             team_id: None,
+            client_ip: None,
+            detail: None,
         });
         crate::reload::reload_from_database(state, true, true).await;
     }
@@ -481,6 +485,8 @@ pub async fn refresh_tools(
                 target: format!("{}__{}", server.id, change.name),
                 request_id: ctx.request_id.clone(),
                 team_id: None,
+                client_ip: None,
+                detail: None,
             });
         }
     }

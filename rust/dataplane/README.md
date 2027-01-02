@@ -10,7 +10,7 @@ Cargo workspace for the single-binary `einfachllm` gateway.
 ## Workspace layout
 
 - **`core/` (`einfachllm-core`)** — shared library: database pool & `dbx`, key auth & `LISTEN`/`NOTIFY` cache invalidation, RBAC/sessions/OIDC/WebAuthn/TOTP, config loader/schema/snapshot (`config/`), schema ledger (`schema`), errors, limits & Redis store (`limits/`), guardrails, metering, audit/inference-audit sinks, retention, alerts, SIEM, Langfuse, Prometheus metrics, stats/rollups, delegation, workload identity, and chains.
-- **`dataplane/` (`einfachllm`)** — binary crate: CLI (`cli.rs`, `admin_cli.rs`), bootstrap (`bootstrap.rs`), hot reload (`reload.rs`), `/v1` proxy & protocol adapters (`proxy.rs`, `routing.rs`, `sse.rs`, `anthropic.rs`, `messages.rs`, `bedrock.rs`, `azure.rs`), MCP/A2A gateways (`mcp.rs`, `a2a.rs`), admin/identity APIs (`*_api.rs`), static SPA/docs handlers (`spa.rs`, `docs_site.rs`, `docs_index.rs`), and integration tests (`tests/{golden,route_access,tenant_scope,shared_config}.rs`).
+- **`dataplane/` (`einfachllm`)** — library (`lib.rs`, `extension.rs`) + thin binary (`main.rs`): CLI (`cli.rs`, `admin_cli.rs`), bootstrap (`bootstrap.rs`), hot reload (`reload.rs`), `/v1` proxy & protocol adapters (`proxy.rs`, `routing.rs`, `sse.rs`, `anthropic.rs`, `messages.rs`, `bedrock.rs`, `azure.rs`), MCP/A2A gateways (`mcp.rs`, `a2a.rs`), admin/identity APIs (`*_api.rs`), static SPA/docs handlers (`spa.rs`, `docs_site.rs`, `docs_index.rs`), and integration tests (`tests/{golden,route_access,tenant_scope,shared_config,extensions}.rs`).
 
 ## Quick commands
 
@@ -49,6 +49,7 @@ GOLDEN_RECORD=1 cargo test --test golden
 | `EINFACHLLM_SECRET_DIR` | — | Local file secret store (`${local:…}`) |
 | `EINFACHLLM_CONFIG_EDITOR` | enabled | Set to `off` to disable metadata writes via API/UI |
 | `FORWARDED_ALLOW_IPS` | loopback | Trusted proxy IPs/CIDRs for `X-Forwarded-*` (never `*`) |
+| `EINFACHLLM_ADMIN_ALLOWED_IPS` | unset | Replaces `access.admin_allowed_ips` while set: a comma-separated list, or `*` for every address. The way back in when the list is wrong ([admin-auth.md](../../docs/admin-auth.md#allowed-addresses)). |
 | `DP_DB_MAX_CONNECTIONS` | `8` | Max DB pool connections |
 | `DP_DB_ACQUIRE_TIMEOUT_SECS` | `3` | Longest a request waits for a Postgres connection before it fails |
 | `DP_MAX_RESPONSE_BYTES` | `67108864` | Max buffered non-streaming upstream response bytes |
