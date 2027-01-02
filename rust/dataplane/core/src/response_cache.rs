@@ -21,9 +21,9 @@
 //!   replays an answer another configuration produced. No similarity
 //!   matching.
 //! - **Content at rest.** The stored answer is AES-256-GCM ciphertext under a
-//!   key derived from `EINFACHLLM_MASTER_KEY`, bound to its cache key, so a
+//!   key derived from the server key (`server_keys`), bound to its cache key, so a
 //!   row cannot be replayed under another key. The request text is not
-//!   stored at all, only its hash. Without a master key nothing is cached.
+//!   stored at all, only its hash. Without one nothing is cached.
 //! - **Bounds.** A row expires after the policy's `ttl_seconds`; each sharing
 //!   scope keeps at most `max_entries` rows, the oldest dropped first.
 //!   Expired rows are deleted by the periodic sweep and when their scope is
@@ -649,7 +649,7 @@ pub async fn commit_and_purge(
 }
 
 /// The stored answer for `key` in `scope`, if one is live. A row this
-/// process cannot decrypt (a rotated master key) reads as a miss.
+/// process cannot decrypt (a changed key) reads as a miss.
 pub async fn lookup(
     db: &Db,
     cipher: &Cipher,
@@ -940,7 +940,7 @@ pub fn spawn_sweeper(db: std::sync::Arc<Db>) {
 /// The AEAD over stored answers. The derived key is distinct from the
 /// provider-credential key (another HKDF `info`), and the cache key is the
 /// AAD, so a ciphertext only opens on the row it was written for.
-/// Without a master key there is no cipher, and the caller caches nothing:
+/// Without a server key there is no cipher, and the caller caches nothing:
 /// content is never stored in the clear.
 pub struct Cipher {
     aead: LessSafeKey,
@@ -949,9 +949,7 @@ pub struct Cipher {
 
 impl Cipher {
     pub fn from_env() -> Option<Cipher> {
-        let master = crate::config::loader::runtime_env(crate::adminauth::MASTER_KEY_ENV)
-            .filter(|v| !v.is_empty())?;
-        Cipher::from_master(&master)
+        Cipher::from_master(&crate::server_keys::server_key()?)
     }
 
     pub fn from_master(master: &str) -> Option<Cipher> {

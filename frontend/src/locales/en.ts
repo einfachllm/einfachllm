@@ -155,7 +155,7 @@ export const en = {
   // Login
   "login.masterMissing.title": "Master key not configured",
   "login.masterMissing.body":
-    "Set the EINFACHLLM_MASTER_KEY environment variable (a Kubernetes Secret or Docker env) and restart the gateway, then sign in here.",
+    "If you have no login of your own yet, set the EINFACHLLM_MASTER_KEY environment variable (a Kubernetes Secret or Docker env) and restart the gateway, then sign in here.",
   "login.catalog.title": "Models served by this gateway",
   "login.catalog.summary": "{n} models · served from {regions} regions",
   "login.catalog.intro":
@@ -266,6 +266,30 @@ export const en = {
   "security.failed": "Request failed.",
   "security.masterHint":
     "Master-key session: the key is deployment config — no password or passkeys here. You can protect the master-key login with the optional TOTP second factor below.",
+  "operatorTokens.title": "Operator tokens",
+  "operatorTokens.hint": "Credentials for scripts and CI that call the admin API. A token holds only the permissions you pick and cannot sign in here.",
+  "operatorTokens.add": "Add operator token",
+  "operatorTokens.empty": "No operator tokens yet.",
+  "operatorTokens.name": "Name",
+  "operatorTokens.namePlaceholder": "e.g. key provisioning",
+  "operatorTokens.permissions": "Permissions",
+  "operatorTokens.reach": "Reaches",
+  "operatorTokens.everything": "Whole instance",
+  "operatorTokens.teams": "Teams",
+  "operatorTokens.keysNeedTeams": "keys:write needs teams: the token creates keys only for ordinary members of the teams you pick.",
+  "operatorTokens.globalNotTeam": "{permissions} cannot be limited to teams. Leave it out, or give it to a token of its own.",
+  "operatorTokens.pickPermission": "Pick at least one permission.",
+  "operatorTokens.days": "Valid for (days)",
+  "operatorTokens.daysError": "Enter a whole number from 1 to 365.",
+  "operatorTokens.create": "Create token",
+  "operatorTokens.once": "Copy the token for “{name}” now. It is not shown again.",
+  "operatorTokens.copy": "Copy token",
+  "operatorTokens.expires": "Expires",
+  "operatorTokens.expired": "expired",
+  "operatorTokens.status": "Status",
+  "operatorTokens.revoke": "Revoke",
+  "operatorTokens.revokeConfirm": "Revoke operator token “{name}”? Scripts that use it stop working at once.",
+  "operatorTokens.noTeams": "no team left",
   "security.password.title": "Password",
   "security.password.hint":
     "Your admin-login password (at least 12 characters). Changing it requires the current one.",
@@ -1107,7 +1131,7 @@ export const en = {
   "providerForm.credentialMode": "API key source",
   "providerForm.apiKeyPlain": "API key",
   "providerForm.keepKey": "Leave empty to keep the stored key",
-  "providerForm.apiKeyEncryptedHint": "Encrypted under the master key; the database keeps only an ${enc:…} reference, never the key. Changing EINFACHLLM_MASTER_KEY makes it unreadable — enter the key again then. Leave empty for a local runtime that needs none.",
+  "providerForm.apiKeyEncryptedHint": "Encrypted with the gateway's key; the database keeps only an ${enc:…} reference, never the key itself. If the gateway's encryption key changes, it becomes unreadable — enter the key again then. Leave empty for a local runtime that needs none.",
   "providerForm.apiKeyLocalHint":
     "Stored in the gateway's private local secret store; the database keeps only a ${local:…} reference. Leave empty for a local runtime that needs none.",
   "providerForm.maxConcurrency": "Max concurrent requests",
@@ -1231,7 +1255,7 @@ export const en = {
   "mcpForm.bearer": "Bearer token",
   "mcpForm.bearerRef": "Bearer token reference",
   "mcpForm.keepBearer": "Leave empty to keep the stored token",
-  "mcpForm.bearerEncryptedHint": "Encrypted under the master key; the database keeps only an ${enc:…} reference. Changing EINFACHLLM_MASTER_KEY makes it unreadable — enter the token again then.",
+  "mcpForm.bearerEncryptedHint": "Encrypted with the gateway's key; the database keeps only an ${enc:…} reference. If the gateway's encryption key changes, it becomes unreadable — enter the token again then.",
   "mcpForm.bearerLocalHint":
     "Stored in the gateway's private local secret store; the database keeps only a ${local:…} reference.",
   "mcpForm.refHint":
@@ -2819,7 +2843,7 @@ export const en = {
     "The gateway server must reach this address. In Docker, localhost refers to the gateway container. A trailing /v1 is removed automatically.",
   "guided.credentialMode": "Provider credential source",
   "guided.localSecret": "Private local secret store",
-  "guided.secretNoticeEncrypted": "Saving encrypts this credential with a key derived from EINFACHLLM_MASTER_KEY and stores only the ciphertext in the database, readable by every gateway replica. It is never saved in browser storage. Changing the master key makes it unreadable; enter the key again then.",
+  "guided.secretNoticeEncrypted": "Saving encrypts this credential with the gateway's encryption key and stores only the ciphertext in the database, readable by every gateway replica. It is never saved in browser storage. If that key changes, it becomes unreadable; enter the key again then.",
   "guided.encryptedSecret": "Encrypted in the database",
   "guided.reference": "Environment or secret reference",
   "guided.providerKey": "Provider API key (optional for local runtimes)",

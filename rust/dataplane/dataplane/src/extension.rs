@@ -318,6 +318,7 @@ mod tests {
             max_response_bytes: 1 << 20,
             started_at_secs: 0,
             master_key: "test-master-key-0123456789abcdef".to_owned(),
+            server_key: "test-master-key-0123456789abcdef".to_owned(),
             config_lock: tokio::sync::Mutex::new(()),
             admin_principals: Arc::new(einfachllm_core::adminauth::PrincipalCache::new()),
             login_throttle: einfachllm_core::login_throttle::LoginThrottle::new(),
@@ -768,13 +769,13 @@ mod tests {
             .collect();
 
         let state = test_state(db, Vec::new()).await;
-        let master_key = state.master_key.clone();
+        let keys = state.clone();
         let app = routes::router_with(&extensions).with_state(state.clone());
         let base = spawn_router(app).await;
         let cookie = |subject: &str| {
             format!(
                 "einfachllm_admin={}",
-                einfachllm_core::session::issue_session(&master_key, subject, None)
+                einfachllm_core::session::issue_session(keys.session_keys(), subject, None)
             )
         };
         ProbeFixture {

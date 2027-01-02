@@ -374,16 +374,7 @@ fn check_revision(
 /// with only `config:write` cannot widen its own role via `access.custom_roles`
 /// or alter auth/governance switches.
 fn can_edit_protected_sections(principal: &Principal) -> bool {
-    match principal.kind {
-        PrincipalKind::Master => true,
-        PrincipalKind::Operator => false,
-        PrincipalKind::User => {
-            let base = principal.base_grants();
-            Permission::ALL
-                .iter()
-                .all(|permission| base.get(permission) == Some(&Scope::All))
-        }
-    }
+    principal.is_full_admin()
 }
 
 /// Every `${...}` reference under `value`, normalized by the loader's own
@@ -464,7 +455,7 @@ fn authorize_document(
         if !changed.is_empty() {
             let reason = if ctx.principal.kind == PrincipalKind::Operator {
                 format!(
-                    "the {} section(s) define roles, auth settings and spend policies — an operator token cannot change them; use the master key",
+                    "the {} section(s) define roles, auth settings and spend policies — an operator token cannot change them; sign in as a full admin or use the master key",
                     changed.join(", ")
                 )
             } else {
@@ -503,7 +494,7 @@ fn authorize_document(
         // or the master key.
         if stdio_mcp_servers(current) != stdio_mcp_servers(incoming) {
             let reason = if ctx.principal.kind == PrincipalKind::Operator {
-                "stdio MCP servers execute local commands on the gateway host — an operator token cannot change them; use the master key"
+                "stdio MCP servers execute local commands on the gateway host — an operator token cannot change them; sign in as a full admin or use the master key"
             } else {
                 "stdio MCP servers execute local commands on the gateway host — changing them requires full admin rights or the master key"
             };

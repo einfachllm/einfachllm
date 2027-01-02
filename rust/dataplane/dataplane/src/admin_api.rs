@@ -113,7 +113,11 @@ pub async fn require(
     permission: Permission,
 ) -> Result<AdminCtx, Response> {
     let request_id = request_id(headers);
-    let admin = AdminConfig::from_snapshot(state.master_key.clone(), &state.current_config());
+    let admin = AdminConfig::from_snapshot(
+        state.master_key.clone(),
+        state.server_key.clone(),
+        &state.current_config(),
+    );
     let (principal, from_cookie) = adminauth::require_permission_with_source(
         &state.db,
         &admin,
@@ -142,7 +146,11 @@ pub(crate) fn require_admin_address(
     path: &str,
     request_id: &str,
 ) -> Result<(), Response> {
-    let admin = AdminConfig::from_snapshot(state.master_key.clone(), &state.current_config());
+    let admin = AdminConfig::from_snapshot(
+        state.master_key.clone(),
+        state.server_key.clone(),
+        &state.current_config(),
+    );
     einfachllm_core::admin_access::check(&admin, headers, &state.audit, request_id, path)
         .map_err(|err| err.to_response(request_id))
 }
@@ -703,7 +711,11 @@ pub async fn list_providers(State(state): State<Arc<AppState>>, headers: HeaderM
 /// `require_permission`).
 pub async fn meta(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     let request_id = request_id(&headers);
-    let admin = AdminConfig::from_snapshot(state.master_key.clone(), &state.current_config());
+    let admin = AdminConfig::from_snapshot(
+        state.master_key.clone(),
+        state.server_key.clone(),
+        &state.current_config(),
+    );
     let _principal = match adminauth::current_principal(
         &state.db,
         &admin,

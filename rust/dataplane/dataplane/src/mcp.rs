@@ -1801,14 +1801,14 @@ async fn read_token_row(
         None => Ok(None),
         Some(row) => {
             let access = einfachllm_core::config::encrypted_secrets::open_mcp_token(
-                &state.master_key,
+                &state.read_keys(),
                 &row.string_("access_token"),
             )
             .map_err(|err| format!("mcp access token decrypt failed: {err}"))?;
             let refresh = match row.opt_string("refresh_token") {
                 Some(raw) => Some(
                     einfachllm_core::config::encrypted_secrets::open_mcp_token(
-                        &state.master_key,
+                        &state.read_keys(),
                         &raw,
                     )
                     .map_err(|err| format!("mcp refresh token decrypt failed: {err}"))?,
@@ -1898,11 +1898,11 @@ async fn write_token_row(
 ) -> Result<(), String> {
     use einfachllm_core::dbx::{self, Val};
     let sealed_access =
-        einfachllm_core::config::encrypted_secrets::seal_mcp_token(&state.master_key, access)
+        einfachllm_core::config::encrypted_secrets::seal_mcp_token(&state.server_key, access)
             .map_err(|err| format!("mcp access token encrypt failed: {err}"))?;
     let sealed_refresh = match refresh {
         Some(raw) => Some(
-            einfachllm_core::config::encrypted_secrets::seal_mcp_token(&state.master_key, &raw)
+            einfachllm_core::config::encrypted_secrets::seal_mcp_token(&state.server_key, &raw)
                 .map_err(|err| format!("mcp refresh token encrypt failed: {err}"))?,
         ),
         None => None,
@@ -3376,9 +3376,9 @@ async fn proxy_call(
     if let Some(sealed) = params.get("requestState") {
         let opened = sealed
             .as_str()
-            .filter(|_| client.is_some() && !state.master_key.is_empty())
+            .filter(|_| client.is_some() && !state.server_key.is_empty())
             .and_then(|sealed| {
-                scope.open(sealed, chrono::Utc::now().timestamp(), &state.master_key)
+                scope.open(sealed, chrono::Utc::now().timestamp(), &state.server_key)
             });
         let Some(opened) = opened else {
             audit(state, p, "error", "mcp.state.denied", ident, request_id);
@@ -3858,15 +3858,16 @@ async fn interim(
         .await?;
     }
     if let Some(request_state) = request_state {
-        if state.master_key.is_empty() {
+        if state.server_key.is_empty() {
             return Err(refuse(
-                "the server's request state needs a master key to be protected".to_owned(),
+                "the server's request state needs a master or encryption key to be protected"
+                    .to_owned(),
             ));
         }
         answer["requestState"] = json!(scope.seal(
             &request_state,
             chrono::Utc::now().timestamp(),
-            &state.master_key
+            &state.server_key
         ));
     }
     Ok(shaped(client, scope.method, answer))

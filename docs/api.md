@@ -1623,18 +1623,20 @@ Every write is audited (`hardware.server.create|update|delete`,
 
 ## Operator tokens (`/admin/operator-tokens`)
 
-Auth: master key only. Plaintext tokens are returned once and never listed.
+Auth: the master key or a signed-in full admin (`403` for everyone else).
+Plaintext tokens are returned once and never listed.
 
-- `POST /admin/operator-tokens` — mint a token from `name`, `permissions`, and
-  `expires_in_days` (1–365).
-- `GET /admin/operator-tokens` — list prefixes, permissions, expiry and revoke
-  state.
+- `POST /admin/operator-tokens` — mint a token from `name`, `permissions`,
+  `expires_in_days` (1–365, default 90) and optionally `teams` (1–100 team ids
+  the token is limited to; an unknown one is a `404`).
+- `GET /admin/operator-tokens` — list prefixes, permissions, teams (`null`:
+  not limited), expiry and revoke state.
 - `DELETE /admin/operator-tokens/{id}` — revoke immediately.
 
 An `ein_op_…` token can call admin endpoints only where its explicit RBAC
-permission is accepted. It cannot create, list or revoke operator tokens, hold
-`keys:write` or `tenancy:write` (both refused at mint — they issue credentials a
-human can log in with), write the `access`/`governance` sections (the
+permission is accepted, and with `teams` only in those teams. `keys:write` is
+given only together with `teams`, and `tenancy:write` never (`422`). A token
+cannot create, list or revoke operator tokens, write the `access`/`governance` sections (the
 authorization model), copy a `${...}` reference out of those sections, or add,
 change or remove a `transport: stdio` MCP server. See
 [admin-auth.md](admin-auth.md#what-an-operator-token-may-not-hold).

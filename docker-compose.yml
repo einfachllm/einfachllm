@@ -2,7 +2,9 @@
 # balancer) + a Postgres database. Works out of the box without copying files;
 # put personal overrides in `docker-compose.override.yml` or `.env` (both gitignored).
 #
-#   EINFACHLLM_MASTER_KEY="$(head -c 32 /dev/urandom | base64)" OPENAI_API_KEY=... docker compose up --build
+#   grep -qs ^EINFACHLLM_MASTER_KEY= .env ||
+#     echo "EINFACHLLM_MASTER_KEY=$(head -c 32 /dev/urandom | base64)" >> .env
+#   docker compose up --build
 #   docker compose up --build --scale gateway=3
 #
 # The gateway publishes no host port itself; `gateway-lb` owns :8000 and
@@ -43,8 +45,11 @@ services:
       # An arbitrary uid has no /home entry in the image; anything that
       # consults $HOME gets a writable location.
       HOME: /tmp
-      # Override these on the host; defaults keep the container bootable for a smoke test.
-      EINFACHLLM_MASTER_KEY: ${EINFACHLLM_MASTER_KEY:?set EINFACHLLM_MASTER_KEY to 32+ random characters, e.g. head -c 32 /dev/urandom | base64}
+      # Start with the master key alone: 32+ random characters, or the gateway
+      # stops and says so. The encryption key is optional, for turning the
+      # master key off later (docs/admin-auth.md#running-without-a-master-key).
+      EINFACHLLM_MASTER_KEY: ${EINFACHLLM_MASTER_KEY:-}
+      EINFACHLLM_ENCRYPTION_KEY: ${EINFACHLLM_ENCRYPTION_KEY:-}
       # Every ${…} reference in config/einfachllm.yaml must resolve or startup
       # aborts (fail-fast, by design) — so each one is passed through here with a
       # placeholder default. Use the same name inside and outside the container

@@ -329,9 +329,9 @@ async fn login_master(
     request_id: &str,
 ) -> Result<(String, Option<i64>), Response> {
     let config = state.current_config();
-    if !config.master_key_login {
-        // Retired as a daily login — per-user credentials/SSO only.
-        // The master key stays the Bearer credential for the admin API.
+    if !config.master_key_login || state.master_key.is_empty() {
+        // Retired as a daily login — per-user credentials/SSO only. The
+        // master key, where one is set, stays a Bearer credential.
         audit(
             state,
             "unknown",
@@ -345,7 +345,7 @@ async fn login_master(
             request_id,
         ));
     }
-    if !adminauth::constant_time_eq(login.master_key.as_deref().unwrap_or(""), &state.master_key) {
+    if !adminauth::is_master_key(&state.master_key, login.master_key.as_deref().unwrap_or("")) {
         audit(state, "unknown", "auth.login_invalid", "master", request_id);
         return Err(detail_response(
             StatusCode::UNAUTHORIZED,
@@ -773,7 +773,7 @@ async fn require_totp(
     Ok(())
 }
 
-/// The TOTP secret of `subject` as it is stored: encrypted under the master key.
+/// The TOTP secret of `subject` as it is stored: encrypted under the server key.
 #[allow(clippy::result_large_err)]
 fn seal_totp(
     state: &AppState,
@@ -781,7 +781,7 @@ fn seal_totp(
     secret: &str,
     request_id: &str,
 ) -> Result<String, Response> {
-    encrypted_secrets::seal_totp_secret(&state.master_key, subject, secret).map_err(|err| {
+    encrypted_secrets::seal_totp_secret(&state.server_key, subject, secret).map_err(|err| {
         eprintln!("{err}");
         detail_response(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -791,7 +791,7 @@ fn seal_totp(
     })
 }
 
-/// The TOTP secret behind a stored value. One that does not open (the master
+/// The TOTP secret behind a stored value. One that does not open (its
 /// key was changed) refuses the sign-in: the second factor is never skipped.
 #[allow(clippy::result_large_err)]
 fn open_totp(
@@ -800,20 +800,20 @@ fn open_totp(
     stored: &str,
     request_id: &str,
 ) -> Result<String, Response> {
-    encrypted_secrets::open_totp_secret(&state.master_key, subject, stored).map_err(|err| {
+    encrypted_secrets::open_totp_secret(&state.read_keys(), subject, stored).map_err(|err| {
         eprintln!("request {request_id}: stored two-factor secret unreadable: {err}");
         detail_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            "the stored two-factor secret cannot be read, probably because the master key \
-             changed: an administrator has to reset this sign-in",
+            "the stored two-factor secret cannot be read, probably because the key it \
+             was encrypted with changed: an administrator has to reset this sign-in",
             request_id,
         )
     })
 }
 
 /// Encrypt the TOTP secrets an earlier release stored in plain text.
-pub async fn seal_stored_totp(db: &Db, master_key: &str) -> Result<(), String> {
-    if master_key.is_empty() {
+pub async fn seal_stored_totp(db: &Db, key: &str) -> Result<(), String> {
+    if key.is_empty() {
         return Ok(());
     }
     let failed = |err: sqlx::Error| format!("cannot encrypt the stored TOTP secrets: {err}");
@@ -829,7 +829,7 @@ pub async fn seal_stored_totp(db: &Db, master_key: &str) -> Result<(), String> {
     for row in users {
         let (user_id, secret) = (row.string_("user_id"), row.string_("totp_secret"));
         let subject = format!("u:{user_id}");
-        let sealed = encrypted_secrets::seal_totp_secret(master_key, &subject, &secret)?;
+        let sealed = encrypted_secrets::seal_totp_secret(key, &subject, &secret)?;
         tx.execute(
             "UPDATE admin_credentials SET totp_secret = ? WHERE user_id = ? AND totp_secret = ?",
             &[Val::str(sealed), Val::str(user_id), Val::str(secret)],
@@ -847,7 +847,7 @@ pub async fn seal_stored_totp(db: &Db, master_key: &str) -> Result<(), String> {
         .map_err(failed)?;
     if let Some(row) = master {
         let secret = row.string_("totp_secret");
-        let sealed = encrypted_secrets::seal_totp_secret(master_key, MASTER_SUBJECT, &secret)?;
+        let sealed = encrypted_secrets::seal_totp_secret(key, MASTER_SUBJECT, &secret)?;
         tx.execute(
             "UPDATE master_credential SET totp_secret = ? WHERE id = 1 AND totp_secret = ?",
             &[Val::str(sealed), Val::str(secret)],
@@ -929,7 +929,8 @@ fn permission_reach(principal: &Principal) -> serde_json::Value {
 /// to nothing (e.g. the user was deleted since the login).
 async fn status_body(state: &Arc<AppState>, subject: &str) -> Result<serde_json::Value, Response> {
     let config = state.current_config();
-    let admin = AdminConfig::from_snapshot(state.master_key.clone(), &config);
+    let admin =
+        AdminConfig::from_snapshot(state.master_key.clone(), state.server_key.clone(), &config);
     // A backend failure escapes the gateway's session route as a crash (the
     // plain-text 500); only a subject that resolves to nothing reads as
     // unauthenticated.
@@ -992,10 +993,10 @@ pub async fn login(
     let Ok(login) = serde_json::from_slice::<LoginRequest>(&body) else {
         return invalid_body(&request_id);
     };
-    if state.master_key.is_empty() {
+    if state.server_key.is_empty() {
         return detail_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            "admin API disabled: master key not configured",
+            "admin API disabled: neither a master key nor an encryption key is configured",
             &request_id,
         );
     }
@@ -1080,7 +1081,7 @@ pub async fn login(
         drop(admission);
     }
 
-    let token = session::issue_session_ms(&state.master_key, &subject, Some(issued_at_ms));
+    let token = session::issue_session_ms(state.session_keys(), &subject, Some(issued_at_ms));
     let secure = state.current_config().session_cookie_secure;
     audit(&state, &subject, "auth.login", &path, &request_id);
     let mut resp = json_response(body, &request_id);
@@ -1115,11 +1116,15 @@ pub async fn logout(
     // Only a currently-valid session may revoke: replaying an already
     // revoked cookie must not stamp again and kill newer sessions issued
     // after the first logout.
-    if !state.master_key.is_empty() {
-        let admin = AdminConfig::from_snapshot(state.master_key.clone(), &state.current_config());
+    if !state.server_key.is_empty() {
+        let admin = AdminConfig::from_snapshot(
+            state.master_key.clone(),
+            state.server_key.clone(),
+            &state.current_config(),
+        );
         if let Some(cookie) = adminauth::cookie_value(headers, COOKIE_NAME) {
             if let Some((subject, issued_at_ms)) =
-                session::verify_session_issued_ms(&cookie, &state.master_key, None)
+                session::verify_session_issued_ms(&cookie, state.session_keys(), None)
             {
                 let revoked = adminauth::is_session_revoked(
                     &subject,
@@ -1135,7 +1140,7 @@ pub async fn logout(
                 }
             }
         } else if let Ok(token) = adminauth::extract_bearer(headers) {
-            if adminauth::constant_time_eq(&token, &state.master_key) {
+            if adminauth::is_master_key(&state.master_key, &token) {
                 revoke_session_subject(&state, MASTER_SUBJECT).await;
             }
         }
@@ -1275,11 +1280,15 @@ pub async fn session(
     )) {
         return json_response(unauthenticated_status(), &request_id);
     }
-    match session_subject(&state.master_key, headers) {
+    match session_subject(state.session_keys(), headers) {
         None => json_response(unauthenticated_status(), &request_id),
         Some((subject, issued_at_ms)) => {
             let config = state.current_config();
-            let admin = AdminConfig::from_snapshot(state.master_key.clone(), &config);
+            let admin = AdminConfig::from_snapshot(
+                state.master_key.clone(),
+                state.server_key.clone(),
+                &config,
+            );
             match adminauth::is_session_revoked(
                 &subject,
                 issued_at_ms,
@@ -1313,12 +1322,12 @@ pub async fn session(
 /// The session cookie's subject and issue instant (in epoch millis), or `None`
 /// when there is no session to speak of. An empty master key means no cookie
 /// can verify, so the answer is unauthenticated — never a 503 (only `login` 503s without a key).
-fn session_subject(master_key: &str, headers: &HeaderMap) -> Option<(String, i64)> {
-    if master_key.is_empty() {
-        return None;
-    }
+fn session_subject<'a>(
+    keys: impl Into<session::SessionKeys<'a>>,
+    headers: &HeaderMap,
+) -> Option<(String, i64)> {
     adminauth::cookie_value(headers, COOKIE_NAME)
-        .and_then(|cookie| session::verify_session_issued_ms(&cookie, master_key, None))
+        .and_then(|cookie| session::verify_session_issued_ms(&cookie, keys, None))
 }
 
 // --------------------------------------------------------------------------- //
@@ -1349,7 +1358,8 @@ async fn authenticated(
     request_id: &str,
 ) -> Result<(Principal, bool), Response> {
     let config = state.current_config();
-    let admin = AdminConfig::from_snapshot(state.master_key.clone(), &config);
+    let admin =
+        AdminConfig::from_snapshot(state.master_key.clone(), state.server_key.clone(), &config);
     let (principal, from_cookie) = match adminauth::current_principal_with_source(
         &state.db,
         &admin,
@@ -1430,8 +1440,9 @@ async fn ensure_session_current(
     let unauthorized =
         || detail_response(StatusCode::UNAUTHORIZED, "not authenticated", request_id);
     let cookie = adminauth::cookie_value(headers, session::COOKIE_NAME).ok_or_else(unauthorized)?;
-    let (subject, issued_ms) = session::verify_session_issued_ms(&cookie, &state.master_key, None)
-        .ok_or_else(unauthorized)?;
+    let (subject, issued_ms) =
+        session::verify_session_issued_ms(&cookie, state.session_keys(), None)
+            .ok_or_else(unauthorized)?;
     let Some(user_id) = subject.strip_prefix("u:") else {
         return Err(unauthorized());
     };
@@ -2025,7 +2036,7 @@ pub async fn set_own_password(
     );
     let mut resp = json_response(serde_json::json!({"status": "ok"}), &request_id);
     if from_cookie {
-        let token = session::issue_session(&state.master_key, &format!("u:{user_id}"), None);
+        let token = session::issue_session(state.session_keys(), &format!("u:{user_id}"), None);
         let secure = state.current_config().session_cookie_secure;
         append_cookie(&mut resp, &set_session_cookie(&token, secure));
     }
@@ -2169,14 +2180,14 @@ pub async fn set_user_password(
             return db_unavailable(&request_id);
         }
     };
-    // A second factor encrypted under a former master key can never verify
+    // A second factor encrypted under a former key can never verify
     // again. The reset ends it, or the user could not get in with any password.
     let unreadable = credential
         .as_ref()
         .and_then(|row| row.opt_string("totp_secret"))
         .is_some_and(|stored| {
             let subject = format!("u:{user_id}");
-            encrypted_secrets::open_totp_secret(&state.master_key, &subject, &stored).is_err()
+            encrypted_secrets::open_totp_secret(&state.read_keys(), &subject, &stored).is_err()
         });
     if unreadable
         && tx
@@ -2782,7 +2793,7 @@ pub async fn totp_disable(
         let master_ok = payload
             .master_key
             .as_deref()
-            .is_some_and(|key| adminauth::constant_time_eq(key, &state.master_key));
+            .is_some_and(|key| adminauth::is_master_key(&state.master_key, key));
         if !master_ok {
             tx.rollback().await;
             admission.fail();
@@ -2953,7 +2964,7 @@ pub async fn totp_disable(
         } else {
             format!("u:{target}")
         };
-        let token = session::issue_session(&state.master_key, &subject, None);
+        let token = session::issue_session(state.session_keys(), &subject, None);
         let secure = state.current_config().session_cookie_secure;
         append_cookie(&mut resp, &set_session_cookie(&token, secure));
     }
@@ -3032,7 +3043,7 @@ fn webauthn_unconfigured(request_id: &str) -> Response {
 fn master_unconfigured(request_id: &str) -> Response {
     detail_response(
         StatusCode::SERVICE_UNAVAILABLE,
-        "admin API disabled: master key not configured",
+        "admin API disabled: neither a master key nor an encryption key is configured",
         request_id,
     )
 }
@@ -3310,8 +3321,7 @@ async fn reauthenticate(
 
 /// Constant-time check of a presented master key against the configured one.
 fn master_key_matches(state: &AppState, presented: Option<&str>) -> bool {
-    !state.master_key.is_empty()
-        && presented.is_some_and(|key| adminauth::constant_time_eq(key, &state.master_key))
+    presented.is_some_and(|key| adminauth::is_master_key(&state.master_key, key))
 }
 
 /// `POST /admin/security/webauthn/register/options`: re-authenticate the user
@@ -3359,7 +3369,7 @@ pub async fn webauthn_register_options(
     let Some((rp_id, _)) = webauthn_settings(&config) else {
         return webauthn_unconfigured(&request_id);
     };
-    if state.master_key.is_empty() {
+    if state.server_key.is_empty() {
         return master_unconfigured(&request_id);
     }
     let ip = crate::proxy::client_host(&state, peer, &parts.headers);
@@ -3367,7 +3377,7 @@ pub async fn webauthn_register_options(
         return resp;
     }
     let (cookie, challenge) =
-        webauthn::mint_challenge(&state.master_key, &user_id, "register", None);
+        webauthn::mint_challenge(&state.server_key, &user_id, "register", None);
     let mut tx = match dbx::begin(&state.db).await {
         Ok(tx) => tx,
         Err(_) => return db_unavailable(&request_id),
@@ -3467,11 +3477,11 @@ pub async fn webauthn_register(
     let Some((rp_id, origin)) = webauthn_settings(&config) else {
         return webauthn_unconfigured(&request_id);
     };
-    if state.master_key.is_empty() {
+    if state.server_key.is_empty() {
         return master_unconfigured(&request_id);
     }
     let challenged = adminauth::cookie_value(&parts.headers, REGISTER_COOKIE).and_then(|cookie| {
-        webauthn::verify_challenge_cookie(&cookie, &state.master_key, "register", None)
+        webauthn::verify_challenge_cookie(&cookie, &state.server_key, "register", None)
     });
     let Some((challenged_user, challenge)) = challenged else {
         return detail_response(
@@ -3780,7 +3790,7 @@ pub async fn webauthn_login_options(
         }
     };
     tx.rollback().await;
-    if state.master_key.is_empty() {
+    if state.server_key.is_empty() {
         return master_unconfigured(&request_id);
     }
     // The body of this answer is public: it must not confirm whether (or how
@@ -3792,7 +3802,7 @@ pub async fn webauthn_login_options(
     // [`LOGIN_ALLOWED_CREDENTIALS`] so an account with many passkeys cannot
     // blow the response size up either.
     let allow_credentials: Vec<serde_json::Value> = if ids.is_empty() {
-        let synthetic = webauthn::synthetic_credential_id(&state.master_key, &account);
+        let synthetic = webauthn::synthetic_credential_id(&state.server_key, &account);
         vec![serde_json::json!({"type": "public-key", "id": synthetic})]
     } else {
         ids.iter()
@@ -3802,7 +3812,7 @@ pub async fn webauthn_login_options(
             )
             .collect()
     };
-    let (cookie, challenge) = webauthn::mint_challenge(&state.master_key, &username, "login", None);
+    let (cookie, challenge) = webauthn::mint_challenge(&state.server_key, &username, "login", None);
     let mut resp = json_response(
         serde_json::json!({
             "challenge": challenge,
@@ -3863,7 +3873,7 @@ pub async fn webauthn_login(
     let Some((rp_id, origin)) = webauthn_settings(&config) else {
         return webauthn_unconfigured(&request_id);
     };
-    if state.master_key.is_empty() {
+    if state.server_key.is_empty() {
         return master_unconfigured(&request_id);
     }
     let invalid = || {
@@ -3874,7 +3884,7 @@ pub async fn webauthn_login(
         )
     };
     let challenged = adminauth::cookie_value(&parts.headers, LOGIN_COOKIE).and_then(|cookie| {
-        webauthn::verify_challenge_cookie(&cookie, &state.master_key, "login", None)
+        webauthn::verify_challenge_cookie(&cookie, &state.server_key, "login", None)
     });
     let Some((username, challenge)) = challenged else {
         // No account to count against — an expired cookie, not a guess.
@@ -4119,7 +4129,8 @@ pub async fn webauthn_login(
     // Resolve the fresh principal, bypassing any entry cached before the
     // transaction's disable/revocation check.
     state.admin_principals.invalidate(&username).await;
-    let admin = AdminConfig::from_snapshot(state.master_key.clone(), &config);
+    let admin =
+        AdminConfig::from_snapshot(state.master_key.clone(), state.server_key.clone(), &config);
     match adminauth::resolve_principal_any(&subject, &state.db, &admin, &state.admin_principals)
         .await
     {
@@ -4136,7 +4147,7 @@ pub async fn webauthn_login(
     } else {
         drop(admission);
     }
-    let token = session::issue_session(&state.master_key, &subject, None);
+    let token = session::issue_session(state.session_keys(), &subject, None);
     let secure = state.current_config().session_cookie_secure;
     audit(&state, &subject, "auth.login", "webauthn", &request_id);
     let body = match status_body(&state, &subject).await {

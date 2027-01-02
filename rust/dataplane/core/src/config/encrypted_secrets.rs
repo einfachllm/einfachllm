@@ -1,13 +1,15 @@
 //! Provider credentials pasted into the admin UI where no private local store
 //! exists (shared PostgreSQL metadata): AES-256-GCM under a key derived from
-//! `EINFACHLLM_MASTER_KEY`, carried inline in the record as
+//! the server key ([`crate::server_keys`]: `EINFACHLLM_ENCRYPTION_KEY`, else
+//! `EINFACHLLM_MASTER_KEY`), carried inline in the record as
 //! `${enc:v1.<key id>.<base64url(nonce ‖ ciphertext ‖ tag)>}`.
 //!
 //! The record holds only ciphertext, so every replica reading the same
 //! metadata resolves the same key without a shared file or a secret manager,
 //! and a metadata export or history row never contains the plaintext. The key
-//! id names which master key encrypted it: a rotated master key fails with a
-//! message that says so instead of an opaque decryption error.
+//! id names which key encrypted it: a value under the master key still opens
+//! after an encryption key was added, and one under a key this process does not
+//! have fails with a message that says so instead of an opaque decryption error.
 
 use super::secrets::{SecretBackend, SecretResult};
 use aws_lc_rs::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM, NONCE_LEN};
@@ -32,26 +34,38 @@ struct Key {
     id: String,
 }
 
-/// The derived key, or None while no master key is set.
+/// The derived key new credentials are encrypted with, or None while neither
+/// an encryption key nor a master key is set.
 fn key() -> Option<Key> {
-    let master =
-        super::loader::runtime_env(crate::adminauth::MASTER_KEY_ENV).filter(|v| !v.is_empty())?;
-    key_from(&master)
+    key_from(&crate::server_keys::server_key()?)
 }
 
-fn key_from(master: &str) -> Option<Key> {
-    let mut bytes = [0u8; 32];
-    Salt::new(HKDF_SHA256, SALT)
-        .extract(master.as_bytes())
-        .expand(&[INFO], &AES_256_GCM)
-        .ok()?
-        .fill(&mut bytes)
-        .ok()?;
-    // A short fingerprint of the derived key — not of the master key — so the
-    // id says "which key" without being a brute-force oracle for the master.
-    let id = hex::encode(&Sha256::digest([b"einfachllm key id ".as_slice(), &bytes].concat())[..4]);
-    let aead = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &bytes).ok()?);
-    Some(Key { aead, id })
+fn key_from(secret: &str) -> Option<Key> {
+    key_from_domain(secret, INFO)
+}
+
+/// The key id inside `<version>.<key id>.<data>`.
+fn key_id(sealed: &str) -> Option<&str> {
+    sealed.split('.').nth(1)
+}
+
+/// Of `keys` (the current one first), the one `sealed` names, else the
+/// current one, whose error then says that the key is a different one.
+fn key_named<'a>(
+    keys: impl IntoIterator<Item = &'a str>,
+    info: &[u8],
+    sealed: &str,
+) -> Option<Key> {
+    let mut keys: Vec<Key> = keys
+        .into_iter()
+        .filter_map(|secret| key_from_domain(secret, info))
+        .collect();
+    let id = key_id(sealed);
+    let index = keys
+        .iter()
+        .position(|key| Some(key.id.as_str()) == id)
+        .unwrap_or(0);
+    (!keys.is_empty()).then(|| keys.swap_remove(index))
 }
 
 /// Whether a pasted credential can be stored encrypted on this process.
@@ -109,7 +123,7 @@ pub fn scope(section: &str, entry: Option<&str>, field: &str) -> String {
 /// transplanted into another field, another entry or another section.
 pub fn encrypt_for(plaintext: &str, scope: &str) -> Result<String, String> {
     let key = key().ok_or_else(|| {
-        format!("{PREFIX}storage needs EINFACHLLM_MASTER_KEY; use an environment or secret-manager reference")
+        format!("{PREFIX}storage needs EINFACHLLM_ENCRYPTION_KEY or EINFACHLLM_MASTER_KEY; use an environment or secret-manager reference")
     })?;
     encrypt_with(&key, plaintext, Some(scope))
 }
@@ -152,8 +166,84 @@ pub fn decrypt_for(locator: &str, field: Option<&str>, scope: Option<&str>) -> S
     if field.is_some() {
         return Err(format!("{PREFIX}references take no #field"));
     }
-    let key = key().ok_or_else(|| format!("{PREFIX}needs EINFACHLLM_MASTER_KEY to be set"))?;
+    let keys = crate::server_keys::read_keys();
+    let key = key_named(keys.iter().map(String::as_str), INFO, locator).ok_or_else(|| {
+        format!("{PREFIX}needs EINFACHLLM_ENCRYPTION_KEY or EINFACHLLM_MASTER_KEY to be set")
+    })?;
     decrypt_with(&key, locator, scope)
+}
+
+/// Whether a stored value was already written under the wanted key.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Resealed {
+    Current,
+    Moved(String),
+}
+
+/// The `${enc:…}` reference of `locator`, encrypted under `new` instead of
+/// `old` with the same version and scope.
+pub fn reseal_reference(
+    old: &str,
+    new: &str,
+    locator: &str,
+    scope: Option<&str>,
+) -> Result<Resealed, String> {
+    let target = key_from(new).ok_or_else(|| format!("{PREFIX}could not be encrypted"))?;
+    // Opened even when it is current: only a value that opens counts as moved.
+    let key = key_named([new, old], INFO, locator)
+        .ok_or_else(|| format!("{PREFIX}could not be decrypted"))?;
+    let plain = decrypt_with(&key, locator, scope)?;
+    if key.id == target.id {
+        return Ok(Resealed::Current);
+    }
+    let scope = scope.filter(|_| !locator.starts_with("v1."));
+    encrypt_with(&target, &plain, scope).map(Resealed::Moved)
+}
+
+/// The same for a value in a database column.
+fn reseal_value(
+    old: &str,
+    new: &str,
+    info: &[u8],
+    aad: &[u8],
+    what: &str,
+    stored: &str,
+) -> Result<Resealed, String> {
+    let plain = open_value(&[new, old], info, aad, what, stored)?;
+    let current = key_from_domain(new, info).map(|key| key.id);
+    if stored.starts_with(SEALED_PREFIX)
+        && stored.strip_prefix(SEALED_SCHEME).and_then(key_id) == current.as_deref()
+    {
+        return Ok(Resealed::Current);
+    }
+    seal_value(new, info, aad, what, &plain).map(Resealed::Moved)
+}
+
+pub fn reseal_mcp_token(old: &str, new: &str, stored: &str) -> Result<Resealed, String> {
+    reseal_value(
+        old,
+        new,
+        MCP_OAUTH_INFO,
+        MCP_OAUTH_INFO,
+        "mcp oauth token",
+        stored,
+    )
+}
+
+pub fn reseal_totp_secret(
+    old: &str,
+    new: &str,
+    subject: &str,
+    stored: &str,
+) -> Result<Resealed, String> {
+    reseal_value(
+        old,
+        new,
+        TOTP_INFO,
+        &totp_aad(subject),
+        "totp secret",
+        stored,
+    )
 }
 
 fn decrypt_with(key: &Key, locator: &str, scope: Option<&str>) -> SecretResult {
@@ -172,7 +262,7 @@ fn decrypt_with(key: &Key, locator: &str, scope: Option<&str>) -> SecretResult {
     };
     if id != key.id {
         return Err(format!(
-            "{PREFIX}was encrypted with a different EINFACHLLM_MASTER_KEY; start with the master key it was saved under, or replace it with an environment or secret-manager reference (docs/secrets.md)"
+            "{PREFIX}was encrypted with a different key; start with the EINFACHLLM_ENCRYPTION_KEY or EINFACHLLM_MASTER_KEY it was saved under, or replace it with an environment or secret-manager reference (docs/secrets.md)"
         ));
     }
     let blob = URL_SAFE_NO_PAD.decode(data).map_err(|_| malformed())?;
@@ -206,17 +296,19 @@ const TOTP_INFO: &[u8] = b"totp secret v1";
 const SEALED_SCHEME: &str = "enc:";
 const SEALED_PREFIX: &str = "enc:v1.";
 
-fn key_from_domain(master: &str, info: &[u8]) -> Option<Key> {
-    if master.is_empty() {
+fn key_from_domain(secret: &str, info: &[u8]) -> Option<Key> {
+    if secret.is_empty() {
         return None;
     }
     let mut bytes = [0u8; 32];
     Salt::new(HKDF_SHA256, SALT)
-        .extract(master.as_bytes())
+        .extract(secret.as_bytes())
         .expand(&[info], &AES_256_GCM)
         .ok()?
         .fill(&mut bytes)
         .ok()?;
+    // A short fingerprint of the derived key — not of the secret — so the id
+    // says "which key" without being a brute-force oracle for the secret.
     let id = hex::encode(&Sha256::digest([b"einfachllm key id ".as_slice(), &bytes].concat())[..4]);
     let aead = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &bytes).ok()?);
     Some(Key { aead, id })
@@ -224,9 +316,9 @@ fn key_from_domain(master: &str, info: &[u8]) -> Option<Key> {
 
 /// Encrypt an MCP OAuth access or refresh token for storage in the database.
 /// Uses a separate HKDF domain (`mcp oauth token v1`) from provider credentials.
-pub fn seal_mcp_token(master_key: &str, plaintext: &str) -> Result<String, String> {
+pub fn seal_mcp_token(key: &str, plaintext: &str) -> Result<String, String> {
     seal_value(
-        master_key,
+        key,
         MCP_OAUTH_INFO,
         MCP_OAUTH_INFO,
         "mcp oauth token",
@@ -236,26 +328,28 @@ pub fn seal_mcp_token(master_key: &str, plaintext: &str) -> Result<String, Strin
 
 /// Encrypt the TOTP secret of `subject` (`master` or `u:<user id>`) for
 /// storage, bound to it: copied into another account's row it does not open.
-pub fn seal_totp_secret(master_key: &str, subject: &str, secret: &str) -> Result<String, String> {
-    seal_value(
-        master_key,
-        TOTP_INFO,
-        &totp_aad(subject),
-        "totp secret",
-        secret,
-    )
+pub fn seal_totp_secret(key: &str, subject: &str, secret: &str) -> Result<String, String> {
+    seal_value(key, TOTP_INFO, &totp_aad(subject), "totp secret", secret)
 }
 
 /// Decrypt what [`seal_totp_secret`] stored. A bare secret stored by an
 /// earlier release is returned as it is.
-pub fn open_totp_secret(master_key: &str, subject: &str, stored: &str) -> Result<String, String> {
-    open_value(
-        master_key,
-        TOTP_INFO,
-        &totp_aad(subject),
-        "totp secret",
-        stored,
-    )
+pub fn open_totp_secret(keys: &[&str], subject: &str, stored: &str) -> Result<String, String> {
+    open_value(keys, TOTP_INFO, &totp_aad(subject), "totp secret", stored)
+}
+
+/// `LIKE` patterns for the stored values that are encrypted under `key`.
+pub fn mcp_token_pattern(key: &str) -> String {
+    sealed_pattern(key, MCP_OAUTH_INFO)
+}
+
+pub fn totp_pattern(key: &str) -> String {
+    sealed_pattern(key, TOTP_INFO)
+}
+
+fn sealed_pattern(key: &str, info: &[u8]) -> String {
+    let id = key_from_domain(key, info).map(|key| key.id);
+    format!("{SEALED_PREFIX}{}.%", id.unwrap_or_default())
 }
 
 fn totp_aad(subject: &str) -> Vec<u8> {
@@ -264,7 +358,7 @@ fn totp_aad(subject: &str) -> Vec<u8> {
 
 /// `what` names the value in the error, which never carries the value itself.
 fn seal_value(
-    master_key: &str,
+    key: &str,
     info: &[u8],
     aad: &[u8],
     what: &str,
@@ -273,8 +367,9 @@ fn seal_value(
     if plaintext.is_empty() || plaintext.len() > MAX_SECRET_BYTES {
         return Err(format!("{what} length out of bounds"));
     }
-    let key = key_from_domain(master_key, info)
-        .ok_or_else(|| format!("{what} encryption requires EINFACHLLM_MASTER_KEY"))?;
+    let key = key_from_domain(key, info).ok_or_else(|| {
+        format!("{what} encryption requires EINFACHLLM_ENCRYPTION_KEY or EINFACHLLM_MASTER_KEY")
+    })?;
     let mut nonce = [0u8; NONCE_LEN];
     SystemRandom::new()
         .fill(&mut nonce)
@@ -307,9 +402,9 @@ fn seal_value(
 /// closed instead of being used as the secret itself: a damaged ciphertext
 /// read as plaintext would send garbage to the IdP, and a future version's
 /// ciphertext must not be mistaken for a token.
-pub fn open_mcp_token(master_key: &str, stored: &str) -> Result<String, String> {
+pub fn open_mcp_token(keys: &[&str], stored: &str) -> Result<String, String> {
     open_value(
-        master_key,
+        keys,
         MCP_OAUTH_INFO,
         MCP_OAUTH_INFO,
         "mcp oauth token",
@@ -318,7 +413,7 @@ pub fn open_mcp_token(master_key: &str, stored: &str) -> Result<String, String> 
 }
 
 fn open_value(
-    master_key: &str,
+    keys: &[&str],
     info: &[u8],
     aad: &[u8],
     what: &str,
@@ -333,12 +428,13 @@ fn open_value(
         }
         return Ok(stored.to_owned());
     };
-    let key = key_from_domain(master_key, info)
-        .ok_or_else(|| format!("{what} decryption requires EINFACHLLM_MASTER_KEY"))?;
+    let key = key_named(keys.iter().copied(), info, stored).ok_or_else(|| {
+        format!("{what} decryption requires EINFACHLLM_ENCRYPTION_KEY or EINFACHLLM_MASTER_KEY")
+    })?;
     let (id, data) = rest.split_once('.').ok_or_else(malformed)?;
     if id != key.id {
         return Err(format!(
-            "stored {what} was encrypted with a different EINFACHLLM_MASTER_KEY"
+            "stored {what} was encrypted with a different EINFACHLLM_ENCRYPTION_KEY or EINFACHLLM_MASTER_KEY"
         ));
     }
     let blob = URL_SAFE_NO_PAD.decode(data).map_err(|_| malformed())?;
@@ -434,12 +530,61 @@ mod tests {
     }
 
     #[test]
+    fn resealing_keeps_version_and_scope_and_runs_twice() {
+        let old = key_from("master-one").unwrap();
+        let bound = scope("providers", Some("mistral"), "api_key");
+        for (sealed_for, version) in [(Some(bound.as_str()), "v2."), (None, "v1.")] {
+            let reference = encrypt_with(&old, "sk-secret", sealed_for).unwrap();
+            let Resealed::Moved(moved) =
+                reseal_reference("master-one", "enc-key", locator(&reference), Some(&bound))
+                    .unwrap()
+            else {
+                panic!("{version} did not move");
+            };
+            assert!(locator(&moved).starts_with(version));
+            let new = key_from("enc-key").unwrap();
+            assert_eq!(
+                decrypt_with(&new, locator(&moved), Some(&bound)).unwrap(),
+                "sk-secret"
+            );
+            assert!(decrypt_with(&old, locator(&moved), Some(&bound)).is_err());
+            assert_eq!(
+                reseal_reference("master-one", "enc-key", locator(&moved), Some(&bound)).unwrap(),
+                Resealed::Current
+            );
+            assert!(
+                reseal_reference("master-two", "enc-key", locator(&reference), Some(&bound))
+                    .is_err()
+            );
+        }
+        let stored = seal_totp_secret("master-one", "u:ada", "JBSWY3DPEHPK3PXP").unwrap();
+        let Resealed::Moved(moved) =
+            reseal_totp_secret("master-one", "enc-key", "u:ada", &stored).unwrap()
+        else {
+            panic!("the totp secret did not move");
+        };
+        assert_eq!(
+            open_totp_secret(&["enc-key"], "u:ada", &moved).unwrap(),
+            "JBSWY3DPEHPK3PXP"
+        );
+        // While both keys are set, either value opens.
+        for value in [&stored, &moved] {
+            assert!(open_totp_secret(&["enc-key", "master-one"], "u:ada", value).is_ok());
+        }
+        // A token stored before encryption existed is encrypted by the move.
+        assert!(matches!(
+            reseal_mcp_token("master-one", "enc-key", "legacy-token").unwrap(),
+            Resealed::Moved(_)
+        ));
+    }
+
+    #[test]
     fn a_different_master_key_is_named_not_garbled() {
         let one = key_from("master-one").unwrap();
         let two = key_from("master-two").unwrap();
         let reference = encrypt_with(&one, "secret", None).unwrap();
         let err = decrypt_with(&two, locator(&reference), None).unwrap_err();
-        assert!(err.contains("different EINFACHLLM_MASTER_KEY"), "{err}");
+        assert!(err.contains("different key"), "{err}");
     }
 
     #[test]
@@ -479,15 +624,15 @@ mod tests {
         let sealed = seal_totp_secret("master-one", "u:ada", "JBSWY3DPEHPK3PXP").unwrap();
         assert!(sealed.starts_with(SEALED_PREFIX) && !sealed.contains("JBSWY3DPEHPK3PXP"));
         assert_eq!(
-            open_totp_secret("master-one", "u:ada", &sealed).unwrap(),
+            open_totp_secret(&["master-one"], "u:ada", &sealed).unwrap(),
             "JBSWY3DPEHPK3PXP"
         );
-        assert!(open_totp_secret("master-one", "u:grace", &sealed).is_err());
-        assert!(open_totp_secret("master-two", "u:ada", &sealed).is_err());
-        assert!(open_mcp_token("master-one", &sealed).is_err());
+        assert!(open_totp_secret(&["master-one"], "u:grace", &sealed).is_err());
+        assert!(open_totp_secret(&["master-two"], "u:ada", &sealed).is_err());
+        assert!(open_mcp_token(&["master-one"], &sealed).is_err());
         // Stored before encryption was introduced.
         assert_eq!(
-            open_totp_secret("master-one", "u:ada", "JBSWY3DPEHPK3PXP").unwrap(),
+            open_totp_secret(&["master-one"], "u:ada", "JBSWY3DPEHPK3PXP").unwrap(),
             "JBSWY3DPEHPK3PXP"
         );
     }
@@ -500,19 +645,19 @@ mod tests {
         assert!(!a.contains("oauth-access-token"));
         assert_ne!(a, b);
         assert_eq!(
-            open_mcp_token("master-one", &a).unwrap(),
+            open_mcp_token(&["master-one"], &a).unwrap(),
             "oauth-access-token"
         );
-        assert!(open_mcp_token("master-two", &a).is_err());
-        assert!(open_mcp_token("", &a).is_err());
+        assert!(open_mcp_token(&["master-two"], &a).is_err());
+        assert!(open_mcp_token(&[""], &a).is_err());
         // Tampered ciphertext fails closed.
         let mut tampered = a.clone().into_bytes();
         let last = tampered.len() - 2;
         tampered[last] = if tampered[last] == b'A' { b'B' } else { b'A' };
-        assert!(open_mcp_token("master-one", &String::from_utf8(tampered).unwrap()).is_err());
+        assert!(open_mcp_token(&["master-one"], &String::from_utf8(tampered).unwrap()).is_err());
         // Legacy plaintext rows before encryption still read cleanly…
         assert_eq!(
-            open_mcp_token("master-one", "legacy-plain-token").unwrap(),
+            open_mcp_token(&["master-one"], "legacy-plain-token").unwrap(),
             "legacy-plain-token"
         );
         // …but only a value that is not an encrypted-reference shape: an
@@ -526,7 +671,7 @@ mod tests {
             "enc:v1.id.not-base64!!",
         ] {
             assert!(
-                open_mcp_token("master-one", malformed).is_err(),
+                open_mcp_token(&["master-one"], malformed).is_err(),
                 "{malformed} must fail closed"
             );
         }

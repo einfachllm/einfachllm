@@ -88,6 +88,7 @@ pub struct EnvBackend;
 /// because that interpolates the value's locator, never the var name itself.
 const DENIED_ENV_REFS: &[&str] = &[
     "EINFACHLLM_MASTER_KEY",
+    "EINFACHLLM_ENCRYPTION_KEY",
     "DATABASE_URL",
     "REDIS_URL",
     "VAULT_TOKEN",

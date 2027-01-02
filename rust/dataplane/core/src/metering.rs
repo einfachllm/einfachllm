@@ -2729,7 +2729,7 @@ async fn write_batch(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use sqlx::Row;
 
@@ -4103,7 +4103,7 @@ mod tests {
 
     /// A migrated Postgres database of the test's own, named after `prefix`;
     /// hand the returned admin pool and name to `drop_postgres` when done.
-    async fn fresh_postgres(prefix: &str) -> (sqlx::PgPool, String, sqlx::PgPool) {
+    pub(crate) async fn fresh_postgres(prefix: &str) -> (sqlx::PgPool, String, sqlx::PgPool) {
         let url = std::env::var("POSTGRES_URL").expect("POSTGRES_URL must be set");
         let name = format!("{prefix}_{}", uuid::Uuid::new_v4().simple());
         let admin = sqlx::PgPool::connect(&url).await.expect("connect");
@@ -4124,7 +4124,7 @@ mod tests {
         (admin, name, pool)
     }
 
-    async fn drop_postgres(admin: sqlx::PgPool, name: String, pool: sqlx::PgPool) {
+    pub(crate) async fn drop_postgres(admin: sqlx::PgPool, name: String, pool: sqlx::PgPool) {
         pool.close().await;
         let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
             "DROP DATABASE IF EXISTS {name} WITH (FORCE)"

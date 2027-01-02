@@ -1913,6 +1913,7 @@ mod tests {
             max_response_bytes: 1 << 20,
             started_at_secs: 0,
             master_key: "test-master-key".to_owned(),
+            server_key: "test-master-key".to_owned(),
             config_lock: tokio::sync::Mutex::new(()),
             admin_principals: Arc::new(einfachllm_core::adminauth::PrincipalCache::new()),
             login_throttle: einfachllm_core::login_throttle::LoginThrottle::new(),

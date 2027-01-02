@@ -791,6 +791,61 @@ impl Principal {
         }
     }
 
+    /// Whether this is the master key or a user whose base role holds every
+    /// permission at `all` scope: who may change the authorization model and
+    /// manage operator tokens. An operator token never is, whatever it holds.
+    pub fn is_full_admin(&self) -> bool {
+        match self.kind {
+            PrincipalKind::Master => true,
+            PrincipalKind::Operator => false,
+            PrincipalKind::User => {
+                let base = self.base_grants();
+                Permission::ALL
+                    .iter()
+                    .all(|permission| base.get(permission) == Some(&Scope::All))
+            }
+        }
+    }
+
+    /// The principal of an operator token. With `teams` it reaches those teams
+    /// only, and a permission that no endpoint limits to a team is dropped.
+    pub fn operator(id: String, permissions: &[Permission], teams: Option<Vec<String>>) -> Self {
+        let grants = permissions.iter().map(|p| (*p, Scope::All)).collect();
+        Principal {
+            kind: PrincipalKind::Operator,
+            user_id: Some(id),
+            role: Some("operator".to_owned()),
+            custom_grants: Some(match teams {
+                Some(_) => compile_team_grants(&grants),
+                None => grants,
+            }),
+            teams: teams.unwrap_or_default(),
+            ..Principal::default()
+        }
+    }
+
+    /// Whose keys this principal may create. A key acts as its user, so the
+    /// user may reach nothing the creator does not. An operator token limited
+    /// to teams is there to create keys for their ordinary members, so it
+    /// counts as reaching what a member reaches in those teams.
+    pub fn key_creator(&self) -> Principal {
+        let mut creator = self.clone();
+        if self.kind == PrincipalKind::Operator && !self.teams.is_empty() {
+            let member = compile_team_grants(&builtin_grants("member").unwrap_or_default());
+            let mut grants = self.base_grants();
+            for (permission, scope) in member {
+                let scope = if scope == Scope::Own {
+                    Scope::Team
+                } else {
+                    scope
+                };
+                merge_widest(&mut grants, &[(permission, scope)].into_iter().collect());
+            }
+            creator.custom_grants = Some(grants);
+        }
+        creator
+    }
+
     /// Base grants merged with every per-team role, each at its widest scope.
     ///
     /// This is what `can()` and the SPA's nav read: it answers *may this

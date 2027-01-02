@@ -14760,8 +14760,8 @@
       "db_ok": true,
       "db_dialect": "sqlite",
       "schema_status": "ok",
-      "db_revision": "5c0e7b3a9d42",
-      "head_revision": "5c0e7b3a9d42",
+      "db_revision": "5e9c1f7b3d42",
+      "head_revision": "5e9c1f7b3d42",
       "config_ok": true,
       "config_error": null,
       "master_key_configured": true,
@@ -55521,6 +55521,148 @@
     "body": {
       "error": "unsupported_grant_type",
       "error_description": "supported grant_types: authorization_code, refresh_token, urn:ietf:params:oauth:grant-type:device_code"
+    },
+    "upstream_calls": 0
+  },
+  "operator-token-empty-teams": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-operator-token-empty-teams",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "invalid request body",
+        "type": "error",
+        "request_id": "golden-operator-token-empty-teams"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "operator-token-global-permission-with-teams": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-operator-token-global-permission-with-teams",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "config:write cannot be limited to teams; leave out teams, or give it to a token of its own",
+        "type": "error",
+        "request_id": "golden-operator-token-global-permission-with-teams"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "operator-token-keys-write-without-teams": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-operator-token-keys-write-without-teams",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "keys:write needs teams: name the teams the token may create keys in",
+        "type": "error",
+        "request_id": "golden-operator-token-keys-write-without-teams"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "operator-token-list": {
+    "status": 200,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-operator-token-list",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": [
+      {
+        "id": "<uuid>",
+        "name": "provisioner",
+        "prefix": "<secret>",
+        "permissions": [
+          "keys:read",
+          "keys:write"
+        ],
+        "teams": [
+          "login-case-team",
+          "sso-team"
+        ],
+        "expires_at": "<instant>",
+        "revoked": false,
+        "created_at": "<instant>",
+        "revoked_at": null
+      }
+    ],
+    "upstream_calls": 0
+  },
+  "operator-token-tenancy-write": {
+    "status": 422,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-operator-token-tenancy-write",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "an operator token cannot hold tenancy:write",
+        "type": "error",
+        "request_id": "golden-operator-token-tenancy-write"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "operator-token-unknown-team": {
+    "status": 404,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-operator-token-unknown-team",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "error": {
+        "message": "unknown team 'no-such-team'",
+        "type": "not_found_error",
+        "request_id": "golden-operator-token-unknown-team"
+      }
+    },
+    "upstream_calls": 0
+  },
+  "operator-token-with-teams": {
+    "status": 201,
+    "headers": {
+      "content-type": "application/json",
+      "x-request-id": "golden-operator-token-with-teams",
+      "x-content-type-options": "nosniff",
+      "strict-transport-security": "max-age=31536000"
+    },
+    "body": {
+      "id": "<uuid>",
+      "name": "provisioner",
+      "prefix": "<secret>",
+      "permissions": [
+        "keys:read",
+        "keys:write"
+      ],
+      "teams": [
+        "login-case-team",
+        "sso-team"
+      ],
+      "expires_at": "<instant>",
+      "revoked": false,
+      "created_at": "<instant>",
+      "revoked_at": null,
+      "token": "<secret>"
     },
     "upstream_calls": 0
   },

@@ -317,7 +317,8 @@ async fn signed_in_user(
     request_id: &str,
 ) -> Option<(einfachllm_core::rbac::Principal, bool)> {
     let config = state.current_config();
-    let admin = AdminConfig::from_snapshot(state.master_key.clone(), &config);
+    let admin =
+        AdminConfig::from_snapshot(state.master_key.clone(), state.server_key.clone(), &config);
     adminauth::current_principal_with_source(
         &state.db,
         &admin,
@@ -435,7 +436,7 @@ fn check_oauth_form_csrf(
         .get("x-requested-with")
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| !v.trim().is_empty());
-    let valid_token = csrf_param.is_some_and(|t| verify_csrf_token(&state.master_key, user_id, t));
+    let valid_token = csrf_param.is_some_and(|t| verify_csrf_token(&state.server_key, user_id, t));
     if !has_xrw && !valid_token {
         return Err(detail_response(
             StatusCode::FORBIDDEN,
@@ -867,7 +868,7 @@ pub async fn device_verify_page(
             html_escape(tid),
         ));
     }
-    let csrf = make_csrf_token(&state.master_key, user_id);
+    let csrf = make_csrf_token(&state.server_key, user_id);
     let html = format!(
         "<!doctype html><meta charset=\"utf-8\"><title>Authorize device — einfachllm</title>\
          <style>{OAUTH_PAGE_CSS}</style>\
@@ -1246,7 +1247,7 @@ pub async fn authorize_page(State(state): State<Arc<AppState>>, req: Request) ->
         }
         None => unreachable!("an untrusted redirect_uri was refused above"),
     };
-    let csrf = make_csrf_token(&state.master_key, user_id);
+    let csrf = make_csrf_token(&state.server_key, user_id);
     let html = format!(
         "<!doctype html><meta charset=\"utf-8\"><title>Authorize {} — einfachllm</title>\
          <style>{OAUTH_PAGE_CSS}</style>\

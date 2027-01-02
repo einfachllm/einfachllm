@@ -176,6 +176,11 @@ docker compose up --build
 ```
 
 The master key is now in `.env`. Keep that file: later starts need the same key.
+It is the only key you need to start. Once SSO or a personal admin login works,
+we recommend adding a
+[separate encryption key](docs/admin-auth.md#running-without-a-master-key), which
+lets you turn the master key off. Both keys can also come
+[from a vault](docs/secrets.md#keeping-the-gateways-keys-in-a-vault).
 
 ### Sign in
 

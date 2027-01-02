@@ -42,7 +42,8 @@ running gateway.
 | --- | --- |
 | `einfachllm serve [--host 127.0.0.1] [--port 8000] [--data-dir DIR] [--no-browser]` | Local single-machine mode (SQLite, auto-seeded config & master key). |
 | `einfachllm init [--pages P] [--provider ID] [--provider-url URL] [--provider-key-env NAME] [--model ID …] [--data-dir DIR]` | Guided first setup for `serve`: admin pages, one provider, models. Refuses an existing setup. |
-| `einfachllm gateway [--host 0.0.0.0] [--port 8000]` | Container entry point: migrate, seed if empty, serve. Requires `EINFACHLLM_MASTER_KEY`. |
+| `einfachllm gateway [--host 0.0.0.0] [--port 8000]` | Container entry point: migrate, seed if empty, serve. Requires `EINFACHLLM_MASTER_KEY`, `EINFACHLLM_ENCRYPTION_KEY` or both. |
+| `einfachllm rekey` | Move stored credentials from `EINFACHLLM_MASTER_KEY` to `EINFACHLLM_ENCRYPTION_KEY` in `DATABASE_URL`; needs both keys, can run beside the gateway and be repeated ([admin-auth.md](admin-auth.md#running-without-a-master-key)). |
 | `einfachllm migrate` | Bring `DATABASE_URL` to the binary's schema and exit (for init containers / Jobs). |
 | `einfachllm admin <subcommand>` | Operator CLI against `EINFACHLLM_BASE_URL` (see [Key lifecycle](#key-lifecycle-einfachllm-admin)). |
 | `einfachllm snapshot [--config-dir DIR]` | Print the resolved routing snapshot as sorted JSON (contains resolved secrets — do not share). |
@@ -68,7 +69,7 @@ that would let clients spoof IP allowlists.
   key file, not the key, and prints the first API key once.
   `gateway` and `migrate` work against `DATABASE_URL` (default
   `sqlite://./einfachllm.db`); `gateway` additionally requires
-  `EINFACHLLM_MASTER_KEY` and migrates plus seeds an empty database before
+  `EINFACHLLM_MASTER_KEY` or `EINFACHLLM_ENCRYPTION_KEY` and migrates plus seeds an empty database before
   serving.
 * `snapshot` reads the YAML seed from `--config-dir` (default
   `$EINFACHLLM_CONFIG_DIR` or `./config`) and prints the resolved routing
@@ -81,9 +82,10 @@ that would let clients spoof IP allowlists.
   `--lag-seconds` overrides the config's `rollup.lag_seconds` margin that stays
   raw.
 * `einfachllm admin` talks to `EINFACHLLM_BASE_URL` (default
-  `http://localhost:8000`) with `EINFACHLLM_MASTER_KEY`. The three audit reads
-  (`audit`, `audit-verify`, `audit-export`) additionally accept a scoped
-  `EINFACHLLM_OPERATOR_TOKEN` where the endpoint allows it. Requests time out
+  `http://localhost:8000`) with `EINFACHLLM_MASTER_KEY`, or, when that is not
+  set, with a scoped `EINFACHLLM_OPERATOR_TOKEN`, which reaches only what its
+  permissions allow. The three audit reads (`audit`, `audit-verify`,
+  `audit-export`) use the operator token first. Requests time out
   after 10 seconds (60 seconds for `audit-export` downloads).
 * Every `admin` failure is one `error: …` line on stderr with exit code `1`:
   unreachable gateway, HTTP `>= 400` (status, path and the first 500 reply
@@ -119,7 +121,8 @@ process itself reads only these:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `EINFACHLLM_MASTER_KEY` | — | Admin credential; also encrypts credentials stored in the database. Required by `gateway`: at least 32 characters, 8 of them distinct. |
+| `EINFACHLLM_MASTER_KEY` | — | Admin credential; without an encryption key it also encrypts credentials stored in the database. At least 32 characters, 8 of them distinct. `gateway` needs this key or the next one. |
+| `EINFACHLLM_ENCRYPTION_KEY` | — | Encrypts stored credentials and signs sessions in place of the master key, and makes the master key optional ([admin-auth.md](admin-auth.md#running-without-a-master-key)). Same minimum strength; must differ from the master key. |
 | `DATABASE_URL` | `sqlite://./einfachllm.db` | Database for `gateway`, `migrate`, `rollup`. |
 | `EINFACHLLM_CONFIG_DIR` | `config` | Seed directory. |
 | `EINFACHLLM_CONFIG_EDITOR` | on | `off` disables every metadata write. |
@@ -354,14 +357,15 @@ owns identity)`); agents sync after people so their owner user exists first.
 ### Operator tokens (`operator-token-mint`, `-list`, `-revoke`)
 
 Scoped Bearer credentials for the admin API (never the SPA): mint and manage
-them only with the master key.
+them with the master key, or in the admin UI under **Security** as a full admin.
 
-* `operator-token-mint --name N --permissions a,b [--expires-in-days D]` —
+* `operator-token-mint --name N --permissions a,b [--teams t1,t2] [--expires-in-days D]` —
   `POST /admin/operator-tokens`. Permissions are comma-separated
   (e.g. `analytics:read,costs:read`); at least one is required.
-  `keys:write` and `tenancy:write` are refused by the server because they
-  would let a scoped token mint itself a login, and `access`/`governance`
-  stay read-only for tokens. Expiry is 1–365 days (default 90). Prints
+  `--teams` limits the token to those teams and is required for `keys:write`
+  ([admin-auth.md](admin-auth.md#a-token-that-creates-api-keys)).
+  `tenancy:write` is refused by the server, and `access`/`governance` stay
+  read-only for tokens. Expiry is 1–365 days (default 90). Prints
   `created operator token id=… name=…`, the granted permissions, the expiry,
   and the `TOKEN (shown once …)` (`ein_op_…`, stored as a SHA-256 hash,
   expiring after at most 365 days).

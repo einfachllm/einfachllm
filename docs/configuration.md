@@ -308,7 +308,7 @@ the URL and the credential differ from `openai`:
   used on `vertex`. The whole key is a secret and must be a `${…}` reference —
   the config store refuses a literal credential, and the admin SPA pastes it
   into the credential store (a local secret file, or encrypted in the record
-  under `EINFACHLLM_MASTER_KEY`) and stores only the reference. A deployment
+  with the gateway's key) and stores only the reference. A deployment
   with no credential storage at all must supply it as an env / secret-manager
   reference; there is no application-default-credentials or metadata-server
   fallback on the request path.
@@ -931,9 +931,7 @@ master key hold every permission, so they pass it without noticing, while a
 **scoped operator token** must actually hold what it hands out. A token
 carrying only `users:write` can add and remove members and may assign `member`
 (a demotion), but cannot assign `team_admin`, because that would confer
-`keys:write` — a permission operator tokens are denied outright (see
-[admin-auth.md](admin-auth.md)) precisely so a token cannot widen its own
-authority. Minting or rotating an API key is checked the same way against the
+`keys:write`, which it does not hold. Minting or rotating an API key is checked the same way against the
 key's user, because a key logs in as that user with their whole role.
 
 The same applies to SSO: a team's `sso_groups` entry carries a per-team role,

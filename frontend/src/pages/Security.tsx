@@ -5,6 +5,7 @@ import { Button, Card, Input, Tag } from "../components/ui";
 import { qrMatrix } from "../lib/qr";
 import { createPasskey, passkeysSupported } from "../lib/webauthn";
 import { useT } from "../lib/i18n";
+import { OperatorTokens } from "../components/OperatorTokens";
 
 // OTP enrolment QR: renders the otpauth URI as an inline SVG (quiet zone of 4
 // modules, dark modules in slate-900 so they scan on light and dark themes).
@@ -430,6 +431,7 @@ export function Security() {
         {passkeyNote && <p className="mt-2 text-sm text-slate-600">{passkeyNote}</p>}
       </Card>
       )}
+      <OperatorTokens />
     </div>
   );
 }

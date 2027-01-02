@@ -30,10 +30,11 @@ passkey verification is built into the binary.
    From then on `POST /admin/login` rejects the master key (403, audited
    `auth.login_method_disabled`) and the SPA hides the tab.
 
-The master key remains the signing secret for session cookies and the
-break-glass credential that mints scoped operator tokens. CI and automation
-should use those tokens rather than carrying the master key; see below. The
-flag is part of the live metadata and applies on publication (**Apply**
+This switch covers the login page only: the master key still works as a Bearer
+credential on the admin API. To turn it off there too, remove it from the
+deployment ([Running without a master key](#running-without-a-master-key)). CI
+and automation should use scoped operator tokens rather than carrying the
+master key; see below. The flag is part of the live metadata and applies on publication (**Apply**
 reload). An accidental UI lockout is recovered with the master key as a Bearer
 credential (`einfachllm admin config-edit`, or `config-set` with the corrected
 document, then `einfachllm admin reload` or `POST /admin/reload`). Editing
@@ -60,12 +61,68 @@ the switch is turned back on; admins can still set a password in the
 meantime. The switch applies on reload, and the login page and the Users
 page follow it.
 
+## Running without a master key
+
+The master key alone is enough to start. Once the gateway is set up, we recommend
+a separate encryption key: you can then change the master key at any time, or
+turn it off.
+
+By default `EINFACHLLM_MASTER_KEY` does two jobs: it opens the admin UI and
+API, and it encrypts what the gateway stores (provider credentials, MCP
+sign-ins, second factors, stored conversations) and signs sessions.
+`EINFACHLLM_ENCRYPTION_KEY` takes over the second job. Nobody can sign in with
+it. Once it is set, the master key can be left out, and then nothing on the
+login page or the admin API accepts one: administrators use SSO or their
+personal login, and automation uses
+[operator tokens](#scoped-operator-tokens).
+
+Both keys can come from a
+[vault or secret manager](secrets.md#keeping-the-gateways-keys-in-a-vault).
+
+Start with the master key, set up SSO or a personal `admin` user, and then:
+
+1. Back up the database. Generate a key with
+   `head -c 32 /dev/urandom | base64` and set it as
+   `EINFACHLLM_ENCRYPTION_KEY`, next to the master key. It has the same minimum
+   strength and must differ from the master key.
+2. Restart every replica. Everybody signs in again once. New values are now
+   encrypted with the new key, and older ones are still read with the master
+   key.
+3. Run `einfachllm rekey` with the gateway's environment (for example
+   `docker compose exec gateway einfachllm rekey`). It moves the stored values
+   to the encryption key, may run beside the gateway, and can be repeated. It
+   exits with an error and lists what it could not open; enter or connect those
+   again, then repeat it.
+4. Check that an `admin` can sign in **without** the master key: through SSO,
+   or with their own password. Replace the master key in scripts with operator
+   tokens.
+5. Remove `EINFACHLLM_MASTER_KEY` and restart every replica. Sessions opened
+   with the master key end; personal sessions stay.
+
+The gateway refuses to start without the master key while a credential it needs
+is still stored under it, and prints a warning when no enabled `admin` user
+exists.
+
+**The way back in.** If no administrator can sign in any more, set a new
+`EINFACHLLM_MASTER_KEY`, restart, repair the login, and remove it again. Any
+new strong value works, since the stored values do not depend on it.
+
+Keep a copy of the encryption key outside the deployment. Without it the
+stored credentials cannot be read; see
+[secrets.md](secrets.md#admin-ui-credentials-on-shared-postgresql-enc).
+
+What still needs a master key: `einfachllm admin tenancy-sync` and the Helm
+chart's `tenancySync` job, because they create users. `einfachllm serve` always
+keeps one in its data directory.
+
 ## Scoped operator tokens
 
 Operator tokens authenticate only the admin API. They are returned once,
 stored as a SHA-256 hash, expire after at most 365 days, and carry an explicit
-list of RBAC permissions at `all` scope. They cannot sign into the SPA or manage
-other operator tokens.
+list of RBAC permissions, for the whole instance or, with `teams`, for the
+named teams only. They cannot sign into the SPA or manage other operator
+tokens. The master key and signed-in full admins create them, in the admin UI
+under **Security** or through the API:
 
 ```bash
 curl -X POST "$GATEWAY/admin/operator-tokens" \
@@ -76,23 +133,39 @@ curl -X POST "$GATEWAY/admin/operator-tokens" \
 
 Use the returned `ein_op_…` value as the Bearer credential. List metadata with
 `GET /admin/operator-tokens`; revoke with
-`DELETE /admin/operator-tokens/{id}`. Mint, list and revoke remain master-only.
+`DELETE /admin/operator-tokens/{id}`.
+
+### A token that creates API keys
+
+A script that creates keys for its users needs `keys:write`, which is given
+only together with `teams`:
+
+```bash
+curl -X POST "$GATEWAY/admin/operator-tokens" \
+  -H "Authorization: Bearer $EINFACHLLM_MASTER_KEY" \
+  -H 'content-type: application/json' \
+  -d '{"name":"key provisioning","permissions":["keys:write"],"teams":["platform"],"expires_in_days":90}'
+```
+
+The token creates, changes, rotates and revokes keys in those teams. It creates
+and rotates them only for ordinary members who belong to no other team; other
+users need an administrator. All permissions of a token with `teams` must be
+ones that can be limited to a team. Deleting a team takes it out of the tokens
+that name it.
 
 ### What an operator token may not hold
 
 "Cannot widen its authority" only holds if the token cannot issue a credential
-a human can log in with — otherwise a scoped token trades its one permission
-for an interactive admin session. Two permissions are therefore refused at
-mint (422), and a third is narrowed:
+a human can log in with. One permission is therefore refused at mint (422), and
+two are narrowed:
 
 | Permission | Why | Escalation it would allow |
 | --- | --- | --- |
-| `keys:write` | refused | mint an API key for an admin user and use their whole reach on `/v1` (budgets, models, teams); the same escalation is closed for every principal by the key ceiling below |
+| `keys:write` | only with `teams`, see above | a key acts as its user, so a token is held to ordinary members of its own teams |
 | `tenancy:write` | refused | create a user with role `admin` (or reset one) via `POST /admin/users/{id}/password`, then log in |
 | `config:write` | the `access` and `governance` sections are read-only for operator tokens, no `${...}` reference may be copied out of them, a credential may not be sent to a host it was not used with, and `transport: stdio` MCP servers cannot be added, changed or removed | `access.custom_roles` / `access.login.master_key` are the authorization model — editing them is granting yourself a role; a protected reference (the SCIM token, the SSO client secret) copied into a provider's `api_key` is sent to whatever that provider's `base_url` names, and so is a provider's own key once its `base_url` moves; a stdio server runs a command on the gateway host |
 
-Automation that genuinely must rotate API keys or author tenancy keeps using
-the master key; that surface is unchanged. `config:write` still writes every
+Automation that must author tenancy keeps using the master key. `config:write` still writes every
 non-protected section — `routing`, `upstreams`, `runtime` and `observability` —
 which is what a deploy token needs.
 
@@ -274,9 +347,9 @@ header, so a forged Host cannot point the link elsewhere.
   weaken login). An admin reset for a locked-out user: set a new password via
   `POST /admin/users/{id}/password` — TOTP stays; if the authenticator itself
   is gone, remove the row from `admin_credentials` (deliberately not an API).
-- **Encrypted at rest** under a key derived from `EINFACHLLM_MASTER_KEY` and
-  bound to its account. After a change of the master key the stored secrets
-  cannot be read, and a sign-in that needs one is refused (503). An admin's
+- **Encrypted at rest** under a key derived from `EINFACHLLM_ENCRYPTION_KEY`
+  (without one, from `EINFACHLLM_MASTER_KEY`) and bound to its account. After a
+  change of that key the stored secrets cannot be read, and a sign-in that needs one is refused (503). An admin's
   password reset then ends that user's TOTP as well, and they enrol again. For
   the master key's own TOTP, call `DELETE /admin/security/totp` with the new
   key as bearer and `{"master_key": …}` as body.

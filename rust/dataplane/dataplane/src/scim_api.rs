@@ -82,7 +82,8 @@ struct ScimCtx {
 async fn gate(state: &Arc<AppState>, headers: &HeaderMap, path: &str) -> Result<ScimCtx, Response> {
     let request_id = request_id(headers);
     let config = state.current_config();
-    let admin = AdminConfig::from_snapshot(state.master_key.clone(), &config);
+    let admin =
+        AdminConfig::from_snapshot(state.master_key.clone(), state.server_key.clone(), &config);
     adminauth::require_scim_token(&admin, headers, &state.audit, &request_id, path)?;
     let Some(sso) = config.sso.clone() else {
         return Err(detail_response(

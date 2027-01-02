@@ -1782,6 +1782,66 @@ async fn observe_guided_setup(
             master(),
             None,
         ),
+        // Operator tokens: `keys:write` needs the teams it may create keys
+        // in, `tenancy:write` is never given, and a token limited to teams
+        // holds only permissions that can be limited.
+        case(
+            "operator-token-keys-write-without-teams",
+            "POST",
+            "/admin/operator-tokens",
+            master(),
+            Some(json!({"name": "provisioner", "permissions": ["keys:write"]})),
+        ),
+        case(
+            "operator-token-tenancy-write",
+            "POST",
+            "/admin/operator-tokens",
+            master(),
+            Some(
+                json!({"name": "provisioner", "permissions": ["tenancy:write"], "teams": ["sso-team"]}),
+            ),
+        ),
+        case(
+            "operator-token-global-permission-with-teams",
+            "POST",
+            "/admin/operator-tokens",
+            master(),
+            Some(
+                json!({"name": "provisioner", "permissions": ["keys:write", "config:write"], "teams": ["sso-team"]}),
+            ),
+        ),
+        case(
+            "operator-token-unknown-team",
+            "POST",
+            "/admin/operator-tokens",
+            master(),
+            Some(
+                json!({"name": "provisioner", "permissions": ["keys:write"], "teams": ["no-such-team"]}),
+            ),
+        ),
+        case(
+            "operator-token-empty-teams",
+            "POST",
+            "/admin/operator-tokens",
+            master(),
+            Some(json!({"name": "provisioner", "permissions": ["keys:write"], "teams": []})),
+        ),
+        case(
+            "operator-token-with-teams",
+            "POST",
+            "/admin/operator-tokens",
+            master(),
+            Some(
+                json!({"name": "provisioner", "permissions": ["keys:write", "keys:read"], "teams": ["sso-team", "login-case-team", "sso-team"], "expires_in_days": 30}),
+            ),
+        ),
+        case(
+            "operator-token-list",
+            "GET",
+            "/admin/operator-tokens",
+            master(),
+            None,
+        ),
         // `enduser` is no longer a role name: only `member` is.
         case(
             "user-create-enduser-role-refused",

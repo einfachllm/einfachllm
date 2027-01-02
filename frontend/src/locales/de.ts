@@ -156,7 +156,7 @@ export const de: Record<MessageKey, string> = {
   // Login
   "login.masterMissing.title": "Master-Key nicht konfiguriert",
   "login.masterMissing.body":
-    "Setze die Umgebungsvariable EINFACHLLM_MASTER_KEY (Kubernetes-Secret oder Docker-Env), starte das Gateway neu und melde dich dann hier an.",
+    "Wenn du noch keinen eigenen Zugang hast, setze die Umgebungsvariable EINFACHLLM_MASTER_KEY (Kubernetes-Secret oder Docker-Env), starte das Gateway neu und melde dich dann hier an.",
   "login.catalog.title": "Modelle dieses Gateways",
   "login.catalog.summary": "{n} Modelle · aus {regions} Regionen",
   "login.catalog.intro":
@@ -268,6 +268,30 @@ export const de: Record<MessageKey, string> = {
   "security.failed": "Anfrage fehlgeschlagen.",
   "security.masterHint":
     "Master-Key-Sitzung: Der Key ist Deployment-Konfiguration — kein Passwort, keine Passkeys. Du kannst die Master-Key-Anmeldung unten mit dem optionalen zweiten Faktor (TOTP) absichern.",
+  "operatorTokens.title": "Operator-Tokens",
+  "operatorTokens.hint": "Zugangsdaten für Skripte und CI, die die Admin-API aufrufen. Ein Token hat nur die gewählten Berechtigungen und kann sich hier nicht anmelden.",
+  "operatorTokens.add": "Operator-Token hinzufügen",
+  "operatorTokens.empty": "Noch keine Operator-Tokens.",
+  "operatorTokens.name": "Name",
+  "operatorTokens.namePlaceholder": "z. B. Key-Bereitstellung",
+  "operatorTokens.permissions": "Berechtigungen",
+  "operatorTokens.reach": "Reichweite",
+  "operatorTokens.everything": "Gesamte Instanz",
+  "operatorTokens.teams": "Teams",
+  "operatorTokens.keysNeedTeams": "keys:write braucht Teams: Das Token erstellt Keys nur für einfache Mitglieder der gewählten Teams.",
+  "operatorTokens.globalNotTeam": "{permissions} lässt sich nicht auf Teams beschränken. Lass es weg oder vergib es in einem eigenen Token.",
+  "operatorTokens.pickPermission": "Wähle mindestens eine Berechtigung.",
+  "operatorTokens.days": "Gültig für (Tage)",
+  "operatorTokens.daysError": "Gib eine ganze Zahl von 1 bis 365 ein.",
+  "operatorTokens.create": "Token erstellen",
+  "operatorTokens.once": "Kopiere das Token für „{name}“ jetzt. Es wird nicht noch einmal angezeigt.",
+  "operatorTokens.copy": "Token kopieren",
+  "operatorTokens.expires": "Läuft ab",
+  "operatorTokens.expired": "abgelaufen",
+  "operatorTokens.status": "Status",
+  "operatorTokens.revoke": "Widerrufen",
+  "operatorTokens.revokeConfirm": "Operator-Token „{name}“ widerrufen? Skripte, die es verwenden, funktionieren sofort nicht mehr.",
+  "operatorTokens.noTeams": "kein Team mehr",
   "security.password.title": "Passwort",
   "security.password.hint":
     "Dein Admin-Login-Passwort (mindestens 12 Zeichen). Zum Ändern ist das aktuelle Passwort nötig.",
@@ -1115,7 +1139,7 @@ export const de: Record<MessageKey, string> = {
   "providerForm.credentialMode": "Herkunft des API-Keys",
   "providerForm.apiKeyPlain": "API-Key",
   "providerForm.keepKey": "Leer lassen, um den gespeicherten Key zu behalten",
-  "providerForm.apiKeyEncryptedHint": "Mit dem Master-Key verschlüsselt; die Datenbank enthält nur eine ${enc:…}-Referenz, nie den Key. Nach einem Wechsel von EINFACHLLM_MASTER_KEY ist er unlesbar und muss neu eingegeben werden. Leer lassen bei einer lokalen Runtime ohne Key.",
+  "providerForm.apiKeyEncryptedHint": "Mit dem Schlüssel des Gateways verschlüsselt; die Datenbank enthält nur eine ${enc:…}-Referenz, nie den Key. Nach einem Wechsel des Verschlüsselungsschlüssels ist er unlesbar und muss neu eingegeben werden. Leer lassen bei einer lokalen Runtime ohne Key.",
   "providerForm.apiKeyLocalHint":
     "Wird im privaten lokalen Secret-Store des Gateways abgelegt; die Datenbank enthält nur eine ${local:…}-Referenz. Leer lassen bei einer lokalen Runtime ohne Key.",
   "providerForm.maxConcurrency": "Max. gleichzeitige Anfragen",
@@ -1240,7 +1264,7 @@ export const de: Record<MessageKey, string> = {
   "mcpForm.bearer": "Bearer-Token",
   "mcpForm.bearerRef": "Bearer-Token-Referenz",
   "mcpForm.keepBearer": "Leer lassen, um das gespeicherte Token zu behalten",
-  "mcpForm.bearerEncryptedHint": "Mit dem Master-Key verschlüsselt; die Datenbank enthält nur eine ${enc:…}-Referenz. Nach einem Wechsel von EINFACHLLM_MASTER_KEY ist das Token unlesbar und muss neu eingegeben werden.",
+  "mcpForm.bearerEncryptedHint": "Mit dem Schlüssel des Gateways verschlüsselt; die Datenbank enthält nur eine ${enc:…}-Referenz. Nach einem Wechsel des Verschlüsselungsschlüssels ist das Token unlesbar und muss neu eingegeben werden.",
   "mcpForm.bearerLocalHint":
     "Wird im privaten lokalen Secret-Store des Gateways abgelegt; die Datenbank enthält nur eine ${local:…}-Referenz.",
   "mcpForm.refHint":
@@ -2839,7 +2863,7 @@ export const de: Record<MessageKey, string> = {
     "Der Gateway-Server muss diese Adresse erreichen. In Docker bezeichnet localhost den Gateway-Container. Ein abschließendes /v1 wird automatisch entfernt.",
   "guided.credentialMode": "Quelle der Provider-Zugangsdaten",
   "guided.localSecret": "Privater lokaler Secret-Speicher",
-  "guided.secretNoticeEncrypted": "Beim Speichern wird dieser Zugangsschlüssel mit einem aus EINFACHLLM_MASTER_KEY abgeleiteten Schlüssel verschlüsselt; die Datenbank enthält nur den Geheimtext, lesbar für jede Gateway-Replica. Er wird nie im Browserspeicher gespeichert. Nach einem Wechsel des Master-Keys ist er unlesbar und muss neu eingegeben werden.",
+  "guided.secretNoticeEncrypted": "Beim Speichern wird dieser Zugangsschlüssel mit dem Verschlüsselungsschlüssel des Gateways verschlüsselt; die Datenbank enthält nur den Geheimtext, lesbar für jede Gateway-Replica. Er wird nie im Browserspeicher gespeichert. Nach einem Wechsel dieses Schlüssels ist er unlesbar und muss neu eingegeben werden.",
   "guided.encryptedSecret": "Verschlüsselt in der Datenbank",
   "guided.reference": "Umgebungs- oder Secret-Referenz",
   "guided.providerKey": "Provider-API-Key (bei lokalen Laufzeiten optional)",

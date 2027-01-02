@@ -30,7 +30,7 @@ use crate::errors::detail_response;
 use crate::rbac::ordered_custom_roles;
 use crate::rbac::{
     compile_team_grants, grants_for_role, is_builtin_role, Grants, Permission, Principal,
-    PrincipalKind, Scope,
+    PrincipalKind,
 };
 use crate::session;
 
@@ -81,7 +81,11 @@ pub fn extract_bearer(headers: &HeaderMap) -> Result<String, AdminAuthError> {
 /// and the live snapshot.
 #[derive(Clone, Default)]
 pub struct AdminConfig {
+    /// Empty when the deployment runs without a master key: then nothing
+    /// authenticates as master.
     pub master_key: String,
+    /// What sessions are signed with ([`crate::server_keys::server_key`]).
+    pub server_key: String,
     /// `settings.custom_roles`, from the snapshot, in config order. Empty
     /// unless configured.
     pub custom_roles: crate::rbac::CustomRoles,
@@ -97,14 +101,32 @@ impl AdminConfig {
     /// Gather the config from the environment and the current snapshot.
     /// `custom_roles` keeps the snapshot's config order (the gateway's dict
     /// order), which validation reports errors in.
-    pub fn from_snapshot(master_key: String, config: &crate::config::DpConfig) -> Self {
+    pub fn from_snapshot(
+        master_key: String,
+        server_key: String,
+        config: &crate::config::DpConfig,
+    ) -> Self {
         Self {
             master_key,
+            server_key,
             custom_roles: ordered_custom_roles(&config.custom_roles),
             scim_token: config.scim_token.clone(),
             allowed_ips: crate::admin_access::effective(&config.admin_allowed_ips),
         }
     }
+
+    pub fn session_keys(&self) -> session::SessionKeys<'_> {
+        session::SessionKeys {
+            server: &self.server_key,
+            master: &self.master_key,
+        }
+    }
+}
+
+/// Whether `presented` is the configured master key. Without one configured
+/// nothing is, an empty value included.
+pub fn is_master_key(configured: &str, presented: &str) -> bool {
+    !configured.is_empty() && constant_time_eq(presented, configured)
 }
 
 /// An authorization failure: status and detail, before the error envelope is
@@ -416,6 +438,9 @@ pub async fn resolve_principal_with_revoked(
     cache: &PrincipalCache,
 ) -> Result<(Option<Principal>, Option<i64>), AdminAuthError> {
     if subject == session::MASTER_SUBJECT {
+        if admin.master_key.is_empty() {
+            return Ok((None, None));
+        }
         let revoked_at = master_revoked_at(db, cache)
             .await
             .map_err(|_| AdminAuthError::backend_failure())?;
@@ -626,7 +651,7 @@ pub async fn check_cookie_session(
     cache: &PrincipalCache,
 ) -> Result<CookieVerdict, AdminAuthError> {
     let Some((subject, issued_at_ms)) =
-        session::verify_session_issued_ms(cookie, &admin.master_key, None)
+        session::verify_session_issued_ms(cookie, admin.session_keys(), None)
     else {
         return Ok(CookieVerdict::Anonymous);
     };
@@ -661,24 +686,14 @@ pub async fn is_session_revoked(
     Ok(revoked_at_ms.is_some_and(|revoked_at_ms| issued_at_ms <= revoked_at_ms))
 }
 
-fn operator_grants(permissions: &[String]) -> Grants {
-    // Operator tokens carry explicit all-scope permissions. A permission name
-    // the matrix does not know cannot appear through the mint API (it is
-    // validated at 422); a corrupted row skips it — deny direction.
-    permissions
-        .iter()
-        .filter_map(|p| Permission::parse(p).map(|p| (p, Scope::All)))
-        .collect()
-}
-
 async fn operator_row(db: &Db, hashed: &str) -> Result<Option<OperatorRow>, sqlx::Error> {
     // Revoked and expired rows never resolve; the expiry is compared in SQL so
     // both backends' stored formats are handled by their own engines.
     let (sqlite_sql, pg_sql) = (
-        "SELECT id, CAST(permissions AS TEXT) AS permissions FROM operator_tokens \
+        "SELECT id, CAST(permissions AS TEXT) AS permissions, team_ids FROM operator_tokens \
          WHERE hashed_token = ?1 AND revoked = 0 \
          AND (expires_at IS NULL OR julianday(expires_at) >= julianday('now'))",
-        "SELECT id, permissions::text AS permissions FROM operator_tokens \
+        "SELECT id, permissions::text AS permissions, team_ids FROM operator_tokens \
          WHERE hashed_token = $1 AND revoked = false \
          AND (expires_at IS NULL OR expires_at >= now())",
     );
@@ -699,7 +714,8 @@ async fn operator_row(db: &Db, hashed: &str) -> Result<Option<OperatorRow>, sqlx
 
 struct OperatorRow {
     id: String,
-    permissions: Vec<String>,
+    permissions: Vec<Permission>,
+    teams: Option<Vec<String>>,
 }
 
 impl OperatorRow {
@@ -708,7 +724,16 @@ impl OperatorRow {
         let permissions = serde_json::from_str::<Vec<String>>(&permissions).unwrap_or_default();
         OperatorRow {
             id: row.string_("id"),
-            permissions,
+            // A name the matrix does not know cannot pass the mint API; a
+            // corrupted row skips it, and an unreadable team list reaches no
+            // team.
+            permissions: permissions
+                .iter()
+                .filter_map(|p| Permission::parse(p))
+                .collect(),
+            teams: row
+                .opt_string("team_ids")
+                .map(|raw| serde_json::from_str(&raw).unwrap_or_default()),
         }
     }
 }
@@ -812,7 +837,7 @@ pub async fn current_principal_with_source(
         }
     };
     crate::admin_access::check(admin, headers, audit, request_id, path)?;
-    if admin.master_key.is_empty() {
+    if admin.server_key.is_empty() {
         return Err(AdminAuthError {
             status: StatusCode::SERVICE_UNAVAILABLE,
             detail: "admin API disabled: master key not configured".to_owned(),
@@ -841,7 +866,7 @@ pub async fn current_principal_with_source(
     }
 
     if let Ok(token) = extract_bearer(headers) {
-        if constant_time_eq(&token, &admin.master_key) {
+        if is_master_key(&admin.master_key, &token) {
             return Ok((Principal::master(), false));
         }
         if token.starts_with("ein_op_") {
@@ -853,13 +878,7 @@ pub async fn current_principal_with_source(
                 .map_err(|_| AdminAuthError::backend_failure())?;
             if let Some(operator) = row {
                 return Ok((
-                    Principal {
-                        kind: PrincipalKind::Operator,
-                        user_id: Some(operator.id),
-                        role: Some("operator".to_owned()),
-                        custom_grants: Some(operator_grants(&operator.permissions)),
-                        ..Principal::default()
-                    },
+                    Principal::operator(operator.id, &operator.permissions, operator.teams),
                     false,
                 ));
             }
@@ -995,6 +1014,7 @@ pub fn require_scim_token(
 mod tests {
     use super::*;
     use crate::audit;
+    use crate::rbac::Scope;
     use crate::session::{self, COOKIE_NAME, MASTER_SUBJECT};
     use axum::http::{header, HeaderValue};
     use sqlx::Row;
@@ -1009,7 +1029,7 @@ mod tests {
              disabled INTEGER NOT NULL DEFAULT 0, session_revoked_at TEXT)",
             "CREATE TABLE team_membership (team_id TEXT, user_id TEXT, role TEXT)",
             "CREATE TABLE operator_tokens (id TEXT PRIMARY KEY, name TEXT, hashed_token TEXT, \
-             prefix TEXT, permissions TEXT, expires_at TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0)",
+             prefix TEXT, permissions TEXT, expires_at TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, team_ids TEXT)",
             "CREATE TABLE master_credential (id INTEGER PRIMARY KEY, session_revoked_at TEXT)",
             "CREATE TABLE audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, \
              action TEXT NOT NULL, target TEXT NOT NULL, request_id TEXT, team_id TEXT, \
@@ -1071,6 +1091,7 @@ mod tests {
     fn admin() -> AdminConfig {
         AdminConfig {
             master_key: MASTER.to_owned(),
+            server_key: MASTER.to_owned(),
             ..AdminConfig::default()
         }
     }
@@ -1260,6 +1281,7 @@ mod tests {
         let cache = PrincipalCache::new();
         let mut cfg = admin();
         cfg.master_key = String::new();
+        cfg.server_key = String::new();
         let audit = audit(&pool).await;
         let err = current_principal(
             &Db::Sqlite(pool.clone()),

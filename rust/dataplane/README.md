@@ -39,7 +39,8 @@ GOLDEN_RECORD=1 cargo test --test golden
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `EINFACHLLM_MASTER_KEY` | required (`gateway`) | Break-glass admin bearer & encryption root (`serve` generates one) |
+| `EINFACHLLM_MASTER_KEY` | this or the next is required (`gateway`) | Break-glass admin bearer; encryption root when no encryption key is set (`serve` generates one) |
+| `EINFACHLLM_ENCRYPTION_KEY` | — | Encryption root and session signing key; opens nothing |
 | `DATABASE_URL` | `sqlite://./einfachllm.db` | SQLite (`sqlite://…`) or Postgres (`postgresql://…`) DSN |
 | `EINFACHLLM_CONFIG_DIR` | `config` | Cold-start YAML seed directory (ignored once DB metadata exists) |
 | `EINFACHLLM_HOME` | OS data dir | Data directory for `einfachllm serve` |
@@ -56,4 +57,4 @@ GOLDEN_RECORD=1 cargo test --test golden
 | `DP_HEADER_READ_TIMEOUT_SECS` | `75` | Seconds an inbound connection may take to send a complete request head; also how long an idle keep-alive connection is held. Keep it above your reverse proxy's upstream keep-alive idle timeout |
 | `DP_LISTEN` | `127.0.0.1:18100` | Listen address for bare `einfachllm` invocation |
 
-Both `EINFACHLLM_MASTER_KEY` and `DATABASE_URL` accept `${…}` secret references.
+`EINFACHLLM_MASTER_KEY`, `EINFACHLLM_ENCRYPTION_KEY` and `DATABASE_URL` accept `${…}` secret references.

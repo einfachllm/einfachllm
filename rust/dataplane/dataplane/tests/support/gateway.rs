@@ -39,11 +39,6 @@ impl Gateway {
         (self.child, self.base) = spawn(&self.vars);
     }
 
-    /// Set a variable for the next [`restart`](Gateway::restart).
-    pub fn set_env(&mut self, name: &str, value: &str) {
-        self.vars.push((name.to_owned(), value.to_owned()));
-    }
-
     /// Wait for the binary to end by itself.
     pub fn wait_exit(&mut self) -> std::process::ExitStatus {
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -54,6 +49,24 @@ impl Gateway {
             assert!(Instant::now() < deadline, "still running");
             std::thread::sleep(Duration::from_millis(50));
         }
+    }
+}
+
+impl Gateway {
+    /// Change the environment of the next [`Gateway::restart`] or
+    /// [`Gateway::command`]; an empty value reads as unset.
+    pub fn set_env(&mut self, name: &str, value: &str) {
+        self.vars.retain(|(known, _)| known != name);
+        self.vars.push((name.to_owned(), value.to_owned()));
+    }
+
+    /// Run one command of the binary in this gateway's environment.
+    pub fn command(&self, args: &[&str]) -> std::process::Output {
+        Command::new(binary())
+            .args(args)
+            .envs(self.vars.iter().cloned())
+            .output()
+            .expect("run the binary")
     }
 }
 

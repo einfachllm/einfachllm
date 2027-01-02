@@ -90,6 +90,32 @@ export function hasTeamReach(
   return !!session?.permissions && permission in session.permissions;
 }
 
+export const PERMISSIONS = [
+  "analytics:read", "audit:read", "catalog:read", "config:write", "costs:read",
+  "keys:read", "keys:write", "playground:use", "policies:read", "policies:write",
+  "providers:read", "reload:write", "tenancy:read", "tenancy:write", "users:write",
+] as const;
+
+/** Whether the session holds every permission for the whole instance: the only
+ * reader the operator-token routes answer. */
+export function isFullAdmin(session: SessionStatus | undefined): boolean {
+  return PERMISSIONS.every((permission) => hasGlobalReach(session, permission));
+}
+
+/** A scoped machine credential for the admin API. */
+export interface OperatorToken {
+  id: string;
+  name: string;
+  prefix: string;
+  permissions: string[];
+  /** The teams it is limited to; null = the whole instance. */
+  teams: string[] | null;
+  expires_at: string | null;
+  revoked: boolean;
+  created_at: string | null;
+  revoked_at: string | null;
+}
+
 // One alias target: model name + its share under `routing: weighted`.
 export interface AliasTarget {
   model: string;
@@ -1875,6 +1901,19 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ new_password, current_password }),
     }),
+  operatorTokens: () => request<OperatorToken[]>("/admin/operator-tokens"),
+  createOperatorToken: (body: {
+    name: string;
+    permissions: string[];
+    teams?: string[];
+    expires_in_days: number;
+  }) =>
+    request<OperatorToken & { token: string }>("/admin/operator-tokens", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  revokeOperatorToken: (id: string) =>
+    request<OperatorToken>(`/admin/operator-tokens/${encodeURIComponent(id)}`, { method: "DELETE" }),
   // TOTP enrolment re-authenticates the primary factor (M-09): a human
   // session sends `{password}`, the master session sends nothing (the master
   // key already on the request is its re-authentication).

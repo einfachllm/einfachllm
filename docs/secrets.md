@@ -98,33 +98,50 @@ I/O; that runs in a worker thread, off the request path.
 
 ## Secrets that are read directly from the environment
 
-The master key and `DATABASE_URL` are read by the process itself; configuration
+The two keys and `DATABASE_URL` are read by the process itself; configuration
 placeholders (`${...}`) are resolved by the loader:
 
 | Variable | Purpose | Read by |
 | --- | --- | --- |
-| `EINFACHLLM_MASTER_KEY` | Admin API / admin UI master key | `rust/dataplane/dataplane/src/main.rs` (required at startup), `rust/dataplane/core/src/adminauth.rs`, `rust/dataplane/core/src/config/encrypted_secrets.rs` |
+| `EINFACHLLM_MASTER_KEY` | Admin API / admin UI master key | `rust/dataplane/dataplane/src/main.rs` , `rust/dataplane/core/src/server_keys.rs`, `rust/dataplane/core/src/adminauth.rs` |
+| `EINFACHLLM_ENCRYPTION_KEY` | Encrypts stored credentials and signs sessions, in place of the master key; opens nothing ([admin-auth.md](admin-auth.md#running-without-a-master-key)) | `rust/dataplane/core/src/server_keys.rs`, `rust/dataplane/core/src/config/encrypted_secrets.rs` |
 | `DATABASE_URL` | Postgres URL (`postgresql://…` or `postgres://…`) | `rust/dataplane/dataplane/src/main.rs` (`sqlx_database_url` in `rust/dataplane/core/src/config/snapshot.rs` maps it) |
 | `${...}` in the configuration | Provider API keys (and any other referenced value) | `rust/dataplane/core/src/config/loader.rs` |
 
-If `EINFACHLLM_MASTER_KEY` is unset, `einfachllm gateway` and the bare front
-refuse to start rather than running with a blank key. `einfachllm serve`
+If neither key is set, `einfachllm gateway` and the bare front refuse to start
+rather than running with a blank key. They also refuse the same value for
+both. `einfachllm serve`
 generates a private master-key file in its data directory on first start and
 reuses it thereafter.
 
-The key must be a real secret: a value shorter than 32 characters or with fewer
+Each key must be a real secret: a value shorter than 32 characters or with fewer
 than 8 distinct characters (a placeholder such as `secret` or `token`, a
 truncated paste) is refused at startup by every form. Generate one with
 `head -c 32 /dev/urandom | base64`, or take the file `einfachllm serve` writes
 (its key is 32 random bytes, URL-safe base64).
 
-`EINFACHLLM_MASTER_KEY` and `DATABASE_URL` are resolved through the **same scheme
+`EINFACHLLM_MASTER_KEY`, `EINFACHLLM_ENCRYPTION_KEY` and `DATABASE_URL` are resolved through the **same scheme
 backends** at startup: if their value contains a `${...}` reference it is
 resolved once (before the app serves traffic) and the resolved value written back
 to the environment, so an operator can point them at any registered backend, e.g.
 `DATABASE_URL=${awssm:einfachllm/db#url}`. A plain value is used as-is. An
 unresolvable reference aborts startup (fail-fast, like the configuration
 loader).
+
+### Keeping the gateway's keys in a vault
+
+Start with a plain master key, and move it to a vault whenever you like: store
+**the same value** there, replace the variable with a reference and restart.
+Nothing stored has to change.
+
+```bash
+EINFACHLLM_MASTER_KEY='${vault:secret/data/einfachllm/gateway#master_key}'
+```
+
+The same works for the optional `EINFACHLLM_ENCRYPTION_KEY`, and with every
+scheme above. `einfachllm rekey` resolves the references too. The value is read
+once at startup and kept in memory, so the vault must be reachable whenever a
+replica starts.
 
 Every reference resolved this way is then **denied to the configuration**: a
 config field naming the same reference fails to load with `secret reference
@@ -179,7 +196,8 @@ is not shared between replicas. The record then holds only
 `${enc:v2.<key id>.<base64url(nonce ‖ ciphertext ‖ tag)>}`:
 
 - AES-256-GCM with a fresh random nonce per save, under a key derived from
-  `EINFACHLLM_MASTER_KEY` with HKDF-SHA256. The plaintext is never written to
+  `EINFACHLLM_ENCRYPTION_KEY` (without one, from `EINFACHLLM_MASTER_KEY`) with
+  HKDF-SHA256. The plaintext is never written to
   the database, a metadata version, the audit log or the gateway log, and the
   API never returns it; editing a provider keeps the stored key unless a new
   one is typed.
@@ -197,24 +215,29 @@ is not shared between replicas. The record then holds only
 - **`v1` stays readable.** Keys saved before `v2` (`${enc:v1.…}`) carry no
   field binding and keep working in any credential field; nothing re-encrypts
   them. Re-enter such a key in the provider or MCP form to store it as `v2`.
-- Every replica reads the same record and holds the same master key, so the
+- Every replica reads the same record and holds the same key, so the
   key works on all pods after `POST /admin/reload`, with no restart.
 - `GET /admin/api/setup` reports where a pasted key would go as
   `secret_storage`: `"local"`, `"encrypted"`, or `null` (references only).
   On SQLite with a local store, the local store keeps precedence.
 
-The ciphertext is bound to the master key. **Changing `EINFACHLLM_MASTER_KEY`
-makes every `${enc:…}` key unreadable**, and like any reference that cannot be
-resolved, the gateway then refuses to start and names the cause. Before
-changing the master key, switch those providers to an `${ENV}` or
-secret-manager reference (or note which keys to re-enter); to recover after
-the fact, start with the previous master key. Back up the master key with the
-database. Enrolled TOTP secrets are encrypted the same way; see
+The ciphertext is bound to the key it was saved under: the encryption key, or
+the master key where no encryption key is set. **Changing or losing that key
+makes every `${enc:…}` value unreadable**, and like any reference that cannot be
+resolved, the gateway then refuses to start and names the cause. To recover, start with
+the previous key. Keep a copy of the key, apart from the database backups.
+
+To change the master key freely, or to run without one, set
+`EINFACHLLM_ENCRYPTION_KEY` and run `einfachllm rekey` once
+([steps](admin-auth.md#running-without-a-master-key)). While both keys are set,
+values saved under either are read. The encryption key itself cannot be
+exchanged by a command: before changing it, switch those providers to an
+`${ENV}` or secret-manager reference, or note which keys to re-enter. Enrolled TOTP secrets are encrypted the same way; see
 [admin-auth.md](admin-auth.md#totp-second-factor) for what a changed key means
 for them.
 
 This protects the key at rest in the database and its backups; anyone holding
-both the database and the master key can decrypt it. For production fleets a
+both the database and that key can decrypt it. For production fleets a
 secret manager remains the stronger choice; `enc` is for quickly adding and
 testing a provider from the UI.
 

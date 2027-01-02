@@ -11,6 +11,23 @@ under **Changed** with a migration note.
 ## [Unreleased]
 
 ### Added
+- **Run without a master key**: the new, optional `EINFACHLLM_ENCRYPTION_KEY`
+  encrypts stored credentials and signs sessions in place of the master key, and
+  nobody can sign in with it. The master key alone is still enough to start.
+  With the encryption key set, `EINFACHLLM_MASTER_KEY` can be removed after
+  setup; administrators then use SSO or their personal login only. To get back
+  in, set any new master key and restart. Both keys can be read from a vault or
+  secret manager. See `docs/admin-auth.md`.
+- **`einfachllm rekey`** moves everything stored under the master key to the
+  encryption key. It can run beside the gateway and be repeated.
+- **Operator tokens limited to teams**: `POST /admin/operator-tokens` takes
+  `teams`, and a token with teams may hold `keys:write`, so a script can create
+  API keys for the members of those teams without the master key. On the command
+  line: `einfachllm admin operator-token-mint --teams`.
+- **Operator tokens in the admin UI**: full admins create, list and revoke them
+  under **Security**. Before, only the master key could.
+- Helm: `secrets.encryptionKey`; `secrets.masterKey` is optional next to it.
+- `einfachllm admin` uses `EINFACHLLM_OPERATOR_TOKEN` when no master key is set.
 - **Allowed addresses for the admin API**: `access.admin_allowed_ips` limits the
   admin API and every sign-in to the listed IP addresses and networks, also on
   the Settings page. The default stays every address. A list without your own
@@ -69,8 +86,24 @@ under **Changed** with a migration note.
     their own accounts again.
 
 ### Fixed
+- A gateway whose `EINFACHLLM_MASTER_KEY` or `DATABASE_URL` is a reference to
+  Vault or another secret manager starts again instead of stopping with an
+  error, as in the Vault Compose overlay.
 - The SIEM feed reports a refused sign-in with the status `error`; it was `success`.
 - The dashboard no longer shows a colored arrow for a change that rounds to 0%.
+
+### Migration
+An installation that sets no `EINFACHLLM_ENCRYPTION_KEY` keeps working as it is.
+To move an existing one off the master key:
+
+1. Back up the database. Set `EINFACHLLM_ENCRYPTION_KEY` to a new random value
+   (`head -c 32 /dev/urandom | base64`) next to the master key, and keep a copy.
+2. Restart every replica. Everybody signs in again once.
+3. Run `einfachllm rekey` with the gateway's environment until it reports that
+   nothing needs the master key any more.
+4. Check that an `admin` can sign in through SSO or with their own password, and
+   give scripts an operator token.
+5. Remove `EINFACHLLM_MASTER_KEY` and restart every replica.
 
 ## [0.6.0] - 2026-12-28
 
