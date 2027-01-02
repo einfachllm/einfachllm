@@ -23,7 +23,7 @@ use crate::session::MASTER_SUBJECT;
 pub struct Report {
     pub credentials: u64,
     pub mcp_sign_ins: u64,
-    pub totp_secrets: u64,
+    pub second_factors: u64,
     pub conversations: u64,
     /// In use, and opened by neither key.
     pub unreadable: Vec<String>,
@@ -261,7 +261,7 @@ async fn totp_secrets(
                 continue;
             }
         };
-        report.totp_secrets += match user {
+        report.second_factors += match user {
             Some(user) => {
                 tx.execute(
                     "UPDATE admin_credentials SET totp_secret = ? \
@@ -393,7 +393,11 @@ mod tests {
         );
         let report = run(db, old, new, 0).await.unwrap();
         assert_eq!(
-            (report.mcp_sign_ins, report.totp_secrets, report.credentials),
+            (
+                report.mcp_sign_ins,
+                report.second_factors,
+                report.credentials
+            ),
             (2, 1, 0)
         );
         assert_eq!(

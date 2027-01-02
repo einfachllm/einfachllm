@@ -18,7 +18,6 @@ const MASTER_KEY: &str = "first-master-key-0123456789abcdefgh";
 const NEW_MASTER_KEY: &str = "second-master-key-0123456789abcdefg";
 const ENCRYPTION_KEY: &str = "separate-encryption-key-0123456789ab";
 const PROVIDER_KEY: &str = "sk-pasted-provider-key";
-const PASSWORD: &str = "Without-Master-Key!2026";
 
 const CONFIG: &str = r#"
 routing:
@@ -168,7 +167,8 @@ async fn the_master_key_can_be_retired_and_brought_back() {
     )
     .await;
     let api_key = key["key"].as_str().expect("an API key").to_owned();
-    gateway::sign_in(&client, &gw.base, MASTER_KEY, "root", PASSWORD).await;
+    let password = format!("Root-{}!2026", uuid::Uuid::new_v4());
+    gateway::sign_in(&client, &gw.base, MASTER_KEY, "root", &password).await;
     let chat = |gw: &gateway::Gateway| {
         let (client, api_key) = (client.clone(), api_key.clone());
         let (url, seen) = (url(gw, "/v1/chat/completions"), seen.clone());
@@ -284,7 +284,7 @@ async fn the_master_key_can_be_retired_and_brought_back() {
     // The admin signs in as themselves and hands a script a limited token.
     let signed_in = client
         .post(url(&gw, "/admin/login"))
-        .json(&json!({"username": "root", "password": PASSWORD}))
+        .json(&json!({"username": "root", "password": password}))
         .send()
         .await
         .unwrap();

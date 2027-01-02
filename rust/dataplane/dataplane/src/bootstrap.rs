@@ -130,7 +130,7 @@ pub const MIN_MASTER_KEY_CHARS: usize = 32;
 /// fine and not this code's to grade — only the placeholders and truncations
 /// that are obviously not a secret.
 pub fn weak_master_key(key: &str) -> Option<String> {
-    weak_secret(
+    key_weakness(
         "EINFACHLLM_MASTER_KEY",
         "a master key",
         "it authenticates the whole admin surface",
@@ -140,7 +140,7 @@ pub fn weak_master_key(key: &str) -> Option<String> {
 
 /// The same rules for the separate encryption key.
 pub fn weak_encryption_key(key: &str) -> Option<String> {
-    weak_secret(
+    key_weakness(
         einfachllm_core::server_keys::ENCRYPTION_KEY_ENV,
         "an encryption key",
         "it protects every stored credential and signs every session",
@@ -148,7 +148,7 @@ pub fn weak_encryption_key(key: &str) -> Option<String> {
     )
 }
 
-fn weak_secret(name: &str, what: &str, why: &str, key: &str) -> Option<String> {
+fn key_weakness(name: &str, what: &str, why: &str, key: &str) -> Option<String> {
     let chars = key.chars().count();
     if chars < MIN_MASTER_KEY_CHARS {
         return Some(format!(

@@ -545,7 +545,7 @@ async fn rekey_command() -> Result<(), String> {
     println!(
         "rekey: moved {} credential(s), {} MCP sign-in(s), {} second factor(s) and {} stored \
          conversation(s) to EINFACHLLM_ENCRYPTION_KEY",
-        report.credentials, report.mcp_sign_ins, report.totp_secrets, report.conversations
+        report.credentials, report.mcp_sign_ins, report.second_factors, report.conversations
     );
     if report.old_versions_unreadable > 0 {
         println!(
