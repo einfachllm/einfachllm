@@ -66,6 +66,20 @@ pub async fn scope<F: std::future::Future>(caller: Caller, future: F) -> F::Outp
     CALLER.scope(Arc::new(caller), future).await
 }
 
+/// [`tokio::spawn`] for the part of a request that has to finish even when the
+/// client disconnects: the task keeps the caller, so what it audits carries
+/// the address.
+pub fn spawn<F>(future: F) -> tokio::task::JoinHandle<F::Output>
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    match caller() {
+        Some(caller) => tokio::spawn(CALLER.scope(caller, future)),
+        None => tokio::spawn(future),
+    }
+}
+
 fn caller() -> Option<Arc<Caller>> {
     CALLER.try_with(Arc::clone).ok()
 }
@@ -300,6 +314,8 @@ mod tests {
             assert_eq!(admin_address(), None);
             caller().unwrap().admin.store(true, Ordering::Relaxed);
             assert_eq!(admin_address().as_deref(), Some("203.0.113.9"));
+            let spawned = spawn(async { admin_address() }).await.unwrap();
+            assert_eq!(spawned.as_deref(), Some("203.0.113.9"));
         })
         .await;
         assert_eq!(address(), None);

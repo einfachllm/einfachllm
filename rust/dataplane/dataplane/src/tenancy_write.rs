@@ -173,7 +173,7 @@ pub(crate) async fn finish_purging(
     let team_id = team_id.map(str::to_owned);
     let revoked = revoked.to_vec();
     let principal_ids = principal_ids.to_vec();
-    let task = tokio::spawn(async move {
+    let task = einfachllm_core::admin_access::spawn(async move {
         tx.commit().await?;
         if let Some(purge) = purge {
             purge.apply(&state.response_cache_l1);

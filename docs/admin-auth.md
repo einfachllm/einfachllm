@@ -362,7 +362,7 @@ include the networks of ordinary users too, not only those of admins.
 | --- | --- |
 | the admin API, with a session, an operator token or the master key | `/v1`, `/mcp` and `/a2a` ([keys have their own list](configuration.md#source-ip--the-ip-allowlist)) |
 | password, passkey and single sign-on logins, invite links | `/scim/v2`: the identity provider calls it with its own token |
-| the browser approval of `einfachllm login`, and connecting an MCP server through OAuth | `/health`, `/metrics` and the static files of the UI and the docs |
+| the browser approval of `einfachllm login`, and connecting an MCP server through OAuth | `/health`, `/metrics`, the login page with what it shows before a sign-in, and the static files of the UI and the docs |
 
 A request from any other address gets a 403 and the audit event
 `auth.admin_ip_denied`. A session that is already open stops working there as

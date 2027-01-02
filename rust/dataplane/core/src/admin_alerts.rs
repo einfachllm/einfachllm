@@ -61,6 +61,8 @@ struct Notice {
 impl Notice {
     fn new(kind: &'static str, text: String, event: &AuditEvent) -> Notice {
         let detail = detail_of(event);
+        // One event is one line, whatever characters a name holds.
+        let text = text.replace(char::is_control, " ");
         Notice {
             kind,
             item: json!({
@@ -436,6 +438,9 @@ mod tests {
               key from 203.0.113.9."
             ]
         );
+        let multiline = event("master", "key.mint", "k2", json!({"name": "a\r\n- b"}));
+        let text = &texts(&multiline, &mut attempts, Instant::now())[0];
+        assert!(text.contains("'a  - b'"), "{text}");
         let revoked = event("master", "key.revoke", "k1", Value::Null);
         assert!(texts(&revoked, &mut attempts, Instant::now()).is_empty());
     }

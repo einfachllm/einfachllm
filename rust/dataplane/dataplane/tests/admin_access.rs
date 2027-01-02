@@ -286,6 +286,18 @@ async fn a_session_counts_only_at_a_listed_address() {
         "{text}"
     );
 
+    // Writes that outlive the request name the address, too.
+    let team = json!({"id": "second", "org": "probe", "name": "Second"});
+    let (status, body) = gw.master("post", "/admin/api/teams", OFFICE, team).await;
+    assert!(status < 300, "{body}");
+    assert_eq!(gw.audited("team.create").await["client_ip"], OFFICE);
+    let entry = json!({"entry": {"id": "probe", "type": "local", "region": "local",
+        "base_url": "http://127.0.0.1:2"}});
+    let item = "/admin/api/config/items/providers/probe";
+    let (status, body) = gw.master("patch", item, OFFICE, entry).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(gw.audited("config.edit").await["client_ip"], OFFICE);
+
     // The correct master key from outside is named in the log.
     gw.master("get", "/admin/api/teams", ELSEWHERE, Value::Null)
         .await;

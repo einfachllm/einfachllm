@@ -16935,7 +16935,7 @@
           "target_label": null,
           "team_id": null,
           "request_id": "golden-admin-config-models-bulk",
-          "client_ip": null,
+          "client_ip": "127.0.0.1",
           "detail": null
         },
         {
@@ -16980,7 +16980,7 @@
           "target_label": null,
           "team_id": null,
           "request_id": "golden-admin-config-abo-model-created",
-          "client_ip": null,
+          "client_ip": "127.0.0.1",
           "detail": null
         },
         {
@@ -17205,7 +17205,7 @@
           "target_label": null,
           "team_id": null,
           "request_id": "golden-admin-config-azure-secret-replaced",
-          "client_ip": null,
+          "client_ip": "127.0.0.1",
           "detail": null
         },
         {
@@ -17220,7 +17220,7 @@
           "target_label": null,
           "team_id": null,
           "request_id": "golden-admin-config-azure-secret-encrypted",
-          "client_ip": null,
+          "client_ip": "127.0.0.1",
           "detail": null
         },
         {
@@ -17250,7 +17250,7 @@
           "target_label": null,
           "team_id": null,
           "request_id": "golden-admin-config-provider-key-encrypted-replaced",
-          "client_ip": null,
+          "client_ip": "127.0.0.1",
           "detail": null
         },
         {
@@ -17265,7 +17265,7 @@
           "target_label": null,
           "team_id": null,
           "request_id": "golden-admin-config-provider-key-encrypted",
-          "client_ip": null,
+          "client_ip": "127.0.0.1",
           "detail": null
         },
         {
@@ -22053,7 +22053,7 @@
           "target_label": null,
           "team_id": null,
           "request_id": "golden-admin-config-models-bulk",
-          "client_ip": null,
+          "client_ip": "127.0.0.1",
           "detail": null
         },
         {
@@ -22098,7 +22098,7 @@
           "target_label": null,
           "team_id": null,
           "request_id": "golden-admin-config-abo-model-created",
-          "client_ip": null,
+          "client_ip": "127.0.0.1",
           "detail": null
         },
         {
@@ -22323,7 +22323,7 @@
           "target_label": null,
           "team_id": null,
           "request_id": "golden-admin-config-azure-secret-replaced",
-          "client_ip": null,
+          "client_ip": "127.0.0.1",
           "detail": null
         },
         {
@@ -22338,7 +22338,7 @@
           "target_label": null,
           "team_id": null,
           "request_id": "golden-admin-config-azure-secret-encrypted",
-          "client_ip": null,
+          "client_ip": "127.0.0.1",
           "detail": null
         },
         {
@@ -22368,7 +22368,7 @@
           "target_label": null,
           "team_id": null,
           "request_id": "golden-admin-config-provider-key-encrypted-replaced",
-          "client_ip": null,
+          "client_ip": "127.0.0.1",
           "detail": null
         },
         {
@@ -22383,7 +22383,7 @@
           "target_label": null,
           "team_id": null,
           "request_id": "golden-admin-config-provider-key-encrypted",
-          "client_ip": null,
+          "client_ip": "127.0.0.1",
           "detail": null
         },
         {

@@ -843,7 +843,7 @@ async fn create_item(
     // client disconnects. Cancelling the handler after commit must never drop
     // the secret guard and delete a credential referenced by a saved provider.
     let request_id = ctx.request_id.clone();
-    tokio::spawn(create_item_inner(
+    admin_access::spawn(create_item_inner(
         state,
         ctx,
         section,
@@ -994,7 +994,7 @@ pub async fn items_bulk_create(
     // Like create: the DB write completes even if the client disconnects.
     // No secret is staged here, so there is nothing to roll back.
     let request_id = ctx.request_id.clone();
-    tokio::spawn(bulk_create_item(state, ctx, section, body))
+    admin_access::spawn(bulk_create_item(state, ctx, section, body))
         .await
         .unwrap_or_else(|_| {
             detail_response(
@@ -1086,7 +1086,7 @@ pub async fn items_update(
     // Like create: a staged credential and its DB write complete together even
     // if the client disconnects mid-request.
     let request_id = ctx.request_id.clone();
-    tokio::spawn(update_item(state, ctx, section, key, body))
+    admin_access::spawn(update_item(state, ctx, section, key, body))
         .await
         .unwrap_or_else(|_| {
             detail_response(

@@ -752,6 +752,8 @@ pub async fn callback(State(state): State<Arc<AppState>>, req: Request) -> Respo
 }
 
 pub async fn logout(State(state): State<Arc<AppState>>, req: Request) -> Response {
+    // Ending one's own session works from every address.
+    einfachllm_core::admin_access::admits(&[]);
     let (parts, _) = req.into_parts();
     let request_id = request_id(&parts.headers);
     let has_cookie = adminauth::cookie_value(&parts.headers, COOKIE_NAME).is_some()
